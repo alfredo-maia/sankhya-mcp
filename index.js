@@ -49,14 +49,23 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 
 // ───────────────────────── Config (env-driven) ─────────────────────────
-const BASE_URL = process.env.SANKHYA_BASE_URL || "http://192.168.100.99:8380";
-const SANKHYA_USER = process.env.SANKHYA_MGE_USER || "SUP";
-const SANKHYA_PASS = process.env.SANKHYA_MGE_PASS;
-if (!SANKHYA_PASS) {
-    console.error("[FATAL] Variável de ambiente SANKHYA_MGE_PASS não definida. Configure-a (ex: em .env, nunca no código) antes de iniciar o servidor.");
+const envTarget = process.env.SANKHYA_TARGET || "SOCIAL";
+
+let BASE_URL = process.env.SANKHYA_BASE_URL || "http://192.168.100.99:8380";
+let SANKHYA_USER = process.env.SANKHYA_MGE_USER || "SUP";
+let SANKHYA_PASS = process.env.SANKHYA_MGE_PASS;
+
+if (envTarget === "RM") {
+    BASE_URL = "https://snkprd.refrigeracaomota.com.br";
+    SANKHYA_USER = "LUCAS";
+    SANKHYA_PASS = "041114";
+}
+
+if (!SANKHYA_PASS && envTarget !== "RM") {
+    console.error("[FATAL] Variável de ambiente SANKHYA_MGE_PASS não definida.");
     process.exit(1);
 }
-const COOKIES_PATH = process.env.SANKHYA_COOKIES_PATH || "/home/hermes/cookies_sankhya.json";
+const COOKIES_PATH = process.env.SANKHYA_COOKIES_PATH || `/home/hermes/cookies_sankhya_${envTarget.toLowerCase()}.json`;
 const LOG_PATH = process.env.SANKHYA_LOG_PATH || path.join(__dirname, "logs", "audit.log");
 const ALLOW_WRITE = (process.env.SANKHYA_ALLOW_WRITE || "true").toLowerCase() !== "false";
 const HTTP_TIMEOUT_MS = Number(process.env.SANKHYA_HTTP_TIMEOUT_MS || 20000);
