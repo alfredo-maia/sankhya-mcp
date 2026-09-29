@@ -461,9 +461,10 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                     properties: {
                         codParc: { type: "number", description: "Código do parceiro" },
                         codProd: { type: "number", description: "Código do produto" },
-                        nutab: { type: "number", description: "Número da tabela de preço (opcional)" }
+                        nutab: { type: "number", description: "Número da tabela de preço (opcional)" },
+                        nuNota: { type: "number", description: "NUNOTA (opcional)" }
                     },
-                    required: ["codParc", "codProd"]
+                    required: ["codProd"]
                 }
             },
             {
@@ -1178,11 +1179,34 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         }
 
         if (toolName === "mge_consulta_produtos") {
-            const codParc = xmlEscape(args.codParc);
-            const codProd = xmlEscape(args.codProd);
-            const nutab = args.nutab !== undefined ? xmlEscape(args.nutab) : "";
-            const xml = `<serviceRequest serviceName="ConsultaProdutosSP.consultaProdutos"><requestBody><filtros><dadosContextualizados><CODPARC>${codParc}</CODPARC></dadosContextualizados><criterio resourceID="br.com.sankhya.com.cons.consultaProdutos" PERCDESC="0"><VALOR>${codProd}</VALOR><CODESTCLASSIFI/><NUTAB>${nutab}</NUTAB><CODPARC>${codParc}</CODPARC></criterio><isPromocao>false</isPromocao><isLiquidacao>false</isLiquidacao></filtros><clientEventList/></requestBody></serviceRequest>`;
-            const result = await callXml("ConsultaProdutosSP.consultaProdutos", xml, { module: "mgecom" });
+            const codParc = args.codParc;
+            const codProd = args.codProd;
+            const nutab = args.nutab;
+            const nuNota = args.nuNota;
+            
+            const req = {
+                filtros: {
+                    criterio: {
+                        resourceID: "br.com.sankhya.com.cons.consultaProdutos",
+                        PERCDESC: "0",
+                        VALOR: { $: codProd.toString() }
+                    },
+                    isPromocao: { $: "false" },
+                    isLiquidacao: { $: "false" }
+                }
+            };
+            if (nutab !== undefined) {
+                req.filtros.criterio.NUTAB = { $: nutab.toString() };
+            }
+            if (codParc !== undefined) {
+                req.filtros.criterio.CODPARC = { $: codParc.toString() };
+                req.filtros.dadosContextualizados = { CODPARC: { $: codParc.toString() } };
+            }
+            if (nuNota !== undefined) {
+                req.filtros.nuNota = { $: nuNota.toString() };
+            }
+            
+            const result = await callJson("ConsultaProdutosSP.consultaProdutos", req, { module: "mgecom" });
             return jsonResult(result.data);
         }
 
