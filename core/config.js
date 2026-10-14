@@ -22,7 +22,8 @@ const INFISICAL_CLIENT_SECRET = process.env.INFISICAL_CLIENT_SECRET;
 // IDs de projeto fixos (não são segredo, só identificadores do Infisical).
 const INFISICAL_PROJECTS = {
     SOCIAL: { projectId: "a663d876-1f51-47fd-a8a4-f8495d1f8c7d", environment: process.env.SANKHYA_INFISICAL_ENV || "prod" },
-    RM: { projectId: "03cbcb4e-f308-4666-a1ce-36b0bbd05ff3", environment: "prod" }
+    RM: { projectId: "03cbcb4e-f308-4666-a1ce-36b0bbd05ff3", environment: "prod" },
+    AM: { projectId: "d7ff99f2-451e-4400-a602-7f270f99d17a", environment: process.env.SANKHYA_INFISICAL_ENV || "prod" }
 };
 
 async function loadFromInfisical() {
@@ -48,6 +49,19 @@ async function loadFromInfisical() {
                 BASE_URL: map.SANKHYA_MOTA_BASE_URL || "https://snkprd.refrigeracaomota.com.br",
                 SANKHYA_USER: map.SANKHYA_MOTA_USER,
                 SANKHYA_PASS: map.SANKHYA_MOTA_PASS
+            };
+        }
+        if (envTarget === "AM") {
+            // AM (AMSOUZA): ambiente escolhido via SANKHYA_INFISICAL_ENV (dev=homolog, prod=produção).
+            const amEnv = projectCfg.environment.toUpperCase();
+            const user = map[`SNK_AM_${amEnv}_USER`];
+            const pass = map[`SNK_AM_${amEnv}_PASS`];
+            const url = map[`SNK_AM_${amEnv}_URL`];
+            if (!user || !pass) return null;
+            return {
+                BASE_URL: url || process.env.SANKHYA_BASE_URL,
+                SANKHYA_USER: user,
+                SANKHYA_PASS: pass
             };
         }
         // SOCIAL: escolhe REMOTE (domínio público) ou INTERNAL (VPN) via SANKHYA_ACCESS_MODE.
@@ -77,6 +91,10 @@ if (envTarget === "RM") {
     BASE_URL = process.env.SANKHYA_MOTA_BASE_URL || "https://snkprd.refrigeracaomota.com.br";
     SANKHYA_USER = process.env.SANKHYA_MOTA_USER || "LUCAS";
     SANKHYA_PASS = process.env.SANKHYA_MOTA_PASS;
+} else if (envTarget === "AM") {
+    BASE_URL = process.env.SANKHYA_AM_BASE_URL;
+    SANKHYA_USER = process.env.SANKHYA_AM_USER || "SUP";
+    SANKHYA_PASS = process.env.SANKHYA_AM_PASS;
 }
 
 const infisicalCreds = await loadFromInfisical();
