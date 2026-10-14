@@ -1,0 +1,251 @@
+// Tools: mge_dd_listar_tabelas, mge_dd_listar_campos, mge_dd_criar_tabela_personalizada, mge_dd_remover_tabela_personalizada, mge_dd_criar_campo, mge_dd_editar_campo, mge_dd_remover_campo, mge_dd_criar_vinculo
+// Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
+import { xmlEscape } from "../core/config.js";
+import { buildLoadRecordsInner, buildRemoveRecordInner, buildSaveRecordInner, callXml, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
+
+export default [
+  {
+    definition: {
+    name: "mge_dd_listar_tabelas",
+    description: "Lista tabelas do Dicionário de Dados (entidade Tabela/TDDTAB), nativas ou adicionais (AD_*). Somente leitura.",
+    inputSchema: {
+        type: "object",
+        properties: {
+            nomeTabela: { type: "string", description: "Filtra por NOMETAB exato (ex: TGFPRO). Se omitido, lista as primeiras tabelas conforme filtro." },
+            filtroLike: { type: "string", description: "Filtro LIKE em NOMETAB ou DESCRTAB (ex: 'AD_%' para tabelas adicionais)" },
+            limit: { type: "number", description: "Limite de linhas (default 50)" }
+        }
+    }
+},
+    handler: async (args) => {
+    let expr = "1=1";
+    const params = [];
+    if (args.nomeTabela) { expr = "this.NOMETAB = ?"; params.push({ type: "S", value: args.nomeTabela }); }
+    else if (args.filtroLike) { expr = "this.NOMETAB LIKE ? OR this.DESCRTAB LIKE ?"; params.push({ type: "S", value: args.filtroLike }, { type: "S", value: args.filtroLike }); }
+    const inner = buildLoadRecordsInner("Tabela", { criteriaExpression: expr, parameters: params, resourceID: "br.com.sankhya.core.cfg.DicionarioDados", limit: args.limit || 50 });
+    const xml = wrapServiceRequest("CRUDServiceProvider.loadRecords", inner);
+    const result = await callXml("CRUDServiceProvider.loadRecords", xml, { module: "mge" });
+    return jsonResult(result.data);
+    }
+  },
+  {
+    definition: {
+    name: "mge_dd_listar_campos",
+    description: "Lista campos (entidade Campo/TDDCAM) de uma tabela nativa ou personalizada, incluindo campos adicionais (ADICIONAL=S). Somente leitura.",
+    inputSchema: {
+        type: "object",
+        properties: {
+            nomeTabela: { type: "string", description: "Nome da tabela (ex: TGFPRO, AD_MINHATABELA)" },
+            apenasAdicionais: { type: "boolean", description: "Se true, retorna apenas campos com ADICIONAL='S'" }
+        },
+        required: ["nomeTabela"]
+    }
+},
+    handler: async (args) => {
+    let expr = "this.NOMETAB = ?";
+    const params = [{ type: "S", value: args.nomeTabela }];
+    if (args.apenasAdicionais) expr += " AND this.ADICIONAL = 'S'";
+    const inner = buildLoadRecordsInner("Campo", { criteriaExpression: expr, parameters: params, resourceID: "br.com.sankhya.core.cfg.DicionarioDados", limit: 500 });
+    const xml = wrapServiceRequest("CRUDServiceProvider.loadRecords", inner);
+    const result = await callXml("CRUDServiceProvider.loadRecords", xml, { module: "mge" });
+    return jsonResult(result.data);
+    }
+  },
+  {
+    definition: {
+    name: "mge_dd_criar_tabela_personalizada",
+    description: "Cria uma NOVA tabela/entidade personalizada (AD_*) via TelasAdicionais.createUserTable — equivalente ao Construtor de Telas (br.com.sankhya.core.cfg.TelasPersonalizadas). ESCRITA NO ERP: dry-run por padrão, use confirm=true para executar.",
+    inputSchema: {
+        type: "object",
+        properties: {
+            nomeTabela: { type: "string", description: "Nome curto da tabela (sem prefixo AD_; o Sankhya prefixa automaticamente). Ex: 'AUTOMACAO' vira AD_AUTOMACAO." },
+            descricao: { type: "string", description: "Descrição/título da tela" },
+            campoAutoNumeracao: { type: "string", description: "Nome do campo PK auto-incrementado (default: CODIGO)" },
+            confirm: { type: "boolean", description: "true para executar de fato. Default false = apenas preview do payload." }
+        },
+        required: ["nomeTabela", "descricao"]
+    }
+},
+    handler: async (args) => {
+    const requestBody = {
+        table: { name: args.nomeTabela, description: args.descricao },
+        pk: { autoNumField: args.campoAutoNumeracao || "CODIGO" }
+    };
+    return runGuardedWrite({
+        args, toolName: "mge_dd_criar_tabela_personalizada", requestBody,
+        execute: async () => {
+            const inner = `<table name="${xmlEscape(args.nomeTabela)}" description="${xmlEscape(args.descricao)}"><pk autoNumField="${xmlEscape(args.campoAutoNumeracao || "CODIGO")}"><field id="${xmlEscape(args.campoAutoNumeracao || "CODIGO")}" description="${xmlEscape(args.campoAutoNumeracao || "CODIGO")}" type="I" presentationType="P"/></pk></table>`;
+            const xml = wrapServiceRequest("TelasAdicionais.createUserTable", inner, { withClientEventList: false });
+            const result = await callXml("TelasAdicionais.createUserTable", xml, { module: "mge" });
+            return jsonResult(result.data);
+        }
+    });
+    }
+  },
+  {
+    definition: {
+    name: "mge_dd_remover_tabela_personalizada",
+    description: "Remove uma tabela personalizada (AD_*) via TelasAdicionais.removeUserTable. Requer o número da instância (nuInstance, obtido em mge_dd_listar_tabelas ou pela tela). ESCRITA NO ERP: dry-run por padrão, use confirm=true.",
+    inputSchema: {
+        type: "object",
+        properties: {
+            nomeTabela: { type: "string", description: "Nome completo da tabela adicional (ex: AD_AUTOMACAO)" },
+            nuInstance: { type: "number", description: "Número da instância do Dicionário de Dados (NUINSTANCIA)" },
+            confirm: { type: "boolean", description: "true para executar de fato." }
+        },
+        required: ["nomeTabela", "nuInstance"]
+    }
+},
+    handler: async (args) => {
+    const requestBody = { table: { name: args.nomeTabela, nuInstance: args.nuInstance } };
+    return runGuardedWrite({
+        args, toolName: "mge_dd_remover_tabela_personalizada", requestBody,
+        execute: async () => {
+            const inner = `<table name="${xmlEscape(args.nomeTabela)}" nuInstance="${xmlEscape(args.nuInstance)}"/>`;
+            const xml = wrapServiceRequest("TelasAdicionais.removeUserTable", inner, { withClientEventList: false });
+            const result = await callXml("TelasAdicionais.removeUserTable", xml, { module: "mge" });
+            return jsonResult(result.data);
+        }
+    });
+    }
+  },
+  {
+    definition: {
+    name: "mge_dd_criar_campo",
+    description: "Cria um novo Campo/Campo Adicional (entidade Campo, CRUDServiceProvider.saveRecord) em tabela nativa OU personalizada. PADRÃO DE NOME (regra oficial do Sankhya, CampoDynamicListener.beforeInsert): (1) sempre gravado em CAIXA ALTA — o Sankhya faz .toUpperCase() automaticamente, não importa como foi digitado; (2) só letras/números/_ (regex [a-zA-Z0-9_]+), não pode começar com dígito; (3) limite de 32 caracteres (coluna TDDCAM.NOMECAMPO é VARCHAR2(32)) — em tabela nativa esse limite JÁ INCLUI o prefixo AD_ que o sistema adiciona, sobrando ~29 caracteres úteis; (4) em tabela PERSONALIZADA (AD_*, criada pelo Construtor de Telas / mge_dd_criar_tabela_personalizada), o nome é gravado exatamente como informado, SEM prefixo automático (ex: 'PARCEIRO', 'DATA') — a própria tabela já é adicional (ADICIONAL=S); (5) em tabela NATIVA (ex: TGFPRO), o campo é sempre 'campo adicional' e o Sankhya força o prefixo AD_ automaticamente se o nome não começar com AD_ (ex: 'OBSERVACAO' vira 'AD_OBSERVACAO'; informar já com AD_ não duplica); (6) checagem de palavra reservada SQL (ADD, ALTER, TABLE, WHERE, SELECT, etc — mesma lista do Construtor de Telas) só é aplicada em tabela PERSONALIZADA, pois nela o NOMECAMPO vira literalmente o nome da coluna física via ALTER TABLE; em tabela nativa não há esse risco porque o prefixo AD_ evita a colisão. ESCRITA NO ERP: dry-run por padrão.",
+    inputSchema: {
+        type: "object",
+        properties: {
+            nomeTabela: { type: "string", description: "Tabela alvo: nativa (ex: TGFPRO) ou personalizada AD_* (ex: AD_AUTOMACAO). Determina se o prefixo AD_ do campo é automático (nativa) ou não (personalizada), e se a checagem de palavra reservada SQL se aplica (só em personalizada)." },
+            nomeCampo: { type: "string", description: "Nome do campo. Sempre gravado em MAIÚSCULAS pelo Sankhya (não precisa enviar já maiúsculo). Só letras/números/_ , não pode começar com número, máx. 32 caracteres no total (em tabela nativa isso inclui o AD_ que será adicionado, sobrando ~29 úteis). Em tabela personalizada (AD_*) o nome é usado tal como informado, SEM prefixo (ex: 'PARCEIRO') e não pode ser palavra reservada SQL (ADD, ALTER, TABLE, WHERE...); em tabela nativa o Sankhya adiciona AD_ sozinho se faltar (ex: 'OBSERVACAO' -> 'AD_OBSERVACAO')." },
+            descricao: { type: "string", description: "Descrição/rótulo do campo" },
+            tipoCampo: { type: "string", description: "Tipo do campo: B-Blob, C-Clob, D-Date, F-Float, I-Integer, H-DateTime, S-String, T-Time" },
+            tipoApresentacao: { type: "string", description: "P-Padrão, O-Lista de Opções, C-Checkbox, A-Arquivo, H-HTML, I-Imagem, M-Múltiplos arquivos (default P)" },
+            tamanho: { type: "number", description: "Tamanho (para String/Clob), opcional" },
+            expressao: { type: "string", description: "Expressão de valor padrão/calculado (ex: $ctx_dh_atual, $ctx_usuario_logado, ou SQL), opcional" },
+            calculado: { type: "boolean", description: "true se o campo é calculado (não persistido fisicamente)" },
+            confirm: { type: "boolean", description: "true para executar de fato." }
+        },
+        required: ["nomeTabela", "nomeCampo", "descricao", "tipoCampo"]
+    }
+},
+    handler: async (args) => {
+    const fields = {
+        NOMECAMPO: args.nomeCampo,
+        DESCRCAMPO: args.descricao,
+        TIPCAMPO: args.tipoCampo,
+        TIPOAPRESENTACAO: args.tipoApresentacao || "P"
+    };
+    if (args.tamanho !== undefined) fields.TAMANHO = args.tamanho;
+    if (args.expressao !== undefined) fields.EXPRESSAO = args.expressao;
+    if (args.calculado !== undefined) fields.CALCULADO = args.calculado ? "S" : "N";
+    const requestBody = { rootEntity: "Campo", fields, foreingKey: { NOMETAB: args.nomeTabela } };
+    return runGuardedWrite({
+        args, toolName: "mge_dd_criar_campo", requestBody,
+        execute: async () => {
+            const fieldsXml = Object.entries(fields).filter(([, v]) => v !== undefined).map(([k, v]) => `<${k}><![CDATA[${v}]]></${k}>`).join("");
+            const inner = `<dataSet rootEntity="Campo" includePresentationFields="S"><entity path=""><fieldset list="NOMECAMPO,NOMETAB,DESCRCAMPO,TIPCAMPO,TIPOAPRESENTACAO,ADICIONAL,APRESENTACAO,PERMITEPESQUISA,VISIVELGRIDPESQUISA,CALCULADO,EXPRESSAO,TAMANHO"/></entity><dataRow><localFields>${fieldsXml}</localFields><foreingKey><NOMETAB><![CDATA[${xmlEscape(args.nomeTabela)}]]></NOMETAB></foreingKey></dataRow></dataSet>`;
+            const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
+            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge" });
+            return jsonResult(result.data);
+        }
+    });
+    }
+  },
+  {
+    definition: {
+    name: "mge_dd_editar_campo",
+    description: "Edita um Campo existente do Dicionário de Dados (entidade Campo) por NUCAMPO. ESCRITA NO ERP: dry-run por padrão.",
+    inputSchema: {
+        type: "object",
+        properties: {
+            nuCampo: { type: "number", description: "NUCAMPO do campo a editar (ver mge_dd_listar_campos)" },
+            campos: { type: "object", description: "Dicionário campo:valor a atualizar (ex: {DESCRCAMPO: 'Novo rótulo', TAMANHO: 100})" },
+            confirm: { type: "boolean", description: "true para executar de fato." }
+        },
+        required: ["nuCampo", "campos"]
+    }
+},
+    handler: async (args) => {
+    const requestBody = { rootEntity: "Campo", key: { NUCAMPO: args.nuCampo }, fields: args.campos };
+    return runGuardedWrite({
+        args, toolName: "mge_dd_editar_campo", requestBody,
+        execute: async () => {
+            const inner = buildSaveRecordInner("Campo", args.campos, { NUCAMPO: args.nuCampo });
+            const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
+            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge" });
+            return jsonResult(result.data);
+        }
+    });
+    }
+  },
+  {
+    definition: {
+    name: "mge_dd_remover_campo",
+    description: "Remove um Campo do Dicionário de Dados por NUCAMPO (CRUDServiceProvider.removeRecord). ESCRITA NO ERP: dry-run por padrão.",
+    inputSchema: {
+        type: "object",
+        properties: {
+            nuCampo: { type: "number", description: "NUCAMPO do campo a remover" },
+            confirm: { type: "boolean", description: "true para executar de fato." }
+        },
+        required: ["nuCampo"]
+    }
+},
+    handler: async (args) => {
+    const requestBody = { rootEntity: "Campo", id: { NUCAMPO: args.nuCampo } };
+    return runGuardedWrite({
+        args, toolName: "mge_dd_remover_campo", requestBody,
+        execute: async () => {
+            const inner = buildRemoveRecordInner("Campo", { NUCAMPO: args.nuCampo });
+            const xml = wrapServiceRequest("CRUDServiceProvider.removeRecord", inner, { withClientEventList: false });
+            const result = await callXml("CRUDServiceProvider.removeRecord", xml, { module: "mge" });
+            return jsonResult(result.data);
+        }
+    });
+    }
+  },
+  {
+    definition: {
+    name: "mge_dd_criar_vinculo",
+    description: "Cria um Vínculo/Ligação (TDDLIG + TDDLGC) entre uma instância local (geralmente uma tabela personalizada AD_*) e uma instância destino (ex: Parceiro, Produto), via TelasAdicionais.createUserRelationship — equivalente ao botão 'Vínculo' do Construtor de Telas. Sempre TIPLIGACAO='I' (Instância). Use mge_dd_listar_tabelas/mge_dbexplorer_query em TDDINS para descobrir o NUINSTANCIA local e o da entidade destino (Parceiro=2, Produto=3, etc), e TDDCAM para os NUCAMPO envolvidos. ESCRITA NO ERP: dry-run por padrão, use confirm=true para executar.",
+    inputSchema: {
+        type: "object",
+        properties: {
+            localInstanceNum: { type: "number", description: "NUINSTANCIA da instância local (a tabela/tela de origem do vínculo, ex: a instância da AD_* recém-criada)" },
+            targetInstanceNum: { type: "number", description: "NUINSTANCIA da instância destino (ex: 2 para Parceiro). Ver TDDINS." },
+            campos: {
+                type: "array",
+                description: "Pares de campos que fazem a ligação. Cada item: { localField: NUCAMPO do campo na tabela local (ex: campo PARCEIRO), targetField: NUCAMPO do campo na entidade destino (ex: CODPARC=2) }",
+                items: {
+                    type: "object",
+                    properties: {
+                        localField: { type: "number", description: "NUCAMPO do campo local" },
+                        targetField: { type: "number", description: "NUCAMPO do campo destino" }
+                    },
+                    required: ["localField", "targetField"]
+                }
+            },
+            confirm: { type: "boolean", description: "true para executar de fato. Default false = apenas preview do payload." }
+        },
+        required: ["localInstanceNum", "targetInstanceNum", "campos"]
+    }
+},
+    handler: async (args) => {
+    const requestBody = {
+        relationship: { localInstanceNum: args.localInstanceNum, targetInstanceNum: args.targetInstanceNum },
+        fields: args.campos
+    };
+    return runGuardedWrite({
+        args, toolName: "mge_dd_criar_vinculo", requestBody,
+        execute: async () => {
+            const fieldsXml = args.campos.map(c => `<field targetField="${xmlEscape(c.targetField)}" localField="${xmlEscape(c.localField)}"/>`).join("");
+            const inner = `<relationship localInstanceNum="${xmlEscape(args.localInstanceNum)}" targetInstanceNum="${xmlEscape(args.targetInstanceNum)}">${fieldsXml}</relationship>`;
+            const xml = wrapServiceRequest("TelasAdicionais.createUserRelationship", inner, { withClientEventList: false });
+            const result = await callXml("TelasAdicionais.createUserRelationship", xml, { module: "mge" });
+            return jsonResult(result.data);
+        }
+    });
+    }
+  }
+];

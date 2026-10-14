@@ -1,0 +1,187 @@
+// ───────────────────────── HTTP helpers (auto re-login) ─────────────────────────
+// Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor
+// para o arquivo monolítico original).
+import axios from "axios";
+import FormData from "form-data";
+import { BASE_URL, HTTP_TIMEOUT_MS, MAX_RELOGIN_RETRIES, ALLOW_WRITE, log, xmlEscape } from "./config.js";
+import { getSession, looksLikeSessionExpired, isSuccessStatus, extractErrorMessage } from "./session.js";
+
+async function callJson(serviceName, requestBody, { module = "mge" } = {}) {
+    let session = await getSession();
+    let lastResult = null;
+    for (let attempt = 0; attempt <= MAX_RELOGIN_RETRIES; attempt++) {
+        // mgeSession na URL é obrigatório para o módulo mgecom (o Cookie sozinho não
+        // autentica nele); mantemos os dois (cookie + query param) por compatibilidade.
+        const url = `${BASE_URL}/${module}/service.sbr?serviceName=${serviceName}&outputType=json&mgeSession=${session}`;
+        const headers = { "Cookie": `JSESSIONID=${session}`, "Content-Type": "application/json;charset=UTF-8", "Accept": "application/json" };
+        const payload = { serviceName, requestBody };
+        const start = Date.now();
+        try {
+            const r = await axios.post(url, payload, { headers, timeout: HTTP_TIMEOUT_MS });
+            log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: r.data?.status });
+            if (looksLikeSessionExpired(r.data) && attempt < MAX_RELOGIN_RETRIES) {
+                session = await getSession(true);
+                continue;
+            }
+            lastResult = { ok: isSuccessStatus(r.data), data: r.data, error: extractErrorMessage(r.data) };
+            return lastResult;
+        } catch (e) {
+            const status = e.response?.status;
+            log({ level: "error", tool: serviceName, error: e.message, httpStatus: status });
+            if ((status === 401 || status === 403) && attempt < MAX_RELOGIN_RETRIES) {
+                session = await getSession(true);
+                continue;
+            }
+            throw e;
+        }
+    }
+    return lastResult;
+}
+
+async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8" } = {}) {
+    let session = await getSession();
+    for (let attempt = 0; attempt <= MAX_RELOGIN_RETRIES; attempt++) {
+        const url = `${BASE_URL}/${module}/service.sbr?serviceName=${serviceName}&mgeSession=${session}`;
+        const headers = { "Cookie": `JSESSIONID=${session}`, "Content-Type": `text/xml;charset=${charset}` };
+        const start = Date.now();
+        try {
+            const r = await axios.post(url, xmlBody, { headers, timeout: HTTP_TIMEOUT_MS });
+            log({ level: "info", tool: serviceName, durationMs: Date.now() - start });
+            if (looksLikeSessionExpired(r.data) && attempt < MAX_RELOGIN_RETRIES) {
+                session = await getSession(true);
+                continue;
+            }
+            return { ok: true, data: r.data };
+        } catch (e) {
+            const status = e.response?.status;
+            log({ level: "error", tool: serviceName, error: e.message, httpStatus: status });
+            if ((status === 401 || status === 403) && attempt < MAX_RELOGIN_RETRIES) {
+                session = await getSession(true);
+                continue;
+            }
+            throw e;
+        }
+    }
+}
+
+// ───────────────────────── Upload de arquivo/BLOB (sessionUpload.mge) ─────────────────────────
+// LIÇÃO APRENDIDA (bug de runtime investigado em produção/homolog):
+// Enviar um BLOB (ex: campo ARQUIVO de ArquivoModulo/TSIJAR) via
+// CRUDServiceProvider.saveRecord com o conteúdo inline (bytes crus OU base64
+// dentro de <![CDATA[...]]> ou de uma string JSON) NÃO FUNCIONA:
+//   - Bytes de controle (0x00-0x1F) são ilegais em XML 1.0 -> erro
+//     "0x3 is not a legal XML character" (o Sankhya converte o JSON pra
+//     XML/JDOM internamente antes de persistir, mesmo em requisições JSON).
+//   - Se você contornar isso mandando a STRING BASE64 (texto ASCII, sem bytes
+//     de controle), o saveRecord persiste o base64 literalmente como os bytes
+//     do BLOB (EntityDAO.java: `value = valueAsString.getBytes("ISO-8859-1")`
+//     -- ele NUNCA decodifica base64). O jar fica corrompido: continua
+//     "parecendo" existir (TSIJAR tem uma linha, TAMANHO_BYTES bate com o
+//     tamanho do texto base64), mas ao tentar carregar a classe em runtime o
+//     Sankhya abre o arquivo como JarFile, recebe ZipException, ENGOLE o erro
+//     SILENCIOSAMENTE (catch vazio no CustomModuleLoader) e o evento
+//     Java/ação nunca dispara -- sem nenhum log de erro visível para o
+//     usuário. Isso pode consumir horas de investigação de "cache" ou
+//     "config" quando na real o jar em si está corrompido no banco.
+//
+// O jeito CORRETO (replicando o que a tela HTML5 faz de verdade) é em 2 passos:
+//   1) POST multipart para /mge/sessionUpload.mge?salvar=S&sessionkey=<KEY>&useCache=N&fitem=N
+//      com o arquivo no campo de formulário "arquivo" -- isso guarda os bytes
+//      binários crus (sem qualquer conversão) na sessão HTTP do usuário, sob a
+//      chave <KEY>.
+//   2) No saveRecord do campo BLOB, ao invés de mandar o conteúdo, mandar a
+//      string mágica "$file.session.key{<KEY>}" (ver DatasetUtils.java,
+//      padrão FILE_SESSION_KEY = Pattern.compile("^\$file\.session\.key\{(\w*)\}$")).
+//      O servidor lê o FileItem/byte[] direto da sessão e grava o BLOB puro,
+//      sem qualquer conversão de charset ou XML no meio do caminho.
+async function uploadFileToSessionKey(fileBuffer, { fileName = "arquivo.bin", sessionKey } = {}) {
+    const session = await getSession();
+    const key = sessionKey || `mcpUpload_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const form = new FormData();
+    form.append("arquivo", fileBuffer, { filename: fileName, contentType: "application/octet-stream" });
+    const url = `${BASE_URL}/mge/sessionUpload.mge?salvar=S&sessionkey=${key}&useCache=N&fitem=N`;
+    const resp = await axios.post(url, form, {
+        headers: { ...form.getHeaders(), "Cookie": `JSESSIONID=${session}` },
+        timeout: HTTP_TIMEOUT_MS,
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity
+    });
+    log({ level: "info", msg: "upload multipart pra sessionUpload.mge", sessionKey: key, bytes: fileBuffer.length, httpStatus: resp.status });
+    return key;
+}
+
+function textResult(text) {
+    return { content: [{ type: "text", text }] };
+}
+function jsonResult(obj) {
+    return textResult(typeof obj === "string" ? obj : JSON.stringify(obj, null, 2));
+}
+function errorResult(text) {
+    return { isError: true, content: [{ type: "text", text }] };
+}
+
+// Constrói um <dataSet rootEntity="..."> saveRecord com localFields (create ou update-by-key)
+function buildSaveRecordInner(rootEntity, fields, keyFields = null, resourceID = null) {
+    const fieldsXml = Object.entries(fields)
+        .filter(([, v]) => v !== undefined && v !== null)
+        .map(([k, v]) => `<${k}><![CDATA[${v}]]></${k}>`)
+        .join("");
+    const keyXml = keyFields
+        ? `<key>${Object.entries(keyFields).map(([k, v]) => `<${k}><![CDATA[${v}]]></${k}>`).join("")}</key>`
+        : "";
+    const resAttr = resourceID ? ` resourceID="${xmlEscape(resourceID)}"` : "";
+    return `<dataSet rootEntity="${xmlEscape(rootEntity)}"${resAttr} includePresentationFields="S"><entity path=""><fieldset list="*"/></entity><dataRow><localFields>${fieldsXml}</localFields>${keyXml}</dataRow></dataSet>`;
+}
+
+function buildRemoveRecordInner(rootEntity, idFields, resourceID = null) {
+    const idXml = Object.entries(idFields).map(([k, v]) => `<${k}><![CDATA[${v}]]></${k}>`).join("");
+    const resAttr = resourceID ? ` resourceID="${xmlEscape(resourceID)}"` : "";
+    return `<entity rootEntity="${xmlEscape(rootEntity)}"${resAttr}><id>${idXml}</id></entity>`;
+}
+
+function buildLoadRecordsInner(rootEntity, { fieldset = "*", criteriaExpression = "1=1", parameters = [], resourceID = null, limit = null } = {}) {
+    const paramsXml = parameters.map(p => `<parameter type="${xmlEscape(p.type || "S")}">${xmlEscape(p.value)}</parameter>`).join("");
+    const resAttr = resourceID ? ` resourceID="${xmlEscape(resourceID)}"` : "";
+    const limitXml = limit ? `<limit>${Number(limit)}</limit>` : "";
+    return `<dataSet rootEntity="${xmlEscape(rootEntity)}"${resAttr}><entity><fieldset list="${xmlEscape(fieldset)}"/></entity><criteria>${paramsXml}<expression>${xmlEscape(criteriaExpression)}</expression></criteria>${limitXml}</dataSet>`;
+}
+
+// Envelopa um corpo XML já pronto (dataSet/entity/table/...) no envelope
+// <serviceRequest> exigido pelo service.sbr. Todas as tools de metadados
+// passam por aqui antes de chegar em callXml.
+function wrapServiceRequest(serviceName, innerXml, { withClientEventList = true } = {}) {
+    const tail = withClientEventList ? "<clientEventList/>" : "";
+    return `<serviceRequest serviceName="${xmlEscape(serviceName)}"><requestBody>${innerXml}${tail}</requestBody></serviceRequest>`;
+}
+
+// Guard-rail padrão para todas as tools de escrita de metadados: dry-run a
+// menos que confirm=true seja passado, e respeita o kill-switch global.
+async function runGuardedWrite({ args, toolName, requestBody, execute }) {
+    if (!args.confirm) {
+        log({ level: "warn", msg: `dry_run ${toolName} (confirm != true)`, requestBody });
+        return jsonResult({
+            dryRun: true,
+            message: "Nada foi gravado. Este é apenas o payload que SERIA enviado ao Sankhya. Chame novamente com confirm=true para executar.",
+            wouldSend: requestBody
+        });
+    }
+    if (!ALLOW_WRITE) {
+        return errorResult("Escritas estão desabilitadas neste servidor (SANKHYA_ALLOW_WRITE=false).");
+    }
+    log({ level: "warn", msg: `EXECUTANDO ${toolName}`, requestBody });
+    return execute();
+}
+
+export {
+    callJson,
+    callXml,
+    uploadFileToSessionKey,
+    textResult,
+    jsonResult,
+    errorResult,
+    buildSaveRecordInner,
+    buildRemoveRecordInner,
+    buildLoadRecordsInner,
+    wrapServiceRequest,
+    runGuardedWrite
+};

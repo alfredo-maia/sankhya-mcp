@@ -10,6 +10,7 @@
     "start": "node index.js"
   },
   "dependencies": {
+    "@infisical/sdk": "^5.0.2",
     "@modelcontextprotocol/sdk": "^1.1.2",
     "axios": "^1.6.5",
     "form-data": "^4.0.6"
