@@ -1,0 +1,17 @@
+[Unit]
+Description=Sankhya MCP HTTP Gateway (Caminho B - exposicao externa multi-cliente)
+After=network.target
+
+[Service]
+Type=simple
+User=hermes
+WorkingDirectory=/home/hermes/sankhya_mcp
+EnvironmentFile=/home/hermes/sankhya_mcp/.env
+ExecStart=/home/hermes/.local/bin/node /home/hermes/sankhya_mcp/http-server.js
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/home/hermes/sankhya_mcp/logs/http-gateway.log
+StandardError=append:/home/hermes/sankhya_mcp/logs/http-gateway.log
+
+[Install]
+WantedBy=multi-user.target
