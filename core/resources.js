@@ -15,7 +15,13 @@ base64 diretamente no campo ARQUIVO de um saveRecord.
 
 ## Arquivo no Windows ou em outro runtime do cliente
 
-Para evitar montar megabytes de base64 na conversa, execute o cliente pelo
+No Multica, prefira mge_modulo_upload_jar_local com caminhoArquivoCliente
+absoluto no runtime Windows/Linux do agente, codJar, codModulo e sha256Esperado
+revisado completo. O conector lê os bytes e transmite sem base64 na conversa.
+Omita confirm para dry-run. Não exige clone nem script manual. Se a ferramenta
+não estiver na lista, inicie nova execução/conexão MCP após atualizar o cadastro.
+
+Como alternativa para outros clientes, execute o cliente pelo
 terminal do agente. Ele lê o arquivo e faz a chamada MCP programaticamente.
 Código: https://github.com/alfredo-maia/sankhya-mcp/tree/fix/upload-jar-session
 Instale com npm ci nesse repositório e consulte:

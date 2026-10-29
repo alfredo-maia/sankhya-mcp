@@ -4,19 +4,29 @@ Servidor **MCP (Model Context Protocol)** que expõe o Sankhya ERP (via `mge/ser
 
 ## Upload de JAR a partir de outro computador
 
-Instalação no Windows do Multica, em uma pasta separada do projeto PIX:
+No Multica, use a ferramenta **`mge_modulo_upload_jar_local`** publicada pelo
+conector do agente. Não exige clone, npm ou script no repositório PIX.
 
-```powershell
-git clone --branch fix/upload-jar-session https://github.com/alfredo-maia/sankhya-mcp.git
-Set-Location sankhya-mcp
-npm ci
-node scripts/upload-jar-client.js --help
+```json
+{
+  "caminhoArquivoCliente": "C:\\projeto\\build\\libs\\artefato-revisado.jar",
+  "codJar": 1,
+  "codModulo": 260,
+  "sha256Esperado": "HASH_REVISADO_COMPLETO_DE_64_HEX"
+}
 ```
 
-Execute pelo terminal do agente que possui o Environment `SNK_*`. O programa
-não lê automaticamente o cadastro do Multica nem copia credenciais para arquivos.
-Use um caminho Windows real no argumento `--file`, entre aspas se houver espaços.
-O repositório é do MCP; estes arquivos não pertencem à branch da integração PIX.
+Os IDs acima são ilustrativos: use os IDs e o hash aprovados na demanda.
+O caminho pertence ao runtime do agente (Windows ou Linux). O conector lê os
+bytes e os transmite diretamente, sem base64 na conversa. Sem `confirm`, faz
+somente dry-run. Hash divergente, arquivo ausente ou acima de 25 MiB bloqueiam
+o envio. Para gravar, `confirm: true` continua exigindo autorização e rollback.
+
+O arquivo `agent-env-bridge.cjs` é distribuído no cadastro MCP do agente como
+`node -e <conteúdo> <perfil>`; não precisa existir no Windows. A ferramenta local
+é adicionada pelo conector, não pelo gateway remoto. Mudanças no cadastro são
+carregadas em uma nova execução/conexão MCP. O Environment SNK_* é preservado.
+Teste sem ERP: `node tests/agent-env-bridge.test.js`.
 
 O fluxo de escrita usa multipart com `fitem=S`, valida o bloco `finish=true`
 do `SessionUpload.jsp` e salva com `DatasetSP.save`, incluindo nome e PK do JAR.
