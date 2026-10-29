@@ -9,7 +9,10 @@
 // reorganização estrutural (nenhum comportamento foi alterado).
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+
+import { MAX_MCP_MESSAGE_BYTES } from "./core/upload-limits.js";
+import { listResources, readResource } from "./core/resources.js";
 
 import { log } from "./core/config.js";
 
@@ -53,8 +56,11 @@ const toolsByName = new Map(allTools.map(t => [t.definition.name, t]));
 // ───────────────────────── MCP server ─────────────────────────
 const server = new Server(
     { name: "sankhya_mge_mcp", version: "2.2.0" },
-    { capabilities: { tools: {} } }
+    { capabilities: { tools: {}, resources: {} } }
 );
+
+server.setRequestHandler(ListResourcesRequestSchema, async () => listResources());
+server.setRequestHandler(ReadResourceRequestSchema, async (request) => readResource(request.params.uri));
 
 server.setRequestHandler(ListToolsRequestSchema, async () => {
     return { tools: allTools.map(t => t.definition) };
@@ -79,6 +85,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 });
 
-const transport = new StdioServerTransport();
+const transport = new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: MAX_MCP_MESSAGE_BYTES });
 await server.connect(transport);
 console.error("Sankhya MGE Full MCP Server v2.2.0 running on stdio");

@@ -94,20 +94,53 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
 //      padrão FILE_SESSION_KEY = Pattern.compile("^\$file\.session\.key\{(\w*)\}$")).
 //      O servidor lê o FileItem/byte[] direto da sessão e grava o BLOB puro,
 //      sem qualquer conversão de charset ou XML no meio do caminho.
-async function uploadFileToSessionKey(fileBuffer, { fileName = "arquivo.bin", sessionKey } = {}) {
-    const session = await getSession();
+async function uploadFileToSessionKey(fileBuffer, { fileName = "arquivo.bin", sessionKey, session: pinnedSession } = {}) {
+    const session = pinnedSession || await getSession();
     const key = sessionKey || `mcpUpload_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const form = new FormData();
     form.append("arquivo", fileBuffer, { filename: fileName, contentType: "application/octet-stream" });
-    const url = `${BASE_URL}/mge/sessionUpload.mge?salvar=S&sessionkey=${key}&useCache=N&fitem=N`;
+    const url = `${BASE_URL}/mge/sessionUpload.mge?salvar=S&sessionkey=${encodeURIComponent(key)}&useCache=N&fitem=S`;
     const resp = await axios.post(url, form, {
         headers: { ...form.getHeaders(), "Cookie": `JSESSIONID=${session}` },
         timeout: HTTP_TIMEOUT_MS,
+        maxRedirects: 0,
         maxBodyLength: Infinity,
         maxContentLength: Infinity
     });
+    // SessionUpload.jsp emits this block only when the servlet marked finish=true.
+    // HTTP 200 alone also occurs for login pages and upload error pages.
+    if (typeof resp.data !== 'string' || /class\s*=\s*["'][^"']*\berrorMSG\b/i.test(resp.data)
+        || !/if\s*\(\s*true\s*\)\s*\{/.test(resp.data)
+        || !/window\.close\s*\(\s*\)/.test(resp.data)) {
+        throw new Error('O servlet não confirmou o upload na sessão (HTML sem finish=true ou com erro). Nenhum save foi solicitado.');
+    }
     log({ level: "info", msg: "upload multipart pra sessionUpload.mge", sessionKey: key, bytes: fileBuffer.length, httpStatus: resp.status });
     return key;
+}
+
+// File references belong to one HTTP session. Never re-login/retry only the save.
+async function saveJarInSession(fileBuffer, { fileName, codJar, codModulo }) {
+    const session = await getSession();
+    const sessionKey = await uploadFileToSessionKey(fileBuffer, { fileName, session });
+    const serviceName = 'DatasetSP.save';
+    const requestBody = {
+        entityName: 'ArquivoModulo', standAlone: false,
+        fields: ['CODMODULO', 'CODJAR', 'DESCRICAO', 'ARQUIVO'],
+        records: [{ pk: { CODMODULO: String(codModulo), CODJAR: String(codJar) },
+            foreignKey: { CODMODULO: String(codModulo) },
+            values: { '0': String(codModulo), '1': String(codJar), '2': fileName,
+                '3': `$file.session.key{${sessionKey}}` } }],
+        ignoreListenerMethods: ''
+    };
+    const url = `${BASE_URL}/mge/service.sbr?serviceName=${serviceName}&outputType=json&mgeSession=${encodeURIComponent(session)}&resourceID=br.com.sankhya.core.cfg.modulo.java`;
+    const response = await axios.post(url, { serviceName, requestBody }, {
+        headers: { Cookie: `JSESSIONID=${session}`, 'Content-Type': 'application/json;charset=UTF-8', Accept: 'application/json' },
+        timeout: HTTP_TIMEOUT_MS, maxRedirects: 0
+    });
+    if (String(response.data?.status) !== '1') {
+        throw new Error('DatasetSP.save não confirmou sucesso. Confira sessão, permissões e registro no ERP antes de repetir o fluxo completo.');
+    }
+    return { sessionKey, data: response.data };
 }
 
 function textResult(text) {
@@ -176,6 +209,7 @@ export {
     callJson,
     callXml,
     uploadFileToSessionKey,
+    saveJarInSession,
     textResult,
     jsonResult,
     errorResult,

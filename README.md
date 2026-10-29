@@ -2,6 +2,84 @@
 
 Servidor **MCP (Model Context Protocol)** que expõe o Sankhya ERP (via `mge/service.sbr` e EJBs remotos) como um conjunto de *tools* para agentes de IA (Claude Desktop, Hermes Agent, etc.), com login automático, guard-rails de escrita e auditoria completa.
 
+## Upload de JAR a partir de outro computador
+
+Instalação no Windows do Multica, em uma pasta separada do projeto PIX:
+
+```powershell
+git clone --branch fix/upload-jar-session https://github.com/alfredo-maia/sankhya-mcp.git
+Set-Location sankhya-mcp
+npm ci
+node scripts/upload-jar-client.js --help
+```
+
+Execute pelo terminal do agente que possui o Environment `SNK_*`. O programa
+não lê automaticamente o cadastro do Multica nem copia credenciais para arquivos.
+Use um caminho Windows real no argumento `--file`, entre aspas se houver espaços.
+O repositório é do MCP; estes arquivos não pertencem à branch da integração PIX.
+
+O fluxo de escrita usa multipart com `fitem=S`, valida o bloco `finish=true`
+do `SessionUpload.jsp` e salva com `DatasetSP.save`, incluindo nome e PK do JAR.
+As duas chamadas usam a mesma sessão fixada. Não há repetição automática nem
+novo login entre upload e save. O sucesso do serviço ainda exige QA no ERP;
+não equivale à confirmação de checksum do BLOB ou carregamento da classe.
+
+Se o agente não consegue montar o base64 completo nos argumentos, execute no
+terminal do cliente (com as dependências deste projeto e o Environment `SNK_*`
+do agente disponível):
+
+```bash
+node scripts/upload-jar-client.js --file /caminho/artefato-revisado.jar --profile sankhya-social-homologacao-interno --cod-jar 1 --cod-modulo ID_CONFIRMADO --sha256 HASH_REVISADO_COMPLETO
+```
+
+Substitua os IDs e o hash pelos valores revisados. O script lê o arquivo e
+envia o base64 pelo SDK diretamente ao gateway; o conteúdo não passa pela saída
+do terminal nem pelos argumentos gerados pelo modelo. Não exige pasta no servidor
+MCP. Usa `SNK_GATEWAY_URL`, `SNK_GATEWAY_TOKEN`, `SNK_AGENT_ID`, `SNK_ALLOW_WRITE`
+e `SNK_SOCIAL_HOMOLOGACAO_INTERNO_URL/USER/PASS` já configurados no Environment.
+Sem `--confirm`, executa somente dry-run. Confira hash, tamanho e destino;
+adicione `--confirm` somente após autorização de escrita e rollback definido.
+O script não confirma nem cria backup do registro existente.
+Validação sem ERP: `node tests/upload-jar-client.test.js`.
+
+O guia `sankhya://guides/upload-jar` é publicado em `resources/list` e pode
+ser consultado com `resources/read`, tanto via stdio como pelo gateway HTTP.
+A descrição da ferramenta aponta para esse guia. O cliente decide se consulta
+resources; a orientação essencial também permanece na ferramenta e no erro ENOENT.
+Validação do recurso nos dois transportes: `node tests/resources.test.js`.
+
+`mge_modulo_upload_jar` aceita exatamente uma origem: `caminhoArquivoLocal`
+(arquivo no disco do servidor MCP) ou `conteudoBase64` com `nomeArquivo`.
+Para clientes Windows/remotos, envie os bytes em base64 puro, até 25 MiB
+decodificados. O servidor decodifica e mantém o fluxo multipart + referência
+de sessão; o base64 nunca é persistido diretamente no campo do ERP e é omitido
+dos logs. Arquivos maiores continuam disponíveis pela origem de caminho local.
+
+25 MiB correspondem a 26.214.400 bytes; o gateway aceita JSON até 36 MiB e o
+stdio do servidor/gateway aceita mensagens até 40 MiB. O cliente e qualquer
+proxy intermediário também precisam acomodar o base64 (cerca de 33,34 MiB
+no limite). Erros de upload retornam `ALERTA_UPLOAD_JAR` com causa e orientação
+de correção; excesso de corpo HTTP retorna 413 com orientação. Falhas durante
+gravação exigem conferir o estado do ERP antes de repetir. Detalhes no resource.
+
+Informe `codJar`, `codModulo` e, preferencialmente, `sha256Esperado` com os 64
+caracteres do hash revisado. Um hash divergente bloqueia a chamada. Omita
+`confirm` para dry-run: o retorno inclui nome, tamanho e SHA-256 dos bytes.
+No Windows, o cliente pode obter o conteúdo e hash com PowerShell:
+
+```powershell
+$jarPath = 'build/libs/integracao-pix-social-28_10_2026-18_59.jar'
+$jarBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path $jarPath).Path))
+$jarSha256 = (Get-FileHash -LiteralPath $jarPath -Algorithm SHA256).Hash.ToLowerInvariant()
+```
+
+Passe `$jarBase64` em `conteudoBase64`, o nome do JAR em `nomeArquivo` e o
+hash revisado completo em `sha256Esperado`. A ferramenta não executa comandos
+PowerShell enviados como texto. Após atualizar o código, reinicie o processo
+MCP e renove a conexão do cliente para carregar o novo schema.
+
+Validação sem acesso ao ERP: `node tests/modulo-upload.test.js`.
+
 ## Funcionalidades
 
 - **Sessão/login automático** (`MobileLoginSP.login`) com re-login transparente quando a sessão expira.

@@ -120,7 +120,8 @@ const MAX_RELOGIN_RETRIES = 1;
 try { fs.mkdirSync(path.dirname(LOG_PATH), { recursive: true }); } catch (e) { /* noop */ }
 
 function log(entry) {
-    const line = JSON.stringify({ ts: new Date().toISOString(), ...entry });
+    const line = JSON.stringify({ ts: new Date().toISOString(), ...entry }, (key, value) =>
+        key === "conteudoBase64" ? "[conteúdo binário omitido]" : value);
     try { fs.appendFileSync(LOG_PATH, line + "\n"); } catch (e) { /* noop, never break a tool call because logging failed */ }
     // Also echo to stderr so it shows up in MCP client logs during development
     console.error(line);
