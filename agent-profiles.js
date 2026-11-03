@@ -1,0 +1,35 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { createHash } from 'node:crypto';
+
+export const agentProfiles = JSON.parse(fs.readFileSync(new URL('./agent-profiles.json', import.meta.url)));
+
+export function resolveAgentProfile(req) {
+  const name = String(req.query.profile || '');
+  const profile = agentProfiles[name];
+  if (!profile) throw new Error('Perfil de acesso Sankhya desconhecido.');
+  if (req.header('X-Sankhya-Url') !== profile.url || req.header('X-Sankhya-User') !== profile.user) {
+    throw new Error(`RESULTADO=BLOQUEADO; MCP=${name}; ambiente=${profile.environment}; URL cadastrada=${profile.url}; usuário esperado=${profile.user}; Environment diverge do cadastro aprovado. Nenhum login executado.`);
+  }
+  const agent = req.header('X-Sankhya-Agent');
+  if (!/^[a-f0-9-]{36}$/i.test(agent || '')) throw new Error('Identificação do agente ausente ou inválida.');
+  const password = Buffer.from(req.header('X-Sankhya-Password') || '', 'base64').toString('utf8');
+  if (!password) throw new Error(`RESULTADO=BLOQUEADO; MCP=${name}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}; senha ausente. Nenhum login executado.`);
+  const hash = createHash('sha256').update(agent + '\0' + name + '\0' + password).digest('hex');
+  const dir = path.join(os.homedir(), '.cache', 'sankhya-agent-env', hash);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return {
+    key: `agent:${hash}`, name, profile,
+    env: {
+      SANKHYA_TARGET: 'AGENT_ENV',
+      SANKHYA_BASE_URL: profile.url.replace(/\/mge\/?$/, ''),
+      SANKHYA_MGE_USER: profile.user,
+      SANKHYA_MGE_PASS: password,
+      INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '',
+      SANKHYA_COOKIES_PATH: path.join(dir, 'cookies.json'),
+      SANKHYA_LOG_PATH: path.join(dir, 'audit.log'),
+      SANKHYA_ALLOW_WRITE: req.header('X-Sankhya-Allow-Write') === 'true' ? 'true' : 'false',
+    },
+  };
+}
