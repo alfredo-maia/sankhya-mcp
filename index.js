@@ -14,7 +14,8 @@ import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSche
 import { MAX_MCP_MESSAGE_BYTES } from "./core/upload-limits.js";
 import { listResources, readResource } from "./core/resources.js";
 
-import { log } from "./core/config.js";
+import { log, ALLOW_WRITE } from "./core/config.js";
+import { visibleTools, checkCall } from "./core/tool-policy.js";
 
 import dbexplorerCrudTools from "./tools/dbexplorer-crud.js";
 import vendasTools from "./tools/vendas.js";
@@ -63,7 +64,7 @@ server.setRequestHandler(ListResourcesRequestSchema, async () => listResources()
 server.setRequestHandler(ReadResourceRequestSchema, async (request) => readResource(request.params.uri));
 
 server.setRequestHandler(ListToolsRequestSchema, async () => {
-    return { tools: allTools.map(t => t.definition) };
+    return { tools: visibleTools(allTools, ALLOW_WRITE) };
 });
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
@@ -74,6 +75,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const tool = toolsByName.get(toolName);
     if (!tool) {
         return { isError: true, content: [{ type: "text", text: `Tool ${toolName} ainda não implementada no handler.` }] };
+    }
+
+    const blocked = checkCall(toolName, args, ALLOW_WRITE);
+    if (blocked) {
+        log({ level: "warn", msg: "tool_call_policy", tool: toolName, blocked: blocked.isError === true, dryRun: !blocked.isError });
+        return blocked;
     }
 
     try {

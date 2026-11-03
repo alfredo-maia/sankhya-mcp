@@ -5,6 +5,10 @@ import { createHash } from 'node:crypto';
 
 export const agentProfiles = JSON.parse(fs.readFileSync(new URL('./agent-profiles.json', import.meta.url)));
 
+export function isProduction(profile) {
+  return /produ[cç][aã]o|production|prod\b/i.test(String(profile?.environment || ''));
+}
+
 export function resolveAgentProfile(req) {
   const name = String(req.query.profile || '');
   const profile = agentProfiles[name];
@@ -29,7 +33,9 @@ export function resolveAgentProfile(req) {
       INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '',
       SANKHYA_COOKIES_PATH: path.join(dir, 'cookies.json'),
       SANKHYA_LOG_PATH: path.join(dir, 'audit.log'),
-      SANKHYA_ALLOW_WRITE: req.header('X-Sankhya-Allow-Write') === 'true' ? 'true' : 'false',
+      // Produção é sempre somente leitura nesta governança, mesmo que o
+      // Environment do agente peça escrita; homologação respeita o pedido.
+      SANKHYA_ALLOW_WRITE: !isProduction(profile) && req.header('X-Sankhya-Allow-Write') === 'true' ? 'true' : 'false',
     },
   };
 }
