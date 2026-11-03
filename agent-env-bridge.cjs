@@ -42,6 +42,7 @@ const profile = process.argv[1];
 const prefix = 'SNK_' + profile.replace(/^sankhya-/, '').toUpperCase().replace(/-/g, '_');
 const environment = profile.includes('homologacao') ? 'homologação' : 'produção';
 const gateway = process.env.SNK_GATEWAY_URL;
+const loginFailure = /CORE_E05421|Falha no login|senha[^"]{0,40}inv[aá]lida|usu[aá]rio[^"]{0,40}bloquead/i;
 let session;
 let stopped;
 async function dispatch(message) {
@@ -90,7 +91,10 @@ async function dispatch(message) {
       result.result.tools.push(localUploadTool);
     }
     const detail = JSON.stringify(result);
-    if (message.method === 'tools/call' && /CORE_E05421|bloqueado|Falha no login|senha.*inv[aá]lida/i.test(detail)) {
+    // Só uma resposta de erro conta como falha de login; dados de consulta
+    // bem-sucedida (ex.: "TÍTULOS BLOQUEADOS NO CAIXA") nunca param a conexão.
+    const failed = Boolean(result.error) || result.result?.isError === true;
+    if (message.method === 'tools/call' && failed && loginFailure.test(detail)) {
       stopped = `RESULTADO=BLOQUEADO; MCP=${profile}; URL=${url}; usuário=${user}; erro=${detail}. Não repetir login nesta execução; aguardar correção confirmada.`;
     }
     process.stdout.write(JSON.stringify(result) + '\n');
