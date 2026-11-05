@@ -90,6 +90,26 @@ MCP e renove a conexão do cliente para carregar o novo schema.
 
 Validação sem acesso ao ERP: `node tests/modulo-upload.test.js`.
 
+## CRUDServiceProvider.saveRecord: corpo e PK devolvida
+
+O guia `sankhya://guides/save-record` (resources/read) descreve o corpo XML e
+JSON do saveRecord e como ler a PK gravada. Foi extraído do fonte 4.14
+(`CRUDServiceProviderBean.saveRecord`, `CRUDUtils`, resposta real dos testes
+do Sankhya) e da doc oficial de `DatasetSP.save`
+(https://developer.sankhya.com.br/reference/post_salve). Pontos principais:
+
+- `<entity path=""><fieldset list="..."/></entity>` é obrigatório. A PK raiz
+  sempre volta em `responseBody/entities/entity`.
+- Sem `<key>` = inclusão; `<key>` completa = alteração, ou inclusão com essa
+  PK se ela não existir (upsert).
+- A FK do pai vai em `<foreingKey>` (grafia do Sankhya). `foreignKey` é ignorado no saveRecord.
+- No `DatasetSP.save` só voltam os campos de `fields`. Inclua a PK neles.
+
+`mge_generic_raw_service` com `CRUDServiceProvider.saveRecord` traz `avisos`
+sobre o corpo no dry-run e devolve `registrosGravados` (registros com a PK)
+depois da gravação. Escrita só com autorização de escrita da fase.
+Validação sem ERP: `node tests/save-record.test.js`.
+
 ## Funcionalidades
 
 - **Sessão/login automático** (`MobileLoginSP.login`) com re-login transparente quando a sessão expira.

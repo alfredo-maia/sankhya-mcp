@@ -7,6 +7,10 @@
 // 3. Ferramentas de escrita que não tinham guard-rail próprio passam a exigir
 //    confirm=true; sem ele, devolvem só o preview (dry-run).
 // 4. mge_dbexplorer_query aceita somente uma instrução SELECT/WITH.
+// 5. Dry-run de CRUDServiceProvider.saveRecord via mge_generic_raw_service
+//    traz avisos sobre o corpo (sem bloquear) e o guia sankhya://guides/save-record.
+
+import { isSaveRecord, lintSaveRecordPayload, saveRecordGuideUri } from "./save-record.js";
 
 export const READ_TOOLS = new Set([
     "mge_mobile_login",
@@ -73,14 +77,18 @@ export function checkCall(name, args, allowWrite) {
     }
     if (CONFIRM_REQUIRED.has(name) && args?.confirm !== true) {
         const { confirm, ...rest } = args || {};
-        return {
-            content: [{ type: "text", text: JSON.stringify({
-                dryRun: true,
-                message: `Nada foi executado. ${name} grava ou executa rotina no ERP; chame novamente com confirm=true para executar.`,
-                tool: name,
-                wouldSend: rest
-            }, null, 2) }]
+        const preview = {
+            dryRun: true,
+            message: `Nada foi executado. ${name} grava ou executa rotina no ERP; chame novamente com confirm=true para executar.`,
+            tool: name,
+            wouldSend: rest
         };
+        if (name === "mge_generic_raw_service" && isSaveRecord(rest.serviceName)) {
+            preview.guia = saveRecordGuideUri;
+            preview.avisos = lintSaveRecordPayload(rest.payload, rest.contentType || "json");
+            preview.lembrete = "confirm=true somente com autorização de escrita da fase e no ambiente autorizado.";
+        }
+        return { content: [{ type: "text", text: JSON.stringify(preview, null, 2) }] };
     }
     return null;
 }
