@@ -1,4 +1,5 @@
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { saveRecordGuide, saveRecordGuideText } from './save-record.js';
 
 export const uploadGuideUri = 'sankhya://guides/upload-jar';
 const guide = {
@@ -92,11 +93,17 @@ use transferência autorizada para o servidor. Se o schema/guia estiver antigo,
 reconecte o MCP. O alerta é retornado pela ferramenta/HTTP, sem envio externo.
 `;
 
+const guides = new Map([
+    [guide.uri, { meta: guide, text }],
+    [saveRecordGuide.uri, { meta: saveRecordGuide, text: saveRecordGuideText }]
+]);
+
 export function listResources() {
-    return { resources: [guide] };
+    return { resources: [...guides.values()].map(g => g.meta) };
 }
 
 export function readResource(uri) {
-    if (uri !== uploadGuideUri) throw new McpError(ErrorCode.InvalidParams, `Recurso desconhecido: ${uri}`);
-    return { contents: [{ uri, mimeType: guide.mimeType, text }] };
+    const found = guides.get(uri);
+    if (!found) throw new McpError(ErrorCode.InvalidParams, `Recurso desconhecido: ${uri}`);
+    return { contents: [{ uri, mimeType: found.meta.mimeType, text: found.text }] };
 }

@@ -22,8 +22,12 @@ async function verify(transport) {
         assert.match(result.contents[0].text, /conteudoBase64/);
         assert.match(result.contents[0].text, /25 MiB/);
         await assert.rejects(client.readResource({ uri: 'sankhya://unknown' }));
+        const saveGuide = await client.readResource({ uri: 'sankhya://guides/save-record' });
+        assert.match(saveGuide.contents[0].text, /foreingKey/);
+        assert.ok(list.resources.some(r => r.uri === 'sankhya://guides/save-record'));
         const tools = await client.listTools();
         assert.ok(tools.tools.find(t => t.name === 'mge_modulo_upload_jar').description.includes(uri));
+        assert.ok(tools.tools.find(t => t.name === 'mge_generic_raw_service').description.includes('sankhya://guides/save-record'));
         // Exercise the complete HTTP -> stdio -> handler path without ERP writes.
         for (const size of [5119861, 25 * 1024 * 1024]) {
             const bytes = Buffer.alloc(size, 0xa5);
