@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { sqlProblem, checkCall, READ_TOOLS, CONFIRM_REQUIRED } from '../core/tool-policy.js';
-import { resolveAgentProfile, isProduction, agentProfiles } from '../agent-profiles.js';
+import { resolveAgentProfile, isProduction, agentProfiles, prodWriteAgents } from '../agent-profiles.js';
 
 // ---------- 1. Regras de SQL ----------
 const ok = [
@@ -46,11 +46,11 @@ for (const t of CONFIRM_REQUIRED) assert.ok(!READ_TOOLS.has(t), `${t} não pode 
 assert.equal(checkCall('mge_dbexplorer_query', { sql: 'UPDATE X SET Y=1' }, true).isError, true);
 
 // ---------- 3. Produção sempre somente leitura ----------
-function fakeReq(profileName, allowWrite) {
+function fakeReq(profileName, allowWrite, agentId = '00000000-0000-0000-0000-000000000000') {
     const p = agentProfiles[profileName];
     const h = {
         'X-Sankhya-Url': p.url, 'X-Sankhya-User': p.user,
-        'X-Sankhya-Agent': '00000000-0000-0000-0000-000000000000',
+        'X-Sankhya-Agent': agentId,
         'X-Sankhya-Password': Buffer.from('test-only').toString('base64'),
         'X-Sankhya-Allow-Write': allowWrite
     };
@@ -65,9 +65,20 @@ for (const n of homNames) {
     assert.equal(resolveAgentProfile(fakeReq(n, 'true')).env.SANKHYA_ALLOW_WRITE, 'true', n);
     assert.equal(resolveAgentProfile(fakeReq(n, 'false')).env.SANKHYA_ALLOW_WRITE, 'false', n);
 }
-// resolveAgentProfile cria ~/.cache/sankhya-agent-env/<hash>; remove os do agente fictício.
+// Produção: só agente de prod-write-agents.json grava, e só quando pede.
+const LIDER_TURBO = '605a370b-ac7f-41a5-90e2-cdecf8fc1d61';
+assert.deepEqual([...prodWriteAgents], [LIDER_TURBO], 'lista de escrita em produção mudou: revise o teste');
+for (const n of prodNames) {
+    assert.equal(resolveAgentProfile(fakeReq(n, 'true', LIDER_TURBO)).env.SANKHYA_ALLOW_WRITE, 'true', n);
+    assert.equal(resolveAgentProfile(fakeReq(n, 'true', LIDER_TURBO.toUpperCase())).env.SANKHYA_ALLOW_WRITE, 'true', n);
+    assert.equal(resolveAgentProfile(fakeReq(n, 'false', LIDER_TURBO)).env.SANKHYA_ALLOW_WRITE, 'false', n);
+    assert.equal(resolveAgentProfile(fakeReq(n, 'true', '934765bd-eacc-4560-b4cf-ed97b62aed9e')).env.SANKHYA_ALLOW_WRITE, 'false', n);
+}
+// resolveAgentProfile cria ~/.cache/sankhya-agent-env/<hash>; remove os dos agentes de teste.
 for (const n of Object.keys(agentProfiles)) {
-    fs.rmSync(path.dirname(resolveAgentProfile(fakeReq(n, 'false')).env.SANKHYA_COOKIES_PATH), { recursive: true, force: true });
+    for (const id of [undefined, LIDER_TURBO, LIDER_TURBO.toUpperCase(), '934765bd-eacc-4560-b4cf-ed97b62aed9e']) {
+        fs.rmSync(path.dirname(resolveAgentProfile(fakeReq(n, 'false', id)).env.SANKHYA_COOKIES_PATH), { recursive: true, force: true });
+    }
 }
 
 // ---------- 4. index.js por stdio, sem ERP ----------
