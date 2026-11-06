@@ -263,6 +263,7 @@ tools.push({
             type: "object",
             properties: {
                 nomeTabela: { type: "string", description: "Nome físico completo, ex.: AD_TGSPIX." },
+                nomeInstancia: { type: "string", description: "Opcional: nome da instância (TDDINS.NOMEINSTANCIA). Default = nomeTabela, como faz o Construtor." },
                 descricao: { type: "string", description: "Descrição da tela/instância." },
                 descricaoTabela: { type: "string", description: "Opcional: descrição da tabela (default = descricao)." },
                 categoria: { type: "string", description: "Opcional: categoria do menu (mge_tela_listar_categorias)." },

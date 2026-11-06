@@ -28,15 +28,16 @@ const spec = {
     ligacoes: [{ entidade: 'CabecalhoNota', tabela: 'TGFCAB', campos: [{ local: 'NUNOTA', destino: 'NUNOTA' }] }]
 };
 const xml = buildMetadataXml(spec);
-for (const frag of ['<instance name="AD_TGSPIX">', '<tableInfo name="AD_TGSPIX" sequenceType="A" sequenceField="NUPIX">',
-    '<primaryKey><NUPIX/></primaryKey>', 'name="QRCODE" systemField="N" dataType="C"', 'name="NUPIX" systemField="N" dataType="I" presentationType="P" allowNull="N"',
+for (const frag of ['<instance name="AD_TGSPIX" isUpdate="false">', '<tableInfo name="AD_TGSPIX" sequenceType="A" sequenceField="NUPIX">',
+    '<primaryKey><NUPIX/></primaryKey>', 'name="QRCODE" systemField="N" dataType="C"', 'name="NUPIX" systemField="N" dataType="I" presentationType="P" allowNull="N"', 'allowDefault="S"',
     'name="NUNOTA" systemField="N" dataType="I" presentationType="P" allowNull="N"', '<option value="P" default="S">Pendente</option>',
     '<prop name="visivel">S</prop>', '<category><![CDATA[null]]></category>', '<telaDescription><![CDATA[null]]></telaDescription>',
     '<urlConnection><![CDATA[jdbc:oracle:thin]]></urlConnection>', '<targetInfo tableName="TGFCAB" systemInstance="S"/>',
     '<field localName="NUNOTA" targetName="NUNOTA"/>']) assert.ok(xml.includes(frag), `faltou no metadata.xml: ${frag}`);
-// Todo campo leva description e expression (getRequiredContentChildAsString).
+// description sempre; expression só quando há expressão, como no exportarEntidade real.
 assert.equal((xml.match(/<field name=/g) || []).length, 4);
-assert.equal((xml.match(/<expression>/g) || []).length, 4);
+assert.equal((xml.match(/<expression>/g) || []).length, 0, 'sem expressão não vai <expression> (igual ao export real)');
+assert.match(buildMetadataXml({ ...spec, nomeInstancia: 'TGSPIX' }), /<instance name="TGSPIX" isUpdate="false">/);
 assert.ok(validateMetadataSpec({ ...spec, nomeTabela: 'TGSPIX' }).some(e => /AD_/.test(e)));
 assert.ok(validateMetadataSpec({ ...spec, chavePrimaria: ['NAOEXISTE'] }).some(e => /PK/.test(e)));
 assert.ok(validateMetadataSpec({ ...spec, campos: [{ nome: 'X', descricao: 'x', tipo: 'Z' }], chavePrimaria: ['X'] }).some(e => /tipo/.test(e)));
@@ -124,7 +125,7 @@ const finish = '<script>if(true){var toEval="";} window.close();</script>';
 axios.post = async (url, payload, options) => {
     sent.push({ url, payload, options });
     if (url.includes('sessionUpload.mge')) {
-        assert.ok(payload.getBuffer().includes(Buffer.from('<instance name="AD_TGSPIX">')));
+        assert.ok(payload.getBuffer().includes(Buffer.from('<instance name="AD_TGSPIX" isUpdate="false">')));
         assert.match(payload.getBuffer().toString(), /Content-Type: text\/xml/);
         setCachedSession({ jsessionid: 'sessao-b', obtainedAt: Date.now() }); // relogin concorrente não pode trocar a sessão
         return { status: 200, data: finish };
@@ -152,7 +153,7 @@ axios.post = async (url, payload, options) => {
 };
 axios.get = async (url, options) => {
     sent.push(url);
-    assert.match(url, /visualizadorArquivos\.mge\?chaveArquivo=ABC123/);
+    assert.match(url, /visualizadorArquivos\.mge\?hidemail=S&download=S&chaveArquivo=ABC123/);
     assert.equal(options.headers.Cookie, 'JSESSIONID=sessao-c');
     return { data: zip('metadata.xml', Buffer.from(xml)) };
 };
