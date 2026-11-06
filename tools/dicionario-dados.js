@@ -168,7 +168,7 @@ export default [
             tipoCampo: { type: "string", description: "Tipo do campo: B-Blob, C-Clob, D-Date, F-Float, I-Integer, H-DateTime, S-String, T-Time" },
             tipoApresentacao: { type: "string", description: "P padrão; O lista de opções (tipo S ou I; inclua as opções depois com mge_tela_salvar_opcao); C checkbox (tipo S; o Sankhya grava como O com S=Sim e N=Não); T caixa de texto (tipo S, VARCHAR2(4000)); H HTML (tipo C ou S); A arquivo, I imagem, M múltiplos arquivos (tipo B). Default P." },
             tamanho: { type: "number", description: "Gravado no dicionário, mas NÃO define o tamanho da coluna: o Sankhya escolhe o tipo físico pelo tipo/apresentação (S=VARCHAR(100), S+O=VARCHAR(10), S+T/H=VARCHAR2(4000), I=NUMBER(10), F=FLOAT, D/H=DATE, C=CLOB, B=BLOB). Opcional." },
-            pesquisavel: { type: "boolean", description: "PERMITEPESQUISA: o campo entra na pesquisa rápida da tela (default do banco N)." },
+            pesquisavel: { type: "boolean", description: "PERMITEPESQUISA: o campo entra na pesquisa rápida da tela (default do banco N). Em tabela do SISTEMA, crie com false e ligue depois com mge_dd_editar_campo: na inclusão a coluna ainda não existe e o Sankhya recusa (CORE_E01915)." },
             visivelNaGradePesquisa: { type: "boolean", description: "VISIVELGRIDPESQUISA: aparece na grade de resultado da pesquisa (default do banco S)." },
             expressao: { type: "string", description: "Expressão de valor padrão/calculado (ex: $ctx_dh_atual, $ctx_usuario_logado, ou SQL), opcional" },
             calculado: { type: "boolean", description: "true se o campo é calculado (não persistido fisicamente)" },
@@ -258,7 +258,7 @@ export default [
   {
     definition: {
     name: "mge_dd_criar_vinculo",
-    description: "Cria um Vínculo/Ligação (TDDLIG + TDDLGC) entre uma instância local (geralmente uma tabela personalizada AD_*) e uma instância destino (ex: Parceiro, Produto), via TelasAdicionais.createUserRelationship — equivalente ao botão 'Vínculo' do Construtor de Telas. Sempre TIPLIGACAO='I' (Instância). Use mge_dd_listar_tabelas/mge_dbexplorer_query em TDDINS para descobrir o NUINSTANCIA local e o da entidade destino (Parceiro=2, Produto=3, etc), e TDDCAM para os NUCAMPO envolvidos. ESCRITA NO ERP: dry-run por padrão, use confirm=true para executar.",
+    description: "Cria um Vínculo/Ligação (TDDLIG + TDDLGC) entre uma instância local (tabela AD_* ou do sistema) e uma instância destino; se já existir ligação entre as duas, o Sankhya cria uma instância filha <Destino>_AD001 e liga a ela (ex: Parceiro, Produto), via TelasAdicionais.createUserRelationship — equivalente ao botão 'Vínculo' do Construtor de Telas. Sempre TIPLIGACAO='I' (Instância). Use mge_dd_listar_tabelas/mge_dbexplorer_query em TDDINS para descobrir o NUINSTANCIA local e o da entidade destino (Parceiro=2, Produto=3, etc), e TDDCAM para os NUCAMPO envolvidos. ESCRITA NO ERP: dry-run por padrão, use confirm=true para executar.",
     inputSchema: {
         type: "object",
         properties: {

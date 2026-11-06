@@ -92,7 +92,7 @@ export default [
     } catch (e) {
         const status = e.response?.status;
         const correction = status === 413
-            ? "O destino recusou o tamanho (HTTP 413). Confira o limite do proxy/gateway e do Sankhya; o JSON com base64 de um JAR de 25 MiB ocupa cerca de 33,34 MiB. Encaminhe ao administrador para ajustar o limite do componente que recusou. Não trunque o JAR."
+            ? "O servidor do cliente recusou o tamanho (HTTP 413). O Sankhya não limita o upload; quem recusa é o proxy na frente dele (ex.: nginx client_max_body_size; na MOTA o limite fica perto de 5 MiB). A tela Módulos Adicionais usa o mesmo envio e também receberia 413. Saídas: o administrador do cliente aumenta o limite do proxy, ou o JAR é dividido em JARs menores no mesmo módulo (código e bibliotecas), cada um abaixo do limite (mge_guia tema=\"modulos\"). Não trunque o JAR."
             : status === 401 || status === 403
                 ? "Confira a sessão e o Environment do cliente/ambiente escolhido; corrija a autenticação/permissão antes de nova tentativa, sem enviar senhas nos argumentos."
                 : "Confira a conexão e a sessão do cliente/ambiente. Se houve timeout ou falha durante saveRecord, consulte o estado do registro e o artefato no ERP antes de decidir se pode repetir; a gravação pode ter sido aceita.";

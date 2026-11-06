@@ -57,10 +57,10 @@ export default [
     // ───────────── Telas (Instancia / TDDINS) ─────────────
     readTool("mge_tela_listar_telas",
         `Lista as telas do Construtor (instâncias TDDINS): número (NUINSTANCIA), nome, descrição, tabela, categoria, descrição da tela, resourceID e expressão. Por padrão traz só telas adicionais principais (ADICIONAL='S', sem pai, sem TIPOFORM), como a lista do Construtor. É o ponto de partida para achar o NUINSTANCIA usado nas outras ferramentas. ${LEITURA("telas")}`,
-        { filtro: { type: "string", description: "Parte do nome da tabela, da instância ou da descrição (LIKE, sem %)." }, incluirDetalhes: { type: "boolean", description: "true inclui telas detalhe, filhas (_AD001) e formulários." }, nomeInstancia: { type: "string", description: "Busca exata por NOMEINSTANCIA (qualquer tela, inclusive do sistema)." } }, [],
+        { filtro: { type: "string", description: "Parte do nome da tabela, da instância ou da descrição (LIKE, sem %)." }, sistema: { type: "boolean", description: "true lista as instâncias do SISTEMA (como a tela Dicionário de Dados), em vez das telas adicionais do Construtor." }, incluirDetalhes: { type: "boolean", description: "true inclui telas detalhe, filhas (_AD001) e formulários." }, nomeInstancia: { type: "string", description: "Busca exata por NOMEINSTANCIA (qualquer tela, inclusive do sistema)." } }, [],
         (x) => {
             if (x.nomeInstancia) return load("Instancia", "this.NOMEINSTANCIA = ?", [{ type: "S", value: x.nomeInstancia }]);
-            let e = "this.ADICIONAL = 'S' AND this.NUINSTANCIAEXT IS NULL";
+            let e = x.sistema ? "(this.ADICIONAL IS NULL OR this.ADICIONAL <> 'S') AND this.NUINSTANCIAEXT IS NULL" : "this.ADICIONAL = 'S' AND this.NUINSTANCIAEXT IS NULL";
             if (!x.incluirDetalhes) e += " AND this.NUINSTANCIAPAI IS NULL AND this.TIPOFORM IS NULL";
             const p = [];
             if (x.filtro) { e += " AND (UPPER(this.NOMETAB) LIKE ? OR UPPER(this.NOMEINSTANCIA) LIKE ? OR UPPER(this.DESCRINSTANCIA) LIKE ?)"; const v = `%${String(x.filtro).toUpperCase()}%`; p.push({ type: "S", value: v }, { type: "S", value: v }, { type: "S", value: v }); }
@@ -153,9 +153,14 @@ export default [
 
     // ───────────── Botões e eventos: edição ─────────────
     writeTool("mge_tela_editar_botao",
-        `Edita um botão de ação da tela (TSIBTA, aba Ações do Construtor). Campos: DESCRICAO, TIPO (LC lançador, RJ rotina Java, SC JavaScript, SP procedure), CONFIG (XML <actionConfig>: <javaCall codModulo="" className=""/>, <dbCall name="PROC"/>, <runScript><![CDATA[js]]></runScript> ou <laucher resourceID=""/> — grafia do produto — seguido de <params><promptParam label name paramType required/></params>), CONTROLAACESSO (S/N), RESOURCEID (telas onde o botão aparece), TECLAATALHO, ORDEM, CODMODULO. ${ESCRITA("botoes-eventos")}`,
+        `Edita um botão de ação da tela (TSIBTA, aba Ações do Construtor). Campos: DESCRICAO, TIPO (LC lançador, RJ rotina Java, SC JavaScript, SP procedure), CONFIG (XML <actionConfig> cru; a ferramenta converte para base64 no envio: <javaCall codModulo="" className="" refreshType="SEL|ALL|NONE|PARENT|MASTER" txManual="false"/>, <dbCall name="PROC" refreshType="" rootEntity=""/>, <runScript entityName="" refreshType=""><![CDATA[js]]></runScript> ou <laucher resourceID=""/> — grafia do produto — seguido de <params><promptParam label name paramType required/></params>), CONTROLAACESSO (S/N), RESOURCEID (telas onde o botão aparece), TECLAATALHO, ORDEM, CODMODULO. ${ESCRITA("botoes-eventos")}`,
         { idBtnAcao: { type: "number", description: "IDBTNACAO (mge_dd_listar_botoes)." }, campos: { type: "object", description: "Ex.: { \"DESCRICAO\": \"Gerar PIX\", \"CONFIG\": \"<actionConfig>...</actionConfig>\" }" } }, ["idBtnAcao", "campos"],
-        (x) => ({ service: "CRUDServiceProvider.saveRecord", inner: saveRecordXml("BotaoAcao", { fields: x.campos, key: { IDBTNACAO: x.idBtnAcao } }) })),
+        (x) => {
+            // CONFIG tem transporte codificado (encodedtransport): vai em base64, como no mge_dd_criar_botao.
+            const campos = { ...x.campos };
+            if (campos.CONFIG !== undefined) campos.CONFIG = Buffer.from(String(campos.CONFIG), "utf-8").toString("base64");
+            return { service: "CRUDServiceProvider.saveRecord", inner: saveRecordXml("BotaoAcao", { fields: campos, key: { IDBTNACAO: x.idBtnAcao } }) };
+        }),
     writeTool("mge_tela_editar_evento",
         `Edita um evento programável da tela (TSIEVP, aba Eventos). Campos: DESCRICAO, TIPO (RJ Java, SP procedure), CONFIG (<eventConfig><javaCall codModulo="" className=""/></eventConfig> ou <eventConfig><dbCall name="STP_X"/></eventConfig>), ATIVO (S/N), RESOURCEID, ORDEM. Depois de mudar, reinicie a entidade (mge_tela_reiniciar_entidade) para o evento valer. ${ESCRITA("botoes-eventos")}`,
         { nuEvento: { type: "number", description: "NUEVENTO (mge_dd_listar_eventos)." }, campos: { type: "object" } }, ["nuEvento", "campos"],
