@@ -179,7 +179,7 @@ await withServer('false', async (c) => {
 await withServer('true', async (c) => {
     const list = (await c.listTools()).tools;
     for (const t of tools) assert.ok(list.some(x => x.name === t.definition.name), t.definition.name);
-    assert.match(list.find(t => t.name === 'mge_dmexe').description, /NÃO use para criar tabela AD_/);
+    assert.match(list.find(t => t.name === 'mge_dmexe').description, /RECUSADOS por padrão.*mge_tela_criar_tabela/);
     assert.match(list.find(t => t.name === 'mge_tela_importar_campos_fisicos').description, /TSICOL/);
     assert.match(list.find(t => t.name === 'mge_dd_criar_tabela_personalizada').description, /CREATE TABLE/);
 });

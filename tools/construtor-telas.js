@@ -6,7 +6,7 @@
 // Guia de uso: sankhya://guides/construtor-telas.
 import { xmlEscape } from "../core/config.js";
 import { getSession } from "../core/session.js";
-import { callXml, callXmlInSession, downloadSessionFile, uploadFileToSessionKey, errorResult, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
+import { callJson, callXml, callXmlInSession, downloadSessionFile, uploadFileToSessionKey, errorResult, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
 import { buildMetadataXml, readZipEntries, TIPOS_CAMPO } from "../core/construtor-telas.js";
 
 export const GUIA = "sankhya://guides/construtor-telas";
@@ -284,6 +284,28 @@ tools.push({
         let xml;
         try { xml = buildMetadataXml(args); } catch (e) { return errorResult(`metadata.xml inválido; nada foi enviado. ${e.message}`); }
         return importarMetadados(xml, { args, toolName: "mge_tela_registrar_tabela_existente" });
+    }
+});
+
+
+// "Crie uma tabela" no Sankhya = esta ferramenta: mesmo importarEntidade do
+// Construtor, que executa o CREATE TABLE com todas as colunas e grava o dicionário.
+const registrar = tools.find(t => t.definition.name === "mge_tela_registrar_tabela_existente");
+tools.push({
+    definition: {
+        name: "mge_tela_criar_tabela",
+        description: `USE ESTA quando pedirem "criar uma tabela" (ou tabela AD_, tabela de log, tabela de configuração, tabela de controle) com seus campos. No Sankhya, criar tabela é cadastrar no Construtor de Telas: numa única chamada o Sankhya executa o CREATE TABLE com todas as colunas e a PK, cadastra a tela, os campos, as opções das listas, as propriedades e as ligações (com FK), e a tabela já nasce visível para JapeFactory, eventos e botões. Nunca crie tabela com CREATE TABLE no mge_dmexe (é recusado). Se a tabela já existir no banco, a ferramenta para e indica mge_tela_registrar_tabela_existente. Tipos: S texto (VARCHAR 100; lista O = VARCHAR 10; caixa de texto T = 4000), I inteiro, F decimal, D data, H data e hora, T hora, C CLOB, B BLOB. Para tela com wizard (detalhe mestre-detalhe, hierárquica) use mge_dd_criar_tabela_personalizada. Comece sem confirm para revisar o metadata.xml. Depois: mge_tela_reiniciar_entidade e mge_dd_listar_campos. ${ESCRITA}`,
+        inputSchema: registrar.definition.inputSchema
+    },
+    handler: async (args = {}) => {
+        let xml;
+        try { xml = buildMetadataXml(args); } catch (e) { return errorResult(`Definição inválida; nada foi enviado. ${e.message}`); }
+        if (!args.confirm) return importarMetadados(xml, { args, toolName: "mge_tela_criar_tabela" });
+        const existe = await callJson("DbExplorerSP.executeQuery", { sql: `SELECT COUNT(*) FROM USER_TABLES WHERE TABLE_NAME = '${String(args.nomeTabela).replace(/[^A-Z0-9_]/g, "")}'` });
+        const n = existe.data?.responseBody?.rows?.[0]?.[0];
+        if (n === undefined) return errorResult(`Não consegui confirmar se ${args.nomeTabela} já existe; nada foi criado. Resposta: ${JSON.stringify(existe.data).slice(0, 300)}`);
+        if (Number(n) > 0) return errorResult(`${args.nomeTabela} já existe no banco; nada foi enviado. Para cadastrá-la no dicionário use mge_tela_registrar_tabela_existente (mge_guia tema="tabela-ddl").`);
+        return importarMetadados(xml, { args, toolName: "mge_tela_criar_tabela" });
     }
 });
 

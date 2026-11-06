@@ -5,6 +5,7 @@ import { getCachedSession, getSession, setCachedSession, writeSessionToCookiesFi
 import { callJson, callXml, errorResult, jsonResult } from "../core/http.js";
 import axios from "axios";
 import { extractSaveRecordResult, isSaveRecord, saveRecordGuideUri } from "../core/save-record.js";
+import { recusaDdl } from "../core/ddl-guard.js";
 
 export default [
   {
@@ -74,13 +75,18 @@ export default [
             module: { type: "string", description: "mge ou mgecom (default: mge)" },
             serviceName: { type: "string", description: "Nome do serviço Sankhya" },
             contentType: { type: "string", description: "json ou xml (default: json)" },
-            payload: { type: "string", description: "Corpo cru da requisição" }
+            payload: { type: "string", description: "Corpo cru da requisição" },
+            ddlForaDoDicionario: { type: "string", description: "Só para exceção rara: justificativa (mín. 30 caracteres) para DDL de tabela/coluna que nunca será entidade." }
         },
         required: ["serviceName", "payload"]
     }
 },
     handler: async (args) => {
     const module = args.module || "mge";
+    // Mesma trava do mge_dmexe: DDL de tabela/coluna pelo serviço genérico (DMEXE,
+    // DbExplorer etc.) deixa a tabela fora do dicionário.
+    const recusa = recusaDdl(args.payload, args);
+    if (recusa) return errorResult(recusa);
     const isJson = (args.contentType || "json").toLowerCase() === "json";
     if (isJson) {
         const data = JSON.parse(args.payload);

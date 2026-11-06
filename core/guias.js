@@ -8,6 +8,7 @@ import { construtorTelasGuideText } from "./guia-construtor-telas.js";
 
 export const SERVER_INSTRUCTIONS = `MCP do ERP Sankhya (MGE). Regras:
 - Toda escrita começa em dry-run: chame sem confirm, revise o que seria enviado e só então confirm=true.
+- VOCABULÁRIO: no Sankhya, "criar tabela", "criar tabela AD_", "criar tabela de log/configuração", "criar coluna", "adicionar campo", "CREATE TABLE" e "ALTER TABLE ADD" significam cadastrar no Construtor de Telas. Para criar tabela com campos use mge_tela_criar_tabela (uma chamada: o Sankhya faz o CREATE TABLE e o dicionário); para coluna nova, mge_dd_criar_campo. CREATE/ALTER/DROP TABLE pelo mge_dmexe ou serviço genérico é recusado. Numa SPEC ou entrega, descreva a tabela como lista de campos (nome, tipo, apresentação, opções, ligações) para estas ferramentas, não como script .sql.
 - Tabela, campo, lista de opções, propriedade de campo e ligação de TELA se fazem pelo Construtor de Telas (ferramentas mge_dd_* e mge_tela_*), nunca por DDL no mge_dmexe: o Sankhya grava o Dicionário de Dados e executa ele mesmo o CREATE/ALTER TABLE. Tabela criada por DDL fica fora do dicionário (JapeFactory não a enxerga); para corrigir use mge_tela_registrar_tabela_existente.
 - Antes de criar ou mudar tela, campo, opção, propriedade, ligação, botão ou evento, chame mge_guia com o tema: telas, campos, opcoes, propriedades, ligacoes, botoes-eventos, filtros-pesquisa, tabela-ddl, view, exportar-importar. Sem tema, mge_guia lista os guias.
 - Upload de JAR: mge_guia tema="upload-jar". Corpo de saveRecord: mge_guia tema="save-record".`;
@@ -22,8 +23,13 @@ Entidades: Instancia (TDDINS, chave NUINSTANCIA), Tabela (TDDTAB, chave NOMETAB)
 mge_tela_listar_telas (filtro por nome/descrição) devolve NUINSTANCIA, NOMEINSTANCIA,
 NOMETAB, CATEGORIA, DESCRTELA, RESOURCEID. Quase todas as outras ferramentas pedem NUINSTANCIA ou NOMEINSTANCIA.
 
-## Criar
-mge_dd_criar_tabela_personalizada (createUserTable). Variações:
+## Criar tabela (é o que "crie uma tabela" quer dizer)
+Caminho principal: mge_tela_criar_tabela com nomeTabela AD_X, chavePrimaria e todos os campos (tipo, apresentação,
+opções, propriedades) e ligações. O Sankhya executa o CREATE TABLE com todas as colunas, a PK e as FKs e cadastra tudo.
+Nunca CREATE TABLE por mge_dmexe (é recusado).
+
+## Criar pelo assistente (tela detalhe ou hierárquica)
+mge_dd_criar_tabela_personalizada (createUserTable) cria só a PK; os outros campos vêm depois com mge_dd_criar_campo. Variações:
 - simples: PK CODIGO inteira e numerada (default);
 - PK própria: camposPk [{id, descricao, tipo}] e campoAutoNumeracao (I ou F) ou semAutoNumeracao;
 - DETALHE (mestre-detalhe): entidadePai = NUINSTANCIA do mestre. O Sankhya copia a PK do mestre, cria a ligação com exclusão em cascata e a FK;
