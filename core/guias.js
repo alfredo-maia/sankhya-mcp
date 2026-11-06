@@ -1,0 +1,247 @@
+// Guias para a LLM, por assunto. Chegam ao agente de três formas:
+// 1) instructions do servidor MCP (texto curto, entra no prompt de sistema);
+// 2) ferramenta mge_guia (qualquer cliente MCP chama ferramenta);
+// 3) resources sankhya://guides/construtor-telas/<tema>.
+// Conteúdo conferido no fonte 4.14 (TelasAdicionaisBean, *DynamicListener,
+// clientes Flex/HTML5 do CadastroTelasAdicionais).
+import { construtorTelasGuideText } from "./guia-construtor-telas.js";
+
+export const SERVER_INSTRUCTIONS = `MCP do ERP Sankhya (MGE). Regras:
+- Toda escrita começa em dry-run: chame sem confirm, revise o que seria enviado e só então confirm=true.
+- Tabela, campo, lista de opções, propriedade de campo e ligação de TELA se fazem pelo Construtor de Telas (ferramentas mge_dd_* e mge_tela_*), nunca por DDL no mge_dmexe: o Sankhya grava o Dicionário de Dados e executa ele mesmo o CREATE/ALTER TABLE. Tabela criada por DDL fica fora do dicionário (JapeFactory não a enxerga); para corrigir use mge_tela_registrar_tabela_existente.
+- Antes de criar ou mudar tela, campo, opção, propriedade, ligação, botão ou evento, chame mge_guia com o tema: telas, campos, opcoes, propriedades, ligacoes, botoes-eventos, filtros-pesquisa, tabela-ddl, view, exportar-importar. Sem tema, mge_guia lista os guias.
+- Upload de JAR: mge_guia tema="upload-jar". Corpo de saveRecord: mge_guia tema="save-record".`;
+
+const T = {};
+
+T.telas = `# Telas (instâncias) no Construtor
+
+Entidades: Instancia (TDDINS, chave NUINSTANCIA), Tabela (TDDTAB, chave NOMETAB).
+
+## Achar a tela
+mge_tela_listar_telas (filtro por nome/descrição) devolve NUINSTANCIA, NOMEINSTANCIA,
+NOMETAB, CATEGORIA, DESCRTELA, RESOURCEID. Quase todas as outras ferramentas pedem NUINSTANCIA ou NOMEINSTANCIA.
+
+## Criar
+mge_dd_criar_tabela_personalizada (createUserTable). Variações:
+- simples: PK CODIGO inteira e numerada (default);
+- PK própria: camposPk [{id, descricao, tipo}] e campoAutoNumeracao (I ou F) ou semAutoNumeracao;
+- DETALHE (mestre-detalhe): entidadePai = NUINSTANCIA do mestre. O Sankhya copia a PK do mestre, cria a ligação com exclusão em cascata e a FK;
+- HIERÁRQUICA (árvore): hierarquia {mascara "##.##", campoApresentacao}. PK de um campo inteiro; o Sankhya cria GRAU, ANALITICO, <PK>PAI, o campo de apresentação e o parâmetro da máscara.
+Nome: só letras e números, sem AD_ (o Sankhya prefixa). Recusa se a tabela já existe (CORE_E03093): ver tema tabela-ddl.
+Depois: campos (tema campos), ligações (tema ligacoes), mge_tela_reiniciar_entidade.
+
+## Editar
+- descrição, categoria, texto da tela: mge_tela_editar_tela;
+- expressão da instância e campo de apresentação da tabela: mge_tela_salvar_atributos_tabela;
+- ordenação e limite da pesquisa: mge_tela_salvar_config_pesquisa.
+
+## Menu
+mge_menu_listar_pastas (escolher a pasta) → mge_menu_criar_lancador_tela_adicional (tipo TA, atributo NOMEINSTANCIA)
+→ mge_menu_localizar_lancador, mge_menu_renomear_item, mge_menu_remover_item.
+
+## Ajuda da tela (PDF)
+Caminho: /Sistema/help_telas_adicionais/<RESOURCEID>. mge_tela_ajuda_salvar, mge_tela_ajuda_abrir (…/help.pdf), mge_tela_ajuda_remover.
+
+## Remover
+mge_dd_remover_tabela_personalizada: apaga o dicionário e faz DROP TABLE. Recusa com registros (CORE_E03108). Irreversível.`;
+
+T.campos = `# Campos (TDDCAM)
+
+Entidade Campo (chave NUCAMPO, filho de Tabela por NOMETAB). Liste com mge_dd_listar_campos.
+
+## Criar: mge_dd_criar_campo
+O Sankhya grava TDDCAM e faz ALTER TABLE ADD sozinho (campo calculado não cria coluna).
+- Nome: [A-Z0-9_], não começa com número, até 30 caracteres; não pode ser palavra reservada SQL em tabela AD_;
+  em tabela do sistema o Sankhya força o prefixo AD_.
+- tipoCampo: S texto, I inteiro, F decimal, D data, H data e hora, T hora, B BLOB, C CLOB.
+- tipoApresentacao x tipo: O lista (S ou I), C checkbox (S; vira O com S/N), T caixa de texto (S), H HTML (C ou S),
+  A arquivo / I imagem / M vários arquivos (B), P padrão.
+- O tamanho da coluna vem do tipo, não de "tamanho": S=VARCHAR(100), S+O=VARCHAR(10), S+T/H=VARCHAR2(4000),
+  I=NUMBER(10), F=FLOAT, D/H=DATE, T=NUMBER(5), C=CLOB, B=BLOB.
+- expressao: valor padrão ou fórmula. Variáveis: $ctx_usuario_logado, $ctx_dh_atual, $ctx_d_atual.
+  BeanShell é o padrão; SQL precisa do prefixo #type.sql# e só em campo calculado (CORE_E01905).
+- pesquisavel (PERMITEPESQUISA) e visivelNaGradePesquisa (VISIVELGRIDPESQUISA).
+
+## Editar: mge_dd_editar_campo
+Só DESCRCAMPO, EXPRESSAO, ORDEM, PERMITEPESQUISA, VISIVELGRIDPESQUISA, TIPOAPRESENTACAO (esta só com tabela
+vazia/1 linha). Tipo, nome, tamanho e calculado não mudam (CORE_E01921/E01920): remova e recrie.
+
+## Propriedades (visível, obrigatório, aba, grupo, NOT NULL, casas decimais): tema propriedades.
+## Lista de opções: tema opcoes.
+## Ordem dos campos na tela
+mge_tela_ordenar_registros entidade="Campo", chaves [{NUCAMPO}...] na ordem, entidadeReiniciar=NOMEINSTANCIA.
+
+## Campo ligado a outra entidade (ex.: CODPARC → Parceiro)
+mge_tela_importar_campo_ligado cria a coluna, o campo e a ligação de uma vez (coluna não pode existir; sem CLOB/BLOB).
+Ou crie o campo e depois a ligação (tema ligacoes).
+
+## Remover: mge_dd_remover_campo
+Faz DROP COLUMN. Recusa campo da PK (CORE_E01909) e campos de controle de tela hierárquica. Remove as ligações que usavam o campo.
+
+Depois de mudanças: mge_tela_reiniciar_entidade.`;
+
+T.opcoes = `# Lista de opções (TDDOPC)
+
+Entidade OpcaoCampo, chave NUCAMPO + VALOR. O campo precisa ter tipoApresentacao O (tipo S ou I).
+
+1. Ver as atuais: mge_tela_listar_opcoes nuCampo.
+2. Incluir: mge_tela_salvar_opcao nuCampo, valor, descricao (texto mostrado). PADRAO vai 'N' por padrão.
+3. Trocar o texto: mge_tela_salvar_opcao com o mesmo valor, nova descricao e alterar=true.
+4. Trocar o valor: mge_tela_salvar_opcao com valor novo e valorAnterior (o Sankhya usa oldKey).
+   Registros que já gravaram o valor antigo NÃO são atualizados: faça o UPDATE dos dados se for o caso.
+5. Opção padrão: mge_tela_definir_opcao_padrao (marca uma e desmarca as outras).
+6. Ordem: mge_tela_ordenar_registros entidade="OpcaoCampo", chaves [{NUCAMPO, VALOR}...].
+7. Remover: mge_tela_remover_opcao.
+
+Regras: VALOR até 15 caracteres (CORE_E05288), mas campo texto de lista tem coluna VARCHAR(10): use até 10.
+Em campo I, valor numérico. Checkbox (C) já nasce com S=Sim e N=Não.`;
+
+T.propriedades = `# Propriedades de campo (TDDPCO)
+
+Entidade AtributoCampo, chave NUCAMPO + NOME. Ver: mge_tela_listar_propriedades_campo (tudo) ou
+mge_tela_buscar_atributos_campo (as do popup). Incluir/alterar: mge_tela_salvar_atributos_campo
+(upsert; nomes com a grafia exata). Apagar: mge_tela_remover_propriedade_campo. Depois: mge_tela_reiniciar_entidade.
+
+| NOME | Valores | Efeito |
+|---|---|---|
+| visivel | S/N | mostra o campo na tela |
+| requerido | S/N | obrigatório; S força visivel=S e readOnly=N; não em campo imagem |
+| readOnly | S/N | somente leitura |
+| UITabName | texto | aba onde o campo aparece |
+| UIGroupName | texto | grupo dentro da aba |
+| combobox | S/N | lista como combo (minúsculo) |
+| gridFooterOper | sum, count, first, last | rodapé da grade (I/F); vazio apaga |
+| nuCasasDecimais | número | casas decimais de campo F (default 2) |
+| nullable | S/N | N faz ALTER ... NOT NULL; com nulos: mge_tela_definir_valor_padrao_not_null |
+| UIType | CGC_CPF, Phone, PASSWORD | máscara/editor do campo |
+| useSelectDistinct | S/N | pesquisa com DISTINCT |
+| cleanOnCopy | S/N | limpa o campo ao duplicar |
+| CLASSIFICACAO, TPVISUALIZACAO, REGRA | códigos LGPD | Proteção de dados (precisa do parâmetro br.com.sankhya.mge.classificacaoLGPD) |
+| filter* | — | painel de filtros: use o tema filtros-pesquisa |
+| PKOrder | — | chave lógica de VIEW: use o tema view |
+
+nullable não volta atrás com remover propriedade: use nullable=S.`;
+
+T.ligacoes = `# Ligações (TDDLIG / TDDLGC)
+
+Ligacao: chave NUINSTORIG + NUINSTDEST. CampoLigacao: pares de campos (NUCAMPOORIG, NUCAMPODEST).
+
+1. Ver: mge_tela_listar_ligacoes nuInstancia.
+2. Criar: mge_dd_criar_vinculo localInstanceNum, targetInstanceNum, campos [{localField NUCAMPO local,
+   targetField NUCAMPO da PK destino}]. O Sankhya grava TDDLIG (ADICIONAL=S, NOMELIGACAO AD_FK_...), TDDLGC
+   e cria a FK física (não cria se a PK destino for composta). Se já existir ligação origem→destino, ele cria
+   uma instância filha <Destino>_AD001. Recusa se a tela tiver um campo com o nome da instância destino (CORE_E03088).
+   Atalho para criar coluna + ligação: mge_tela_importar_campo_ligado.
+3. Texto ao lado do código (ex.: NOMEPARC): mge_tela_carregar_campos_apresentacao → mge_tela_salvar_campo_apresentacao_ligacao.
+4. Editar: mge_tela_editar_ligacao.
+   - expressao (o que a tela edita): "@form-filter[expr]@ref-param[nome=valor;...]condição SQL".
+     @ref-param: description, allowpersonalizedfilter, show-on-ui, auto-search, force-one-to-one, sorted-by,
+     merge-on-root, include-in-deep-copy.
+   - tipo I (inner) ou L (left); inserir/alterar/excluir: cascata do pai para o filho; obrigatoria; condicao (BeanShell).
+5. Filtro de formulário (ligação do sistema): mge_tela_buscar_filtro_formulario / mge_tela_salvar_filtro_formulario.
+6. Remover: mge_tela_remover_ligacao (só adicionais; apaga a FK). Os campos continuam.
+
+Não altere TDDLGC direto: a FK física ficaria diferente do dicionário. Para mudar os campos, remova e recrie a ligação.
+FK criada antes por DDL com o mesmo par: o Sankhya tentará outra FK e o Oracle recusa (ORA-02275).`;
+
+T["botoes-eventos"] = `# Botões de ação (TSIBTA) e eventos (TSIEVP) da tela
+
+Ordem certa: tabela e campos no dicionário → Módulo Java com o JAR (mge_modulo_upload_jar) → botão/evento → reiniciar entidade.
+
+## Botões
+mge_dd_listar_botoes, mge_dd_criar_botao, mge_tela_editar_botao, mge_dd_remover_botao, ordem: mge_tela_ordenar_registros entidade="BotaoAcao".
+TIPO: LC lançador, RJ rotina Java, SC JavaScript, SP procedure. CONFIG (<actionConfig>):
+- RJ: <javaCall codModulo="42" className="br.com.x.Classe"/> (confira a classe com mge_tela_listar_classes_modulo; interface ActionButtonsCtx);
+- SP: <dbCall name="PROC"/> (esqueleto: mge_tela_criar_procedure_padrao; existe? mge_tela_procedure_existe);
+- SC: <runScript><![CDATA[...]]></runScript>; LC: <laucher resourceID="..."/> (grafia do produto).
+Parâmetros pedidos ao usuário: <params><promptParam label="" name="" paramType="S|I|F|D|E" required="true"/></params>.
+CONTROLAACESSO S/N; RESOURCEID limita em quais telas aparece.
+
+## Eventos
+mge_dd_listar_eventos, mge_dd_criar_evento, mge_tela_editar_evento, mge_dd_ativar_desativar_evento, mge_dd_remover_evento.
+CONFIG: <eventConfig><javaCall codModulo="" className=""/></eventConfig> (interface EventoProgramavelCtx) ou
+<eventConfig><dbCall name="STP_X"/></eventConfig>. Depois: mge_tela_reiniciar_entidade, senão o evento não dispara.
+
+Nunca crie botão apontando para classe que ainda não está no JAR instalado.`;
+
+T["filtros-pesquisa"] = `# Painel de filtros e configuração de pesquisa
+
+## Painel de filtros (TDDPCO filter*)
+Ler: mge_tela_buscar_painel_filtros. Gravar: mge_tela_salvar_painel_filtros — SUBSTITUI todos os filtros da tela;
+mande a lista completa. Tipos de campo aceitos: S, D, I, F, H. Atributos por campo:
+filterType (default, mult-list, period), filterRequired, filterVoidExpression, filterKeepLast, filterConsFilLig (S/N),
+filterIdvar (nome da variável, maiúsculo), filterLabel, filterDefaultValue, filterSql, filterRange ("ini fim"),
+filterOrder (0..n), filterGroup (nome do grupo; omita sem grupo).
+
+## Configuração de pesquisa (TDDPIN)
+mge_tela_ler_config_pesquisa / mge_tela_salvar_config_pesquisa: orderBy (ex.: CODIGO DESC) e limit. Vazio remove.`;
+
+T["tabela-ddl"] = `# Tabela AD_ criada por DDL (fora do dicionário)
+
+Sintoma: a tabela existe (USER_TABLES), mas mge_dd_listar_campos não mostra campos, JapeFactory.dao("AD_X") falha,
+createUserTable recusa (CORE_E03093) e mge_tela_importar_campos_fisicos devolve importado="false"
+(ele só importa colunas com cadastro legado TSICOL).
+
+Saída 1 — registrar a tabela como está: mge_tela_registrar_tabela_existente
+1. Leia: USER_TAB_COLUMNS (colunas/tipos), USER_CONSTRAINTS + USER_CONS_COLUMNS (PK e FKs) via mge_dbexplorer_query.
+2. Monte campos com TODAS as colunas (tipo: NUMBER inteiro → I, NUMBER decimal → F, VARCHAR2 → S, DATE → D ou H,
+   CLOB → C, BLOB → B) e chavePrimaria com a PK completa.
+3. Dry-run, revise o metadata.xml, depois confirm=true. O Sankhya confere a PK, não recria a tabela e só faz ALTER ADD
+   do que faltar.
+4. FK já existente pelo DDL: não mande em ligacoes; crie a ligação no dicionário depois (tema ligacoes) sabendo que
+   ele tentará outra FK, ou apague a FK do DDL e deixe o Sankhya criar.
+5. mge_tela_reiniciar_entidade e mge_dd_listar_campos.
+
+Saída 2 — refazer pelo caminho certo (tabela vazia): DROP TABLE, depois tema telas e campos.
+
+Prevenção: nunca crie tabela de tela por mge_dmexe.`;
+
+T.view = `# Tela baseada em VIEW
+
+mge_tela_verificar_view diz se a tabela é VIEW.
+mge_tela_converter_para_view: DROP TABLE CASCADE CONSTRAINTS (dados perdidos) e cria uma VIEW provisória com o
+mesmo nome; depois substitua a VIEW pela sua consulta (CREATE OR REPLACE VIEW). Com registros, só com
+confirmadoComRegistros=true e autorização explícita.
+Chave lógica: mge_tela_carregar_campos_tabela → mge_tela_definir_campo_pk / mge_tela_remover_campo_pk (PKOrder).
+Campo novo numa tela VIEW precisa existir antes na VIEW (CORE_E01911).`;
+
+T["exportar-importar"] = `# Exportar e importar telas
+
+mge_tela_exportar_entidade nuInstancia → metadata.xml (instância, campos, opções, propriedades, ligações,
+referências, botões, eventos, triggers). Use para estudar uma tela, guardar o estado antes de mexer, ou copiar.
+mge_tela_importar_metadados metadataXml no destino: cria a tabela se não existir, senão só acrescenta colunas;
+grava o dicionário, ligações, botões e eventos (estes só se não existirem com a mesma descrição).
+Conflito de Módulo Java ou procedure existente: o Sankhya cancela e pede solução; repita com conflitosModulo/
+conflitosProcedure. sufixoTabela importa uma cópia com outro nome (parâmetro plataforma.personalizacao.permite.sufixo.importacao).
+Revise o XML antes: ele pode levar triggers e procedures junto.`;
+
+export const TEMAS = Object.keys(T);
+export const GUIAS = {
+    geral: construtorTelasGuideText,
+    ...T
+};
+
+export function guiaIndex(extra = []) {
+    return `# Guias do MCP Sankhya\n\nChame mge_guia com tema=<nome>.\n\n`
+        + ["geral — visão geral e mapa de todos os serviços do Construtor de Telas", ...TEMAS.map(t => `${t} — ${GUIAS[t].split("\n")[0].replace(/^# /, "")}`), ...extra].map(l => `- ${l}`).join("\n");
+}
+
+// Dicas anexadas ao resultado quando o Sankhya devolve um erro conhecido.
+export const DICAS_ERRO = [
+    [/CORE_E03093|J[aá] existe uma tabela com o nome/i, "A tabela já existe no banco. Se foi criada por DDL, cadastre-a com mge_tela_registrar_tabela_existente (mge_guia tema=\"tabela-ddl\")."],
+    [/CORE_E03094|registrada no dicion[aá]rio/i, "A tabela já está no dicionário: use mge_tela_listar_telas e edite em vez de criar."],
+    [/CORE_E01921|CORE_E01920/i, "Essa coluna do campo não pode ser alterada: remova e recrie o campo (mge_guia tema=\"campos\")."],
+    [/CORE_E01914/i, "Já existe um campo com esse nome na tabela (mge_dd_listar_campos)."],
+    [/CORE_E05288/i, "VALOR da opção passa de 15 caracteres; em campo texto de lista use até 10 (mge_guia tema=\"opcoes\")."],
+    [/CORE_E03111|temValorNulo/i, "Há linhas com nulo: use mge_tela_definir_valor_padrao_not_null (mge_guia tema=\"propriedades\")."],
+    [/CORE_E02457/i, "Só ligações adicionais podem ser removidas (mge_guia tema=\"ligacoes\")."],
+    [/ORA-02275/i, "Já existe uma FK igual no banco: o dicionário pode ter sido gravado mesmo assim; confira com mge_tela_listar_ligacoes (mge_guia tema=\"ligacoes\")."],
+    [/importado="false"/i, "Nada importado: importarCamposAdicionais só traz colunas com cadastro legado TSICOL. Para tabela criada por DDL use mge_tela_registrar_tabela_existente (mge_guia tema=\"tabela-ddl\")."]
+];
+
+export function dicaPara(texto) {
+    const t = String(texto || "");
+    const d = DICAS_ERRO.filter(([re]) => re.test(t)).map(([, m]) => m);
+    return d.length ? `DICA_MCP: ${d.join(" ")}` : null;
+}

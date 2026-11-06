@@ -115,7 +115,8 @@ async function buildMcpServerFor(target, env, agentAccess) {
 
     const server = new Server(
         { name: `sankhya_mcp_http_${target.toLowerCase()}`, version: "1.0.0" },
-        { capabilities: { tools: {}, resources: {} } }
+        // Repassa as instructions do servidor stdio: é o texto que o cliente põe no prompt do agente.
+        { capabilities: { tools: {}, resources: {} }, instructions: upstream.getInstructions?.() }
     );
 
     server.setRequestHandler(ListResourcesRequestSchema, async (request) => upstream.listResources(request.params));

@@ -30,12 +30,17 @@ import acoesAgendadasTools from "./tools/acoes-agendadas.js";
 import preferenciasTools from "./tools/preferencias.js";
 import nfeDmexeTools from "./tools/nfe-dmexe.js";
 import genericTools from "./tools/generic.js";
+import construtorTelasTools from "./tools/construtor-telas.js";
+import construtorTelasCrudTools from "./tools/construtor-telas-crud.js";
+import guiasTools from "./tools/guias.js";
+import { SERVER_INSTRUCTIONS, dicaPara } from "./core/guias.js";
 
 // Ordem preservada da lista original do ListToolsRequestSchema no
 // monolito (Login/sessão -> Dashboards/Gadgets -> Leitura -> ... ), só que
 // agrupada por módulo de domínio em vez de um array único de 48 entradas
 // escritas inline.
 const allTools = [
+    ...guiasTools,
     ...genericTools,
     ...dashboardGadgetTools,
     ...dbexplorerCrudTools,
@@ -43,6 +48,8 @@ const allTools = [
     ...dicionarioDadosTools,
     ...menuTools,
     ...telasTools,
+    ...construtorTelasTools,
+    ...construtorTelasCrudTools,
     ...moduloJavaTools,
     ...eventosTools,
     ...botoesTools,
@@ -57,7 +64,7 @@ const toolsByName = new Map(allTools.map(t => [t.definition.name, t]));
 // ───────────────────────── MCP server ─────────────────────────
 const server = new Server(
     { name: "sankhya_mge_mcp", version: "2.2.0" },
-    { capabilities: { tools: {}, resources: {} } }
+    { capabilities: { tools: {}, resources: {} }, instructions: SERVER_INSTRUCTIONS }
 );
 
 server.setRequestHandler(ListResourcesRequestSchema, async () => listResources());
@@ -84,13 +91,21 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     try {
-        return await tool.handler(args);
+        return comDica(await tool.handler(args));
     } catch (e) {
         const detail = e.response ? JSON.stringify(e.response.data) : e.message;
         log({ level: "error", msg: "tool_call_failed", tool: toolName, error: detail });
-        return { isError: true, content: [{ type: "text", text: `Erro ao executar ${toolName}: ${detail}` }] };
+        return comDica({ isError: true, content: [{ type: "text", text: `Erro ao executar ${toolName}: ${detail}` }] });
     }
 });
+
+// Erro conhecido do Sankhya → acrescenta o caminho certo (DICA_MCP) no próprio resultado,
+// que é quando a LLM mais precisa da instrução.
+function comDica(result) {
+    const texto = (result?.content || []).filter(c => c.type === "text").map(c => c.text).join("\n");
+    const dica = dicaPara(texto);
+    return dica ? { ...result, content: [...result.content, { type: "text", text: dica }] } : result;
+}
 
 const transport = new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: MAX_MCP_MESSAGE_BYTES });
 await server.connect(transport);
