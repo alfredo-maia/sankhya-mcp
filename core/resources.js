@@ -1,5 +1,6 @@
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { saveRecordGuide, saveRecordGuideText } from './save-record.js';
+import { construtorTelasGuide, construtorTelasGuideText } from './guia-construtor-telas.js';
 
 export const uploadGuideUri = 'sankhya://guides/upload-jar';
 const guide = {
@@ -95,7 +96,8 @@ reconecte o MCP. O alerta é retornado pela ferramenta/HTTP, sem envio externo.
 
 const guides = new Map([
     [guide.uri, { meta: guide, text }],
-    [saveRecordGuide.uri, { meta: saveRecordGuide, text: saveRecordGuideText }]
+    [saveRecordGuide.uri, { meta: saveRecordGuide, text: saveRecordGuideText }],
+    [construtorTelasGuide.uri, { meta: construtorTelasGuide, text: construtorTelasGuideText }]
 ]);
 
 export function listResources() {

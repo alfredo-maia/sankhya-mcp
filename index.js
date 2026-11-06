@@ -30,6 +30,7 @@ import acoesAgendadasTools from "./tools/acoes-agendadas.js";
 import preferenciasTools from "./tools/preferencias.js";
 import nfeDmexeTools from "./tools/nfe-dmexe.js";
 import genericTools from "./tools/generic.js";
+import construtorTelasTools from "./tools/construtor-telas.js";
 
 // Ordem preservada da lista original do ListToolsRequestSchema no
 // monolito (Login/sessão -> Dashboards/Gadgets -> Leitura -> ... ), só que
@@ -43,6 +44,7 @@ const allTools = [
     ...dicionarioDadosTools,
     ...menuTools,
     ...telasTools,
+    ...construtorTelasTools,
     ...moduloJavaTools,
     ...eventosTools,
     ...botoesTools,

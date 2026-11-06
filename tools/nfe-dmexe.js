@@ -34,7 +34,7 @@ export default [
   {
     definition: {
     name: "mge_dmexe",
-    description: "Executa PL/SQL via tabela-ponte DMEXE (CRUDServiceProvider.saveRecord). Usado para DML/DDL em homologação quando DbExplorerSP só lê (ex: UPDATE TSILIB, CREATE OR REPLACE PROCEDURE). Dry-run por padrão — confirme com confirm=true.",
+    description: "Executa PL/SQL via tabela-ponte DMEXE (CRUDServiceProvider.saveRecord). Usado para DML/DDL quando DbExplorerSP só lê (ex: UPDATE TSILIB, CREATE OR REPLACE PROCEDURE, trigger, procedure). NÃO use para criar tabela AD_ ou coluna de tela: tabela e campos de tela nascem pelo Construtor de Telas (mge_dd_criar_tabela_personalizada + mge_dd_criar_campo), que gravam o Dicionário de Dados e fazem o CREATE/ALTER TABLE. Tabela criada aqui fica fora do dicionário (JapeFactory não a enxerga); se isso já aconteceu, use mge_tela_registrar_tabela_existente. Guia: sankhya://guides/construtor-telas. Dry-run por padrão — confirme com confirm=true.",
     inputSchema: {
         type: "object",
         properties: {

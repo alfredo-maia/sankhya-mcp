@@ -29,7 +29,17 @@ export const READ_TOOLS = new Set([
     "mge_dd_listar_botoes",
     "mge_aag_listar",
     "mge_pref_ler",
-    "mge_tela_verificar_view"
+    "mge_tela_verificar_view",
+    // Construtor de Telas (tools/construtor-telas.js): consultas sem efeito em dados.
+    "mge_tela_buscar_atributos_campo",
+    "mge_tela_buscar_painel_filtros",
+    "mge_tela_carregar_campos_apresentacao",
+    "mge_tela_carregar_campos_tabela",
+    "mge_tela_listar_categorias",
+    "mge_tela_buscar_filtro_formulario",
+    "mge_tela_ler_config_pesquisa",
+    "mge_tela_exportar_entidade",
+    "mge_tela_ajuda_abrir"
 ]);
 
 // Escritas/execuções cujo handler não tem dry-run próprio.

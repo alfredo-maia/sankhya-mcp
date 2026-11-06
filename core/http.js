@@ -94,11 +94,11 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
 //      padrão FILE_SESSION_KEY = Pattern.compile("^\$file\.session\.key\{(\w*)\}$")).
 //      O servidor lê o FileItem/byte[] direto da sessão e grava o BLOB puro,
 //      sem qualquer conversão de charset ou XML no meio do caminho.
-async function uploadFileToSessionKey(fileBuffer, { fileName = "arquivo.bin", sessionKey, session: pinnedSession } = {}) {
+async function uploadFileToSessionKey(fileBuffer, { fileName = "arquivo.bin", sessionKey, session: pinnedSession, contentType = "application/octet-stream" } = {}) {
     const session = pinnedSession || await getSession();
     const key = sessionKey || `mcpUpload_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const form = new FormData();
-    form.append("arquivo", fileBuffer, { filename: fileName, contentType: "application/octet-stream" });
+    form.append("arquivo", fileBuffer, { filename: fileName, contentType });
     const url = `${BASE_URL}/mge/sessionUpload.mge?salvar=S&sessionkey=${encodeURIComponent(key)}&useCache=N&fitem=S`;
     const resp = await axios.post(url, form, {
         headers: { ...form.getHeaders(), "Cookie": `JSESSIONID=${session}` },
@@ -141,6 +141,31 @@ async function saveJarInSession(fileBuffer, { fileName, codJar, codModulo }) {
         throw new Error('DatasetSP.save não confirmou sucesso. Confira sessão, permissões e registro no ERP antes de repetir o fluxo completo.');
     }
     return { sessionKey, data: response.data };
+}
+
+// Chamada XML presa a uma sessão já aberta, sem relogin: usada quando o serviço
+// lê algo guardado nessa sessão (arquivo do sessionUpload, arquivo gerado para
+// download). Trocar de sessão no meio perderia a referência.
+async function callXmlInSession(serviceName, xmlBody, session, { module = "mge" } = {}) {
+    const url = `${BASE_URL}/${module}/service.sbr?serviceName=${serviceName}&mgeSession=${session}`;
+    const start = Date.now();
+    const r = await axios.post(url, xmlBody, {
+        headers: { "Cookie": `JSESSIONID=${session}`, "Content-Type": "text/xml;charset=UTF-8" },
+        timeout: HTTP_TIMEOUT_MS
+    });
+    log({ level: "info", tool: serviceName, durationMs: Date.now() - start, pinnedSession: true });
+    return { ok: true, data: r.data };
+}
+
+// Baixa um arquivo que o próprio Sankhya guardou na sessão (ex.: ZIP do
+// exportarEntidade), pelo mesmo visualizador que a tela usa.
+async function downloadSessionFile(chaveArquivo, session) {
+    const url = `${BASE_URL}/mge/visualizadorArquivos.mge?chaveArquivo=${encodeURIComponent(chaveArquivo)}`;
+    const r = await axios.get(url, {
+        headers: { "Cookie": `JSESSIONID=${session}` },
+        responseType: "arraybuffer", timeout: HTTP_TIMEOUT_MS, maxRedirects: 0
+    });
+    return Buffer.from(r.data);
 }
 
 function textResult(text) {
@@ -208,6 +233,8 @@ async function runGuardedWrite({ args, toolName, requestBody, execute }) {
 export {
     callJson,
     callXml,
+    callXmlInSession,
+    downloadSessionFile,
     uploadFileToSessionKey,
     saveJarInSession,
     textResult,

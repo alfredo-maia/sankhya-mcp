@@ -54,7 +54,7 @@ export default [
   {
     definition: {
     name: "mge_dd_criar_tabela_personalizada",
-    description: "Cria uma NOVA tabela/entidade personalizada (AD_*) via TelasAdicionais.createUserTable — equivalente ao Construtor de Telas (br.com.sankhya.core.cfg.TelasPersonalizadas). ESCRITA NO ERP: dry-run por padrão, use confirm=true para executar.",
+    description: "PRIMEIRO PASSO para criar uma tabela/tela nova AD_*: TelasAdicionais.createUserTable, o 'Nova tela' do Construtor de Telas (br.com.sankhya.core.cfg.TelasPersonalizadas). O Sankhya grava TDDTAB/TDDINS/TDDCAM e executa ele mesmo o CREATE TABLE AD_<NOME> só com a PK; as demais colunas entram depois, uma a uma, com mge_dd_criar_campo (que faz ALTER TABLE ADD), e as ligações com mge_dd_criar_vinculo. Recusa se já existir a tabela física (CORE_E03093) ou no dicionário: para tabela criada antes por DDL use mge_tela_registrar_tabela_existente. Não crie a tabela por mge_dmexe. Guia: sankhya://guides/construtor-telas. ESCRITA NO ERP: dry-run por padrão, use confirm=true para executar.",
     inputSchema: {
         type: "object",
         properties: {
