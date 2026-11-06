@@ -88,7 +88,7 @@ try {
         };
         assert.equal((await handler({ ...args, confirm: true })).isError, true);
         assert.equal(sent.length, 2, 'Must not re-login or retry save with a new session');
-        for (const [status, expected] of [[413, /proxy\/gateway/], [401, /Environment/], [403, /Environment/], [undefined, /antes de decidir se pode repetir/]]) {
+        for (const [status, expected] of [[413, /proxy.*dividido/], [401, /Environment/], [403, /Environment/], [undefined, /antes de decidir se pode repetir/]]) {
             axios.post = async () => { throw Object.assign(new Error('synthetic failure'), { response: status ? { status } : undefined }); };
             const failed = await handler({ ...args, confirm: true });
             assert.equal(failed.isError, true);

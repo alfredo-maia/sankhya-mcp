@@ -9,7 +9,7 @@ const EXTRA = { "upload-jar": "sankhya://guides/upload-jar", "save-record": "san
 export default [{
     definition: {
         name: "mge_guia",
-        description: "Guia de uso do MCP Sankhya por assunto. Chame ANTES de criar ou alterar tela, campo, lista de opções, propriedade de campo, ligação, botão, evento, filtro ou de cadastrar tabela criada por DDL, e quando uma ferramenta devolver DICA_MCP. Temas: geral, telas, campos, opcoes, propriedades, ligacoes, botoes-eventos, filtros-pesquisa, tabela-ddl, view, exportar-importar, upload-jar, save-record. Sem tema, lista os guias. Somente leitura, não acessa o ERP.",
+        description: "Guia de uso do MCP Sankhya por assunto. Chame ANTES de criar ou alterar tela, campo, lista de opções, propriedade de campo, ligação, botão, evento, filtro ou de cadastrar tabela criada por DDL, e quando uma ferramenta devolver DICA_MCP. Temas: geral, telas, campos, modulos, opcoes, propriedades, ligacoes, botoes-eventos, filtros-pesquisa, tabela-ddl, view, exportar-importar, upload-jar, save-record. Sem tema, lista os guias. Somente leitura, não acessa o ERP.",
         inputSchema: { type: "object", properties: { tema: { type: "string", enum: [...Object.keys(GUIAS), ...Object.keys(EXTRA)] } } }
     },
     handler: async (args = {}) => {

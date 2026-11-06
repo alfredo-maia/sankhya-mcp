@@ -100,6 +100,24 @@ assert.match(criar.definition.description, /criar uma tabela/);
 const w = JSON.parse((await criar.handler({ nomeTabela: 'AD_NOVA', descricao: 'Nova', chavePrimaria: ['ID'], campoNumeracao: 'ID', campos: [{ nome: 'ID', descricao: 'ID', tipo: 'I' }, { nome: 'OBS', descricao: 'Obs', tipo: 'C' }] })).content[0].text);
 assert.equal(w.dryRun, true);
 assert.match(w.wouldSend.metadataXml, /<instance name="AD_NOVA"/);
+// ---------- botão: CONFIG em base64, como o mge_dd_criar_botao ----------
+const cfg = '<actionConfig><javaCall codModulo="36" className="br.x.Gerar" refreshType="SEL"/></actionConfig>';
+const bt = (await dry('mge_tela_editar_botao', { idBtnAcao: 7, campos: { DESCRICAO: 'Gerar PIX', CONFIG: cfg } })).requestBody;
+assert.ok(bt.includes(Buffer.from(cfg).toString('base64')), bt);
+assert.ok(!bt.includes('<actionConfig>'), 'CONFIG não vai cru');
+
+// ---------- módulos Java ----------
+const { default: mods } = await import('../tools/modulos.js');
+const mod = (n) => mods.find(t => t.definition.name === n);
+const m1 = JSON.parse((await mod('mge_modulo_salvar').handler({ descricao: 'PIX BB', resourceId: 'br.com.dmtecnologia.mota.pixbb' })).content[0].text);
+assert.match(m1.wouldSend.requestBody, /rootEntity="ModuloAdicional".*<DESCRMODULO><!\[CDATA\[PIX BB\]\]><\/DESCRMODULO><RESOURCEID>/);
+assert.ok(!m1.wouldSend.requestBody.includes('<key>'), 'sem codModulo = inclusão');
+assert.equal((await mod('mge_modulo_salvar').handler({ descricao: 'x' })).isError, true, 'criar exige resourceId');
+assert.match(JSON.parse((await mod('mge_modulo_remover_jar').handler({ codModulo: 36, codJar: 2 })).content[0].text).wouldSend.requestBody, /rootEntity="ArquivoModulo".*<CODJAR><!\[CDATA\[2\]\]>/);
+assert.equal((await mod('mge_modulo_remover').handler({ codModulo: 0 })).isError, true);
+assert.ok(READ_TOOLS.has('mge_modulo_listar'));
+assert.match((await tool('mge_guia').handler({ tema: 'modulos' })).content[0].text, /MESMO class loader/);
+assert.match(dicaPara('falha durante envio (HTTP 413)'), /divida o JAR/);
 assert.equal(sent, 0, 'dry-run não pode chegar ao ERP');
 axios.post = original;
 
@@ -129,7 +147,8 @@ await withServer('true', async (c) => {
     assert.equal(c.getInstructions(), SERVER_INSTRUCTIONS);
     const nomes = new Set((await c.listTools()).tools.map(t => t.name));
     const citadas = new Set([...(Object.values(GUIAS).join('\n') + SERVER_INSTRUCTIONS).matchAll(/\bmge_[a-z0-9_]+\*?/g)].map(m => m[0]).filter(n => !n.endsWith('*')));
-    for (const n of citadas) assert.ok(nomes.has(n), `guia cita ferramenta inexistente: ${n}`);
+    // mge_modulo_upload_jar_local é acrescentada pela ponte do Multica (agent-env-bridge.cjs), no lado do agente.
+    for (const n of citadas) assert.ok(nomes.has(n) || n === 'mge_modulo_upload_jar_local', `guia cita ferramenta inexistente: ${n}`);
     const res = (await c.listResources()).resources.map(r => r.uri);
     for (const t of TEMAS) assert.ok(res.includes(`sankhya://guides/construtor-telas/${t}`), t);
     for (const t of crud) assert.ok(nomes.has(t.definition.name), t.definition.name);

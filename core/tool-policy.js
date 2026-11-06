@@ -48,7 +48,8 @@ export const READ_TOOLS = new Set([
     "mge_tela_procedure_existe",
     "mge_menu_listar_pastas",
     "mge_menu_localizar_lancador",
-    "mge_guia"
+    "mge_guia",
+    "mge_modulo_listar"
 ]);
 
 // Escritas/execuções cujo handler não tem dry-run próprio.

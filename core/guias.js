@@ -11,7 +11,7 @@ export const SERVER_INSTRUCTIONS = `MCP do ERP Sankhya (MGE). Regras:
 - VOCABULÁRIO: no Sankhya, "criar tabela", "criar tabela AD_", "criar tabela de log/configuração", "criar coluna", "adicionar campo", "CREATE TABLE" e "ALTER TABLE ADD" significam cadastrar no Construtor de Telas. Para criar tabela com campos use mge_tela_criar_tabela (uma chamada: o Sankhya faz o CREATE TABLE e o dicionário); para coluna nova, mge_dd_criar_campo. CREATE/ALTER/DROP TABLE pelo mge_dmexe ou serviço genérico é recusado. Numa SPEC ou entrega, descreva a tabela como lista de campos (nome, tipo, apresentação, opções, ligações) para estas ferramentas, não como script .sql.
 - Tabela, campo, lista de opções, propriedade de campo e ligação de TELA se fazem pelo Construtor de Telas (ferramentas mge_dd_* e mge_tela_*), nunca por DDL no mge_dmexe: o Sankhya grava o Dicionário de Dados e executa ele mesmo o CREATE/ALTER TABLE. Tabela criada por DDL fica fora do dicionário (JapeFactory não a enxerga); para corrigir use mge_tela_registrar_tabela_existente.
 - Antes de criar ou mudar tela, campo, opção, propriedade, ligação, botão ou evento, chame mge_guia com o tema: telas, campos, opcoes, propriedades, ligacoes, botoes-eventos, filtros-pesquisa, tabela-ddl, view, exportar-importar. Sem tema, mge_guia lista os guias.
-- Upload de JAR: mge_guia tema="upload-jar". Corpo de saveRecord: mge_guia tema="save-record".`;
+- Módulo Java e JAR (inclusive upload recusado com 413): mge_guia tema="modulos"; detalhes do envio: tema="upload-jar". Corpo de saveRecord: mge_guia tema="save-record".`;
 
 const T = {};
 
@@ -222,6 +222,32 @@ Conflito de Módulo Java ou procedure existente: o Sankhya cancela e pede soluç
 conflitosProcedure. sufixoTabela importa uma cópia com outro nome (parâmetro plataforma.personalizacao.permite.sufixo.importacao).
 Revise o XML antes: ele pode levar triggers e procedures junto.`;
 
+T.modulos = `# Módulos Java (TSIMOD) e JARs (TSIJAR)
+
+Tela Módulos Adicionais (resource br.com.sankhya.core.cfg.modulo.java). Um módulo (ModuloAdicional) tem um ou
+mais JARs (ArquivoModulo). Todos os JARs do módulo entram no MESMO class loader: dá para separar código e
+bibliotecas em JARs diferentes. O Sankhya recarrega o módulo a cada JAR incluído/trocado/removido, sem reiniciar.
+
+1. Ver: mge_modulo_listar (módulos, JARs com tamanho, próximo CODJAR).
+2. Criar módulo: mge_modulo_salvar descricao + resourceId (domínio invertido, único).
+3. Enviar JAR: mge_modulo_upload_jar (no Multica, mge_modulo_upload_jar_local) com codModulo, codJar e SHA-256 revisado.
+   Um JAR por chamada. Trocar versão: mesmo codJar (atualiza) ou novo codJar + mge_modulo_remover_jar do antigo.
+4. Conferir: mge_modulo_listar (bytes = tamanho do arquivo) e mge_tela_listar_classes_modulo (a classe do botão/evento aparece).
+5. Usar: botão (mge_dd_criar_botao / mge_tela_editar_botao) ou evento (mge_dd_criar_evento) com <javaCall codModulo="" className=""/>.
+
+## Upload recusado com HTTP 413
+O Sankhya não limita o tamanho; quem recusa é o proxy do cliente (ex.: nginx client_max_body_size). A tela usa o
+mesmo envio (sessionUpload.mge, um único POST), então subir "pela tela" também falha. Não existe envio em partes.
+Saídas:
+- o administrador do cliente aumenta o limite do proxy (correção definitiva);
+- dividir o JAR: o JAR do código sem as dependências e as bibliotecas em um ou mais JARs, cada um abaixo do limite,
+  todos no mesmo módulo. Cada JAR tem SHA-256 próprio e precisa de revisão e autorização como qualquer pacote.
+Não trunque o JAR nem grave bytes por SQL.
+
+## Remover
+mge_modulo_remover_jar (recusa com ação agendada ativa usando o módulo, CORE_E04515); mge_modulo_remover (módulo inteiro;
+confira antes botões e eventos que usam o codModulo).`;
+
 export const TEMAS = Object.keys(T);
 export const GUIAS = {
     geral: construtorTelasGuideText,
@@ -243,6 +269,7 @@ export const DICAS_ERRO = [
     [/CORE_E03111|temValorNulo/i, "Há linhas com nulo: use mge_tela_definir_valor_padrao_not_null (mge_guia tema=\"propriedades\")."],
     [/CORE_E02457/i, "Só ligações adicionais podem ser removidas (mge_guia tema=\"ligacoes\")."],
     [/ORA-02275/i, "Já existe uma FK igual no banco: o dicionário pode ter sido gravado mesmo assim; confira com mge_tela_listar_ligacoes (mge_guia tema=\"ligacoes\")."],
+    [/HTTP 413|status code 413/i, "Upload recusado pelo proxy do cliente (HTTP 413), não pelo Sankhya. Peça aumento do limite (ex.: nginx client_max_body_size) ou divida o JAR em JARs menores no mesmo módulo (mge_guia tema=\"modulos\")."],
     [/importado="false"/i, "Nada importado: importarCamposAdicionais só traz colunas com cadastro legado TSICOL. Para tabela criada por DDL use mge_tela_registrar_tabela_existente (mge_guia tema=\"tabela-ddl\")."]
 ];
 
