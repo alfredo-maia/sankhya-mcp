@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { sqlProblem, checkCall, READ_TOOLS, CONFIRM_REQUIRED } from '../core/tool-policy.js';
-import { resolveAgentProfile, isProduction, agentProfiles, prodWriteAgents } from '../agent-profiles.js';
+import { resolveAgentProfile, isProduction, agentProfiles, prodWriteAgents, hasHomologation } from '../agent-profiles.js';
 
 // ---------- 1. Regras de SQL ----------
 const ok = [
@@ -67,12 +67,17 @@ for (const n of homNames) {
 }
 // Produção: só agente de prod-write-agents.json grava, e só quando pede.
 const LIDER_TURBO = '605a370b-ac7f-41a5-90e2-cdecf8fc1d61';
-assert.deepEqual([...prodWriteAgents], [LIDER_TURBO], 'lista de escrita em produção mudou: revise o teste');
+const QA_TURBO = '934765bd-eacc-4560-b4cf-ed97b62aed9e';
+assert.deepEqual([...prodWriteAgents], [[LIDER_TURBO, 'todos'], [QA_TURBO, 'sem_homologacao']], 'lista de escrita em produção mudou: revise o teste');
+const semHomolog = prodNames.filter(n => !hasHomologation(n));
+assert.deepEqual(semHomolog, ['sankhya-mota-producao'], 'só a MOTA não tem homologação cadastrada');
 for (const n of prodNames) {
     assert.equal(resolveAgentProfile(fakeReq(n, 'true', LIDER_TURBO)).env.SANKHYA_ALLOW_WRITE, 'true', n);
     assert.equal(resolveAgentProfile(fakeReq(n, 'true', LIDER_TURBO.toUpperCase())).env.SANKHYA_ALLOW_WRITE, 'true', n);
     assert.equal(resolveAgentProfile(fakeReq(n, 'false', LIDER_TURBO)).env.SANKHYA_ALLOW_WRITE, 'false', n);
-    assert.equal(resolveAgentProfile(fakeReq(n, 'true', '934765bd-eacc-4560-b4cf-ed97b62aed9e')).env.SANKHYA_ALLOW_WRITE, 'false', n);
+    // qa do Turbo: escreve só na produção de cliente sem homologação, e só quando pede.
+    assert.equal(resolveAgentProfile(fakeReq(n, 'true', QA_TURBO)).env.SANKHYA_ALLOW_WRITE, semHomolog.includes(n) ? 'true' : 'false', n);
+    assert.equal(resolveAgentProfile(fakeReq(n, 'false', QA_TURBO)).env.SANKHYA_ALLOW_WRITE, 'false', n);
 }
 // resolveAgentProfile cria ~/.cache/sankhya-agent-env/<hash>; remove os dos agentes de teste.
 for (const n of Object.keys(agentProfiles)) {
