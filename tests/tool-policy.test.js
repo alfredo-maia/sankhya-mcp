@@ -68,7 +68,10 @@ for (const n of homNames) {
 // Produção: só agente de prod-write-agents.json grava, e só quando pede.
 const LIDER_TURBO = '605a370b-ac7f-41a5-90e2-cdecf8fc1d61';
 const QA_TURBO = '934765bd-eacc-4560-b4cf-ed97b62aed9e';
-assert.deepEqual([...prodWriteAgents], [[LIDER_TURBO, 'todos'], [QA_TURBO, 'sem_homologacao']], 'lista de escrita em produção mudou: revise o teste');
+const LIDER_RAPIDO = '1827e82f-54db-4ffc-8d10-e340fc0739aa';
+const QA_RAPIDO = 'ddf2ef2c-b0c1-49d5-aea5-1f993223d0ed';
+const EXECUTOR_RAPIDO = 'cbe78f81-8f15-4a8c-ac7e-52eb4e14342d';
+assert.deepEqual([...prodWriteAgents], [[LIDER_TURBO, 'todos'], [QA_TURBO, 'sem_homologacao'], [LIDER_RAPIDO, 'todos'], [QA_RAPIDO, 'sem_homologacao']], 'lista de escrita em produção mudou: revise o teste');
 const semHomolog = prodNames.filter(n => !hasHomologation(n));
 assert.deepEqual(semHomolog, ['sankhya-mota-producao'], 'só a MOTA não tem homologação cadastrada');
 for (const n of prodNames) {
@@ -78,10 +81,14 @@ for (const n of prodNames) {
     // qa do Turbo: escreve só na produção de cliente sem homologação, e só quando pede.
     assert.equal(resolveAgentProfile(fakeReq(n, 'true', QA_TURBO)).env.SANKHYA_ALLOW_WRITE, semHomolog.includes(n) ? 'true' : 'false', n);
     assert.equal(resolveAgentProfile(fakeReq(n, 'false', QA_TURBO)).env.SANKHYA_ALLOW_WRITE, 'false', n);
+    // Squad SNK Rápido: mesmo desenho; o executor segue só leitura em produção.
+    assert.equal(resolveAgentProfile(fakeReq(n, 'true', LIDER_RAPIDO)).env.SANKHYA_ALLOW_WRITE, 'true', n);
+    assert.equal(resolveAgentProfile(fakeReq(n, 'true', QA_RAPIDO)).env.SANKHYA_ALLOW_WRITE, semHomolog.includes(n) ? 'true' : 'false', n);
+    assert.equal(resolveAgentProfile(fakeReq(n, 'true', EXECUTOR_RAPIDO)).env.SANKHYA_ALLOW_WRITE, 'false', n);
 }
 // resolveAgentProfile cria ~/.cache/sankhya-agent-env/<hash>; remove os dos agentes de teste.
 for (const n of Object.keys(agentProfiles)) {
-    for (const id of [undefined, LIDER_TURBO, LIDER_TURBO.toUpperCase(), '934765bd-eacc-4560-b4cf-ed97b62aed9e']) {
+    for (const id of [undefined, LIDER_TURBO, LIDER_TURBO.toUpperCase(), QA_TURBO, LIDER_RAPIDO, QA_RAPIDO, EXECUTOR_RAPIDO]) {
         fs.rmSync(path.dirname(resolveAgentProfile(fakeReq(n, 'false', id)).env.SANKHYA_COOKIES_PATH), { recursive: true, force: true });
     }
 }
