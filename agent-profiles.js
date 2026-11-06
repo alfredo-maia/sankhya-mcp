@@ -6,18 +6,34 @@ import { createHash } from 'node:crypto';
 export const agentProfiles = JSON.parse(fs.readFileSync(new URL('./agent-profiles.json', import.meta.url)));
 
 // Agentes liberados para gravar em produção (lista versionada, revisada por PR).
-export const prodWriteAgents = new Set(
-  JSON.parse(fs.readFileSync(new URL('./prod-write-agents.json', import.meta.url))).agents.map(a => a.id.toLowerCase())
+// profiles: "todos" = qualquer produção; "sem_homologacao" = só produção de
+// cliente sem perfil de homologação cadastrado em agent-profiles.json.
+export const prodWriteAgents = new Map(
+  JSON.parse(fs.readFileSync(new URL('./prod-write-agents.json', import.meta.url))).agents
+    .map(a => [a.id.toLowerCase(), a.profiles || 'todos'])
 );
+
+export function clientOf(name) {
+  return String(name).replace(/^sankhya-/, '').split('-')[0];
+}
+
+export function hasHomologation(name) {
+  const client = clientOf(name);
+  return Object.entries(agentProfiles).some(([n, p]) => clientOf(n) === client && !isProduction(p));
+}
 
 export function isProduction(profile) {
   return /produ[cç][aã]o|production|prod\b/i.test(String(profile?.environment || ''));
 }
 
 // Escrita só quando o agente pede; em produção, só para agente da lista.
-export function allowWrite(profile, agent, requested) {
+export function allowWrite(profile, agent, requested, name) {
   if (requested !== 'true') return false;
-  return !isProduction(profile) || prodWriteAgents.has(String(agent).toLowerCase());
+  if (!isProduction(profile)) return true;
+  const scope = prodWriteAgents.get(String(agent).toLowerCase());
+  if (scope === 'todos') return true;
+  if (scope === 'sem_homologacao') return !hasHomologation(name);
+  return false;
 }
 
 export function resolveAgentProfile(req) {
@@ -46,7 +62,7 @@ export function resolveAgentProfile(req) {
       SANKHYA_LOG_PATH: path.join(dir, 'audit.log'),
       // Produção é somente leitura, exceto para os agentes de prod-write-agents.json;
       // homologação respeita o pedido do Environment.
-      SANKHYA_ALLOW_WRITE: allowWrite(profile, agent, req.header('X-Sankhya-Allow-Write')) ? 'true' : 'false',
+      SANKHYA_ALLOW_WRITE: allowWrite(profile, agent, req.header('X-Sankhya-Allow-Write'), name) ? 'true' : 'false',
     },
   };
 }

@@ -1,11 +1,19 @@
 {
-  "_comment": "Agentes que podem gravar em perfis de produção. Fora desta lista, produção é sempre somente leitura. O agente ainda precisa enviar X-Sankhya-Allow-Write=true (SNK_ALLOW_WRITE=true no Environment dele).",
+  "_comment": "Agentes que podem gravar em perfis de produção. Fora desta lista, produção é sempre somente leitura. O agente ainda precisa enviar X-Sankhya-Allow-Write=true (SNK_ALLOW_WRITE=true no Environment dele). Campo profiles: \"todos\" (qualquer produção) ou \"sem_homologacao\" (só produção de cliente que não tem perfil de homologação cadastrado).",
   "agents": [
     {
       "id": "605a370b-ac7f-41a5-90e2-cdecf8fc1d61",
       "name": "snk_turbo_lider",
       "scope": "todos os perfis de produção, todas as ferramentas de escrita",
-      "authorized": "2026-11-06, pelo usuário, após o bloqueio dos cadastros G7/G8/G10 da DMTE-308"
+      "authorized": "2026-11-06, pelo usuário, após o bloqueio dos cadastros G7/G8/G10 da DMTE-308",
+      "profiles": "todos"
+    },
+    {
+      "id": "934765bd-eacc-4560-b4cf-ed97b62aed9e",
+      "name": "snk_turbo_qa",
+      "profiles": "sem_homologacao",
+      "scope": "produção só de cliente sem homologação cadastrada (hoje: MOTA), para instalar e testar com cautela",
+      "authorized": "2026-11-06, pelo usuário: 'em alguns ambientes não tem homologação, aí temos que usar em produção mesmo com cautela'"
     }
   ]
 }
