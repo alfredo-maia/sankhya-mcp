@@ -5,8 +5,19 @@ import { createHash } from 'node:crypto';
 
 export const agentProfiles = JSON.parse(fs.readFileSync(new URL('./agent-profiles.json', import.meta.url)));
 
+// Agentes liberados para gravar em produção (lista versionada, revisada por PR).
+export const prodWriteAgents = new Set(
+  JSON.parse(fs.readFileSync(new URL('./prod-write-agents.json', import.meta.url))).agents.map(a => a.id.toLowerCase())
+);
+
 export function isProduction(profile) {
   return /produ[cç][aã]o|production|prod\b/i.test(String(profile?.environment || ''));
+}
+
+// Escrita só quando o agente pede; em produção, só para agente da lista.
+export function allowWrite(profile, agent, requested) {
+  if (requested !== 'true') return false;
+  return !isProduction(profile) || prodWriteAgents.has(String(agent).toLowerCase());
 }
 
 export function resolveAgentProfile(req) {
@@ -33,9 +44,9 @@ export function resolveAgentProfile(req) {
       INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '',
       SANKHYA_COOKIES_PATH: path.join(dir, 'cookies.json'),
       SANKHYA_LOG_PATH: path.join(dir, 'audit.log'),
-      // Produção é sempre somente leitura nesta governança, mesmo que o
-      // Environment do agente peça escrita; homologação respeita o pedido.
-      SANKHYA_ALLOW_WRITE: !isProduction(profile) && req.header('X-Sankhya-Allow-Write') === 'true' ? 'true' : 'false',
+      // Produção é somente leitura, exceto para os agentes de prod-write-agents.json;
+      // homologação respeita o pedido do Environment.
+      SANKHYA_ALLOW_WRITE: allowWrite(profile, agent, req.header('X-Sankhya-Allow-Write')) ? 'true' : 'false',
     },
   };
 }
