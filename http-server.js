@@ -19,6 +19,7 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { falhaDeLogin } from "./core/login-block.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -137,7 +138,7 @@ async function buildMcpServerFor(target, env, agentAccess) {
         const { name, profile } = agentAccess;
         const detail = JSON.stringify(result);
         const context = `MCP=${name}; empresa=${profile.company}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}`;
-        if (/CORE_E05421|bloqueado|Falha no login|senha.*inv[aá]lida/i.test(detail)) loginBlocked = `${context}; erro=${detail}; aguardar correção confirmada antes de uma nova sessão.`;
+        if (falhaDeLogin(result)) loginBlocked = `${context}; erro=${detail}; aguardar correção confirmada antes de uma nova sessão.`;
         if (result.isError || loginBlocked) return { ...result, content: [{ type: 'text', text: context }, ...result.content] };
         return result;
     });

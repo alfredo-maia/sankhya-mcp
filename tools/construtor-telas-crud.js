@@ -6,7 +6,7 @@
 // Formatos conferidos nos clientes Flex e HTML5 do CadastroTelasAdicionais e nos
 // listeners *DynamicListener (fonte 4.14). Guias: mge_guia / sankhya://guides/*.
 import { xmlEscape } from "../core/config.js";
-import { buildLoadRecordsInner, buildRemoveRecordInner, callJson, callXml, errorResult, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
+import { buildLoadRecordsInner, buildRemoveRecordInner, callJson, callXml, errorResult, jsonResult, runGuardedWrite, textResult, wrapServiceRequest } from "../core/http.js";
 
 const DD = "br.com.sankhya.core.cfg.DicionarioDados";
 const CONFIRM = { type: "boolean", description: "true para executar de fato. Sem ele, só mostra o que seria enviado (dry-run)." };
@@ -52,6 +52,23 @@ function readTool(name, description, properties, required, run) {
 const nuCampo = { type: "number", description: "NUCAMPO (TDDCAM; veja mge_dd_listar_campos)." };
 const nuInst = (d) => ({ type: "number", description: d });
 const ENTIDADES_ORDEM = { Campo: ["NUCAMPO"], OpcaoCampo: ["NUCAMPO", "VALOR"], BotaoAcao: ["IDBTNACAO"], EventoProgramavel: ["NUEVENTO"] };
+
+// Achata a árvore do montarMenu em "nuControle | Pasta > Subpasta" (o JSON bruto da
+// MOTA passa de 110 mil caracteres, acima do que o agente recebe numa resposta).
+const semAcento = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export function pastasDoMenu(itens, filtro) {
+    const out = [];
+    const f = semAcento(filtro);
+    const andar = (lista, caminho) => {
+        for (const it of [].concat(lista || [])) {
+            const c = caminho ? `${caminho} > ${it.descricao}` : String(it.descricao);
+            if (!f || semAcento(c).includes(f)) out.push(`${it.nuControle} | ${c}${it.adicional === "S" ? " (adicional)" : ""}`);
+            andar(it.item, c);
+        }
+    };
+    andar(itens, "");
+    return out;
+}
 
 export default [
     // ───────────── Telas (Instancia / TDDINS) ─────────────
@@ -188,12 +205,25 @@ export default [
 
     // ───────────── Menu: localizar e renomear lançador ─────────────
     readTool("mge_menu_listar_pastas",
-        `Mostra a árvore de pastas ativas do menu (ConfiguracaoMenuSP.montarMenu), para escolher o nuControlePai de mge_menu_criar_lancador_tela_adicional ("Lançador > Adicionar" do Construtor). ${LEITURA("telas")}`,
-        {}, [], async () => jsonResult((await callJson("ConfiguracaoMenuSP.montarMenu", { param: { somentePastas: "true", somenteAtivos: "true" } })).data)),
+        `Lista as pastas ativas do menu (ConfiguracaoMenuSP.montarMenu) em formato compacto, uma por linha: "nuControle | caminho completo", para escolher o nuControlePai de mge_menu_criar_lancador_tela_adicional ("Lançador > Adicionar" do Construtor). Use filtro para achar a pasta pelo nome (ex.: "Financeiro"); sem filtro, a lista pode ter centenas de linhas. ${LEITURA("telas")}`,
+        { filtro: { type: "string", description: "Parte do nome da pasta ou do caminho (sem acento não importa)." }, limite: { type: "number", description: "Máximo de linhas (default 300)." } }, [],
+        async (x) => {
+            const r = await callJson("ConfiguracaoMenuSP.montarMenu", { param: { somentePastas: "true", somenteAtivos: "true" } });
+            const raiz = r.data?.responseBody?.menus?.menuAtivo?.item;
+            if (!raiz) return jsonResult(r.data);
+            const linhas = pastasDoMenu(raiz, x.filtro);
+            const limite = Number(x.limite) > 0 ? Number(x.limite) : 300;
+            return textResult(`${linhas.length} pasta(s)${x.filtro ? ` com "${x.filtro}"` : ""}${linhas.length > limite ? `; mostrando ${limite} (use filtro)` : ""}. nuControle | caminho\n` + linhas.slice(0, limite).join("\n"));
+        }),
     readTool("mge_menu_localizar_lancador",
         `"Lançador > Localizar" do Construtor: mostra onde estão no menu os lançadores de uma tela adicional (nuControle, caminho e descrição). ${LEITURA("telas")}`,
         { nomeInstancia: { type: "string", description: "NOMEINSTANCIA da tela." } }, ["nomeInstancia"],
-        async (x) => jsonResult((await callJson("ConfiguracaoMenuSP.getLocalizacaoLancador", { params: { atributo: x.nomeInstancia, tipoLancador: "TA", getTipoRel: "" } })).data)),
+        async (x) => {
+            const r = await callJson("ConfiguracaoMenuSP.getLocalizacaoLancador", { params: { atributo: x.nomeInstancia, tipoLancador: "TA", getTipoRel: "" } });
+            const c = r.data?.responseBody?.controle;
+            if (String(r.data?.status) === "1" && (!c || (Array.isArray(c) && !c.length))) return textResult(`Nenhum lançador de ${x.nomeInstancia} no menu. Para criar: mge_menu_listar_pastas (com filtro) e mge_menu_criar_lancador_tela_adicional.`);
+            return jsonResult(r.data);
+        }),
     writeTool("mge_menu_renomear_item",
         `Troca a descrição de um item de menu (lançador ou pasta) por nuControle (ConfiguracaoMenuSP.alterarDescricaoMenu). ${ESCRITA("telas")}`,
         { nuControle: { type: "number" }, descricao: { type: "string" } }, ["nuControle", "descricao"],
