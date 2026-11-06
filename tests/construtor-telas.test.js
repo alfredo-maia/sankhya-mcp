@@ -141,6 +141,23 @@ assert.ok(!ok.isError, ok.content[0].text);
 assert.match(ok.content[0].text, /AD_TGSPIX/);
 assert.equal(sent.length, 2);
 
+// ---------- 5b. sessão em cache expirada: abre outra e refaz o fluxo inteiro uma vez ----------
+sent = [];
+setCachedSession({ jsessionid: 'velha', obtainedAt: Date.now() });
+let relogins = 0;
+axios.post = async (url, payload, options) => {
+    sent.push(url);
+    if (url.includes('MobileLoginSP')) { relogins++; return { status: 200, data: { status: '1', responseBody: { jsessionid: { $: 'nova' } } } }; }
+    const s = options.headers.Cookie;
+    if (url.includes('sessionUpload.mge')) return { status: 200, data: finish };
+    if (s === 'JSESSIONID=velha') return { status: 200, data: '<serviceResponse status="3"><statusMessage><![CDATA[Não autorizado.]]></statusMessage></serviceResponse>' };
+    return { status: 200, data: '<serviceResponse status="1"><responseBody><instances><instance name="AD_TGSPIX"/></instances></responseBody></serviceResponse>' };
+};
+const retry = await byName.get('mge_tela_registrar_tabela_existente').handler({ ...spec, confirm: true });
+assert.match(retry.content[0].text, /AD_TGSPIX/, retry.content[0].text);
+assert.equal(sent.filter(u => u.includes('importarEntidade')).length, 2, 'refaz o fluxo uma vez com a sessão nova');
+assert.equal(relogins, 1);
+
 // ---------- 6. exportar: baixa o ZIP na mesma sessão e devolve o metadata.xml ----------
 sent = [];
 setCachedSession({ jsessionid: 'sessao-c', obtainedAt: Date.now() });
