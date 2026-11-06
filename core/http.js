@@ -157,6 +157,25 @@ async function callXmlInSession(serviceName, xmlBody, session, { module = "mge" 
     return { ok: true, data: r.data };
 }
 
+// Executa um fluxo que precisa de UMA sessão do começo ao fim (upload + serviço,
+// serviço + download). Se a sessão em cache estiver expirada ("Não autorizado",
+// página de login, servlet sem confirmação), abre outra e refaz o fluxo inteiro
+// uma vez. Seguro: com sessão expirada o Sankhya não executou nada.
+async function comSessaoFixa(fluxo) {
+    let session = await getSession();
+    for (let tentativa = 0; ; tentativa++) {
+        try {
+            const r = await fluxo(session);
+            if (tentativa === 0 && looksLikeSessionExpired(r?.data ?? r)) { session = await getSession(true); continue; }
+            return r;
+        } catch (e) {
+            const expirou = /não confirmou o upload|sess(ã|a)o/i.test(e.message) || e.response?.status === 401 || e.response?.status === 403;
+            if (tentativa === 0 && expirou) { session = await getSession(true); continue; }
+            throw e;
+        }
+    }
+}
+
 // Baixa um arquivo que o próprio Sankhya guardou na sessão (ex.: ZIP do
 // exportarEntidade), pelo mesmo visualizador que a tela usa.
 async function downloadSessionFile(chaveArquivo, session) {
@@ -235,6 +254,7 @@ export {
     callJson,
     callXml,
     callXmlInSession,
+    comSessaoFixa,
     downloadSessionFile,
     uploadFileToSessionKey,
     saveJarInSession,

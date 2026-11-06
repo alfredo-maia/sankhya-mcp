@@ -133,6 +133,10 @@ await withServer('true', async (c) => {
     const res = (await c.listResources()).resources.map(r => r.uri);
     for (const t of TEMAS) assert.ok(res.includes(`sankhya://guides/construtor-telas/${t}`), t);
     for (const t of crud) assert.ok(nomes.has(t.definition.name), t.definition.name);
+    // Uma só ferramenta se apresenta como a de "criar tabela"; as outras apontam para ela.
+    const todas = (await c.listTools()).tools;
+    assert.deepEqual(todas.filter(t => /USE ESTA|PRIMEIRO PASSO/.test(t.description)).map(t => t.name), ['mge_tela_criar_tabela']);
+    for (const n of ['mge_dd_criar_tabela_personalizada', 'mge_dmexe']) assert.match(todas.find(t => t.name === n).description, /mge_tela_criar_tabela/, n);
 });
 await withServer('false', async (c) => {
     assert.match(c.getInstructions(), /mge_guia/);

@@ -35,7 +35,7 @@ export default [
   {
     definition: {
     name: "mge_dmexe",
-    description: "Executa PL/SQL via tabela-ponte DMEXE (CRUDServiceProvider.saveRecord). Usado para DML e para DDL de objetos que não são tabela/coluna (procedure, trigger, view, índice, sequence, constraint). CREATE/ALTER/DROP TABLE e ADD/MODIFY/DROP COLUMN são RECUSADOS por padrão: 'criar tabela' no Sankhya é pelo Construtor (mge_tela_criar_tabela). tabela e campos de tela nascem pelo Construtor de Telas (mge_dd_criar_tabela_personalizada + mge_dd_criar_campo), que gravam o Dicionário de Dados e fazem o CREATE/ALTER TABLE. Tabela criada aqui fica fora do dicionário (JapeFactory não a enxerga); se isso já aconteceu, use mge_tela_registrar_tabela_existente. Guia: sankhya://guides/construtor-telas. Dry-run por padrão — confirme com confirm=true.",
+    description: "Executa PL/SQL via tabela-ponte DMEXE (CRUDServiceProvider.saveRecord): DML e DDL de procedure, trigger, view, índice, sequence e constraint, quando DbExplorerSP só lê. DDL de tabela e de coluna (CREATE/ALTER/DROP TABLE, ADD/MODIFY/DROP COLUMN) é recusado: tabela e coluna se criam pelo Construtor (mge_tela_criar_tabela, mge_dd_criar_campo). Guia: mge_guia tema=\"telas\". Dry-run por padrão — confirme com confirm=true.",
     inputSchema: {
         type: "object",
         properties: {

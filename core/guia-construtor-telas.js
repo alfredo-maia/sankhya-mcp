@@ -19,22 +19,17 @@ Tabela e colunas de tela nascem pelo Construtor, não por DDL solto.
 O próprio Sankhya executa o CREATE TABLE e os ALTER TABLE quando você grava o
 dicionário. CREATE TABLE por mge_dmexe deixa a tabela fora do dicionário.
 
-## Criar tabela nova (caminho certo)
+## Criar tabela (caminho certo)
 
-1. mge_dd_criar_tabela_personalizada: grava o dicionário e faz CREATE TABLE AD_<NOME>
-   só com a PK. Devolve o número da instância (NUINSTANCIA).
-2. mge_dd_criar_campo, uma vez por coluna: grava TDDCAM e faz ALTER TABLE ADD.
-   Tipos: S texto, I inteiro, F decimal, D data, H data e hora, T hora, C CLOB, B BLOB.
-3. mge_dd_criar_vinculo: ligação com outra entidade (TDDLIG) e FK física.
-   mge_tela_importar_campo_ligado faz o campo e a ligação de uma vez (ex.: CODPARC
-   ligado a Parceiro), mas não aceita CLOB/BLOB e a coluna não pode existir.
-4. Ajustes: mge_tela_salvar_atributos_campo (visível, obrigatório, aba, grupo,
-   NOT NULL), mge_tela_salvar_campo_apresentacao_ligacao, mge_tela_salvar_atributos_tabela,
-   mge_tela_definir_opcao_padrao, mge_tela_salvar_painel_filtros, mge_tela_salvar_config_pesquisa.
-5. mge_tela_reiniciar_entidade para o servidor recarregar a definição.
-6. Confira com mge_dd_listar_tabelas e mge_dd_listar_campos.
+- Tabela com seus campos: mge_tela_criar_tabela. Uma chamada; o Sankhya faz o CREATE TABLE com colunas,
+  PK e FKs e cadastra tela, campos, opções, propriedades e ligações.
+- Tela detalhe (mestre-detalhe) ou hierárquica: mge_dd_criar_tabela_personalizada (assistente, só a PK)
+  e depois mge_dd_criar_campo para cada coluna.
+- Coluna nova numa tabela existente: mge_dd_criar_campo.
+- Ligação, ajustes de campo, opções e propriedades: temas ligacoes, campos, opcoes, propriedades do mge_guia.
+- Depois: mge_tela_reiniciar_entidade e conferência com mge_dd_listar_campos.
 
-Só depois disso crie Módulo Java, botões (mge_dd_criar_botao) e eventos que usam a tabela.
+Só então crie Módulo Java, botões e eventos que usam a tabela.
 
 ## A tabela já foi criada por DDL
 
@@ -71,9 +66,9 @@ eventos, triggers e procedures junto.
 
 | Serviço | Ferramenta | Efeito |
 |---|---|---|
-| createUserTable | mge_dd_criar_tabela_personalizada | dicionário + CREATE TABLE |
+| createUserTable | mge_dd_criar_tabela_personalizada | assistente: dicionário + CREATE TABLE só com a PK |
 | createUserTableFormulariosProcesso | mge_tela_criar_formulario_processo | idem, formulário de processo (Flow) |
-| importarEntidade | mge_tela_registrar_tabela_existente, mge_tela_importar_metadados | dicionário a partir de metadata.xml |
+| importarEntidade | mge_tela_criar_tabela, mge_tela_registrar_tabela_existente, mge_tela_importar_metadados | tabela completa / tabela de DDL / cópia de tela, a partir de metadata.xml |
 | exportarEntidade | mge_tela_exportar_entidade | gera metadata.xml (leitura) |
 | createUserRelationship | mge_dd_criar_vinculo | TDDLIG + FK |
 | importField | mge_tela_importar_campo_ligado | campo + ligação + ALTER ADD |

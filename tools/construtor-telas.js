@@ -6,7 +6,7 @@
 // Guia de uso: sankhya://guides/construtor-telas.
 import { xmlEscape } from "../core/config.js";
 import { getSession } from "../core/session.js";
-import { callJson, callXml, callXmlInSession, downloadSessionFile, uploadFileToSessionKey, errorResult, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
+import { callJson, callXml, callXmlInSession, comSessaoFixa, downloadSessionFile, uploadFileToSessionKey, errorResult, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
 import { buildMetadataXml, readZipEntries, TIPOS_CAMPO } from "../core/construtor-telas.js";
 
 export const GUIA = "sankhya://guides/construtor-telas";
@@ -247,9 +247,10 @@ async function importarMetadados(xml, { args, toolName, extra = {} }) {
         args, toolName,
         requestBody: { serviceName: "TelasAdicionais.importarEntidade", passo1: `upload de metadata.xml (${bytes.length} bytes, text/xml) em /mge/sessionUpload.mge`, passo2: inner("<chave da sessão>"), metadataXml: xml, ...extra },
         execute: async () => {
-            const session = await getSession();
-            const key = await uploadFileToSessionKey(bytes, { fileName: "metadata.xml", session, contentType: "text/xml" });
-            const r = await callXmlInSession("TelasAdicionais.importarEntidade", wrapServiceRequest("TelasAdicionais.importarEntidade", inner(key), { withClientEventList: false }), session);
+            const r = await comSessaoFixa(async (session) => {
+                const key = await uploadFileToSessionKey(bytes, { fileName: "metadata.xml", session, contentType: "text/xml" });
+                return callXmlInSession("TelasAdicionais.importarEntidade", wrapServiceRequest("TelasAdicionais.importarEntidade", inner(key), { withClientEventList: false }), session);
+            });
             return jsonResult(r.data);
         }
     });
@@ -344,11 +345,14 @@ tools.push({
     handler: async (args = {}) => {
         const erro = faltando(args, ["nuInstancia"]);
         if (erro) return erro;
-        const session = await getSession();
-        const r = await callXmlInSession("TelasAdicionais.exportarEntidade", wrapServiceRequest("TelasAdicionais.exportarEntidade", `<entity nuInstancia="${a(args.nuInstancia)}"/>`, { withClientEventList: false }), session);
-        const chave = /<file[^>]*\bname="([^"]+)"/.exec(String(r.data))?.[1];
+        let chave, zip;
+        const r = await comSessaoFixa(async (session) => {
+            const res = await callXmlInSession("TelasAdicionais.exportarEntidade", wrapServiceRequest("TelasAdicionais.exportarEntidade", `<entity nuInstancia="${a(args.nuInstancia)}"/>`, { withClientEventList: false }), session);
+            chave = /<file[^>]*\bname="([^"]+)"/.exec(String(res.data))?.[1];
+            if (chave) zip = await downloadSessionFile(chave, session);
+            return res;
+        });
         if (!chave) return jsonResult(r.data);
-        const zip = await downloadSessionFile(chave, session);
         let entries;
         try { entries = readZipEntries(zip); } catch (e) { return errorResult(`O arquivo exportado não pôde ser lido (${e.message}). Chave de sessão: ${chave}.`); }
         const meta = entries.get("metadata.xml");
@@ -377,9 +381,10 @@ tools.push({
             args, toolName: "mge_tela_ajuda_salvar",
             requestBody: { serviceName: "HelpTelasAdicionaisSP.salvaArquivo", bytes: bytes.length, requestBody: inner("<chave da sessão>") },
             execute: async () => {
-                const session = await getSession();
-                const key = await uploadFileToSessionKey(bytes, { fileName: "help.pdf", session, contentType: "application/pdf" });
-                const r = await callXmlInSession("HelpTelasAdicionaisSP.salvaArquivo", wrapServiceRequest("HelpTelasAdicionaisSP.salvaArquivo", inner(key), { withClientEventList: false }), session);
+                const r = await comSessaoFixa(async (session) => {
+                    const key = await uploadFileToSessionKey(bytes, { fileName: "help.pdf", session, contentType: "application/pdf" });
+                    return callXmlInSession("HelpTelasAdicionaisSP.salvaArquivo", wrapServiceRequest("HelpTelasAdicionaisSP.salvaArquivo", inner(key), { withClientEventList: false }), session);
+                });
                 return jsonResult(r.data);
             }
         });
