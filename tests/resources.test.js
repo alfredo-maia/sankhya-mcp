@@ -15,6 +15,9 @@ async function verify(transport) {
     try {
         await client.connect(transport);
         assert.ok(client.getServerCapabilities().resources);
+        // As instructions chegam ao cliente também pelo gateway HTTP (caminho dos agentes).
+        assert.match(client.getInstructions() || '', /mge_guia/);
+        assert.match((await client.readResource({ uri: 'sankhya://guides/construtor-telas/opcoes' })).contents[0].text, /OpcaoCampo/);
         const list = await client.listResources();
         assert.ok(list.resources.some(r => r.uri === uri));
         const result = await client.readResource({ uri });

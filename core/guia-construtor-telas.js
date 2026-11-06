@@ -96,5 +96,20 @@ eventos, triggers e procedures junto.
 | getCategories / getCategoriesFormulariosProcesso | mge_tela_listar_categorias | leitura |
 | HelpTelasAdicionaisSP.abreArquivo / salvaArquivo / deletaPasta | mge_tela_ajuda_abrir / mge_tela_ajuda_salvar / mge_tela_ajuda_remover | PDF de ajuda da tela |
 
+## Funções da tela gravadas pelo CRUD do dicionário
+
+| Função na tela | Ferramentas | Guia (mge_guia tema=) |
+|---|---|---|
+| Lista e cabeçalho das telas | mge_tela_listar_telas, mge_tela_editar_tela | telas |
+| Campos: ordem | mge_tela_ordenar_registros | campos |
+| Lista de opções do campo | mge_tela_listar_opcoes, mge_tela_salvar_opcao, mge_tela_remover_opcao, mge_tela_definir_opcao_padrao | opcoes |
+| Propriedades do campo | mge_tela_listar_propriedades_campo, mge_tela_salvar_atributos_campo, mge_tela_remover_propriedade_campo | propriedades |
+| Ligações | mge_tela_listar_ligacoes, mge_dd_criar_vinculo, mge_tela_editar_ligacao, mge_tela_remover_ligacao | ligacoes |
+| Botões e eventos | mge_tela_editar_botao, mge_tela_editar_evento, mge_tela_listar_classes_modulo, mge_tela_criar_procedure_padrao, mge_tela_procedure_existe, mge_tela_apagar_procedure | botoes-eventos |
+| Lançador no menu | mge_menu_listar_pastas, mge_menu_criar_lancador_tela_adicional, mge_menu_localizar_lancador, mge_menu_renomear_item, mge_menu_remover_item | telas |
+
+Detalhes, regras e erros de cada assunto: ferramenta mge_guia com o tema, ou o resource
+sankhya://guides/construtor-telas/<tema>.
+
 Toda escrita começa em dry-run: chame sem confirm, revise o XML e só então confirm=true.
 `;

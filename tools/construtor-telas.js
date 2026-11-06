@@ -11,8 +11,8 @@ import { buildMetadataXml, readZipEntries, TIPOS_CAMPO } from "../core/construto
 
 export const GUIA = "sankhya://guides/construtor-telas";
 const CONFIRM = { type: "boolean", description: "true para executar de fato. Sem ele, só mostra o XML que seria enviado (dry-run)." };
-const ESCRITA = `ESCRITA NO ERP: dry-run por padrão, use confirm=true para executar. Guia: ${GUIA}.`;
-const LEITURA = `Somente leitura. Guia: ${GUIA}.`;
+const ESCRITA = `ESCRITA NO ERP: dry-run por padrão, use confirm=true para executar. Guia: mge_guia (ou ${GUIA}).`;
+const LEITURA = `Somente leitura. Guia: mge_guia (ou ${GUIA}).`;
 const a = (v) => xmlEscape(v);
 
 function faltando(args, required) {
@@ -113,7 +113,7 @@ const tools = [
     tool({
         name: "mge_tela_ajuda_abrir", domain: "HelpTelasAdicionaisSP", service: "abreArquivo",
         description: `Abre o PDF de ajuda de uma tela adicional (help.pdf no repositório de arquivos) e devolve a chave de sessão do arquivo; vazio se não houver ajuda. ${LEITURA}`,
-        properties: { caminho: { type: "string", description: "Pasta da ajuda no repositório (path usado pela tela)." } }, required: ["caminho"],
+        properties: { caminho: { type: "string", description: "Arquivo da ajuda: /Sistema/help_telas_adicionais/<RESOURCEID da tela>/help.pdf (RESOURCEID vem de mge_tela_listar_telas)." } }, required: ["caminho"],
         build: (x) => `<config path="${a(x.caminho)}"/>`
     }),
 
@@ -130,7 +130,7 @@ const tools = [
     }),
     tool({
         name: "mge_tela_salvar_atributos_campo", service: "salvaAtributosCamposAdicionais", write: true,
-        description: `Grava atributos de um campo (popup "Atributos"): visivel, requerido, readOnly, nuCasasDecimais, UITabName, UIGroupName, comboBox, gridFooterOper (vazio apaga), classificacao, regra, tpVisualizacao, nullable. nullable=N executa ALTER TABLE ... MODIFY NOT NULL no banco; se houver linhas com nulo o Sankhya recusa (CORE_E03111) e você deve usar mge_tela_definir_valor_padrao_not_null. ${ESCRITA}`,
+        description: `Inclui ou altera propriedades de um campo (TDDPCO), como o popup "Atributos" do campo no Construtor. Grafia exata que a tela usa: visivel (S/N), requerido (S/N; S também força visivel=S e readOnly=N), readOnly (S/N), UITabName (aba), UIGroupName (grupo), combobox (S/N, minúsculo), gridFooterOper ("sum"; vazio apaga), nuCasasDecimais (só campo F, default 2), nullable (S/N, exige nomeInstancia), e da Proteção de dados (LGPD): CLASSIFICACAO, TPVISUALIZACAO, REGRA. Qualquer outro nome é gravado como veio (ex.: UIType=CGC_CPF/Phone/PASSWORD, useSelectDistinct, cleanOnCopy). nullable=N executa ALTER TABLE ... MODIFY NOT NULL; com linhas nulas o Sankhya recusa (CORE_E03111) e o passo seguinte é mge_tela_definir_valor_padrao_not_null. Para ver o que já existe: mge_tela_listar_propriedades_campo; para apagar: mge_tela_remover_propriedade_campo. ${ESCRITA}`,
         properties: { nuCampo, nomeInstancia: { ...nomeInst, description: nomeInst.description + " Obrigatório quando enviar nullable." }, atributos: { type: "object", description: "Ex.: { \"visivel\": \"S\", \"requerido\": \"S\", \"UITabName\": \"Geral\" }" } },
         required: ["nuCampo", "atributos"],
         build: (x) => `<atributos NUCAMPO="${a(x.nuCampo)}"${x.nomeInstancia ? ` NOMEINSTANCIA="${a(x.nomeInstancia)}"` : ""}>${Object.entries(x.atributos).map(([k, v]) => `<atributo NOME="${a(k)}" VALOR="${a(v)}"/>`).join("")}</atributos>`
@@ -151,7 +151,7 @@ const tools = [
     }),
     tool({
         name: "mge_tela_salvar_atributos_tabela", service: "saveAtributosTabelaPersonalizada", write: true,
-        description: `Grava os atributos da tabela personalizada (popup "Atributos da tabela"): a expressão da instância (TDDINS.EXPRESSAO) e, opcionalmente, o campo de apresentação da tabela (TDDCAM.APRESENTACAO='S' nele e 'N' nos demais). Reinicia a entidade. ${ESCRITA}`,
+        description: `Grava os atributos da tabela personalizada (popup "Atributos da tabela"): a expressão da instância (TDDINS.EXPRESSAO) e, opcionalmente, o campo de apresentação da tabela (TDDCAM.APRESENTACAO='S' nele e 'N' nos demais; só campo S com apresentação P). A entidade só é reiniciada quando nuCampoApresentacao é enviado. ${ESCRITA}`,
         properties: { nomeInstancia: nomeInst, nomeTabela: { ...nomeTab, description: nomeTab.description + " Obrigatório com nuCampoApresentacao." }, expressao: { type: "string", description: "Expressão da instância (pode ser vazia)." }, nuCampoApresentacao: { ...nuCampo, description: "Opcional: NUCAMPO do campo de apresentação." } },
         required: ["nomeInstancia", "expressao"],
         build: (x) => `<tabela instancia="${a(x.nomeInstancia)}"${x.nomeTabela ? ` nome="${a(x.nomeTabela)}"` : ""}><expressao><![CDATA[${String(x.expressao).replace(/]]>/g, "]]]]><![CDATA[>")}]]></expressao>${x.nuCampoApresentacao ? `<campoApresentacao nuCampo="${a(x.nuCampoApresentacao)}"/>` : ""}</tabela>`
@@ -223,7 +223,7 @@ const tools = [
     tool({
         name: "mge_tela_ajuda_remover", domain: "HelpTelasAdicionaisSP", service: "deletaPasta", write: true,
         description: `Apaga a pasta da ajuda (help.pdf) de uma tela adicional no repositório de arquivos. ${ESCRITA}`,
-        properties: { caminho: { type: "string", description: "Pasta da ajuda no repositório." } }, required: ["caminho"],
+        properties: { caminho: { type: "string", description: "Pasta da ajuda: /Sistema/help_telas_adicionais/<RESOURCEID da tela>." } }, required: ["caminho"],
         build: (x) => `<config path="${a(x.caminho)}"/>`
     })
 ];
@@ -240,7 +240,9 @@ categorias.handler = async (args = {}) => {
 // ───────────── importarEntidade / exportarEntidade (precisam da mesma sessão) ─────────────
 async function importarMetadados(xml, { args, toolName, extra = {} }) {
     const bytes = Buffer.from(xml, "utf8");
-    const inner = (key) => `<importacaoMetadados fileKey="${a(key)}"${args.sufixoTabela ? ` tableSufix="${a(args.sufixoTabela)}"` : ""}/>`;
+    const conflitos = (args.conflitosModulo || []).map(c => `<moduleConflict target="${a(c.alvo)}" solution="${a(c.solucao)}"/>`).join("")
+        + (args.conflitosProcedure || []).map(c => `<procedureConflict target="${a(c.alvo)}" solution="${a(c.solucao)}"/>`).join("");
+    const inner = (key) => `<importacaoMetadados fileKey="${a(key)}"${args.sufixoTabela ? ` tableSufix="${a(args.sufixoTabela)}"` : ""}` + (conflitos ? `>${conflitos}</importacaoMetadados>` : "/>");
     return runGuardedWrite({
         args, toolName,
         requestBody: { serviceName: "TelasAdicionais.importarEntidade", passo1: `upload de metadata.xml (${bytes.length} bytes, text/xml) em /mge/sessionUpload.mge`, passo2: inner("<chave da sessão>"), metadataXml: xml, ...extra },
@@ -292,7 +294,9 @@ tools.push({
             type: "object",
             properties: {
                 metadataXml: { type: "string", description: "Conteúdo completo do metadata.xml (raiz <metadata> com <exportInfo> e <instances>)." },
-                sufixoTabela: { type: "string", description: "Opcional: sufixo (até 5 caracteres) acrescentado aos nomes de tabela e instância, para importar uma cópia." },
+                sufixoTabela: { type: "string", description: "Opcional: sufixo (até 5 caracteres) acrescentado aos nomes de tabela e instância, para importar uma cópia (o Sankhya só aceita com o parâmetro plataforma.personalizacao.permite.sufixo.importacao ligado)." },
+                conflitosModulo: { type: "array", description: "Resposta ao conflito de Módulo Java já existente (o Sankhya cancela a importação com o evento recurso.existente.na.importacao e pede a solução). Itens: { alvo: nome do módulo ou ALL, solucao: valor indicado na mensagem }.", items: { type: "object", properties: { alvo: { type: "string" }, solucao: { type: "string" } }, required: ["alvo", "solucao"] } },
+                conflitosProcedure: { type: "array", description: "Idem para procedures já existentes.", items: { type: "object", properties: { alvo: { type: "string" }, solucao: { type: "string" } }, required: ["alvo", "solucao"] } },
                 confirm: CONFIRM
             },
             required: ["metadataXml"]
@@ -335,7 +339,7 @@ tools.push({
         description: `Grava o PDF de ajuda (help.pdf) de uma tela adicional no repositório de arquivos (HelpTelasAdicionaisSP.salvaArquivo). Se já existir ajuda, o Sankhya recusa, a menos que substituir=true. ${ESCRITA}`,
         inputSchema: {
             type: "object",
-            properties: { caminho: { type: "string", description: "Pasta da ajuda no repositório." }, pdfBase64: { type: "string", description: "Conteúdo do PDF em base64." }, substituir: { type: "boolean" }, confirm: CONFIRM },
+            properties: { caminho: { type: "string", description: "Pasta da ajuda: /Sistema/help_telas_adicionais/<RESOURCEID da tela>." }, pdfBase64: { type: "string", description: "Conteúdo do PDF em base64." }, substituir: { type: "boolean" }, confirm: CONFIRM },
             required: ["caminho", "pdfBase64"]
         }
     },

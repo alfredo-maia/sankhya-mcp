@@ -39,7 +39,16 @@ export const READ_TOOLS = new Set([
     "mge_tela_buscar_filtro_formulario",
     "mge_tela_ler_config_pesquisa",
     "mge_tela_exportar_entidade",
-    "mge_tela_ajuda_abrir"
+    "mge_tela_ajuda_abrir",
+    "mge_tela_listar_telas",
+    "mge_tela_listar_opcoes",
+    "mge_tela_listar_propriedades_campo",
+    "mge_tela_listar_ligacoes",
+    "mge_tela_listar_classes_modulo",
+    "mge_tela_procedure_existe",
+    "mge_menu_listar_pastas",
+    "mge_menu_localizar_lancador",
+    "mge_guia"
 ]);
 
 // Escritas/execuções cujo handler não tem dry-run próprio.

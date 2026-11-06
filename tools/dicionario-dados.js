@@ -1,7 +1,31 @@
 // Tools: mge_dd_listar_tabelas, mge_dd_listar_campos, mge_dd_criar_tabela_personalizada, mge_dd_remover_tabela_personalizada, mge_dd_criar_campo, mge_dd_editar_campo, mge_dd_remover_campo, mge_dd_criar_vinculo
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
 import { xmlEscape } from "../core/config.js";
-import { buildLoadRecordsInner, buildRemoveRecordInner, buildSaveRecordInner, callXml, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
+import { buildLoadRecordsInner, buildRemoveRecordInner, buildSaveRecordInner, callXml, errorResult, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
+
+// Corpo de TelasAdicionais.createUserTable (CreateTableWizard do Construtor):
+// tela simples, detalhe (parentEntity) ou hierárquica (mask/presField).
+export function buildCreateUserTableXml(args) {
+    const e = (v) => xmlEscape(v);
+    if (!/^[A-Za-z][A-Za-z0-9]*$/.test(String(args.nomeTabela || ""))) throw new Error("nomeTabela: só letras e números, começando por letra (o Sankhya prefixa AD_).");
+    const auto = args.semAutoNumeracao ? null : (args.campoAutoNumeracao || "CODIGO");
+    const pk = args.camposPk?.length ? args.camposPk : [{ id: auto || "CODIGO", descricao: auto || "CODIGO", tipo: "I" }];
+    const h = args.hierarquia;
+    if (h) {
+        if (!/^[#.]+$/.test(h.mascara || "") || (h.mascara.match(/#/g) || []).length > 10) throw new Error("hierarquia.mascara: só # e ., até 10 dígitos.");
+        if (pk.length !== 1 || pk[0].tipo !== "I") throw new Error("Tela hierárquica aceita um só campo de PK, inteiro.");
+    }
+    if (auto && !pk.some(c => c.id.toUpperCase() === auto.toUpperCase())) throw new Error(`campoAutoNumeracao ${auto} não está em camposPk.`);
+    if (auto && !["I", "F"].includes(pk.find(c => c.id.toUpperCase() === auto.toUpperCase()).tipo)) throw new Error("campoAutoNumeracao precisa ser I ou F.");
+    const masc = h ? (h.parametroMascara || ("MASC_" + String(args.nomeTabela).toUpperCase().slice(0, 10))).slice(0, 15) : null;
+    const fields = pk.map(c => `<field id="${e(c.id)}" description="${e(c.descricao)}" type="${e(c.tipo)}" presentationType="${e(c.apresentacao || "P")}" isSearchField="S" isVisibleInSearchGrid="S"${c.opcaoPadrao ? ` defaultOption="${e(c.opcaoPadrao)}"` : ""}>`
+        + (c.opcoes || []).map(o => `<option value="${e(o.valor)}" description="${e(o.descricao)}"/>`).join("")
+        + (masc ? `<attribute name="mascaraHierarquia" value="${e(masc)}"/>` : "") + `</field>`).join("");
+    return `<table name="${e(args.nomeTabela)}" description="${e(args.descricao)}"`
+        + (args.tipoForm ? ` tipoForm="${e(args.tipoForm)}"` : "") + (args.entidadePai ? ` parentEntity="${e(args.entidadePai)}"` : "")
+        + (h ? ` mask="${e(h.mascara)}" presField="${e(h.campoApresentacao || "DESCRICAO")}" presFieldDesc="${e(h.descricaoCampoApresentacao || "Descrição")}"` : "")
+        + `><pk${auto ? ` autoNumField="${e(auto)}"` : ""}>${fields}</pk></table>`;
+}
 
 export default [
   {
@@ -58,23 +82,45 @@ export default [
     inputSchema: {
         type: "object",
         properties: {
-            nomeTabela: { type: "string", description: "Nome curto da tabela (sem prefixo AD_; o Sankhya prefixa automaticamente). Ex: 'AUTOMACAO' vira AD_AUTOMACAO." },
+            nomeTabela: { type: "string", description: "Nome curto da tabela (sem prefixo AD_; o Sankhya prefixa automaticamente). Só letras e números, não pode começar com número. Ex: 'AUTOMACAO' vira AD_AUTOMACAO." },
             descricao: { type: "string", description: "Descrição/título da tela" },
-            campoAutoNumeracao: { type: "string", description: "Nome do campo PK auto-incrementado (default: CODIGO)" },
+            campoAutoNumeracao: { type: "string", description: "Campo da PK numerado automaticamente pelo Sankhya (default: CODIGO). Precisa ser I ou F e estar em camposPk quando camposPk for informado." },
+            semAutoNumeracao: { type: "boolean", description: "true: PK digitada pelo usuário (TIPONUMERACAO=M)." },
+            camposPk: {
+                type: "array",
+                description: "Campos da PK (default: um campo CODIGO inteiro). Tela hierárquica aceita um só campo, inteiro.",
+                items: { type: "object", properties: {
+                    id: { type: "string", description: "Nome da coluna." }, descricao: { type: "string" },
+                    tipo: { type: "string", enum: ["S", "I", "F", "D", "H", "T", "B", "C"] },
+                    apresentacao: { type: "string", description: "P padrão (default) ou O lista de opções." },
+                    opcoes: { type: "array", items: { type: "object", properties: { valor: { type: "string" }, descricao: { type: "string" } }, required: ["valor", "descricao"] } },
+                    opcaoPadrao: { type: "string", description: "Valor da opção padrão." }
+                }, required: ["id", "descricao", "tipo"] }
+            },
+            entidadePai: { type: "number", description: "Tela DETALHE: NUINSTANCIA da tela mestre (sem pai). O Sankhya copia a PK do mestre para a nova tabela e cria a ligação mestre-detalhe com exclusão em cascata e FK." },
+            hierarquia: {
+                type: "object",
+                description: "Tela HIERÁRQUICA (árvore, ex.: plano de contas). O Sankhya acrescenta GRAU, ANALITICO, <PK>PAI e o campo de apresentação, e cria o parâmetro da máscara (TSIPAR, aba Máscaras).",
+                properties: {
+                    mascara: { type: "string", description: "Só # e ., até 10 dígitos. Ex.: ##.##.###" },
+                    campoApresentacao: { type: "string", description: "Default DESCRICAO." },
+                    descricaoCampoApresentacao: { type: "string", description: "Default Descrição." },
+                    parametroMascara: { type: "string", description: "Nome do parâmetro da máscara, até 15 caracteres (default MASC_<nome>)." }
+                },
+                required: ["mascara"]
+            },
+            tipoForm: { type: "string", description: "Opcional: TIPOFORM (ex.: FF). Formulário de processo usa mge_tela_criar_formulario_processo." },
             confirm: { type: "boolean", description: "true para executar de fato. Default false = apenas preview do payload." }
         },
         required: ["nomeTabela", "descricao"]
     }
 },
     handler: async (args) => {
-    const requestBody = {
-        table: { name: args.nomeTabela, description: args.descricao },
-        pk: { autoNumField: args.campoAutoNumeracao || "CODIGO" }
-    };
+    let inner;
+    try { inner = buildCreateUserTableXml(args); } catch (e) { return errorResult(`${e.message} Nenhuma chamada enviada ao ERP.`); }
     return runGuardedWrite({
-        args, toolName: "mge_dd_criar_tabela_personalizada", requestBody,
+        args, toolName: "mge_dd_criar_tabela_personalizada", requestBody: { serviceName: "TelasAdicionais.createUserTable", requestBody: inner },
         execute: async () => {
-            const inner = `<table name="${xmlEscape(args.nomeTabela)}" description="${xmlEscape(args.descricao)}"><pk autoNumField="${xmlEscape(args.campoAutoNumeracao || "CODIGO")}"><field id="${xmlEscape(args.campoAutoNumeracao || "CODIGO")}" description="${xmlEscape(args.campoAutoNumeracao || "CODIGO")}" type="I" presentationType="P"/></pk></table>`;
             const xml = wrapServiceRequest("TelasAdicionais.createUserTable", inner, { withClientEventList: false });
             const result = await callXml("TelasAdicionais.createUserTable", xml, { module: "mge" });
             return jsonResult(result.data);
@@ -120,8 +166,10 @@ export default [
             nomeCampo: { type: "string", description: "Nome do campo. Sempre gravado em MAIÚSCULAS pelo Sankhya (não precisa enviar já maiúsculo). Só letras/números/_ , não pode começar com número, máx. 32 caracteres no total (em tabela nativa isso inclui o AD_ que será adicionado, sobrando ~29 úteis). Em tabela personalizada (AD_*) o nome é usado tal como informado, SEM prefixo (ex: 'PARCEIRO') e não pode ser palavra reservada SQL (ADD, ALTER, TABLE, WHERE...); em tabela nativa o Sankhya adiciona AD_ sozinho se faltar (ex: 'OBSERVACAO' -> 'AD_OBSERVACAO')." },
             descricao: { type: "string", description: "Descrição/rótulo do campo" },
             tipoCampo: { type: "string", description: "Tipo do campo: B-Blob, C-Clob, D-Date, F-Float, I-Integer, H-DateTime, S-String, T-Time" },
-            tipoApresentacao: { type: "string", description: "P-Padrão, O-Lista de Opções, C-Checkbox, A-Arquivo, H-HTML, I-Imagem, M-Múltiplos arquivos (default P)" },
-            tamanho: { type: "number", description: "Tamanho (para String/Clob), opcional" },
+            tipoApresentacao: { type: "string", description: "P padrão; O lista de opções (tipo S ou I; inclua as opções depois com mge_tela_salvar_opcao); C checkbox (tipo S; o Sankhya grava como O com S=Sim e N=Não); T caixa de texto (tipo S, VARCHAR2(4000)); H HTML (tipo C ou S); A arquivo, I imagem, M múltiplos arquivos (tipo B). Default P." },
+            tamanho: { type: "number", description: "Gravado no dicionário, mas NÃO define o tamanho da coluna: o Sankhya escolhe o tipo físico pelo tipo/apresentação (S=VARCHAR(100), S+O=VARCHAR(10), S+T/H=VARCHAR2(4000), I=NUMBER(10), F=FLOAT, D/H=DATE, C=CLOB, B=BLOB). Opcional." },
+            pesquisavel: { type: "boolean", description: "PERMITEPESQUISA: o campo entra na pesquisa rápida da tela (default do banco N)." },
+            visivelNaGradePesquisa: { type: "boolean", description: "VISIVELGRIDPESQUISA: aparece na grade de resultado da pesquisa (default do banco S)." },
             expressao: { type: "string", description: "Expressão de valor padrão/calculado (ex: $ctx_dh_atual, $ctx_usuario_logado, ou SQL), opcional" },
             calculado: { type: "boolean", description: "true se o campo é calculado (não persistido fisicamente)" },
             confirm: { type: "boolean", description: "true para executar de fato." }
@@ -139,6 +187,8 @@ export default [
     if (args.tamanho !== undefined) fields.TAMANHO = args.tamanho;
     if (args.expressao !== undefined) fields.EXPRESSAO = args.expressao;
     if (args.calculado !== undefined) fields.CALCULADO = args.calculado ? "S" : "N";
+    if (args.pesquisavel !== undefined) fields.PERMITEPESQUISA = args.pesquisavel ? "S" : "N";
+    if (args.visivelNaGradePesquisa !== undefined) fields.VISIVELGRIDPESQUISA = args.visivelNaGradePesquisa ? "S" : "N";
     const requestBody = { rootEntity: "Campo", fields, foreingKey: { NOMETAB: args.nomeTabela } };
     return runGuardedWrite({
         args, toolName: "mge_dd_criar_campo", requestBody,
@@ -155,12 +205,12 @@ export default [
   {
     definition: {
     name: "mge_dd_editar_campo",
-    description: "Edita um Campo existente do Dicionário de Dados (entidade Campo) por NUCAMPO. ESCRITA NO ERP: dry-run por padrão.",
+    description: "Edita um Campo existente do Dicionário de Dados (entidade Campo) por NUCAMPO. Só campos adicionais (ADICIONAL=S). Colunas editáveis: DESCRCAMPO, EXPRESSAO, ORDEM, PERMITEPESQUISA, VISIVELGRIDPESQUISA e TIPOAPRESENTACAO (esta só com a tabela vazia ou com 1 linha, e nunca para C). O Sankhya recusa mudar NOMECAMPO, NOMETAB, TIPCAMPO, TAMANHO, MASCARA, PERMITEPADRAO, APRESENTACAO, ADICIONAL (CORE_E01921) e CALCULADO (CORE_E01920): para isso remova e recrie o campo. Visível, obrigatório, aba e outras propriedades ficam em mge_tela_salvar_atributos_campo; opções da lista em mge_tela_salvar_opcao; ordem em mge_tela_ordenar_registros. Guia: mge_guia tema=\"campos\". ESCRITA NO ERP: dry-run por padrão.",
     inputSchema: {
         type: "object",
         properties: {
             nuCampo: { type: "number", description: "NUCAMPO do campo a editar (ver mge_dd_listar_campos)" },
-            campos: { type: "object", description: "Dicionário campo:valor a atualizar (ex: {DESCRCAMPO: 'Novo rótulo', TAMANHO: 100})" },
+            campos: { type: "object", description: "Dicionário campo:valor a atualizar (ex: {DESCRCAMPO: 'Novo rótulo', PERMITEPESQUISA: 'S'})" },
             confirm: { type: "boolean", description: "true para executar de fato." }
         },
         required: ["nuCampo", "campos"]
