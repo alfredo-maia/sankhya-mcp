@@ -112,7 +112,9 @@ function looksLikeSessionExpired(data) {
         const statusMatch = data.match(/<serviceResponse[^>]*\sstatus="(\d+)"/i);
         if (statusMatch && statusMatch[1] === "3") {
             const msgMatch = data.match(/<statusMessage>[^]*?<!\[CDATA\[([^\]]*)\]\]>/i) || data.match(/<statusMessage>([^<]*)<\/statusMessage>/i);
-            let msg = msgMatch ? msgMatch[1] : "";
+            // O Sankhya manda a mensagem em base64 com quebra de linha no fim; sem trim
+            // o teste de tamanho falhava e a sessão expirada passava despercebida.
+            let msg = msgMatch ? msgMatch[1].trim() : "";
             // Verifica se é Base64 "Não autorizado." ("TuNvIGF1dG9yaXphZG8u" ou similar)
             if (msg && !msg.includes(' ') && msg.length % 4 === 0) {
                 try { msg = Buffer.from(msg, 'base64').toString('latin1'); } catch(e){}
