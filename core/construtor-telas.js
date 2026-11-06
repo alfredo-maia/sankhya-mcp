@@ -20,6 +20,7 @@ export function validateMetadataSpec(spec) {
     const erros = [];
     const nome = String(spec?.nomeTabela || "");
     if (!/^AD_[A-Z0-9_]+$/.test(nome)) erros.push("nomeTabela deve ser o nome físico completo em maiúsculas, começando por AD_ (ex.: AD_TGSPIX).");
+    if (spec?.nomeInstancia && !/^[A-Z][A-Z0-9_]*$/.test(spec.nomeInstancia)) erros.push("nomeInstancia em maiúsculas (letras, números e _).");
     if (!spec?.descricao) erros.push("descricao é obrigatória (vira a descrição da tela e da tabela).");
     const campos = Array.isArray(spec?.campos) ? spec.campos : [];
     if (!campos.length) erros.push("Informe todas as colunas físicas da tabela em campos.");
@@ -55,12 +56,13 @@ export function buildMetadataXml(spec) {
             `presentationType="${xmlEscape(c.apresentacao || "P")}"`,
             `allowNull="${sn(c.permiteNulo !== false && !spec.chavePrimaria.includes(c.nome))}"`,
             `allowSearch="${sn(c.pesquisavel !== false)}"`, `visibleOnSearch="${sn(c.visivelNaPesquisa !== false)}"`,
-            `calculated="${sn(c.calculado)}"`, `allowDefault="${sn(c.permitePadrao)}"`
+            `calculated="${sn(c.calculado)}"`, `allowDefault="${sn(c.permitePadrao !== false)}"`
         ];
         if (c.tamanho) attrs.push(`size="${Number(c.tamanho)}"`);
         const opcoes = (c.opcoes || []).map(o => `<option value="${xmlEscape(o.valor)}" default="${sn(o.padrao)}">${xmlEscape(o.descricao)}</option>`).join("");
         const props = Object.entries(c.propriedades || {}).map(([k, v]) => `<prop name="${xmlEscape(k)}">${xmlEscape(v)}</prop>`).join("");
-        return `<field ${attrs.join(" ")}><description>${cdata(c.descricao)}</description><expression>${cdata(c.expressao || "")}</expression>`
+        // Igual ao exportarEntidade real: <expression> só quando há expressão.
+        return `<field ${attrs.join(" ")}><description>${cdata(c.descricao)}</description>` + (c.expressao ? `<expression>${cdata(c.expressao)}</expression>` : "")
             + (opcoes ? `<options>${opcoes}</options>` : "") + (props ? `<properties>${props}</properties>` : "") + `</field>`;
     }).join("");
     const rels = (spec.ligacoes || []).map((l) =>
@@ -70,7 +72,7 @@ export function buildMetadataXml(spec) {
     ).join("");
     return `<?xml version="1.0" encoding="UTF-8"?>`
         + `<metadata><exportInfo><dbMetadata><urlConnection>${cdata(spec.urlConexao || "jdbc:oracle:thin")}</urlConnection></dbMetadata></exportInfo>`
-        + `<instances><instance name="${xmlEscape(t)}"><instanceDescription>${cdata(spec.descricao)}</instanceDescription>`
+        + `<instances><instance name="${xmlEscape(spec.nomeInstancia || t)}" isUpdate="false"><instanceDescription>${cdata(spec.descricao)}</instanceDescription>`
         + `<tableInfo name="${xmlEscape(t)}" sequenceType="${seqType}"`
         + (spec.campoNumeracao ? ` sequenceField="${xmlEscape(spec.campoNumeracao)}"` : "")
         + (spec.campoApresentacao ? ` presentationField="${xmlEscape(spec.campoApresentacao)}"` : "") + `>`

@@ -67,6 +67,39 @@ assert.deepEqual((await dry('mge_menu_renomear_item', { nuControle: 9, descricao
 assert.match(buildCreateUserTableXml({ nomeTabela: 'ITEM', descricao: 'Itens', entidadePai: 500 }), /<table name="ITEM" description="Itens" parentEntity="500">/);
 assert.match(buildCreateUserTableXml({ nomeTabela: 'PLANO', descricao: 'P', hierarquia: { mascara: '##.##' } }), /mask="##\.##" presField="DESCRICAO".*<attribute name="mascaraHierarquia" value="MASC_PLANO"\/>/);
 assert.throws(() => buildCreateUserTableXml({ nomeTabela: 'P', descricao: 'P', hierarquia: { mascara: '##' }, camposPk: [{ id: 'A', descricao: 'a', tipo: 'S' }], semAutoNumeracao: true }));
+// ---------- trava de DDL de tabela/coluna ----------
+const { ddlDeTabela, recusaDdl } = await import('../core/ddl-guard.js');
+const tipos = (sql) => ddlDeTabela(sql).map(a => a.tipo + ':' + a.tabela);
+assert.deepEqual(tipos("BEGIN EXECUTE IMMEDIATE 'CREATE TABLE AD_TGSPIX (NUPIX NUMBER)'; END;"), ['create:AD_TGSPIX']);
+assert.deepEqual(tipos('create table "AD_X" (a number)'), ['create:AD_X']);
+assert.deepEqual(tipos('ALTER TABLE AD_X ADD (OBS CLOB)'), ['addColumn:AD_X']);
+assert.deepEqual(tipos('ALTER TABLE TGFCAB MODIFY AD_X VARCHAR2(10)'), ['modifyColumn:TGFCAB']);
+assert.deepEqual(tipos('ALTER TABLE AD_X DROP COLUMN OBS'), ['dropColumn:AD_X']);
+assert.deepEqual(tipos('DROP TABLE AD_X'), ['dropTable:AD_X']);
+for (const ok of ['ALTER TABLE AD_X ADD CONSTRAINT FK_X FOREIGN KEY (A) REFERENCES TGFPAR (CODPARC)', 'CREATE OR REPLACE PROCEDURE STP_X AS BEGIN NULL; END;',
+    'CREATE OR REPLACE TRIGGER TRG_X BEFORE INSERT ON AD_X FOR EACH ROW BEGIN NULL; END;', 'CREATE INDEX IX_X ON AD_X (A)', 'UPDATE TSILIB SET X = 1',
+    "-- CREATE TABLE AD_COMENTADO (A NUMBER)\nCREATE OR REPLACE VIEW VW_X AS SELECT 1 A FROM DUAL", 'ALTER TABLE AD_X DISABLE CONSTRAINT FK_X'])
+    assert.deepEqual(ddlDeTabela(ok), [], ok);
+assert.match(recusaDdl('CREATE TABLE AD_X (A NUMBER)'), /mge_tela_criar_tabela/);
+assert.equal(recusaDdl('CREATE TABLE AD_X (A NUMBER)', { ddlForaDoDicionario: 'tabela técnica de staging da carga noturna, nunca vira entidade' }), null);
+assert.notEqual(recusaDdl('CREATE TABLE AD_X (A NUMBER)', { ddlForaDoDicionario: 'curta' }), null);
+const { default: dmexeTools } = await import('../tools/nfe-dmexe.js');
+const dmexe = dmexeTools.find(t => t.definition.name === 'mge_dmexe');
+const rec = await dmexe.handler({ plsql: "BEGIN EXECUTE IMMEDIATE 'CREATE TABLE AD_TGSPIX (A NUMBER)'; END;", confirm: true });
+assert.equal(rec.isError, true);
+assert.match(rec.content[0].text, /RECUSADO.*mge_tela_criar_tabela/);
+assert.equal(JSON.parse((await dmexe.handler({ plsql: 'CREATE OR REPLACE PROCEDURE STP_X AS BEGIN NULL; END;' })).content[0].text).dryRun, true);
+const { default: genTools } = await import('../tools/generic.js');
+const gen = genTools.find(t => t.definition.name === 'mge_generic_raw_service');
+assert.equal((await gen.handler({ serviceName: 'CRUDServiceProvider.saveRecord', payload: JSON.stringify({ dataSet: { rootEntity: 'DMEXE', dataRow: { localFields: { PLSQL: { $: 'ALTER TABLE AD_X ADD OBS CLOB' } } } } }) })).isError, true);
+
+// ---------- mge_tela_criar_tabela: dry-run com o metadata.xml ----------
+const { default: telaTools } = await import('../tools/construtor-telas.js');
+const criar = telaTools.find(t => t.definition.name === 'mge_tela_criar_tabela');
+assert.match(criar.definition.description, /criar uma tabela/);
+const w = JSON.parse((await criar.handler({ nomeTabela: 'AD_NOVA', descricao: 'Nova', chavePrimaria: ['ID'], campoNumeracao: 'ID', campos: [{ nome: 'ID', descricao: 'ID', tipo: 'I' }, { nome: 'OBS', descricao: 'Obs', tipo: 'C' }] })).content[0].text);
+assert.equal(w.dryRun, true);
+assert.match(w.wouldSend.metadataXml, /<instance name="AD_NOVA"/);
 assert.equal(sent, 0, 'dry-run não pode chegar ao ERP');
 axios.post = original;
 

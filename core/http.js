@@ -160,7 +160,8 @@ async function callXmlInSession(serviceName, xmlBody, session, { module = "mge" 
 // Baixa um arquivo que o próprio Sankhya guardou na sessão (ex.: ZIP do
 // exportarEntidade), pelo mesmo visualizador que a tela usa.
 async function downloadSessionFile(chaveArquivo, session) {
-    const url = `${BASE_URL}/mge/visualizadorArquivos.mge?chaveArquivo=${encodeURIComponent(chaveArquivo)}`;
+    // Sem download=S o servlet devolve a página HTML do visualizador, não o arquivo.
+    const url = `${BASE_URL}/mge/visualizadorArquivos.mge?hidemail=S&download=S&chaveArquivo=${encodeURIComponent(chaveArquivo)}`;
     const r = await axios.get(url, {
         headers: { "Cookie": `JSESSIONID=${session}` },
         responseType: "arraybuffer", timeout: HTTP_TIMEOUT_MS, maxRedirects: 0
