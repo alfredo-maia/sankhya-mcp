@@ -28,7 +28,7 @@ Caminho principal: mge_tela_criar_tabela com nomeTabela AD_X, chavePrimaria e to
 opções, propriedades) e ligações. O Sankhya executa o CREATE TABLE com todas as colunas, a PK e as FKs e cadastra tudo.
 Nunca CREATE TABLE por mge_dmexe (é recusado).
 
-## Criar pelo assistente (tela detalhe ou hierárquica)
+## Tela detalhe ou hierárquica (assistente)
 mge_dd_criar_tabela_personalizada (createUserTable) cria só a PK; os outros campos vêm depois com mge_dd_criar_campo. Variações:
 - simples: PK CODIGO inteira e numerada (default);
 - PK própria: camposPk [{id, descricao, tipo}] e campoAutoNumeracao (I ou F) ou semAutoNumeracao;
