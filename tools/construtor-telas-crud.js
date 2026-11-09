@@ -16,8 +16,11 @@ const LEITURA = (t) => `Somente leitura. ${g(t)}`;
 const cd = (v) => `<![CDATA[${String(v).replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
 const tags = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `<${k}>${cd(v)}</${k}>`).join("");
 
-export function saveRecordXml(rootEntity, { fields = {}, key, oldKey, foreignKey } = {}) {
-    return `<dataSet rootEntity="${xmlEscape(rootEntity)}" includePresentationFields="S"><entity path=""><fieldset list="*"/></entity><dataRow>`
+// resourceID: tela de origem da gravação (padrão: Dicionário de Dados, o mesmo que
+// mge_dd_criar_botao e as leituras usam). Sem ele, a camada de autorização das
+// versões novas recusa o saveRecord das entidades do dicionário ("Não autorizado").
+export function saveRecordXml(rootEntity, { fields = {}, key, oldKey, foreignKey, resourceID = DD } = {}) {
+    return `<dataSet rootEntity="${xmlEscape(rootEntity)}"${resourceID ? ` resourceID="${xmlEscape(resourceID)}"` : ""} includePresentationFields="S"><entity path=""><fieldset list="*"/></entity><dataRow>`
         + `<localFields>${tags(fields)}</localFields>`
         + (key ? `<key>${tags(key)}</key>` : "") + (oldKey ? `<oldKey>${tags(oldKey)}</oldKey>` : "")
         + (foreignKey ? `<foreingKey>${tags(foreignKey)}</foreingKey>` : "") + `</dataRow></dataSet>`;
@@ -27,7 +30,7 @@ function faltando(args, req) {
     const f = req.filter(k => args?.[k] === undefined || args?.[k] === null);
     return f.length ? errorResult(`Parâmetros obrigatórios ausentes: ${f.join(", ")}. Nenhuma chamada enviada ao ERP.`) : null;
 }
-const xmlCall = async (service, inner, events = true) => jsonResult((await callXml(service, wrapServiceRequest(service, inner, { withClientEventList: events }), { module: "mge" })).data);
+const xmlCall = async (service, inner, events = true) => jsonResult((await callXml(service, wrapServiceRequest(service, inner, { withClientEventList: events }), { module: "mge", resourceID: DD })).data);
 const load = (entity, expr, params, limit = 500) => xmlCall("CRUDServiceProvider.loadRecords", buildLoadRecordsInner(entity, { criteriaExpression: expr, parameters: params, resourceID: DD, limit }));
 
 function def(name, description, properties, required = [], write = false) {
@@ -113,7 +116,7 @@ export default [
     writeTool("mge_tela_remover_opcao",
         `Remove uma opção de um campo "Lista de opções" (TDDOPC). Registros que já gravaram esse valor continuam com ele no banco, mas a tela deixa de mostrar o texto. ${ESCRITA("opcoes")}`,
         { nuCampo, valor: { type: "string" } }, ["nuCampo", "valor"],
-        (x) => ({ service: "CRUDServiceProvider.removeRecord", events: false, inner: buildRemoveRecordInner("OpcaoCampo", { NUCAMPO: x.nuCampo, VALOR: x.valor }) })),
+        (x) => ({ service: "CRUDServiceProvider.removeRecord", events: false, inner: buildRemoveRecordInner("OpcaoCampo", { NUCAMPO: x.nuCampo, VALOR: x.valor }, DD) })),
 
     // ───────────── Propriedades do campo (AtributoCampo / TDDPCO) ─────────────
     readTool("mge_tela_listar_propriedades_campo",
@@ -124,7 +127,7 @@ export default [
         `Apaga uma propriedade de um campo (linha TDDPCO). A tela do Construtor não tem esse botão; use para desfazer uma propriedade gravada por engano. Para incluir ou alterar propriedades use mge_tela_salvar_atributos_campo. Depois chame mge_tela_reiniciar_entidade. Não use em nullable (a coluna física não volta) nem em PKOrder de VIEW (use mge_tela_remover_campo_pk). ${ESCRITA("propriedades")}`,
         { nuCampo, nome: { type: "string", description: "NOME da propriedade, com a grafia exata (ex.: UIType)." } }, ["nuCampo", "nome"],
         (x) => ["nullable", "PKOrder"].includes(x.nome) ? { error: `Não remova ${x.nome} por aqui.` }
-            : { service: "CRUDServiceProvider.removeRecord", events: false, inner: buildRemoveRecordInner("AtributoCampo", { NUCAMPO: x.nuCampo, NOME: x.nome }) }),
+            : { service: "CRUDServiceProvider.removeRecord", events: false, inner: buildRemoveRecordInner("AtributoCampo", { NUCAMPO: x.nuCampo, NOME: x.nome }, DD) }),
 
     // ───────────── Ligações (Ligacao TDDLIG / CampoLigacao TDDLGC) ─────────────
     readTool("mge_tela_listar_ligacoes",
@@ -150,7 +153,7 @@ export default [
     writeTool("mge_tela_remover_ligacao",
         `Remove uma ligação adicional (TDDLIG e seus campos TDDLGC) e a FK física correspondente (NOMELIGACAO). Só ligações adicionais (ADICIONAL='S'); as do sistema são recusadas (CORE_E02457). Reinicia a origem e remove a instância filha _ADnnn que ficar sem uso. Os campos locais continuam existindo. ${ESCRITA("ligacoes")}`,
         { nuInstanciaOrigem: nuInst("NUINSTORIG."), nuInstanciaDestino: nuInst("NUINSTDEST.") }, ["nuInstanciaOrigem", "nuInstanciaDestino"],
-        (x) => ({ service: "CRUDServiceProvider.removeRecord", events: false, inner: buildRemoveRecordInner("Ligacao", { NUINSTORIG: x.nuInstanciaOrigem, NUINSTDEST: x.nuInstanciaDestino }) })),
+        (x) => ({ service: "CRUDServiceProvider.removeRecord", events: false, inner: buildRemoveRecordInner("Ligacao", { NUINSTORIG: x.nuInstanciaOrigem, NUINSTDEST: x.nuInstanciaDestino }, DD) })),
 
     // ───────────── Ordem (setRecordsOrder) ─────────────
     writeTool("mge_tela_ordenar_registros",
@@ -165,7 +168,7 @@ export default [
             if (!pks) return { error: `entidade deve ser ${Object.keys(ENTIDADES_ORDEM).join(", ")}.` };
             if (!Array.isArray(x.chaves) || !x.chaves.length || x.chaves.some(c => pks.some(k => c?.[k] === undefined))) return { error: `Cada item de chaves precisa de ${pks.join(" e ")}.` };
             const requestBody = { entity: { name: x.entidade, startIndex: "1", column: "ORDEM", ...(x.entidadeReiniciar ? { entityToRestart: x.entidadeReiniciar } : {}), pk: x.chaves.map(c => Object.fromEntries(pks.map(k => [k, { $: String(c[k]) }]))) } };
-            return { service: "CRUDServiceProvider.setRecordsOrder", inner: requestBody, run: async () => jsonResult((await callJson("CRUDServiceProvider.setRecordsOrder", requestBody)).data) };
+            return { service: "CRUDServiceProvider.setRecordsOrder", inner: requestBody, run: async () => jsonResult((await callJson("CRUDServiceProvider.setRecordsOrder", requestBody, { resourceID: DD })).data) };
         }),
 
     // ───────────── Botões e eventos: edição ─────────────

@@ -6,13 +6,19 @@ import FormData from "form-data";
 import { BASE_URL, HTTP_TIMEOUT_MS, MAX_RELOGIN_RETRIES, ALLOW_WRITE, log, xmlEscape } from "./config.js";
 import { getSession, looksLikeSessionExpired, isSuccessStatus, extractErrorMessage } from "./session.js";
 
-async function callJson(serviceName, requestBody, { module = "mge" } = {}) {
+// resourceID (opcional) vai na URL, como os clientes Flex/HTML5 do produto fazem:
+// em versões com a camada de autorização, gravar entidades do dicionário
+// (BotaoAcao, EventoProgramavel, Instancia...) sem a tela de origem volta
+// "Erro interno. Não autorizado." mesmo para o SUP.
+const resParam = (resourceID) => resourceID ? `&resourceID=${encodeURIComponent(resourceID)}` : "";
+
+async function callJson(serviceName, requestBody, { module = "mge", resourceID = null } = {}) {
     let session = await getSession();
     let lastResult = null;
     for (let attempt = 0; attempt <= MAX_RELOGIN_RETRIES; attempt++) {
         // mgeSession na URL é obrigatório para o módulo mgecom (o Cookie sozinho não
         // autentica nele); mantemos os dois (cookie + query param) por compatibilidade.
-        const url = `${BASE_URL}/${module}/service.sbr?serviceName=${serviceName}&outputType=json&mgeSession=${session}`;
+        const url = `${BASE_URL}/${module}/service.sbr?serviceName=${serviceName}&outputType=json&mgeSession=${session}${resParam(resourceID)}`;
         const headers = { "Cookie": `JSESSIONID=${session}`, "Content-Type": "application/json;charset=UTF-8", "Accept": "application/json" };
         const payload = { serviceName, requestBody };
         const start = Date.now();
@@ -38,10 +44,10 @@ async function callJson(serviceName, requestBody, { module = "mge" } = {}) {
     return lastResult;
 }
 
-async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8" } = {}) {
+async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8", resourceID = null } = {}) {
     let session = await getSession();
     for (let attempt = 0; attempt <= MAX_RELOGIN_RETRIES; attempt++) {
-        const url = `${BASE_URL}/${module}/service.sbr?serviceName=${serviceName}&mgeSession=${session}`;
+        const url = `${BASE_URL}/${module}/service.sbr?serviceName=${serviceName}&mgeSession=${session}${resParam(resourceID)}`;
         const headers = { "Cookie": `JSESSIONID=${session}`, "Content-Type": `text/xml;charset=${charset}` };
         const start = Date.now();
         try {

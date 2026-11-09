@@ -10,7 +10,7 @@ const RES = "br.com.sankhya.core.cfg.modulo.java";
 const CONFIRM = { type: "boolean", description: "true para executar de fato. Sem ele, só mostra o que seria enviado (dry-run)." };
 const G = 'Guia: mge_guia tema="modulos".';
 const int = (v) => Number.isSafeInteger(v) && v > 0;
-const xml = async (service, inner, events = true) => jsonResult((await callXml(service, wrapServiceRequest(service, inner, { withClientEventList: events }), { module: "mge" })).data);
+const xml = async (service, inner, events = true) => jsonResult((await callXml(service, wrapServiceRequest(service, inner, { withClientEventList: events }), { module: "mge", resourceID: RES })).data);
 
 export default [
     {
@@ -36,7 +36,7 @@ export default [
         handler: async (args = {}) => {
             if (!args.descricao) return errorResult("descricao é obrigatória.");
             if (!args.codModulo && !args.resourceId) return errorResult("Para criar, informe resourceId (identificador único do módulo).");
-            const inner = saveRecordXml("ModuloAdicional", { fields: { DESCRMODULO: args.descricao, RESOURCEID: args.resourceId }, key: args.codModulo ? { CODMODULO: args.codModulo } : undefined });
+            const inner = saveRecordXml("ModuloAdicional", { fields: { DESCRMODULO: args.descricao, RESOURCEID: args.resourceId }, key: args.codModulo ? { CODMODULO: args.codModulo } : undefined, resourceID: RES });
             return runGuardedWrite({ args, toolName: "mge_modulo_salvar", requestBody: { serviceName: "CRUDServiceProvider.saveRecord", resourceID: RES, requestBody: inner }, execute: () => xml("CRUDServiceProvider.saveRecord", inner) });
         }
     },
@@ -48,7 +48,7 @@ export default [
         },
         handler: async (args = {}) => {
             if (!int(args.codModulo) || !int(args.codJar)) return errorResult("codModulo e codJar devem ser inteiros positivos.");
-            const inner = buildRemoveRecordInner("ArquivoModulo", { CODMODULO: args.codModulo, CODJAR: args.codJar });
+            const inner = buildRemoveRecordInner("ArquivoModulo", { CODMODULO: args.codModulo, CODJAR: args.codJar }, RES);
             return runGuardedWrite({ args, toolName: "mge_modulo_remover_jar", requestBody: { serviceName: "CRUDServiceProvider.removeRecord", requestBody: inner }, execute: () => xml("CRUDServiceProvider.removeRecord", inner, false) });
         }
     },
@@ -60,7 +60,7 @@ export default [
         },
         handler: async (args = {}) => {
             if (!int(args.codModulo)) return errorResult("codModulo deve ser inteiro positivo.");
-            const inner = buildRemoveRecordInner("ModuloAdicional", { CODMODULO: args.codModulo });
+            const inner = buildRemoveRecordInner("ModuloAdicional", { CODMODULO: args.codModulo }, RES);
             return runGuardedWrite({ args, toolName: "mge_modulo_remover", requestBody: { serviceName: "CRUDServiceProvider.removeRecord", requestBody: inner }, execute: () => xml("CRUDServiceProvider.removeRecord", inner, false) });
         }
     }

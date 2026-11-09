@@ -194,9 +194,9 @@ export default [
         args, toolName: "mge_dd_criar_campo", requestBody,
         execute: async () => {
             const fieldsXml = Object.entries(fields).filter(([, v]) => v !== undefined).map(([k, v]) => `<${k}><![CDATA[${v}]]></${k}>`).join("");
-            const inner = `<dataSet rootEntity="Campo" includePresentationFields="S"><entity path=""><fieldset list="NOMECAMPO,NOMETAB,DESCRCAMPO,TIPCAMPO,TIPOAPRESENTACAO,ADICIONAL,APRESENTACAO,PERMITEPESQUISA,VISIVELGRIDPESQUISA,CALCULADO,EXPRESSAO,TAMANHO"/></entity><dataRow><localFields>${fieldsXml}</localFields><foreingKey><NOMETAB><![CDATA[${xmlEscape(args.nomeTabela)}]]></NOMETAB></foreingKey></dataRow></dataSet>`;
+            const inner = `<dataSet rootEntity="Campo" resourceID="br.com.sankhya.core.cfg.DicionarioDados" includePresentationFields="S"><entity path=""><fieldset list="NOMECAMPO,NOMETAB,DESCRCAMPO,TIPCAMPO,TIPOAPRESENTACAO,ADICIONAL,APRESENTACAO,PERMITEPESQUISA,VISIVELGRIDPESQUISA,CALCULADO,EXPRESSAO,TAMANHO"/></entity><dataRow><localFields>${fieldsXml}</localFields><foreingKey><NOMETAB><![CDATA[${xmlEscape(args.nomeTabela)}]]></NOMETAB></foreingKey></dataRow></dataSet>`;
             const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
-            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge" });
+            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
             return jsonResult(result.data);
         }
     });
@@ -221,9 +221,9 @@ export default [
     return runGuardedWrite({
         args, toolName: "mge_dd_editar_campo", requestBody,
         execute: async () => {
-            const inner = buildSaveRecordInner("Campo", args.campos, { NUCAMPO: args.nuCampo });
+            const inner = buildSaveRecordInner("Campo", args.campos, { NUCAMPO: args.nuCampo }, "br.com.sankhya.core.cfg.DicionarioDados");
             const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
-            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge" });
+            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
             return jsonResult(result.data);
         }
     });
@@ -247,9 +247,9 @@ export default [
     return runGuardedWrite({
         args, toolName: "mge_dd_remover_campo", requestBody,
         execute: async () => {
-            const inner = buildRemoveRecordInner("Campo", { NUCAMPO: args.nuCampo });
+            const inner = buildRemoveRecordInner("Campo", { NUCAMPO: args.nuCampo }, "br.com.sankhya.core.cfg.DicionarioDados");
             const xml = wrapServiceRequest("CRUDServiceProvider.removeRecord", inner, { withClientEventList: false });
-            const result = await callXml("CRUDServiceProvider.removeRecord", xml, { module: "mge" });
+            const result = await callXml("CRUDServiceProvider.removeRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
             return jsonResult(result.data);
         }
     });
