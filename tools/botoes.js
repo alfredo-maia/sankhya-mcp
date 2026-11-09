@@ -57,7 +57,7 @@ export default [
         execute: async () => {
             const inner = buildSaveRecordInner("BotaoAcao", fields, null, "br.com.sankhya.core.cfg.DicionarioDados");
             const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
-            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge" });
+            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
             return jsonResult(result.data);
         }
     });
@@ -83,7 +83,7 @@ export default [
         execute: async () => {
             const inner = buildRemoveRecordInner("BotaoAcao", { IDBTNACAO: args.idBtnAcao }, "br.com.sankhya.core.cfg.DicionarioDados");
             const xml = wrapServiceRequest("CRUDServiceProvider.removeRecord", inner, { withClientEventList: false });
-            const result = await callXml("CRUDServiceProvider.removeRecord", xml, { module: "mge" });
+            const result = await callXml("CRUDServiceProvider.removeRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
             return jsonResult(result.data);
         }
     });

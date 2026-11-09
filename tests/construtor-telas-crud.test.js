@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -28,7 +28,8 @@ const dry = async (name, args) => {
     assert.equal(j.dryRun, true, name);
     return j.wouldSend;
 };
-const DS = (root, inner) => `<dataSet rootEntity="${root}" includePresentationFields="S"><entity path=""><fieldset list="*"/></entity><dataRow>${inner}</dataRow></dataSet>`;
+const DD = 'br.com.sankhya.core.cfg.DicionarioDados';
+const DS = (root, inner) => `<dataSet rootEntity="${root}" resourceID="${DD}" includePresentationFields="S"><entity path=""><fieldset list="*"/></entity><dataRow>${inner}</dataRow></dataSet>`;
 
 // ---------- opções (TDDOPC) ----------
 assert.equal((await dry('mge_tela_salvar_opcao', { nuCampo: 123, valor: 'A', descricao: 'Ativo' })).requestBody,
@@ -39,7 +40,7 @@ const troca = (await dry('mge_tela_salvar_opcao', { nuCampo: 123, valor: 'B', de
 assert.ok(troca.includes('<key><NUCAMPO><![CDATA[123]]></NUCAMPO><VALOR><![CDATA[B]]></VALOR></key><oldKey><NUCAMPO><![CDATA[123]]></NUCAMPO><VALOR><![CDATA[A]]></VALOR></oldKey>'), troca);
 assert.equal((await tool('mge_tela_salvar_opcao').handler({ nuCampo: 1, valor: 'X'.repeat(16), descricao: 'x' })).isError, true);
 assert.equal((await dry('mge_tela_remover_opcao', { nuCampo: 123, valor: 'A' })).requestBody,
-    '<entity rootEntity="OpcaoCampo"><id><NUCAMPO><![CDATA[123]]></NUCAMPO><VALOR><![CDATA[A]]></VALOR></id></entity>');
+    '<entity rootEntity="OpcaoCampo" resourceID="br.com.sankhya.core.cfg.DicionarioDados"><id><NUCAMPO><![CDATA[123]]></NUCAMPO><VALOR><![CDATA[A]]></VALOR></id></entity>');
 
 // ---------- propriedades (TDDPCO) ----------
 assert.match((await dry('mge_tela_remover_propriedade_campo', { nuCampo: 10, nome: 'UIType' })).requestBody, /rootEntity="AtributoCampo".*<NOME><!\[CDATA\[UIType\]\]><\/NOME>/);
@@ -118,7 +119,20 @@ assert.equal((await mod('mge_modulo_remover').handler({ codModulo: 0 })).isError
 assert.ok(READ_TOOLS.has('mge_modulo_listar'));
 assert.match((await tool('mge_guia').handler({ tema: 'modulos' })).content[0].text, /MESMO class loader/);
 assert.match(dicaPara('falha durante envio (HTTP 413)'), /divida o JAR/);
+assert.match(m1.wouldSend.requestBody, /rootEntity="ModuloAdicional" resourceID="br\.com\.sankhya\.core\.cfg\.modulo\.java"/);
 assert.equal(sent, 0, 'dry-run não pode chegar ao ERP');
+
+// ---------- gravação real: resourceID na URL e no dataSet ----------
+// Sem a tela de origem, a camada de autorização do Sankhya recusa o saveRecord de
+// BotaoAcao com "Erro interno. Não autorizado." (Social produção, 09/11/2026).
+writeFileSync(process.env.SANKHYA_COOKIES_PATH, JSON.stringify([{ name: 'JSESSIONID', value: 'SESSAOTESTE', path: '/mge' }]));
+const posts = [];
+axios.post = async (url, body) => { posts.push({ url, body: String(body) }); return { data: { status: '1', responseBody: {} } }; };
+const real = await tool('mge_tela_editar_botao').handler({ idBtnAcao: 1037, campos: { CONFIG: cfg }, confirm: true });
+assert.ok(!real.isError, real.content[0].text);
+assert.equal(posts.length, 1);
+assert.match(posts[0].url, /serviceName=CRUDServiceProvider\.saveRecord.*&resourceID=br\.com\.sankhya\.core\.cfg\.DicionarioDados/);
+assert.match(posts[0].body, /<dataSet rootEntity="BotaoAcao" resourceID="br\.com\.sankhya\.core\.cfg\.DicionarioDados"/);
 axios.post = original;
 
 // ---------- guias e dicas ----------
