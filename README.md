@@ -4,6 +4,18 @@ Servidor **MCP (Model Context Protocol)** que expõe o Sankhya ERP (via `mge/ser
 
 ## Upload de JAR a partir de outro computador
 
+> ⚠️ **Bloqueio confirmado em produção (Social, módulo 262) — não repita o upload por este caminho.**
+> Quatro tentativas idênticas (14:01, 15:37, 18:32 em 11/11/2026, com três versões diferentes
+> deste conector, incluindo depois do fix de mensagem) recusaram com a mesma linha e mensagem:
+> `DatasetSPBean.save:595` → `org.cranberry.project.exception.CARuntimeException: Erro interno. Não autorizado.`
+> Rede, sessão, arquivo, SHA-256 e formato do corpo já foram descartados como causa — é o próprio
+> ERP recusando a gravação de `ArquivoModulo` por esse caminho de API, pelo mesmo mecanismo que já
+> bloqueia botão de ação neste cliente (`ValidadorAcessosCrud.checkSaveAcess`, guard que dispara
+> para sessão com `isMobileLogin()=true`, que é como este MCP sempre autentica — ver
+> `Agent_IA_Sankhya/estudos/upload-jar-modulo-adicional-datasetsp-save-cranberry/ESTUDO.md`,
+> seção (h)). **Atualizar este MCP de novo não muda o resultado.** O caminho correto é a tela
+> "Módulos Adicionais" no ERP, não este conector.
+
 No Multica, use a ferramenta **`mge_modulo_upload_jar_local`** publicada pelo
 conector do agente. Não exige clone, npm ou script no repositório PIX.
 
