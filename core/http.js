@@ -144,7 +144,15 @@ async function saveJarInSession(fileBuffer, { fileName, codJar, codModulo }) {
         timeout: HTTP_TIMEOUT_MS, maxRedirects: 0
     });
     if (String(response.data?.status) !== '1') {
-        throw new Error('DatasetSP.save não confirmou sucesso. Confira sessão, permissões e registro no ERP antes de repetir o fluxo completo.');
+        // Antes a resposta do ERP era descartada e só sobrava a frase genérica.
+        const rawMsg = String(response.data?.statusMessage || response.data?.responseBody?.statusMessage || "");
+        let msg = rawMsg;
+        if (rawMsg && /^[A-Za-z0-9+/=\s]{8,}$/.test(rawMsg)) {
+            const dec = Buffer.from(rawMsg.replace(/\s+/g, ""), "base64").toString("utf8");
+            if (dec && !dec.includes("\uFFFD")) msg = dec;
+        }
+        log({ level: "error", msg: "DatasetSP.save do ArquivoModulo recusado", codModulo, codJar, status: response.data?.status, statusMessage: msg.slice(0, 500) });
+        throw new Error(`DatasetSP.save não confirmou sucesso (status ${response.data?.status ?? "ausente"}): ${msg.slice(0, 500) || "o ERP não enviou statusMessage"}. Confira sessão, permissões e registro no ERP antes de repetir o fluxo completo.`);
     }
     return { sessionKey, data: response.data };
 }
