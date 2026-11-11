@@ -124,37 +124,41 @@ async function uploadFileToSessionKey(fileBuffer, { fileName = "arquivo.bin", se
     return key;
 }
 
-// File references belong to one HTTP session. Never re-login/retry only the save.
+// File references belong to one HTTP session: upload e save usam a MESMA sessão.
+// Login obrigatório e revalidado: comSessaoFixa refaz o fluxo inteiro (upload + save)
+// uma vez se a sessão estiver expirada. É seguro, pois com sessão expirada o ERP não gravou nada.
 async function saveJarInSession(fileBuffer, { fileName, codJar, codModulo }) {
-    const session = await getSession();
-    const sessionKey = await uploadFileToSessionKey(fileBuffer, { fileName, session });
     const serviceName = 'DatasetSP.save';
-    const requestBody = {
-        entityName: 'ArquivoModulo', standAlone: false,
-        fields: ['CODMODULO', 'CODJAR', 'DESCRICAO', 'ARQUIVO'],
-        records: [{ pk: { CODMODULO: String(codModulo), CODJAR: String(codJar) },
-            foreignKey: { CODMODULO: String(codModulo) },
-            values: { '0': String(codModulo), '1': String(codJar), '2': fileName,
-                '3': `$file.session.key{${sessionKey}}` } }],
-        ignoreListenerMethods: ''
-    };
-    const url = `${BASE_URL}/mge/service.sbr?serviceName=${serviceName}&outputType=json&mgeSession=${encodeURIComponent(session)}&resourceID=br.com.sankhya.core.cfg.modulo.java`;
-    const response = await axios.post(url, { serviceName, requestBody }, {
-        headers: { Cookie: `JSESSIONID=${session}`, 'Content-Type': 'application/json;charset=UTF-8', Accept: 'application/json' },
-        timeout: HTTP_TIMEOUT_MS, maxRedirects: 0
+    const r = await comSessaoFixa(async (session) => {
+        const sessionKey = await uploadFileToSessionKey(fileBuffer, { fileName, session });
+        const requestBody = {
+            entityName: 'ArquivoModulo', standAlone: false,
+            fields: ['CODMODULO', 'CODJAR', 'DESCRICAO', 'ARQUIVO'],
+            records: [{ pk: { CODMODULO: String(codModulo), CODJAR: String(codJar) },
+                foreignKey: { CODMODULO: String(codModulo) },
+                values: { '0': String(codModulo), '1': String(codJar), '2': fileName,
+                    '3': `$file.session.key{${sessionKey}}` } }],
+            ignoreListenerMethods: ''
+        };
+        const url = `${BASE_URL}/mge/service.sbr?serviceName=${serviceName}&outputType=json&mgeSession=${encodeURIComponent(session)}&resourceID=br.com.sankhya.core.cfg.modulo.java`;
+        const response = await axios.post(url, { serviceName, requestBody }, {
+            headers: { Cookie: `JSESSIONID=${session}`, 'Content-Type': 'application/json;charset=UTF-8', Accept: 'application/json' },
+            timeout: HTTP_TIMEOUT_MS, maxRedirects: 0
+        });
+        return { sessionKey, data: response.data };
     });
-    if (String(response.data?.status) !== '1') {
+    if (String(r.data?.status) !== '1') {
         // Antes a resposta do ERP era descartada e só sobrava a frase genérica.
-        const rawMsg = String(response.data?.statusMessage || response.data?.responseBody?.statusMessage || "");
+        const rawMsg = String(r.data?.statusMessage || r.data?.responseBody?.statusMessage || "");
         let msg = rawMsg;
         if (rawMsg && /^[A-Za-z0-9+/=\s]{8,}$/.test(rawMsg)) {
             const dec = Buffer.from(rawMsg.replace(/\s+/g, ""), "base64").toString("utf8");
             if (dec && !dec.includes("\uFFFD")) msg = dec;
         }
-        log({ level: "error", msg: "DatasetSP.save do ArquivoModulo recusado", codModulo, codJar, status: response.data?.status, statusMessage: msg.slice(0, 500) });
-        throw new Error(`DatasetSP.save não confirmou sucesso (status ${response.data?.status ?? "ausente"}): ${msg.slice(0, 500) || "o ERP não enviou statusMessage"}. Confira sessão, permissões e registro no ERP antes de repetir o fluxo completo.`);
+        log({ level: "error", msg: "DatasetSP.save do ArquivoModulo recusado", codModulo, codJar, status: r.data?.status, statusMessage: msg.slice(0, 500) });
+        throw new Error(`DatasetSP.save não confirmou sucesso (status ${r.data?.status ?? "ausente"}): ${msg.slice(0, 500) || "o ERP não enviou statusMessage"}. Confira sessão, permissões e registro no ERP antes de repetir o fluxo completo.`);
     }
-    return { sessionKey, data: response.data };
+    return r;
 }
 
 // Chamada XML presa a uma sessão já aberta, sem relogin: usada quando o serviço

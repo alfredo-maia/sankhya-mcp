@@ -11,6 +11,8 @@ process.env.SANKHYA_TARGET = 'SOCIAL';
 process.env.SANKHYA_MGE_PASS = 'test-only';
 process.env.SANKHYA_ALLOW_WRITE = 'true';
 process.env.SANKHYA_LOG_PATH = path.join(dir, 'audit.log');
+// Um login simulado grava cookies: nunca no arquivo real do ERP.
+process.env.SANKHYA_COOKIES_PATH = path.join(dir, 'cookies.json');
 try {
     const { default: tools } = await import('../tools/modulo-java.js');
     const { log } = await import('../core/config.js');
@@ -79,7 +81,7 @@ try {
             sent = [];
             axios.post = async (...params) => { sent.push(params); return { status: 200, data: html }; };
             assert.equal((await handler({ ...args, confirm: true })).isError, true);
-            assert.equal(sent.length, 1, 'Must not save after unconfirmed upload');
+            assert.ok(!sent.some(([url]) => String(url).includes('DatasetSP.save')), 'Must not save after unconfirmed upload');
         }
         sent = [];
         axios.post = async (url) => {
@@ -87,7 +89,28 @@ try {
             return { status: 200, data: url.includes('sessionUpload') ? finish : { status: '3', statusMessage: 'Sessão expirada' } };
         };
         assert.equal((await handler({ ...args, confirm: true })).isError, true);
-        assert.equal(sent.length, 2, 'Must not re-login or retry save with a new session');
+        // O login é revalidado (falha no mock), então o save não é repetido com outra sessão.
+        assert.equal(sent.filter((u) => String(u).includes('DatasetSP.save')).length, 1, 'Must not retry save without a valid new session');
+        // Sessão expirada: login obrigatório e revalidado; upload e save refeitos juntos na sessão nova.
+        setCachedSession({ jsessionid: 'stale-session', obtainedAt: Date.now() });
+        sent = [];
+        axios.post = async (url, payload, options) => {
+            if (String(url).includes('MobileLoginSP.login')) { sent.push({ login: true }); return { data: { status: '1', responseBody: { jsessionid: { $: 'fresh-session' } } } }; }
+            sent.push({ url: String(url), cookie: options?.headers?.Cookie });
+            if (String(url).includes('sessionUpload')) return { status: 200, data: options.headers.Cookie.includes('stale') ? '<html>login</html>' : finish };
+            assert.match(options.headers.Cookie, /fresh-session/, 'save só com a sessão em que o upload foi confirmado');
+            return { data: { status: '1' } };
+        };
+        const relogged = await handler({ ...args, confirm: true });
+        assert.ok(!relogged.isError, JSON.stringify(relogged));
+        assert.equal(sent.filter((x) => x.login).length, 1, 'refez o login uma vez');
+        assert.equal(sent.filter((x) => x.url?.includes('DatasetSP.save')).length, 1);
+        // Recusa do ERP traz a mensagem real, não só a frase genérica.
+        setCachedSession({ jsessionid: 'fresh-session', obtainedAt: Date.now() });
+        axios.post = async (url) => ({ status: 200, data: String(url).includes('sessionUpload') ? finish : { status: '0', statusMessage: 'Tentativa de criar ArquivoModulo em chamada de api' } });
+        const recusa = await handler({ ...args, confirm: true });
+        assert.equal(recusa.isError, true);
+        assert.match(recusa.content[0].text, /Tentativa de criar ArquivoModulo/);
         for (const [status, expected] of [[413, /proxy.*dividido/], [401, /Environment/], [403, /Environment/], [undefined, /antes de decidir se pode repetir/]]) {
             axios.post = async () => { throw Object.assign(new Error('synthetic failure'), { response: status ? { status } : undefined }); };
             const failed = await handler({ ...args, confirm: true });
