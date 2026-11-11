@@ -53,10 +53,19 @@ try {
     const { setCachedSession } = await import('../core/session.js');
     setCachedSession({ jsessionid: 'synthetic-test-session', obtainedAt: Date.now() });
     const originalPost = axios.post;
+    // Consultas de apoio (existência do JAR e conferência pós-save) respondem sem entrar em `sent`.
+    let jarExistenteNoErp = true;
+    const dbMock = (url, payload) => {
+        if (!String(url).includes('DbExplorerSP.executeQuery')) return null;
+        const sql = payload?.requestBody?.sql || '';
+        if (/COUNT\(\*\)/i.test(sql)) return { status: 200, data: { status: '1', responseBody: { rows: [[jarExistenteNoErp ? 1 : 0]] } } };
+        return { status: 200, data: { status: '1', responseBody: { rows: [[1, bytes.length]] } } };
+    };
     try {
         const finish = '<script>if(true){var toEval="";} window.close();</script>';
         let sent = [];
         axios.post = async (url, payload, options) => {
+            const db = dbMock(url, payload); if (db) return db;
             sent.push({ url, payload, options });
             if (url.includes('sessionUpload.mge')) {
                 assert.match(url, /fitem=S/);
@@ -79,12 +88,13 @@ try {
         assert.equal(sent.length, 2);
         for (const html of ['<html>login</html>', '<p class="errorMSG">Falha</p>' + finish, '<html>upload form</html>']) {
             sent = [];
-            axios.post = async (...params) => { sent.push(params); return { status: 200, data: html }; };
+            axios.post = async (...params) => { const db = dbMock(params[0], params[1]); if (db) return db; sent.push(params); return { status: 200, data: html }; };
             assert.equal((await handler({ ...args, confirm: true })).isError, true);
             assert.ok(!sent.some(([url]) => String(url).includes('DatasetSP.save')), 'Must not save after unconfirmed upload');
         }
         sent = [];
-        axios.post = async (url) => {
+        axios.post = async (url, payload) => {
+            const db = dbMock(url, payload); if (db) return db;
             sent.push(url);
             return { status: 200, data: url.includes('sessionUpload') ? finish : { status: '3', statusMessage: 'Sessão expirada' } };
         };
@@ -95,6 +105,7 @@ try {
         setCachedSession({ jsessionid: 'stale-session', obtainedAt: Date.now() });
         sent = [];
         axios.post = async (url, payload, options) => {
+            const db = dbMock(url, payload); if (db) return db;
             if (String(url).includes('MobileLoginSP.login')) { sent.push({ login: true }); return { data: { status: '1', responseBody: { jsessionid: { $: 'fresh-session' } } } }; }
             sent.push({ url: String(url), cookie: options?.headers?.Cookie });
             if (String(url).includes('sessionUpload')) return { status: 200, data: options.headers.Cookie.includes('stale') ? '<html>login</html>' : finish };
@@ -105,9 +116,28 @@ try {
         assert.ok(!relogged.isError, JSON.stringify(relogged));
         assert.equal(sent.filter((x) => x.login).length, 1, 'refez o login uma vez');
         assert.equal(sent.filter((x) => x.url?.includes('DatasetSP.save')).length, 1);
+        // JAR novo: corpo igual ao da tela (sem pk e sem CODJAR, com dataSetID) e conferência no banco.
+        setCachedSession({ jsessionid: 'fresh-session', obtainedAt: Date.now() });
+        jarExistenteNoErp = false;
+        let corpoNovo;
+        axios.post = async (url, payload) => {
+            const db = dbMock(url, payload); if (db) return db;
+            if (String(url).includes('sessionUpload')) return { status: 200, data: finish };
+            corpoNovo = payload.requestBody;
+            return { data: { status: '1' } };
+        };
+        const novoJar = await handler({ ...args, confirm: true });
+        assert.ok(!novoJar.isError, JSON.stringify(novoJar));
+        assert.equal(corpoNovo.dataSetID, '011');
+        assert.equal(corpoNovo.records[0].pk, undefined, 'JAR novo não manda pk');
+        assert.deepEqual(Object.keys(corpoNovo.records[0].values), ['2', '3']);
+        assert.deepEqual(corpoNovo.records[0].foreignKey, { CODMODULO: '2' });
+        const saidaNovo = JSON.parse(novoJar.content[0].text);
+        assert.equal(saidaNovo.conferenciaNoBanco.ok, true);
+        jarExistenteNoErp = true;
         // Recusa do ERP traz a mensagem real, não só a frase genérica.
         setCachedSession({ jsessionid: 'fresh-session', obtainedAt: Date.now() });
-        axios.post = async (url) => ({ status: 200, data: String(url).includes('sessionUpload') ? finish : { status: '0', statusMessage: 'Tentativa de criar ArquivoModulo em chamada de api' } });
+        axios.post = async (url, payload) => dbMock(url, payload) || ({ status: 200, data: String(url).includes('sessionUpload') ? finish : { status: '0', statusMessage: 'Tentativa de criar ArquivoModulo em chamada de api' } });
         const recusa = await handler({ ...args, confirm: true });
         assert.equal(recusa.isError, true);
         assert.match(recusa.content[0].text, /Tentativa de criar ArquivoModulo/);
