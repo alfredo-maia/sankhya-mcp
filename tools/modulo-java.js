@@ -86,7 +86,7 @@ export default [
         execute: async () => {
             const result = await saveJarInSession(fileBuffer, { fileName, codJar: args.codJar, codModulo: args.codModulo });
             const sessionKey = result.sessionKey;
-            return jsonResult({ sessionKeyUsado: sessionKey, sha256, bytesEnviados: fileBuffer.length, resultado: result.data });
+            return jsonResult({ sessionKeyUsado: sessionKey, sha256, bytesEnviados: fileBuffer.length, formatoDoSave: result.formato, conferenciaNoBanco: result.conferencia, resultado: result.data });
         }
     });
     } catch (e) {
