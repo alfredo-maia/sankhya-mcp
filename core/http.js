@@ -12,7 +12,7 @@ import { getSession, looksLikeSessionExpired, isSuccessStatus, extractErrorMessa
 // "Erro interno. Não autorizado." mesmo para o SUP.
 const resParam = (resourceID) => resourceID ? `&resourceID=${encodeURIComponent(resourceID)}` : "";
 
-async function callJson(serviceName, requestBody, { module = "mge", resourceID = null } = {}) {
+async function callJson(serviceName, requestBody, { module = "mge", resourceID = null, retrySession = true } = {}) {
     let session = await getSession();
     let lastResult = null;
     for (let attempt = 0; attempt <= MAX_RELOGIN_RETRIES; attempt++) {
@@ -25,7 +25,7 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
         try {
             const r = await axios.post(url, payload, { headers, timeout: HTTP_TIMEOUT_MS });
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: r.data?.status });
-            if (looksLikeSessionExpired(r.data) && attempt < MAX_RELOGIN_RETRIES) {
+            if (retrySession && looksLikeSessionExpired(r.data) && attempt < MAX_RELOGIN_RETRIES) {
                 session = await getSession(true);
                 continue;
             }
@@ -34,7 +34,7 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
         } catch (e) {
             const status = e.response?.status;
             log({ level: "error", tool: serviceName, error: e.message, httpStatus: status });
-            if ((status === 401 || status === 403) && attempt < MAX_RELOGIN_RETRIES) {
+            if (retrySession && (status === 401 || status === 403) && attempt < MAX_RELOGIN_RETRIES) {
                 session = await getSession(true);
                 continue;
             }
@@ -44,7 +44,7 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
     return lastResult;
 }
 
-async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8", resourceID = null } = {}) {
+async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8", resourceID = null, retrySession = true } = {}) {
     let session = await getSession();
     for (let attempt = 0; attempt <= MAX_RELOGIN_RETRIES; attempt++) {
         const url = `${BASE_URL}/${module}/service.sbr?serviceName=${serviceName}&mgeSession=${session}${resParam(resourceID)}`;
@@ -53,7 +53,7 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
         try {
             const r = await axios.post(url, xmlBody, { headers, timeout: HTTP_TIMEOUT_MS });
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start });
-            if (looksLikeSessionExpired(r.data) && attempt < MAX_RELOGIN_RETRIES) {
+            if (retrySession && looksLikeSessionExpired(r.data) && attempt < MAX_RELOGIN_RETRIES) {
                 session = await getSession(true);
                 continue;
             }
@@ -61,7 +61,7 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
         } catch (e) {
             const status = e.response?.status;
             log({ level: "error", tool: serviceName, error: e.message, httpStatus: status });
-            if ((status === 401 || status === 403) && attempt < MAX_RELOGIN_RETRIES) {
+            if (retrySession && (status === 401 || status === 403) && attempt < MAX_RELOGIN_RETRIES) {
                 session = await getSession(true);
                 continue;
             }

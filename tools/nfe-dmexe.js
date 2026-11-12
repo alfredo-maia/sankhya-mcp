@@ -1,5 +1,6 @@
 // Tools: mge_nfe_gerar_lote, mge_dmexe
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
+import { buildDmexeRequest } from "../core/dmexe.js";
 import { recusaDdl } from "../core/ddl-guard.js";
 import { xmlEscape } from "../core/config.js";
 import { callJson, callXml, errorResult, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
@@ -53,20 +54,7 @@ export default [
     const recusa = recusaDdl(plsql, args);
     if (recusa) return errorResult(recusa);
     const tipo = args.tipo || "U";
-    const requestBody = {
-        dataSet: {
-            rootEntity: "DMEXE",
-            includePresentationFields: "N",
-            dataRow: {
-                localFields: {
-                    TIPO: { $: tipo },
-                    EXECUTAR: { $: "S" },
-                    PLSQL: { $: plsql }
-                }
-            },
-            entity: { fieldset: { list: "TIPO,EXECUTAR,PLSQL" } }
-        }
-    };
+    const requestBody = buildDmexeRequest(plsql, tipo);
     return runGuardedWrite({
         args, toolName: "mge_dmexe", requestBody,
         execute: async () => {

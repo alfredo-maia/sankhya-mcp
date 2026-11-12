@@ -50,6 +50,8 @@ export const READ_TOOLS = new Set([
     "mge_menu_localizar_lancador",
     "mge_guia",
     "mge_modulo_listar",
+    "mge_modulo_status_deploy",
+    "mge_modulo_listar_deploys",
     "mge_servidor_log"
 ]);
 

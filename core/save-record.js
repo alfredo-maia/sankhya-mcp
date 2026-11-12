@@ -71,8 +71,10 @@ O que o servidor lê de cada parte:
 Valores:
 - Datas no formato dd/MM/yyyy ou dd/MM/yyyy HH:mm:ss (como o ERP devolve).
 - Campos com encodedTransport precisam ir em base64. O servidor decodifica.
-- BLOB (arquivo/JAR): nunca envie bytes ou base64 inline. Use o upload para
-  sessão e o valor "$file.session.key{CHAVE}" (ver sankhya://guides/upload-jar).
+- BLOB: nunca envie bytes ou base64 inline no campo. No CRUD nativo, usa-se
+  upload de sessão e "$file.session.key{CHAVE}". Para JAR, use a ferramenta
+  mge_modulo_upload_jar: grava via DMEXE, sem CRUD nativo de ArquivoModulo
+  (ver sankhya://guides/upload-jar).
 
 ## Corpo (JSON, outputType=json)
 

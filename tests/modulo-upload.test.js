@@ -31,7 +31,9 @@ try {
         { ...args, caminhoArquivoLocal: '/tmp/a' },
         { codJar: 1, codModulo: 2 },
         { ...args, conteudoBase64: Buffer.alloc(25 * 1024 * 1024 + 1).toString('base64') },
-        { ...args, conteudoBase64: 'Zh==' }
+        { ...args, conteudoBase64: 'Zh==' },
+        { ...args, conteudoBase64: '' },
+        { ...args, codJar: '1 OR 1=1' }
     ]) assert.equal((await handler(invalid)).isError, true);
     const file = path.join(dir, 'fixture.jar');
     writeFileSync(file, bytes);
@@ -53,108 +55,57 @@ try {
     const { setCachedSession } = await import('../core/session.js');
     setCachedSession({ jsessionid: 'synthetic-test-session', obtainedAt: Date.now() });
     const originalPost = axios.post;
-    // Consultas de apoio (existência do JAR e conferência pós-save) respondem sem entrar em `sent`.
-    let jarExistenteNoErp = true;
-    const dbMock = (url, payload) => {
-        if (!String(url).includes('DbExplorerSP.executeQuery')) return null;
-        const sql = payload?.requestBody?.sql || '';
-        if (/COUNT\(\*\)/i.test(sql)) return { status: 200, data: { status: '1', responseBody: { rows: [[jarExistenteNoErp ? 1 : 0]] } } };
-        return { status: 200, data: { status: '1', responseBody: { rows: [[1, bytes.length]] } } };
-    };
     try {
-        const finish = '<script>if(true){var toEval="";} window.close();</script>';
         let sent = [];
-        axios.post = async (url, payload, options) => {
-            const db = dbMock(url, payload); if (db) return db;
-            sent.push({ url, payload, options });
-            if (url.includes('sessionUpload.mge')) {
-                assert.match(url, /fitem=S/);
-                assert.ok(payload.getBuffer().includes(bytes));
-                // A concurrent login must not change the session used by the save.
-                setCachedSession({ jsessionid: 'different-session', obtainedAt: Date.now() });
-                return { status: 200, data: finish };
-            }
-            assert.match(url, /serviceName=DatasetSP.save/);
-            assert.equal(options.headers.Cookie, 'JSESSIONID=synthetic-test-session');
-            assert.match(url, /mgeSession=synthetic-test-session/);
-            assert.equal(payload.requestBody.records[0].values['2'], 'fixture.jar');
-            const key = new URL(sent[0].url).searchParams.get('sessionkey');
-            assert.equal(payload.requestBody.records[0].values['3'], `$file.session.key{${key}}`);
-            assert.deepEqual(payload.requestBody.records[0].pk, { CODJAR: '1', CODMODULO: '2' });
-            return { data: { status: '1' } };
+        axios.post = async (url, payload) => {
+            if (String(url).includes('DbExplorerSP.executeQuery')) return { data: { status: '1', responseBody: { rows: [] } } };
+            sent.push({ url, payload });
+            assert.match(url, /serviceName=CRUDServiceProvider.saveRecord/);
+            assert.equal(payload.requestBody.dataSet.rootEntity, 'DMEXE');
+            const fields = payload.requestBody.dataSet.dataRow.localFields;
+            assert.deepEqual(fields.TIPO, { $: 'U' });
+            assert.deepEqual(fields.EXECUTAR, { $: 'S' });
+            const plsql = fields.PLSQL.$;
+            assert.match(plsql, /UPDATE TSIJAR.*CODMODULO = 2 AND CODJAR = 1/);
+            assert.match(plsql, /INSERT INTO TSIJAR/);
+            assert.ok(!plsql.includes('$file.session.key'));
+            assert.ok(!plsql.includes(args.conteudoBase64));
+            assert.match(plsql, new RegExp(bytes.toString('hex')));
+            // O ERP pode ecoar a requisição: nenhum PLSQL/binário sai no resultado MCP.
+            return { data: { status: '1', responseBody: { PLSQL: { $: plsql } } } };
         };
         const success = await handler({ ...args, confirm: true });
         assert.ok(!success.isError, JSON.stringify(success));
-        assert.equal(sent.length, 2);
-        for (const html of ['<html>login</html>', '<p class="errorMSG">Falha</p>' + finish, '<html>upload form</html>']) {
+        assert.equal(sent.length, 1, 'uma única chamada DMEXE; nenhum multipart/DatasetSP');
+        const result = JSON.parse(success.content[0].text);
+        assert.equal(result.via, 'DMEXE');
+        assert.equal(result.gravadoNoBanco, true);
+        assert.equal(result.ativacaoRuntimeConfirmada, false);
+        assert.equal(result.conferenciaNoBanco.hashDoBlobVerificado, false);
+        assert.ok(!success.content[0].text.includes(bytes.toString('hex')));
+        for (const data of [{ status: '0', statusMessage: 'ponte indisponivel' }, { status: '3', statusMessage: 'Sessão expirada' }, '<html>login</html>', {}]) {
             sent = [];
-            axios.post = async (...params) => { const db = dbMock(params[0], params[1]); if (db) return db; sent.push(params); return { status: 200, data: html }; };
-            assert.equal((await handler({ ...args, confirm: true })).isError, true);
-            assert.ok(!sent.some(([url]) => String(url).includes('DatasetSP.save')), 'Must not save after unconfirmed upload');
-        }
-        sent = [];
-        axios.post = async (url, payload) => {
-            const db = dbMock(url, payload); if (db) return db;
-            sent.push(url);
-            return { status: 200, data: url.includes('sessionUpload') ? finish : { status: '3', statusMessage: 'Sessão expirada' } };
-        };
-        assert.equal((await handler({ ...args, confirm: true })).isError, true);
-        // O login é revalidado (falha no mock), então o save não é repetido com outra sessão.
-        assert.equal(sent.filter((u) => String(u).includes('DatasetSP.save')).length, 1, 'Must not retry save without a valid new session');
-        // Sessão expirada: login obrigatório e revalidado; upload e save refeitos juntos na sessão nova.
-        setCachedSession({ jsessionid: 'stale-session', obtainedAt: Date.now() });
-        sent = [];
-        axios.post = async (url, payload, options) => {
-            const db = dbMock(url, payload); if (db) return db;
-            if (String(url).includes('MobileLoginSP.login')) { sent.push({ login: true }); return { data: { status: '1', responseBody: { jsessionid: { $: 'fresh-session' } } } }; }
-            sent.push({ url: String(url), cookie: options?.headers?.Cookie });
-            if (String(url).includes('sessionUpload')) return { status: 200, data: options.headers.Cookie.includes('stale') ? '<html>login</html>' : finish };
-            assert.match(options.headers.Cookie, /fresh-session/, 'save só com a sessão em que o upload foi confirmado');
-            return { data: { status: '1' } };
-        };
-        const relogged = await handler({ ...args, confirm: true });
-        assert.ok(!relogged.isError, JSON.stringify(relogged));
-        assert.equal(sent.filter((x) => x.login).length, 1, 'refez o login uma vez');
-        assert.equal(sent.filter((x) => x.url?.includes('DatasetSP.save')).length, 1);
-        // JAR novo: corpo igual ao da tela (sem pk e sem CODJAR, com dataSetID) e conferência no banco.
-        setCachedSession({ jsessionid: 'fresh-session', obtainedAt: Date.now() });
-        jarExistenteNoErp = false;
-        let corpoNovo;
-        axios.post = async (url, payload) => {
-            const db = dbMock(url, payload); if (db) return db;
-            if (String(url).includes('sessionUpload')) return { status: 200, data: finish };
-            corpoNovo = payload.requestBody;
-            return { data: { status: '1' } };
-        };
-        const novoJar = await handler({ ...args, confirm: true });
-        assert.ok(!novoJar.isError, JSON.stringify(novoJar));
-        assert.equal(corpoNovo.dataSetID, '011');
-        assert.equal(corpoNovo.records[0].pk, undefined, 'JAR novo não manda pk');
-        assert.deepEqual(Object.keys(corpoNovo.records[0].values), ['2', '3']);
-        assert.deepEqual(corpoNovo.records[0].foreignKey, { CODMODULO: '2' });
-        const saidaNovo = JSON.parse(novoJar.content[0].text);
-        assert.equal(saidaNovo.conferenciaNoBanco.ok, true);
-        jarExistenteNoErp = true;
-        // Recusa do ERP traz a mensagem real, não só a frase genérica.
-        setCachedSession({ jsessionid: 'fresh-session', obtainedAt: Date.now() });
-        axios.post = async (url, payload) => dbMock(url, payload) || ({ status: 200, data: String(url).includes('sessionUpload') ? finish : { status: '0', statusMessage: 'Tentativa de criar ArquivoModulo em chamada de api' } });
-        const recusa = await handler({ ...args, confirm: true });
-        assert.equal(recusa.isError, true);
-        assert.match(recusa.content[0].text, /Tentativa de criar ArquivoModulo/);
-        for (const [status, expected] of [[413, /proxy.*dividido/], [401, /Environment/], [403, /Environment/], [undefined, /antes de decidir se pode repetir/]]) {
-            axios.post = async () => { throw Object.assign(new Error('synthetic failure'), { response: status ? { status } : undefined }); };
+            axios.post = async (url, payload) => { sent.push({ url, payload }); return { data }; };
             const failed = await handler({ ...args, confirm: true });
             assert.equal(failed.isError, true);
+            assert.equal(sent.length, 1, 'erro/sessão expirada não repete escrita ou login');
             assert.match(failed.content[0].text, /ALERTA_UPLOAD_JAR/);
-            assert.match(failed.content[0].text, expected);
             assert.match(failed.content[0].text, /não há confirmação de conclusão/);
+        }
+        for (const [status, expected] of [[413, /proxy.*DMEXE/i], [401, /Environment/], [403, /Environment/], [undefined, /antes de decidir se pode repetir/]]) {
+            let count = 0;
+            axios.post = async () => { count++; throw Object.assign(new Error('synthetic failure'), { response: status ? { status } : undefined }); };
+            const failed = await handler({ ...args, confirm: true });
+            assert.equal(failed.isError, true);
+            assert.equal(count, 1, 'falhas HTTP/timeouts não repetem a escrita');
+            assert.match(failed.content[0].text, expected);
         }
     } finally { axios.post = originalPost; }
     log({ args });
     const audit = readFileSync(process.env.SANKHYA_LOG_PATH, 'utf8');
     assert.ok(!audit.includes(args.conteudoBase64));
     assert.ok(audit.includes('[conteúdo binário omitido]'));
-    console.log('OK: base64/local dry-run, hash, invalid inputs and log redaction. No ERP requests.');
+    console.log('OK: DMEXE single-call write, failures without retry, base64/local dry-run, hash and log redaction. No ERP requests.');
 } finally {
     rmSync(dir, { recursive: true, force: true });
 }
