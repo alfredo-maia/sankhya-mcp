@@ -71,7 +71,7 @@ export default [
         execute: async () => {
             const inner = buildSaveRecordInner("EventoProgramavel", fields, null, "br.com.sankhya.core.cfg.DicionarioDados");
             const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
-            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge" });
+            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
             return jsonResult(result.data);
         }
     });
@@ -98,7 +98,7 @@ export default [
         execute: async () => {
             const inner = buildSaveRecordInner("EventoProgramavel", { ATIVO: args.ativo ? "S" : "N" }, { NUEVENTO: args.nuEvento }, "br.com.sankhya.core.cfg.DicionarioDados");
             const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
-            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge" });
+            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
             return jsonResult(result.data);
         }
     });
@@ -124,7 +124,7 @@ export default [
         execute: async () => {
             const inner = buildRemoveRecordInner("EventoProgramavel", { NUEVENTO: args.nuEvento }, "br.com.sankhya.core.cfg.DicionarioDados");
             const xml = wrapServiceRequest("CRUDServiceProvider.removeRecord", inner, { withClientEventList: false });
-            const result = await callXml("CRUDServiceProvider.removeRecord", xml, { module: "mge" });
+            const result = await callXml("CRUDServiceProvider.removeRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
             return jsonResult(result.data);
         }
     });

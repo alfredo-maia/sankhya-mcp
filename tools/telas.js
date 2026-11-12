@@ -60,22 +60,24 @@ export default [
   {
     definition: {
     name: "mge_tela_importar_campos_fisicos",
-    description: "Varre colunas físicas da tabela que ainda NÃO estão cadastradas no Dicionário de Dados (TDDCAM) e as importa automaticamente (TelasAdicionais.importarCamposAdicionais, botão 'Processar Campo(s) Adicionado(s) na Tabela' do menu Outras Opções). Útil depois de rodar um ALTER TABLE ADD COLUMN direto no banco. ESCRITA NO ERP: dry-run por padrão.",
+    description: "Importa para o Dicionário de Dados (TDDCAM/TDDOPC, sem DDL) as colunas que existem fisicamente E que têm definição no cadastro legado de campos adicionais (TSICOL/TSITAB) (TelasAdicionais.importarCamposAdicionais, menu Outras Opções do Construtor de Telas). Coluna sem linha em TSICOL é ignorada: por isso devolve importado=\"false\" numa tabela criada por DDL, e NÃO cadastra uma tabela nova inteira. Para cadastrar uma tabela AD_ criada por DDL use mge_tela_registrar_tabela_existente; para criar uma coluna nova numa tabela já cadastrada use mge_dd_criar_campo (que faz o ALTER TABLE). Guia: sankhya://guides/construtor-telas. ESCRITA NO ERP: dry-run por padrão.",
     inputSchema: {
         type: "object",
         properties: {
             nomeTabela: { type: "string", description: "NOMETAB físico (ex: AD_TESTE_HERMES)" },
+            nuInstancia: { type: "number", description: "NUINSTANCIA da tela (TDDINS). O serviço do Sankhya lê este atributo; sem ele a importação pode não achar a instância." },
             confirm: { type: "boolean", description: "true para executar de fato." }
         },
         required: ["nomeTabela"]
     }
 },
     handler: async (args) => {
-    const requestBody = { instancia: { nometab: args.nomeTabela } };
+    const nuinst = args.nuInstancia !== undefined ? ` nuinst="${xmlEscape(args.nuInstancia)}"` : "";
+    const requestBody = { instancia: { nuinst: args.nuInstancia, nometab: args.nomeTabela } };
     return runGuardedWrite({
         args, toolName: "mge_tela_importar_campos_fisicos", requestBody,
         execute: async () => {
-            const inner = `<instancia nometab="${xmlEscape(args.nomeTabela)}"/>`;
+            const inner = `<instancia${nuinst} nometab="${xmlEscape(args.nomeTabela)}"/>`;
             const xml = wrapServiceRequest("TelasAdicionais.importarCamposAdicionais", inner, { withClientEventList: false });
             const result = await callXml("TelasAdicionais.importarCamposAdicionais", xml, { module: "mge" });
             return jsonResult(result.data);

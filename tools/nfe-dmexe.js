@@ -1,7 +1,8 @@
 // Tools: mge_nfe_gerar_lote, mge_dmexe
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
+import { recusaDdl } from "../core/ddl-guard.js";
 import { xmlEscape } from "../core/config.js";
-import { callJson, callXml, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
+import { callJson, callXml, errorResult, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
 
 export default [
   {
@@ -34,12 +35,13 @@ export default [
   {
     definition: {
     name: "mge_dmexe",
-    description: "Executa PL/SQL via tabela-ponte DMEXE (CRUDServiceProvider.saveRecord). Usado para DML/DDL em homologação quando DbExplorerSP só lê (ex: UPDATE TSILIB, CREATE OR REPLACE PROCEDURE). Dry-run por padrão — confirme com confirm=true.",
+    description: "Executa PL/SQL via tabela-ponte DMEXE (CRUDServiceProvider.saveRecord): DML e DDL de procedure, trigger, view, índice, sequence e constraint, quando DbExplorerSP só lê. DDL de tabela e de coluna (CREATE/ALTER/DROP TABLE, ADD/MODIFY/DROP COLUMN) é recusado: tabela e coluna se criam pelo Construtor (mge_tela_criar_tabela, mge_dd_criar_campo). Guia: mge_guia tema=\"telas\". Dry-run por padrão — confirme com confirm=true.",
     inputSchema: {
         type: "object",
         properties: {
             plsql: { type: "string", description: "Bloco PL/SQL (BEGIN...END; ou CREATE OR REPLACE...). Sem prefixo sql.update — PLSQL puro." },
             tipo: { type: "string", description: "TIPO da DMEXE (default: U = executar SQL/PLSQL)." },
+            ddlForaDoDicionario: { type: "string", description: "Só para exceção rara: justificativa (mín. 30 caracteres) para executar CREATE/ALTER/DROP TABLE de tabela que nunca será entidade/tela. Sem ela, DDL de tabela ou coluna é recusado." },
             confirm: { type: "boolean", description: "true para gravar/executar de fato (default: dry-run)." }
         },
         required: ["plsql"]
@@ -48,6 +50,8 @@ export default [
     handler: async (args) => {
     const plsql = String(args.plsql || "").trim();
     if (!plsql) throw new Error("plsql é obrigatório");
+    const recusa = recusaDdl(plsql, args);
+    if (recusa) return errorResult(recusa);
     const tipo = args.tipo || "U";
     const requestBody = {
         dataSet: {

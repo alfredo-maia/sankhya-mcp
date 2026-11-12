@@ -9,9 +9,13 @@
 // reorganização estrutural (nenhum comportamento foi alterado).
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
-import { log } from "./core/config.js";
+import { MAX_MCP_MESSAGE_BYTES } from "./core/upload-limits.js";
+import { listResources, readResource } from "./core/resources.js";
+
+import { log, ALLOW_WRITE } from "./core/config.js";
+import { visibleTools, checkCall } from "./core/tool-policy.js";
 
 import dbexplorerCrudTools from "./tools/dbexplorer-crud.js";
 import vendasTools from "./tools/vendas.js";
@@ -26,12 +30,18 @@ import acoesAgendadasTools from "./tools/acoes-agendadas.js";
 import preferenciasTools from "./tools/preferencias.js";
 import nfeDmexeTools from "./tools/nfe-dmexe.js";
 import genericTools from "./tools/generic.js";
+import construtorTelasTools from "./tools/construtor-telas.js";
+import construtorTelasCrudTools from "./tools/construtor-telas-crud.js";
+import guiasTools from "./tools/guias.js";
+import modulosTools from "./tools/modulos.js";
+import { SERVER_INSTRUCTIONS, dicaPara } from "./core/guias.js";
 
 // Ordem preservada da lista original do ListToolsRequestSchema no
 // monolito (Login/sessão -> Dashboards/Gadgets -> Leitura -> ... ), só que
 // agrupada por módulo de domínio em vez de um array único de 48 entradas
 // escritas inline.
 const allTools = [
+    ...guiasTools,
     ...genericTools,
     ...dashboardGadgetTools,
     ...dbexplorerCrudTools,
@@ -39,7 +49,10 @@ const allTools = [
     ...dicionarioDadosTools,
     ...menuTools,
     ...telasTools,
+    ...construtorTelasTools,
+    ...construtorTelasCrudTools,
     ...moduloJavaTools,
+    ...modulosTools,
     ...eventosTools,
     ...botoesTools,
     ...acoesAgendadasTools,
@@ -53,11 +66,14 @@ const toolsByName = new Map(allTools.map(t => [t.definition.name, t]));
 // ───────────────────────── MCP server ─────────────────────────
 const server = new Server(
     { name: "sankhya_mge_mcp", version: "2.2.0" },
-    { capabilities: { tools: {} } }
+    { capabilities: { tools: {}, resources: {} }, instructions: SERVER_INSTRUCTIONS }
 );
 
+server.setRequestHandler(ListResourcesRequestSchema, async () => listResources());
+server.setRequestHandler(ReadResourceRequestSchema, async (request) => readResource(request.params.uri));
+
 server.setRequestHandler(ListToolsRequestSchema, async () => {
-    return { tools: allTools.map(t => t.definition) };
+    return { tools: visibleTools(allTools, ALLOW_WRITE) };
 });
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
@@ -70,15 +86,29 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return { isError: true, content: [{ type: "text", text: `Tool ${toolName} ainda não implementada no handler.` }] };
     }
 
+    const blocked = checkCall(toolName, args, ALLOW_WRITE);
+    if (blocked) {
+        log({ level: "warn", msg: "tool_call_policy", tool: toolName, blocked: blocked.isError === true, dryRun: !blocked.isError });
+        return blocked;
+    }
+
     try {
-        return await tool.handler(args);
+        return comDica(await tool.handler(args));
     } catch (e) {
         const detail = e.response ? JSON.stringify(e.response.data) : e.message;
         log({ level: "error", msg: "tool_call_failed", tool: toolName, error: detail });
-        return { isError: true, content: [{ type: "text", text: `Erro ao executar ${toolName}: ${detail}` }] };
+        return comDica({ isError: true, content: [{ type: "text", text: `Erro ao executar ${toolName}: ${detail}` }] });
     }
 });
 
-const transport = new StdioServerTransport();
+// Erro conhecido do Sankhya → acrescenta o caminho certo (DICA_MCP) no próprio resultado,
+// que é quando a LLM mais precisa da instrução.
+function comDica(result) {
+    const texto = (result?.content || []).filter(c => c.type === "text").map(c => c.text).join("\n");
+    const dica = dicaPara(texto);
+    return dica ? { ...result, content: [...result.content, { type: "text", text: dica }] } : result;
+}
+
+const transport = new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: MAX_MCP_MESSAGE_BYTES });
 await server.connect(transport);
 console.error("Sankhya MGE Full MCP Server v2.2.0 running on stdio");

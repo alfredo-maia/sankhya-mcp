@@ -1,0 +1,65 @@
+{
+  "sankhya-amsouza-producao": {
+    "company": "AMSOUZA",
+    "environment": "produção",
+    "url": "http://amsousa.snk.ativy.com:40014/mge/",
+    "user": "SUP",
+    "prefix": "SNK_AMSOUZA_PRODUCAO"
+  },
+  "sankhya-amsouza-homologacao": {
+    "company": "AMSOUZA",
+    "environment": "homologação",
+    "url": "http://amsousa.snk.ativy.com:50014/mge/",
+    "user": "SUP",
+    "prefix": "SNK_AMSOUZA_HOMOLOGACAO"
+  },
+  "sankhya-mota-producao": {
+    "company": "MOTA",
+    "environment": "produção",
+    "url": "https://snkprd.refrigeracaomota.com.br/mge/",
+    "user": "LUCAS",
+    "prefix": "SNK_MOTA_PRODUCAO"
+  },
+  "sankhya-social-producao-externo": {
+    "company": "SOCIAL",
+    "environment": "produção",
+    "url": "http://api.socialdistribuidora.com.br:8180/mge/",
+    "user": "SUP",
+    "prefix": "SNK_SOCIAL_PRODUCAO_EXTERNO"
+  },
+  "sankhya-social-producao-interno": {
+    "company": "SOCIAL",
+    "environment": "produção",
+    "url": "http://192.168.100.92:8180/mge/",
+    "user": "SUP",
+    "prefix": "SNK_SOCIAL_PRODUCAO_INTERNO"
+  },
+  "sankhya-bmc-producao": {
+    "company": "BMC",
+    "environment": "produção",
+    "url": "https://erp-prod.bmchyundai.com.br:10443/mge",
+    "user": "SUP",
+    "prefix": "SNK_BMC_PRODUCAO"
+  },
+  "sankhya-bmc-homologacao": {
+    "company": "BMC",
+    "environment": "homologação",
+    "url": "http://erp-teste.bmchyundai.com.br:8280/mge/",
+    "user": "SUP",
+    "prefix": "SNK_BMC_HOMOLOGACAO"
+  },
+  "sankhya-social-homologacao-interno": {
+    "company": "SOCIAL",
+    "environment": "homologação",
+    "url": "http://192.168.100.99:8380/mge/",
+    "user": "SUP",
+    "prefix": "SNK_SOCIAL_HOMOLOGACAO_INTERNO"
+  },
+  "sankhya-social-homologacao-externo": {
+    "company": "SOCIAL",
+    "environment": "homologação",
+    "url": "http://api.socialdistribuidora.com.br:8380/mge/",
+    "user": "SUP",
+    "prefix": "SNK_SOCIAL_HOMOLOGACAO_EXTERNO"
+  }
+}

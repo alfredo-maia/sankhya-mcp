@@ -19,11 +19,14 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { falhaDeLogin } from "./core/login-block.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import path from "path";
 import { fileURLToPath } from "url";
 
+import { HTTP_BODY_LIMIT, MAX_MCP_MESSAGE_BYTES, MAX_JAR_BYTES, BODY_LIMIT_ALERT } from "./core/upload-limits.js";
 import { bearerAuth, attachOauthRejection } from "./transports/auth.js";
+import { resolveAgentProfile } from './agent-profiles.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_JS = path.join(__dirname, "index.js");
@@ -47,8 +50,8 @@ function upstreamKey(target, env) {
     return `${target}:${env || "prod"}`;
 }
 
-async function getUpstreamClient(target, env) {
-    const key = upstreamKey(target, env);
+async function getUpstreamClient(target, env, agentAccess) {
+    const key = agentAccess?.key || upstreamKey(target, env);
     if (upstreamPool.has(key)) return upstreamPool.get(key);
 
     const childEnv = { ...process.env, SANKHYA_TARGET: target };
@@ -56,6 +59,7 @@ async function getUpstreamClient(target, env) {
         childEnv.SANKHYA_INFISICAL_ENV = env || "prod";
         childEnv.SANKHYA_ACCESS_MODE = env === "dev" ? "INTERNAL" : "REMOTE";
     }
+    if (agentAccess) Object.assign(childEnv, agentAccess.env);
     // Full access combinado com SANKHYA_ALLOW_WRITE herdado do ambiente do
     // gateway (decisão do usuário: exposição externa com leitura+escrita).
 
@@ -63,7 +67,8 @@ async function getUpstreamClient(target, env) {
         command: "node",
         args: [INDEX_JS],
         env: childEnv,
-        stderr: "pipe"
+        stderr: "pipe",
+        maxBufferSize: MAX_MCP_MESSAGE_BYTES
     });
     const client = new Client({ name: "sankhya-mcp-http-gateway", version: "1.0.0" }, { capabilities: {} });
     await client.connect(transport);
@@ -80,7 +85,14 @@ async function getUpstreamClient(target, env) {
 
 // ───────────────────────── Express app ─────────────────────────
 const app = express();
-app.use(express.json({ limit: "5mb" }));
+app.use(express.json({ limit: HTTP_BODY_LIMIT }));
+app.use((error, _req, res, next) => {
+    if (error.type !== "entity.too.large") return next(error);
+    res.status(413).json({ jsonrpc: "2.0", id: null, error: {
+        code: -32000, message: BODY_LIMIT_ALERT,
+        data: { codigo: "HTTP_BODY_TOO_LARGE", limiteJarBytes: MAX_JAR_BYTES, recebidaPeloHandler: false }
+    } });
+});
 
 app.get("/health", (_req, res) => {
     res.json({
@@ -98,13 +110,18 @@ const auth = bearerAuth(AUTH_TOKEN);
 // Map<sessionId, { server, transport, target, env, lastActivityAt }>
 const sessions = new Map();
 
-async function buildMcpServerFor(target, env) {
-    const { client: upstream } = await getUpstreamClient(target, env);
+async function buildMcpServerFor(target, env, agentAccess) {
+    const { client: upstream } = await getUpstreamClient(target, env, agentAccess);
+    let loginBlocked;
 
     const server = new Server(
         { name: `sankhya_mcp_http_${target.toLowerCase()}`, version: "1.0.0" },
-        { capabilities: { tools: {} } }
+        // Repassa as instructions do servidor stdio: é o texto que o cliente põe no prompt do agente.
+        { capabilities: { tools: {}, resources: {} }, instructions: upstream.getInstructions?.() }
     );
+
+    server.setRequestHandler(ListResourcesRequestSchema, async (request) => upstream.listResources(request.params));
+    server.setRequestHandler(ReadResourceRequestSchema, async (request) => upstream.readResource(request.params));
 
     server.setRequestHandler(ListToolsRequestSchema, async () => {
         const result = await upstream.listTools();
@@ -112,7 +129,18 @@ async function buildMcpServerFor(target, env) {
     });
 
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
-        return await upstream.callTool({ name: request.params.name, arguments: request.params.arguments || {} });
+        if (agentAccess && loginBlocked) return { isError: true, content: [{ type: 'text', text: loginBlocked }] };
+        if (agentAccess && request.params.name === 'mge_mobile_login' && Object.keys(request.params.arguments || {}).length) {
+            return { isError: true, content: [{ type: 'text', text: 'Use somente as credenciais configuradas no Environment do agente; não informar usuário ou senha nos argumentos.' }] };
+        }
+        const result = await upstream.callTool({ name: request.params.name, arguments: request.params.arguments || {} });
+        if (!agentAccess) return result;
+        const { name, profile } = agentAccess;
+        const detail = JSON.stringify(result);
+        const context = `MCP=${name}; empresa=${profile.company}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}`;
+        if (falhaDeLogin(result)) loginBlocked = `${context}; erro=${detail}; aguardar correção confirmada antes de uma nova sessão.`;
+        if (result.isError || loginBlocked) return { ...result, content: [{ type: 'text', text: context }, ...result.content] };
+        return result;
     });
 
     return server;
@@ -138,14 +166,15 @@ app.post("/mcp", auth, async (req, res) => {
             return;
         }
 
-        const target = String(req.query.target || "SOCIAL").toUpperCase();
+        const agentAccess = req.query.profile ? resolveAgentProfile(req) : null;
+        const target = agentAccess ? 'AGENT_ENV' : String(req.query.target || "SOCIAL").toUpperCase();
         const envName = String(req.query.env || "prod").toLowerCase();
-        if (!VALID_TARGETS.has(target)) {
+        if (!agentAccess && !VALID_TARGETS.has(target)) {
             res.status(400).type("application/json").json({ error: "bad_request", message: `target inválido: ${target}. Use um de ${[...VALID_TARGETS].join(", ")}.` });
             return;
         }
 
-        const mcpServer = await buildMcpServerFor(target, envName);
+        const mcpServer = await buildMcpServerFor(target, envName, agentAccess);
         const newId = randomUUID();
         const transport = new StreamableHTTPServerTransport({
             sessionIdGenerator: () => newId,
