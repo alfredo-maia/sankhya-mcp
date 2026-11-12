@@ -7,7 +7,7 @@ export default [
   {
     definition: {
     name: "mge_tela_reiniciar_entidade",
-    description: "Reinicia o cache/metadados de uma entidade em runtime (TelasAdicionais.restartEntity, botão 'Reiniciar Unidade de Dados' do menu Outras Opções do Construtor de Telas). Força o Sankhya a recarregar a definição da entidade (campos, listeners, EVENTOS PROGRAMÁVEIS) sem precisar reiniciar o servidor inteiro — é o mecanismo correto para um Evento Programável recém-criado passar a disparar. Reinicia também as entidades filhas automaticamente. ESCRITA NO ERP (efeito colateral em runtime, não em dados): dry-run por padrão.",
+    description: "Reinicia o cache/metadados de uma entidade em runtime (TelasAdicionais.restartEntity, botão 'Reiniciar Unidade de Dados' do menu Outras Opções do Construtor de Telas). Recarrega a definição da entidade sem reiniciar o servidor. Eventos gravados por SQL/DMEXE exigem também EntityListenerDelegator.resetListeners: use mge_dd_reiniciar_cache_eventos com o componente Java instalado. Sucesso de restartEntity sozinho não confirma o cache de eventos nem do módulo Java. Reinicia também as entidades filhas automaticamente. ESCRITA NO ERP (efeito colateral em runtime, não em dados): dry-run por padrão.",
     inputSchema: {
         type: "object",
         properties: {

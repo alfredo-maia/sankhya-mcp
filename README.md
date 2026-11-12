@@ -56,6 +56,43 @@ A escrita no banco não equivale à ativação do JAR: valide a recarga pelo
 procedimento operacional do ERP. Reiniciar uma entidade não comprova a limpeza
 do cache do módulo Java. Reabra a tela para conferir alterações de botão.
 
+## Eventos programáveis via DMEXE
+
+`mge_dd_criar_evento`, `mge_tela_editar_evento` e
+`mge_dd_ativar_desativar_evento` agora gravam TSIEVP pela ponte DMEXE.
+Preservam dry-run e o controle de escrita. Não alteram JARs nem fazem troca
+em lote de eventos. Remoção continua no serviço nativo existente.
+
+Criação usa `STP_KEYGEN_TGFNUM('TSIEVP',1,'TSIEVP','NUEVENTO',0,...)`, o mesmo
+contrato do gerador nativo de chave automática, e depois confere o ID pela
+instância, descrição e configuração. Não inventa NUEVENTO nem usa MAX+1 para
+a chave. Há trava curta NOWAIT de TSIEVP e bloqueio de descrição duplicada
+na mesma instância. A procedure nativa é autônoma: pode consumir números
+mesmo se a inserção depois falhar. Se o gerador não estiver disponível, falha
+sem fallback de numeração manual.
+
+CONFIG é CLOB com XML cru. O banco valida o XML com SYS.XMLTYPE, a chamada
+RJ/SP e a existência do módulo Java antes de gravar. Não aceita DTD/entidades
+externas. Referência: [Oracle XMLTYPE](https://docs.oracle.com/en/database/oracle/oracle-database/19/arpls/XMLTYPE.html).
+O novo fluxo foi testado com HTTP simulado; a procedure e o XML DB precisam
+ser conferidos na versão instalada do cliente.
+
+O EventoProgramavelListener nativo chama EntityListenerDelegator.resetListeners.
+SQL direto não dispara esse listener, e o fonte 4.14 de restartEntity não faz
+essa limpeza explícita. Por isso a operação grava, reinicia a instância e
+solicita `RESET_EVENTS` ao componente Java para cada nó esperado. O retorno
+`cacheEventos.confirmado` informa o resultado. Sem componente instalado ou
+com qualquer nó pendente, devolve sucesso parcial (`isError=true`) com
+`gravadoNoBanco=true`, a chave conhecida e `naoRepetirGravacao=true`.
+
+**Não repita a criação/edição por falha de cache.** Confira TSIEVP antes de
+qualquer nova tentativa e use `mge_dd_reiniciar_cache_eventos` somente para
+retomar a recarga. Se a conferência do ID falhar, a gravação pode ter ocorrido;
+o retorno não inventa um NUEVENTO. Nenhuma operação desativa automaticamente
+eventos antigos. O ATIVO no banco e o reset confirmado não substituem o teste
+funcional nem a aprovação de QA. Os eventos 597/598 e módulos 247/262 citados
+na demanda não foram alterados pelos testes desta implementação.
+
 ## Ativação gerenciada — Social em cluster e RM com nó único
 
 O pacote `erp-activator/` adiciona backup privado do JAR anterior, validação

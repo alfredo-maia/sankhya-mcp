@@ -6,6 +6,7 @@ import br.com.sankhya.jape.EntityFacade;
 import br.com.sankhya.jape.core.JapeSession;
 import br.com.sankhya.jape.dao.JdbcWrapper;
 import br.com.sankhya.modelcore.util.EntityFacadeFactory;
+import br.com.sankhya.modelcore.dwfdata.EntityListenerDelegator;
 import br.com.sankhya.modelcore.custommodule.CustomModuleLoader;
 import br.com.sankhya.acaoagendada.ScheduledActionsUtils;
 import br.com.sankhya.cluster.*;
@@ -39,7 +40,9 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                 Map<String,Object> reply;
                 try {
                     ActivationPolicy.requireUser(System.getProperty("dm.mcp.moduleActivation.allowedUsers"), event.getParam("caller"));
-                    reply = activateNode(number(event.getParam("module")), number(event.getParam("jar")), hash(event.getParam("sha256")), classes(event.getParam("classes")));
+                    reply = "RESET_EVENTS".equals(event.getParam("operation"))
+                        ? resetEventNodes(entityNames(event.getParam("entities")))
+                        : activateNode(number(event.getParam("module")), number(event.getParam("jar")), hash(event.getParam("sha256")), classes(event.getParam("classes")));
                 }
                 catch (Exception e) { reply = failure(e); }
                 reply.put("processedAt", System.currentTimeMillis());
@@ -59,7 +62,9 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
         out.put("cluster", ClusterFactory.isClusterConfigured());
         if (ClusterFactory.isClusterConfigured()) out.put("serverId", Long.toString(ClusterFactory.getServerInstance().getId()));
         if ("REGISTER".equals(operation)) {
-            compatibility(); register(); out.put("javaVersion", System.getProperty("java.version")); out.put("registered", true); out.put("nodes", new ArrayList<String>(nodes()));
+            compatibility(); register(); out.put("javaVersion", System.getProperty("java.version")); out.put("registered", true); out.put("nodes", new ArrayList<String>(nodes())); out.put("capabilities", Arrays.asList("BACKUP", "INSPECT", "ACTIVATE", "RESET_EVENTS"));
+        } else if ("RESET_EVENTS".equals(operation)) {
+            out.putAll(resetEvents(entityNames(parameter(ctx, "ENTITIES")), csv(parameter(ctx, "EXPECTED_NODES")), caller));
         } else {
             final BigDecimal module = number(parameter(ctx, "CODMODULO"));
             final BigDecimal jar = number(parameter(ctx, "CODJAR"));
@@ -119,11 +124,61 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                         }
                     }
                 } finally { JdbcWrapper.closeSession(jdbc); }
-            } else throw new IllegalArgumentException("OPERACAO deve ser REGISTER, INSPECT, BACKUP ou ACTIVATE.");
+            } else throw new IllegalArgumentException("OPERACAO deve ser REGISTER, INSPECT, BACKUP, ACTIVATE ou RESET_EVENTS.");
         }
         ctx.setMensagemRetorno(PREFIX + new JSONObject(out).toString());
     }
 
+    private static Set<String> entityNames(String value) {
+        Set<String> names = csv(value);
+        if (names.isEmpty() || names.size() > 50) throw new IllegalArgumentException("Informe de 1 a 50 entidades.");
+        for (String name : names) if (!name.matches("[A-Za-z_][A-Za-z0-9_.$]*")) throw new IllegalArgumentException("Nome de instancia invalido.");
+        return names;
+    }
+    private static Map<String,Object> resetEventNodes(Set<String> names) throws Exception {
+        EntityFacade facade = EntityFacadeFactory.getDWFFacade();
+        for (String name : names) {
+            facade.restartEntity(name);
+            EntityListenerDelegator.resetListeners(name);
+        }
+        Map<String,Object> out = new LinkedHashMap<String,Object>();
+        out.put("node", node()); out.put("verified", true); out.put("entities", new ArrayList<String>(names));
+        if (ClusterFactory.isClusterConfigured()) out.put("serverId", Long.toString(ClusterFactory.getServerInstance().getId()));
+        return out;
+    }
+    private static Map<String,Object> resetEvents(final Set<String> names, final Set<String> expected, final String caller) throws Exception {
+        register(); cleanExpiredResults();
+        final boolean clustered = ClusterFactory.isClusterConfigured();
+        final String request = UUID.randomUUID().toString();
+        if (clustered) results().put(request + ":active", Long.toString(System.currentTimeMillis()));
+        try {
+            Map<String,Object> report = ActivationCoordinator.activate(new ActivationCoordinator.Runtime() {
+                public Set<String> nodes() throws Exception { return ModuleActivationAction.nodes(); }
+                public String localNode() throws Exception { return node(); }
+                public Map<String,Object> activateLocal() throws Exception { return resetEventNodes(names); }
+                public void publish() throws Exception {
+                    Event.build().setAction(EVENT).putParam("operation", "RESET_EVENTS").putParam("caller", caller)
+                        .putParam("request", request).putParam("entities", join(names.toArray(new String[names.size()]))).post();
+                }
+                public Map<String,Map<String,Object>> acknowledgements() throws Exception {
+                    Map<String,Map<String,Object>> replies = new LinkedHashMap<String,Map<String,Object>>();
+                    if (clustered) for (String name : expected) {
+                        String json = results().get(request + ":" + name);
+                        if (json != null) replies.put(name, jsonMap(new JSONObject(json)));
+                    }
+                    return replies;
+                }
+                public void updateScheduler() { /* entity-event cache only; no jobs touched */ }
+            }, expected, 8000);
+            report.remove("schedulerUpdated"); report.put("requestId", request);
+            return report;
+        } finally {
+            if (clustered) {
+                results().remove(request + ":active");
+                for (String name : expected) results().remove(request + ":" + name);
+            }
+        }
+    }
     private static void compatibility() throws Exception {
         Method method = CustomModuleLoader.class.getDeclaredMethod("getModule", EntityFacade.class, BigDecimal.class);
         method.setAccessible(true);

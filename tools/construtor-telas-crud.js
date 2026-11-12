@@ -1,3 +1,4 @@
+import { updateEvent } from "../core/event-write.js";
 import { findButtonEntities, restartEntities, withRestartResult } from "../core/entity-restart.js";
 // Construtor de Telas: funções que a tela grava pelo CRUD do dicionário
 // (CRUDServiceProvider em Instancia/TDDINS, OpcaoCampo/TDDOPC,
@@ -195,10 +196,12 @@ export default [
                     } };
             } catch (e) { return { error: e.message }; }
         }),
-    writeTool("mge_tela_editar_evento",
-        `Edita um evento programável da tela (TSIEVP, aba Eventos). Campos: DESCRICAO, TIPO (RJ Java, SP procedure), CONFIG (<eventConfig><javaCall codModulo="" className=""/></eventConfig> ou <eventConfig><dbCall name="STP_X"/></eventConfig>), ATIVO (S/N), RESOURCEID, ORDEM. Depois de mudar, reinicie a entidade (mge_tela_reiniciar_entidade) para o evento valer. ${ESCRITA("botoes-eventos")}`,
-        { nuEvento: { type: "number", description: "NUEVENTO (mge_dd_listar_eventos)." }, campos: { type: "object" } }, ["nuEvento", "campos"],
-        (x) => ({ service: "CRUDServiceProvider.saveRecord", inner: saveRecordXml("EventoProgramavel", { fields: x.campos, key: { NUEVENTO: x.nuEvento } }) })),
+    {
+        definition: def("mge_tela_editar_evento",
+            `Edita somente o NUEVENTO informado por UPDATE TSIEVP via DMEXE/Oracle. Campos: DESCRICAO, TIPO (RJ/SP), CONFIG (XML <eventConfig> cru, sem base64), ATIVO (S/N), RESOURCEID, ORDEM e NOMEINSTANCIA. Não altera JAR nem outros eventos. Após sucesso reinicia a instância anterior/nova e solicita RESET_EVENTS no componente Java em todos os nós. Sem confirmação do cache, retorna gravadoNoBanco=true com sucesso parcial: não repita a escrita nem desative eventos antigos antes da conferência. ${ESCRITA("botoes-eventos")}`,
+            { nuEvento: { type: "number", description: "NUEVENTO (mge_dd_listar_eventos)." }, campos: { type: "object" } }, ["nuEvento", "campos"], true),
+        handler: async (args = {}) => faltando(args, ["nuEvento", "campos"]) || updateEvent(args, args.nuEvento, args.campos)
+    },
     readTool("mge_tela_listar_classes_modulo",
         `Lista as classes de um Módulo Java que podem ser usadas num botão de ação (interface ActionButtonsCtx) ou num evento programável (EventoProgramavelCtx), como o seletor de classe do Construtor (AcaoProgramadaSP.getAcoesModulo). Use para conferir se o JAR instalado tem a classe antes de configurar o botão/evento. ${LEITURA("botoes-eventos")}`,
         { codModulo: { type: "number" }, evento: { type: "boolean", description: "true para classes de evento; padrão: botão." } }, ["codModulo"],

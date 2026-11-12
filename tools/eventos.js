@@ -1,6 +1,7 @@
+import { createEvent, updateEvent, resetEventRuntime } from "../core/event-write.js";
 // Tools: mge_dd_listar_eventos, mge_dd_criar_evento, mge_dd_ativar_desativar_evento, mge_dd_remover_evento
-// Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
-import { buildLoadRecordsInner, buildRemoveRecordInner, buildSaveRecordInner, callXml, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
+// Leitura/remoção nativas; criação, edição e ativação usam a ponte DMEXE.
+import { buildLoadRecordsInner, buildRemoveRecordInner, callXml, jsonResult, errorResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
 
 export default [
   {
@@ -30,8 +31,8 @@ export default [
   {
     definition: {
     name: "mge_dd_criar_evento",
-    description: "Cria um novo Evento Programável (entidade EventoProgramavel) via CRUDServiceProvider.saveRecord. Suporta config em Java (RJ/className) ou Stored Procedure (SP/dbCall). ESCRITA NO ERP: dry-run por padrão. " +
-        "TESTADO E VALIDADO PONTA A PONTA EM HOMOLOG (18/09/2026) para os dois tipos:\n" +
+    description: "Cria um Evento Programável via INSERT TSIEVP pela DMEXE/Oracle, com NUEVENTO do gerador nativo STP_KEYGEN_TGFNUM. Não altera eventos existentes nem JARs. Descrição deve ser única na instância. Após sucesso confere o ID e reinicia a entidade; confirmar cache requer RESET_EVENTS no componente Java em cada nó. Sem o componente, retorna sucesso parcial com gravadoNoBanco=true e não se deve repetir a criação ou desativar os antigos. Sem retry automático. Suporta config em Java (RJ/className) ou Stored Procedure (SP/dbCall). ESCRITA NO ERP: dry-run por padrão. " +
+        "O novo fluxo DMEXE deve ser validado no ERP; os formatos de configuração são:\n" +
         "• Tipo 'SP' (PL/SQL) — configXml: '<eventConfig><dbCall name=\"STP_NOME_DA_PROC\"/></eventConfig>'. " +
         "A procedure Oracle DEVE ter a assinatura EXATA (3 parâmetros, nessa ordem, sem IN/OUT extras): " +
         "PROCEDURE STP_X(P_TIPOEVENTO IN NUMBER, P_IDSESSAO IN VARCHAR2, P_CODUSU IN NUMBER) — " +
@@ -41,9 +42,9 @@ export default [
         "'IF P_TIPOEVENTO != 4 THEN RETURN; END IF; -- só age em BEFORE_UPDATE'. Sem esse IF a procedure roda (e pode falhar/duplicar efeito) em todos os 7 momentos do CRUD. " +
         "Para ler/escrever campos do registro dentro da procedure, use as funções helper nativas do Sankhya sobre a tabela EXECPARAMS (chave = P_IDSESSAO): " +
         "ACT_TXT_FIELD/EVP_SET_CAMPO_TEXTO (texto), ACT_INT_FIELD/EVP_SET_CAMPO_INT (inteiro), ACT_DEC_FIELD/EVP_SET_CAMPO_DEC (decimal), ACT_DTA_FIELD/EVP_SET_CAMPO_DTA (data) — " +
-        "ex: EVP_SET_CAMPO_TEXTO(P_IDSESSAO, 'NOMECAMPO', 'valor') grava de volta no VO em memória (funciona em BEFORE_*; em AFTER_* a escrita não reflete no registro já persistido). Dispara de fato a cada INSERT/UPDATE/DELETE real — confirmado em homolog só para BEFORE_UPDATE (tipoEvento=4) com múltiplos updates seguidos, sem cache/restart necessário; os demais momentos (INSERT/DELETE/COMMIT) seguem a mesma mecânica pelo código-fonte mas não foram exercitados em teste real. " +
+        "ex: EVP_SET_CAMPO_TEXTO(P_IDSESSAO, 'NOMECAMPO', 'valor') grava de volta no VO em memória (funciona em BEFORE_*; em AFTER_* a escrita não reflete no registro já persistido). A execução funcional deve ser validada após gravar e limpar o cache; a resposta da escrita não comprova o disparo da regra. " +
         "• Tipo 'RJ' (Java) — configXml: '<eventConfig><javaCall codModulo=\"N\" className=\"pacote.Classe\" entityName=\"Tabela\"/></eventConfig>', onde codModulo é o CODMODULO de um ModuloAdicional cujo jar foi carregado via mge_modulo_upload_jar (NUNCA via saveRecord genérico — ver descrição daquela tool). " +
-        "Causa raiz de eventos RJ que 'não disparam' quase sempre é jar corrompido por upload incorreto, não erro na config do evento.",
+        "A criação do registro não comprova execução da classe. Ler classe do módulo também não comprova execução do evento; confira cache e validação funcional.",
     inputSchema: {
         type: "object",
         properties: {
@@ -58,29 +59,13 @@ export default [
     }
 },
     handler: async (args) => {
-    const fields = {
-        NOMEINSTANCIA: args.nomeInstancia,
-        DESCRICAO: args.descricao,
-        TIPO: args.tipo || "SP",
-        CONFIG: args.configXml,
-        ATIVO: args.ativo === false ? "N" : "S"
-    };
-    const requestBody = { rootEntity: "EventoProgramavel", fields };
-    return runGuardedWrite({
-        args, toolName: "mge_dd_criar_evento", requestBody,
-        execute: async () => {
-            const inner = buildSaveRecordInner("EventoProgramavel", fields, null, "br.com.sankhya.core.cfg.DicionarioDados");
-            const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
-            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
-            return jsonResult(result.data);
-        }
-    });
+    return createEvent(args);
     }
   },
   {
     definition: {
     name: "mge_dd_ativar_desativar_evento",
-    description: "Ativa ou desativa um Evento Programável existente pelo NUEVENTO. ESCRITA NO ERP: dry-run por padrão.",
+    description: "Ativa ou desativa somente o NUEVENTO informado via DMEXE/Oracle. Confere a instância antes de escrever e reinicia a entidade. Cache de eventos requer RESET_EVENTS no componente Java; sem confirmação retorna sucesso parcial. Não troca módulos, não altera outros eventos e não repete a gravação. ESCRITA NO ERP: dry-run por padrão.",
     inputSchema: {
         type: "object",
         properties: {
@@ -92,16 +77,8 @@ export default [
     }
 },
     handler: async (args) => {
-    const requestBody = { rootEntity: "EventoProgramavel", key: { NUEVENTO: args.nuEvento }, fields: { ATIVO: args.ativo ? "S" : "N" } };
-    return runGuardedWrite({
-        args, toolName: "mge_dd_ativar_desativar_evento", requestBody,
-        execute: async () => {
-            const inner = buildSaveRecordInner("EventoProgramavel", { ATIVO: args.ativo ? "S" : "N" }, { NUEVENTO: args.nuEvento }, "br.com.sankhya.core.cfg.DicionarioDados");
-            const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
-            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
-            return jsonResult(result.data);
-        }
-    });
+    if (typeof args.ativo !== "boolean") return errorResult("ativo deve ser booleano (true ou false). Nenhuma gravação enviada.");
+    return updateEvent(args, args.nuEvento, { ATIVO: args.ativo ? "S" : "N" }, "mge_dd_ativar_desativar_evento");
     }
   },
   {
@@ -128,6 +105,20 @@ export default [
             return jsonResult(result.data);
         }
     });
+    }
+  },
+  {
+    definition: {
+      name: "mge_dd_reiniciar_cache_eventos",
+      description: "Retoma SOMENTE o reinício da entidade e o reset EntityListenerDelegator de eventos, com confirmação dos nós via componente Java RESET_EVENTS. Não cria/edita eventos nem reenvia JAR. Use após sucesso parcial de uma escrita já confirmada. Dry-run por padrão.",
+      inputSchema: { type: "object", properties: { nomeInstancia: { type: "string" }, confirm: { type: "boolean" } }, required: ["nomeInstancia"] }
+    },
+    handler: async (args = {}) => {
+      if (typeof args.nomeInstancia !== "string" || !args.nomeInstancia.trim()) return errorResult("Informe nomeInstancia.");
+      return runGuardedWrite({ args, toolName: "mge_dd_reiniciar_cache_eventos", requestBody: { nomeInstancia: args.nomeInstancia, semGravacao: true }, execute: async () => {
+        const result = await resetEventRuntime([args.nomeInstancia]);
+        return { ...jsonResult({ ...result, gravadoNoBanco: false, validacaoFuncionalConfirmada: false }), ...(!result.reinicioEntidades.concluido || !result.cacheEventos.confirmado ? { isError: true } : {}) };
+      } });
     }
   }
 ];

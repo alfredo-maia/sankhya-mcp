@@ -15,10 +15,23 @@ export function safeDmexeError(value) {
         .replace(/[a-fA-F0-9]{256,}/g, '[conteúdo binário omitido]').slice(0, 2000);
 }
 
+function readableServiceError(value) {
+    const raw = String(value?.$ ?? value ?? '');
+    const compact = raw.replace(/\s/g, '');
+    if (compact.length && compact.length % 4 === 0 && /^[A-Za-z0-9+/=]+$/.test(compact)) {
+        const bytes = Buffer.from(compact, 'base64');
+        const utf8 = bytes.toString('utf8');
+        const decoded = utf8.includes('\uFFFD') ? bytes.toString('latin1') : utf8;
+        if (bytes.toString('base64') === compact && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(decoded)
+            && /ORA-|erro|error|autoriz|sess|falh|invalid|inexist|bloquead|constraint|duplicate|timeout/i.test(decoded)) return decoded;
+    }
+    return raw;
+}
+
 export async function executeDmexe(plsql) {
     const result = await callJson('CRUDServiceProvider.saveRecord', buildDmexeRequest(plsql), { retrySession: false });
     if (!result.ok || String(result.data?.status) !== '1') {
-        throw new Error(`DMEXE recusou a gravação: ${safeDmexeError(result.error)}`);
+        throw new Error(`DMEXE recusou a gravação: ${safeDmexeError(readableServiceError(result.error))}`);
     }
     // saveRecord pode devolver PLSQL completo. Nunca devolva bytes do JAR ao agente.
     return { via: 'DMEXE', status: '1' };
@@ -38,7 +51,7 @@ function textExpression(value) {
     return `UTL_I18N.RAW_TO_CHAR(HEXTORAW('${hex}'), 'AL32UTF8')`;
 }
 
-function clobAppend(value) {
+function clobChunks(value) {
     if (typeof value !== 'string' || !value.length) throw new Error('CONFIG deve ser XML não vazio.');
     const chunks = [];
     let part = '', bytes = 0;
@@ -48,8 +61,13 @@ function clobAppend(value) {
         part += char; bytes += size;
     }
     if (part) chunks.push(part);
-    return chunks.map(chunk => `  v_text := ${textExpression(chunk)};\n  DBMS_LOB.APPEND(v_config, TO_CLOB(v_text));`).join('\n');
+    return chunks;
 }
+function clobAppend(value) {
+    return clobChunks(value).map(chunk => `  v_text := ${textExpression(chunk)};\n  DBMS_LOB.APPEND(v_config, TO_CLOB(v_text));`).join('\n');
+}
+
+export { positiveId, textExpression, clobAppend, clobChunks };
 
 export function buildButtonUpdate(idBtnAcao, campos) {
     positiveId(idBtnAcao, 'idBtnAcao');

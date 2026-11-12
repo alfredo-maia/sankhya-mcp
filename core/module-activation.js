@@ -66,6 +66,7 @@ export function parseActivatorResponse(data, operation) {
 export async function invokeActivator(config, operation, args = {}) {
     const params = { OPERACAO: operation, ...(args.codModulo ? { CODMODULO: args.codModulo, CODJAR: args.codJar } : {}),
         ...(args.sha256 ? { SHA256: args.sha256 } : {}), ...(args.classes ? { CLASSES: args.classes.join(',') } : {}),
+        ...(args.entities ? { ENTITIES: args.entities.join(',') } : {}),
         EXPECTED_NODES: config.expectedNodes.join(',') };
     const result = await callJson('ActionButtonsSP.executeJava', { javaCall: {
         actionID: String(config.actionId), masterEntityName: config.masterEntity, rows: { row: [] },

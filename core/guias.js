@@ -173,8 +173,13 @@ Reabra a tela e valide. Criação/remoção continuam nas ferramentas nativas.
 
 ## Eventos
 mge_dd_listar_eventos, mge_dd_criar_evento, mge_tela_editar_evento, mge_dd_ativar_desativar_evento, mge_dd_remover_evento.
-CONFIG: <eventConfig><javaCall codModulo="" className=""/></eventConfig> (interface EventoProgramavelCtx) ou
-<eventConfig><dbCall name="STP_X"/></eventConfig>. Depois: mge_tela_reiniciar_entidade, senão o evento não dispara.
+Criação, edição e ativação/desativação agora gravam TSIEVP pela DMEXE/Oracle; remoção continua nativa.
+NUEVENTO novo vem de STP_KEYGEN_TGFNUM (não MAX+1); a descrição deve ser única na instância para conferir o ID depois da escrita. O gerador é autônomo e pode consumir números mesmo se a inclusão falhar.
+CONFIG é XML cru no CLOB: <eventConfig><javaCall codModulo="" className=""/></eventConfig> (interface EventoProgramavelCtx) ou <eventConfig><dbCall name="STP_X"/></eventConfig>.
+O Oracle valida XML/TIPO e existência do módulo Java antes de gravar. Campos aceitos: DESCRICAO, TIPO, CONFIG, ATIVO, RESOURCEID, ORDEM, NOMEINSTANCIA; NUEVENTO não é alterável e CODMODULO pertence ao XML, não é coluna de TSIEVP.
+Após gravar, reinicia a entidade e solicita RESET_EVENTS ao componente Java. O fonte 4.14 usa cache próprio EntityListenerDelegator; restartEntity sozinho não confirma a limpeza desse cache.
+Sem componente configurado/confirmado em todos os nós, retorna isError com gravadoNoBanco=true, cacheEventos.confirmado=false e naoRepetirGravacao=true. NÃO recrie o evento e não desative o antigo baseado apenas no ATIVO do banco.
+Use mge_dd_reiniciar_cache_eventos para retomar só a limpeza de cache de uma instância, sem repetir a escrita. Não cria cópias nem desativa outros eventos automaticamente. validacaoFuncionalConfirmada=false exige o teste funcional e o fluxo de QA da demanda.
 
 Nunca crie botão apontando para classe que ainda não está no JAR instalado.`;
 

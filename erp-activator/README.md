@@ -52,6 +52,7 @@ O teste de bytecode/linkage ocorre depois na JVM real do ERP.
     <promptParam name="CODJAR" label="JAR alvo" paramType="I" required="false"/>
     <promptParam name="SHA256" label="SHA-256 esperado" paramType="S" required="false"/>
     <promptParam name="CLASSES" label="Classes esperadas (CSV)" paramType="S" required="false"/>
+    <promptParam name="ENTITIES" label="Entidades para RESET_EVENTS (CSV)" paramType="S" required="false"/>
     <promptParam name="EXPECTED_NODES" label="Nós esperados (CSV)" paramType="S" required="false"/>
   </params>
 </actionConfig>
@@ -82,6 +83,11 @@ O teste de bytecode/linkage ocorre depois na JVM real do ERP.
   internamente ao MCP. O MCP confere e salva o arquivo privado antes da escrita.
   Base64 não aparece no retorno ao agente nem no audit log do MCP.
 - `INSPECT`: lê o BLOB atual e calcula SHA-256, sem devolver bytes.
+- `RESET_EVENTS`: invalida EntityListenerDelegator e reinicia as entidades
+  indicadas em ENTITIES, localmente e nos pares do cluster. Exige ACKs de todos
+  os nós; não grava TSIEVP, não invalida JAR e não executa regra de negócio.
+  O REGISTER anuncia a capacidade RESET_EVENTS. Componente antigo sem essa
+  operação não permite confirmar o cache dos novos fluxos de eventos.
 - `ACTIVATE`: exige checksum, classes e topologia; invalida o módulo local e nos
   pares registrados, verifica o classloader real em cada nó e exige todas as ACKs.
   Executa o tratamento de ações agendadas e clearCache pelas APIs nativas.
