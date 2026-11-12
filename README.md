@@ -17,6 +17,8 @@ Servidor [Model Context Protocol](https://modelcontextprotocol.io/) para consult
 
 As ferramentas expostas dependem do perfil e da política de escrita. O ativador Java exige instalação separada no ERP; a presença do código no Git não comprova que ele esteja instalado ou validado no cliente. Consulte o [estado da entrega](docs/status.md).
 
+**Download do ativador:** [JAR 1.0.0](erp-activator/artifacts/1.0.0/dm-mcp-module-activator-1.0.0.jar) · [Checksum e instruções](erp-activator/artifacts/1.0.0/README.md).
+
 ## Começar
 
 Requisitos básicos: **Node.js 18+**, npm e acesso autorizado ao ERP. A ponte DMEXE é necessária para as operações que a utilizam; não é instalada automaticamente.
@@ -79,4 +81,4 @@ Testes locais usam ERP simulado. Eles não substituem a instalação do componen
 
 ## Dados locais
 
-Credenciais, cookies, logs, configuração real do ativador, backups e arquivos de build ficam fora do Git. O exemplo de configuração é público; preencha os valores reais somente no ambiente de execução.
+Credenciais, cookies, logs, configuração real do ativador, backups e saídas locais de build ficam fora do Git. O binário publicado do ativador fica em `erp-activator/artifacts/`, acompanhado de checksum e metadados. O exemplo de configuração é público; preencha os valores reais somente no ambiente de execução.

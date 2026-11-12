@@ -2,6 +2,14 @@
 
 [Início](../README.md) · [Configuração](../docs/configuration.md) · [Operação e recuperação](../docs/operations.md)
 
+## Download
+
+O [JAR compilado 1.0.0](artifacts/1.0.0/dm-mcp-module-activator-1.0.0.jar),
+o [checksum SHA-256](artifacts/1.0.0/dm-mcp-module-activator-1.0.0.jar.sha256)
+e os [metadados do build](artifacts/1.0.0/build-info.json) estão versionados no repositório.
+No GitHub, abra o JAR e use **Download raw file**. Confira o checksum antes de instalar;
+as instruções abaixo também se aplicam ao binário publicado.
+
 Componente Java dedicado, chamado pelo serviço nativo `ActionButtonsSP.executeJava`.
 Não altera o JAR de negócio nem expõe HTTP sem autenticação. O botão deve ter
 `CONTROLAACESSO=S` e acesso restrito aos operadores autorizados de implantação.

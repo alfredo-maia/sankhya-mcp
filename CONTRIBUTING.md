@@ -26,6 +26,6 @@ Mantenha o PR em rascunho quando houver instalação, compatibilidade ou valida�
 
 ## Arquivos locais
 
-Não versionar `.env`, cookies, tokens, logs, backups, configuração real do ativador, bibliotecas licenciadas do ERP ou arquivos de build. Use os exemplos com placeholders e explique onde a configuração privada é carregada.
+Não versionar `.env`, cookies, tokens, logs, backups, configuração real do ativador, bibliotecas licenciadas do ERP ou saídas locais de build. Os binários publicados explicitamente em `erp-activator/artifacts/<versão>/` são acompanhados de checksum e metadados; não os substitua silenciosamente. Use os exemplos com placeholders e explique onde a configuração privada é carregada.
 
 Ao compartilhar um diagnóstico, remova credenciais e payloads proprietários. O logger do conector não é um filtro genérico de todos os dados sensíveis.
