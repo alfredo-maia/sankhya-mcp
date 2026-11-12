@@ -124,29 +124,57 @@ async function uploadFileToSessionKey(fileBuffer, { fileName = "arquivo.bin", se
     return key;
 }
 
-// File references belong to one HTTP session. Never re-login/retry only the save.
+// File references belong to one HTTP session: upload e save usam a MESMA sessão.
+// Login obrigatório e revalidado: comSessaoFixa refaz o fluxo inteiro (upload + save)
+// uma vez se a sessão estiver expirada. É seguro, pois com sessão expirada o ERP não gravou nada.
 async function saveJarInSession(fileBuffer, { fileName, codJar, codModulo }) {
-    const session = await getSession();
-    const sessionKey = await uploadFileToSessionKey(fileBuffer, { fileName, session });
     const serviceName = 'DatasetSP.save';
-    const requestBody = {
-        entityName: 'ArquivoModulo', standAlone: false,
-        fields: ['CODMODULO', 'CODJAR', 'DESCRICAO', 'ARQUIVO'],
-        records: [{ pk: { CODMODULO: String(codModulo), CODJAR: String(codJar) },
-            foreignKey: { CODMODULO: String(codModulo) },
-            values: { '0': String(codModulo), '1': String(codJar), '2': fileName,
-                '3': `$file.session.key{${sessionKey}}` } }],
-        ignoreListenerMethods: ''
-    };
-    const url = `${BASE_URL}/mge/service.sbr?serviceName=${serviceName}&outputType=json&mgeSession=${encodeURIComponent(session)}&resourceID=br.com.sankhya.core.cfg.modulo.java`;
-    const response = await axios.post(url, { serviceName, requestBody }, {
-        headers: { Cookie: `JSESSIONID=${session}`, 'Content-Type': 'application/json;charset=UTF-8', Accept: 'application/json' },
-        timeout: HTTP_TIMEOUT_MS, maxRedirects: 0
+    // A tela Módulos Adicionais (capturada em 11/11 no Social) grava um JAR NOVO sem
+    // `pk` e sem CODJAR (o ERP atribui o código); `pk` só vai quando o JAR já existe
+    // (substituição). Mandar `pk` de um registro inexistente é outra operação que a tela nunca faz.
+    const existe = await callJson("DbExplorerSP.executeQuery", { sql: `SELECT COUNT(*) FROM TSIJAR WHERE CODMODULO = ${Number(codModulo)} AND CODJAR = ${Number(codJar)}` });
+    const n = existe.data?.responseBody?.rows?.[0]?.[0];
+    const jarExiste = !(existe.ok && Number(n) === 0); // na dúvida, mantém o formato com pk
+    const r = await comSessaoFixa(async (session) => {
+        const sessionKey = await uploadFileToSessionKey(fileBuffer, { fileName, session });
+        const ref = `$file.session.key{${sessionKey}}`;
+        const record = jarExiste
+            ? { pk: { CODMODULO: String(codModulo), CODJAR: String(codJar) }, foreignKey: { CODMODULO: String(codModulo) },
+                values: { '0': String(codModulo), '1': String(codJar), '2': fileName, '3': ref } }
+            : { foreignKey: { CODMODULO: String(codModulo) }, values: { '2': fileName, '3': ref } };
+        const requestBody = {
+            ...(jarExiste ? {} : { dataSetID: '011' }),
+            entityName: 'ArquivoModulo', standAlone: false,
+            fields: ['CODMODULO', 'CODJAR', 'DESCRICAO', 'ARQUIVO'],
+            records: [record],
+            ignoreListenerMethods: ''
+        };
+        const url = `${BASE_URL}/mge/service.sbr?serviceName=${serviceName}&outputType=json&mgeSession=${encodeURIComponent(session)}&resourceID=br.com.sankhya.core.cfg.modulo.java`;
+        const response = await axios.post(url, { serviceName, requestBody }, {
+            headers: { Cookie: `JSESSIONID=${session}`, 'Content-Type': 'application/json;charset=UTF-8', Accept: 'application/json' },
+            timeout: HTTP_TIMEOUT_MS, maxRedirects: 0
+        });
+        return { sessionKey, data: response.data, formato: jarExiste ? "substituicao (com pk)" : "novo JAR (sem pk, como a tela)" };
     });
-    if (String(response.data?.status) !== '1') {
-        throw new Error('DatasetSP.save não confirmou sucesso. Confira sessão, permissões e registro no ERP antes de repetir o fluxo completo.');
+    if (String(r.data?.status) !== '1') {
+        // Antes a resposta do ERP era descartada e só sobrava a frase genérica.
+        const rawMsg = String(r.data?.statusMessage || r.data?.responseBody?.statusMessage || "");
+        let msg = rawMsg;
+        if (rawMsg && /^[A-Za-z0-9+/=\s]{8,}$/.test(rawMsg)) {
+            const dec = Buffer.from(rawMsg.replace(/\s+/g, ""), "base64").toString("utf8");
+            if (dec && !dec.includes("\uFFFD")) msg = dec;
+        }
+        log({ level: "error", msg: "DatasetSP.save do ArquivoModulo recusado", codModulo, codJar, status: r.data?.status, statusMessage: msg.slice(0, 500) });
+        throw new Error(`DatasetSP.save não confirmou sucesso (status ${r.data?.status ?? "ausente"}): ${msg.slice(0, 500) || "o ERP não enviou statusMessage"}. Confira sessão, permissões e registro no ERP antes de repetir o fluxo completo.`);
     }
-    return { sessionKey, data: response.data };
+    // Confere no banco o que foi gravado: o status 1 sozinho não prova o tamanho do BLOB.
+    try {
+        const c = await callJson("DbExplorerSP.executeQuery", { sql: `SELECT CODJAR, DBMS_LOB.GETLENGTH(ARQUIVO) FROM TSIJAR WHERE CODMODULO = ${Number(codModulo)} AND DESCRICAO = '${String(fileName).replace(/'/g, "''")}' ORDER BY CODJAR` });
+        const rows = c.data?.responseBody?.rows || [];
+        r.conferencia = { jarsComEsseNome: rows.map(([cj, bytes]) => ({ codJar: cj, bytes: Number(bytes) })), bytesEnviados: fileBuffer.length,
+            ok: rows.some(([, bytes]) => Number(bytes) === fileBuffer.length) };
+    } catch (e) { r.conferencia = { erro: `Não consegui conferir no banco: ${e.message}` }; }
+    return r;
 }
 
 // Chamada XML presa a uma sessão já aberta, sem relogin: usada quando o serviço
