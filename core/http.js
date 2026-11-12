@@ -165,6 +165,29 @@ async function saveJarInSession(fileBuffer, { fileName, codJar, codModulo }) {
             if (dec && !dec.includes("\uFFFD")) msg = dec;
         }
         log({ level: "error", msg: "DatasetSP.save do ArquivoModulo recusado", codModulo, codJar, status: r.data?.status, statusMessage: msg.slice(0, 500) });
+
+        // Causa raiz identificada em 11/11 por análise estática do sankhyaw.ear 4.36b145 +
+        // confirmação no server.log real (Social, CODMODULO=262, 14:01:15–14:01:35):
+        // DatasetSPBean.save() chama ValidadorAcessosCrud.checkSaveAcess(entityName), que lança
+        // org.cranberry.project.exception.CARuntimeException("Erro interno. Não autorizado.")
+        // quando a sessão tem isMobileLogin()=true E a entidade é uma das protegidas (tudo indica
+        // que ArquivoModulo é uma delas). Esse MCP autentica toda chamada via MobileLoginSP.login
+        // (ver doLogin() em core/session.js), que marca a sessão como mobile incondicionalmente
+        // (MobileLoginSP.login: "auth.setMobileLogin(true)", sem condição nenhuma nos parâmetros
+        // enviados). Não existe, no código inspecionado, um parâmetro de login que evite essa
+        // marca, nem um serviço de login JSON alternativo confirmado. Ver detalhe em
+        // Agent_IA_Sankhya/estudos/upload-jar-modulo-adicional-datasetsp-save-cranberry/ESTUDO.md
+        // seção (h). Decisão do usuário (sessão de 11/11): "a decisão sobre gravar o JAR continua
+        // sendo pela tela, não por um bypass" — por isso aqui só identificamos e explicamos a causa
+        // real, SEM tentar contornar a validação do servidor.
+        if (/erro interno/i.test(msg) && /autorizad/i.test(msg)) {
+            throw new Error(`Upload bloqueado pelo servidor (status ${r.data?.status}): "${msg.slice(0, 300)}". ` +
+                `Causa provável, confirmada em análise de código + server.log real: o ERP recusa salvar ArquivoModulo ` +
+                `quando a sessão foi autenticada via MobileLoginSP.login (como este MCP sempre faz) — é uma validação ` +
+                `de servidor (ValidadorAcessosCrud.checkSaveAcess / org.cranberry), não um bug no upload. ` +
+                `Não há contorno seguro conhecido: grave este JAR pela tela "Módulos Adicionais" no ERP. ` +
+                `Detalhe: Agent_IA_Sankhya/estudos/upload-jar-modulo-adicional-datasetsp-save-cranberry/ESTUDO.md, seção (h).`);
+        }
         throw new Error(`DatasetSP.save não confirmou sucesso (status ${r.data?.status ?? "ausente"}): ${msg.slice(0, 500) || "o ERP não enviou statusMessage"}. Confira sessão, permissões e registro no ERP antes de repetir o fluxo completo.`);
     }
     // Confere no banco o que foi gravado: o status 1 sozinho não prova o tamanho do BLOB.

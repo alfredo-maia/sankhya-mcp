@@ -49,7 +49,8 @@ export const READ_TOOLS = new Set([
     "mge_menu_listar_pastas",
     "mge_menu_localizar_lancador",
     "mge_guia",
-    "mge_modulo_listar"
+    "mge_modulo_listar",
+    "mge_servidor_log"
 ]);
 
 // Escritas/execuções cujo handler não tem dry-run próprio.
