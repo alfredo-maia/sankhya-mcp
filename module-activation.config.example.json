@@ -1,0 +1,25 @@
+{
+  "stateDir": "/home/hermes/sankhya_mcp/var/module-deployments",
+  "clients": {
+    "SOCIAL": {
+      "enabled": false,
+      "baseUrl": "PREENCHER_URL_EXATA_DO_ERP_SOCIAL",
+      "actionId": null,
+      "activatorModuleId": null,
+      "masterEntity": "ModuloAdicional",
+      "cluster": true,
+      "expectedNodes": ["PREENCHER_NO_1", "PREENCHER_NO_2"],
+      "activationAttempts": 2
+    },
+    "RM": {
+      "enabled": false,
+      "baseUrl": "PREENCHER_URL_EXATA_DO_ERP_RM",
+      "actionId": null,
+      "activatorModuleId": null,
+      "masterEntity": "ModuloAdicional",
+      "cluster": false,
+      "expectedNodes": ["PREENCHER_IDENTIDADE_DO_NO"],
+      "activationAttempts": 2
+    }
+  }
+}

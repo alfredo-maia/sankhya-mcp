@@ -101,11 +101,14 @@ assert.match(criar.definition.description, /criar uma tabela/);
 const w = JSON.parse((await criar.handler({ nomeTabela: 'AD_NOVA', descricao: 'Nova', chavePrimaria: ['ID'], campoNumeracao: 'ID', campos: [{ nome: 'ID', descricao: 'ID', tipo: 'I' }, { nome: 'OBS', descricao: 'Obs', tipo: 'C' }] })).content[0].text);
 assert.equal(w.dryRun, true);
 assert.match(w.wouldSend.metadataXml, /<instance name="AD_NOVA"/);
-// ---------- botão: CONFIG em base64, como o mge_dd_criar_botao ----------
+// ---------- edição de botão: DMEXE, XML reconstruído no CLOB ----------
 const cfg = '<actionConfig><javaCall codModulo="36" className="br.x.Gerar" refreshType="SEL"/></actionConfig>';
 const bt = (await dry('mge_tela_editar_botao', { idBtnAcao: 7, campos: { DESCRICAO: 'Gerar PIX', CONFIG: cfg } })).requestBody;
-assert.ok(bt.includes(Buffer.from(cfg).toString('base64')), bt);
-assert.ok(!bt.includes('<actionConfig>'), 'CONFIG não vai cru');
+assert.equal(bt.via, 'DMEXE');
+assert.equal(bt.campos.CONFIG, cfg);
+assert.match(bt.plsql, /UPDATE TSIBTA.*WHERE IDBTNACAO = 7/);
+assert.ok(bt.plsql.includes(Buffer.from(cfg).toString('hex')));
+assert.ok(!bt.plsql.includes(Buffer.from(cfg).toString('base64')));
 
 // ---------- módulos Java ----------
 const { default: mods } = await import('../tools/modulos.js');
@@ -122,17 +125,18 @@ assert.match(dicaPara('falha durante envio (HTTP 413)'), /divida o JAR/);
 assert.match(m1.wouldSend.requestBody, /rootEntity="ModuloAdicional" resourceID="br\.com\.sankhya\.core\.cfg\.modulo\.java"/);
 assert.equal(sent, 0, 'dry-run não pode chegar ao ERP');
 
-// ---------- gravação real: resourceID na URL e no dataSet ----------
-// Sem a tela de origem, a camada de autorização do Sankhya recusa o saveRecord de
-// BotaoAcao com "Erro interno. Não autorizado." (Social produção, 09/11/2026).
+// ---------- envio simulado: edição por DMEXE, sem saveRecord BotaoAcao ----------
 writeFileSync(process.env.SANKHYA_COOKIES_PATH, JSON.stringify([{ name: 'JSESSIONID', value: 'SESSAOTESTE', path: '/mge' }]));
 const posts = [];
-axios.post = async (url, body) => { posts.push({ url, body: String(body) }); return { data: { status: '1', responseBody: {} } }; };
+axios.post = async (url, body) => { if (String(url).includes('DbExplorerSP.executeQuery')) return { data: { status: '1', responseBody: { rows: [['Produto']] } } }; posts.push({ url, body }); return { data: { status: '1', responseBody: {} } }; };
 const real = await tool('mge_tela_editar_botao').handler({ idBtnAcao: 1037, campos: { CONFIG: cfg }, confirm: true });
 assert.ok(!real.isError, real.content[0].text);
-assert.equal(posts.length, 1);
-assert.match(posts[0].url, /serviceName=CRUDServiceProvider\.saveRecord.*&resourceID=br\.com\.sankhya\.core\.cfg\.DicionarioDados/);
-assert.match(posts[0].body, /<dataSet rootEntity="BotaoAcao" resourceID="br\.com\.sankhya\.core\.cfg\.DicionarioDados"/);
+assert.equal(posts.length, 2);
+assert.match(posts[1].url, /serviceName=TelasAdicionais.restartEntity/);
+assert.match(posts[1].body, /<instancia nomeinst="Produto"\/>/);
+assert.match(posts[0].url, /serviceName=CRUDServiceProvider\.saveRecord/);
+assert.equal(posts[0].body.requestBody.dataSet.rootEntity, 'DMEXE');
+assert.match(posts[0].body.requestBody.dataSet.dataRow.localFields.PLSQL.$, /WHERE IDBTNACAO = 1037/);
 axios.post = original;
 
 // ---------- guias e dicas ----------

@@ -4,17 +4,85 @@ Servidor **MCP (Model Context Protocol)** que expõe o Sankhya ERP (via `mge/ser
 
 ## Upload de JAR a partir de outro computador
 
-> ⚠️ **Bloqueio confirmado em produção (Social, módulo 262) — não repita o upload por este caminho.**
-> Quatro tentativas idênticas (14:01, 15:37, 18:32 em 11/11/2026, com três versões diferentes
-> deste conector, incluindo depois do fix de mensagem) recusaram com a mesma linha e mensagem:
-> `DatasetSPBean.save:595` → `org.cranberry.project.exception.CARuntimeException: Erro interno. Não autorizado.`
-> Rede, sessão, arquivo, SHA-256 e formato do corpo já foram descartados como causa — é o próprio
-> ERP recusando a gravação de `ArquivoModulo` por esse caminho de API, pelo mesmo mecanismo que já
-> bloqueia botão de ação neste cliente (`ValidadorAcessosCrud.checkSaveAcess`, guard que dispara
-> para sessão com `isMobileLogin()=true`, que é como este MCP sempre autentica — ver
-> `Agent_IA_Sankhya/estudos/upload-jar-modulo-adicional-datasetsp-save-cranberry/ESTUDO.md`,
-> seção (h)). **Atualizar este MCP de novo não muda o resultado.** O caminho correto é a tela
-> "Módulos Adicionais" no ERP, não este conector.
+O upload de JAR (`mge_modulo_upload_jar`) e a alteração de botão de ação
+(`mge_tela_editar_botao`) agora usam a ponte **DMEXE** no Oracle, por
+`CRUDServiceProvider.saveRecord` da entidade DMEXE. O fluxo anterior de JAR,
+via `DatasetSP.save`, era recusado pelo ERP nas sessões deste conector.
+Criação e remoção de botões continuam nas ferramentas nativas existentes.
+
+Requisitos: DMEXE já instalada, campo PLSQL capaz de receber CLOB e permissão
+para executar os blocos PL/SQL. O MCP não instala nem altera a ponte.
+A mudança foi validada com HTTP simulado; não comprova compatibilidade com a
+implementação da ponte em cada cliente. Faça a validação em homologação antes
+de usar em produção.
+
+JAR: decodifica a entrada, valida o SHA-256 quando informado, reconstrói o BLOB
+com blocos hexadecimais de até 2000 bytes e grava TSIJAR numa única chamada.
+Usa exatamente CODMODULO + CODJAR informados, incluindo JAR novo. Não renumera
+silenciosamente o CODJAR. Confere o tamanho na transação, sem afirmar que leu o
+checksum do BLOB persistido. O payload enviado ao ERP tem aproximadamente o
+dobro do tamanho do JAR, mais instruções; o limite do proxy/ponte também se aplica.
+Não há retry automático em erro HTTP, sessão expirada ou timeout.
+
+Botão: altera apenas IDBTNACAO informado, permite somente campos conhecidos e
+grava CONFIG como XML no CLOB (sem persistir base64). Botão inexistente é erro.
+Dry-run não consulta nem grava no ERP; escritas continuam sujeitas a confirm e
+SANKHYA_ALLOW_WRITE. Os bytes do JAR não entram no preview, audit log ou retorno.
+
+**Reinício automático de entidades:** depois de editar um botão, o MCP chama
+TelasAdicionais.restartEntity para sua NOMEINSTANCIA. Se ela mudar, reinicia a
+entidade anterior e a nova. A descoberta anterior à edição é obrigatória:
+se falhar, nenhuma escrita DMEXE é enviada.
+
+Depois de gravar um JAR, consulta os vínculos do módulo em TSIBTA (CODMODULO
+ou javaCall de CONFIG) e TSIEVP (javaCall de CONFIG) e reinicia cada
+NOMEINSTANCIA distinta. Reconhece aspas simples/duplas e espaços nos atributos;
+um módulo 42 não casa com 420. Usa o serviço nativo, que também processa as
+entidades filhas. Sem vínculo, não chama o reinício.
+
+O retorno reinicioEntidades lista entidadesEncontradas, reiniciadas, falhas e
+concluido. Erro de descoberta/reinício após a escrita retorna isError com
+gravadoNoBanco=true, sucessoParcial=true e naoRepetirGravacao=true. Não reenvie
+o JAR nem repita a edição por falha de recarga: corrija a causa e use
+mge_tela_reiniciar_entidade somente para os nomes pendentes. Nenhuma recarga
+é feita se a DMEXE falhar, ou durante dry-run. Falhas em uma entidade não
+impedem a tentativa nas demais; não há retry automático ou novo login no
+serviço de reinício.
+
+**Ativação:** SQL direto não dispara os listeners Jape. Em especial, não executa
+ArquivoModuloListener, a invalidação de CustomModuleLoader nem a atualização dos
+caches de ações agendadas. Sem o ativador gerenciado, o retorno sinaliza ativacaoRuntimeConfirmada=false.
+A escrita no banco não equivale à ativação do JAR: valide a recarga pelo
+procedimento operacional do ERP. Reiniciar uma entidade não comprova a limpeza
+do cache do módulo Java. Reabra a tela para conferir alterações de botão.
+
+## Ativação gerenciada — Social em cluster e RM com nó único
+
+O pacote `erp-activator/` adiciona backup privado do JAR anterior, validação
+ZIP/CRC antes da escrita, checksum do BLOB persistido e ativação confirmada
+pelo classloader real do ERP. Na Social exige confirmação de todos os nós
+configurados; na RM exige o nó único. Não inicializa blocos estáticos da
+classe de negócio durante a verificação.
+
+O componente está preparado para instalação; não foi instalado nos ERPs.
+Consulte [instalação, compatibilidade e recuperação](erp-activator/README.md).
+Sem configuração habilitada, o fluxo anterior continua com a indicação de
+ativação não confirmada. Não habilite antes de instalar/registrar o componente
+nos nós corretos e validar a versão do ERP.
+
+Com o ativador habilitado, `mge_modulo_upload_jar` exige SHA-256 revisado e
+`classesEsperadas`. Retorna `deploymentId`; se houver falha, não reenvie o JAR.
+Use `mge_modulo_ativar_jar` para verificar o BLOB e retomar a ativação, ou
+`mge_modulo_reverter_jar` para rollback explícito do backup. A leitura local
+`mge_modulo_status_deploy` mostra o estado salvo, sem consultar o ERP.
+Se o cliente perdeu a resposta antes do UUID, `mge_modulo_listar_deploys` permite
+localizar o registro pela chave e SHA-256, sem repetir o upload.
+O registro `mge_modulo_registrar_ativador` precisa ocorrer em cada nó após
+instalação/reinício do ERP; acesso único pelo balanceador não basta.
+
+Backups/estados ficam fora do Git, com permissões privadas. Não há reenvio
+nem novo login automático. Apenas a etapa de ativação pode repetir no máximo
+duas vezes se faltarem confirmações de nós e não houver erros explícitos.
 
 No Multica, use a ferramenta **`mge_modulo_upload_jar_local`** publicada pelo
 conector do agente. Não exige clone, npm ou script no repositório PIX.
@@ -40,11 +108,9 @@ O arquivo `agent-env-bridge.cjs` é distribuído no cadastro MCP do agente como
 carregadas em uma nova execução/conexão MCP. O Environment SNK_* é preservado.
 Teste sem ERP: `node tests/agent-env-bridge.test.js`.
 
-O fluxo de escrita usa multipart com `fitem=S`, valida o bloco `finish=true`
-do `SessionUpload.jsp` e salva com `DatasetSP.save`, incluindo nome e PK do JAR.
-As duas chamadas usam a mesma sessão fixada. Não há repetição automática nem
-novo login entre upload e save. O sucesso do serviço ainda exige QA no ERP;
-não equivale à confirmação de checksum do BLOB ou carregamento da classe.
+O fluxo de escrita usa DMEXE e não depende de upload multipart nem de referência
+na sessão. O bloco binário é enviado uma única vez e sem repetição automática.
+O sucesso do serviço ainda exige QA no ERP e validação de runtime.
 
 Se o agente não consegue montar o base64 completo nos argumentos, execute no
 terminal do cliente (com as dependências deste projeto e o Environment `SNK_*`
@@ -73,9 +139,8 @@ Validação do recurso nos dois transportes: `node tests/resources.test.js`.
 `mge_modulo_upload_jar` aceita exatamente uma origem: `caminhoArquivoLocal`
 (arquivo no disco do servidor MCP) ou `conteudoBase64` com `nomeArquivo`.
 Para clientes Windows/remotos, envie os bytes em base64 puro, até 25 MiB
-decodificados. O servidor decodifica e mantém o fluxo multipart + referência
-de sessão; o base64 nunca é persistido diretamente no campo do ERP e é omitido
-dos logs. Arquivos maiores continuam disponíveis pela origem de caminho local.
+decodificados. O servidor decodifica e reconstrói o BLOB via DMEXE; o base64
+nunca é persistido diretamente no campo do ERP e é omitido dos logs. Arquivos maiores continuam disponíveis pela origem de caminho local.
 
 25 MiB correspondem a 26.214.400 bytes; o gateway aceita JSON até 36 MiB e o
 stdio do servidor/gateway aceita mensagens até 40 MiB. O cliente e qualquer
@@ -100,7 +165,12 @@ hash revisado completo em `sha256Esperado`. A ferramenta não executa comandos
 PowerShell enviados como texto. Após atualizar o código, reinicie o processo
 MCP e renove a conexão do cliente para carregar o novo schema.
 
-Validação sem acesso ao ERP: `node tests/modulo-upload.test.js`.
+Validação sem acesso ao ERP: `node tests/modulo-upload.test.js`,
+`node tests/dmexe.test.js`, `node tests/construtor-telas-crud.test.js`
+e `node tests/entity-restart.test.js`.
+As rotinas de LOB seguem a referência Oracle de
+[DBMS_LOB](https://docs.oracle.com/en/database/oracle/oracle-database/19/arpls/DBMS_LOB.html)
+e [UTL_I18N](https://docs.oracle.com/en/database/oracle/oracle-database/19/arpls/UTL_I18N.html).
 
 ## CRUDServiceProvider.saveRecord: corpo e PK devolvida
 

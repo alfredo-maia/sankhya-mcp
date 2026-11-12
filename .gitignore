@@ -4,3 +4,8 @@ logs/
 .env
 cookie.txt
 cookies_sankhya*.json
+erp-activator/build/
+erp-activator/build-test/
+erp-activator/dist/
+var/module-deployments/
+module-activation.config.json

@@ -24,6 +24,7 @@ import dashboardGadgetTools from "./tools/dashboard-gadget.js";
 import menuTools from "./tools/menu.js";
 import telasTools from "./tools/telas.js";
 import moduloJavaTools from "./tools/modulo-java.js";
+import moduleActivationTools from "./tools/module-activation.js";
 import servidorLogTools from "./tools/servidor-log.js";
 import eventosTools from "./tools/eventos.js";
 import botoesTools from "./tools/botoes.js";
@@ -53,6 +54,7 @@ const allTools = [
     ...construtorTelasTools,
     ...construtorTelasCrudTools,
     ...moduloJavaTools,
+    ...moduleActivationTools,
     ...servidorLogTools,
     ...modulosTools,
     ...eventosTools,

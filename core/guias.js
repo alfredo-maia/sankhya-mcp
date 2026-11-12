@@ -163,6 +163,13 @@ TIPO: LC lançador, RJ rotina Java, SC JavaScript, SP procedure. CONFIG (<action
 - SC: <runScript><![CDATA[...]]></runScript>; LC: <laucher resourceID="..."/> (grafia do produto).
 Parâmetros pedidos ao usuário: <params><promptParam label="" name="" paramType="S|I|F|D|E" required="true"/></params>.
 CONTROLAACESSO S/N; RESOURCEID limita em quais telas aparece.
+Edição (mge_tela_editar_botao): UPDATE TSIBTA via DMEXE/Oracle, CONFIG XML no CLOB,
+sem base64 persistido, sem retry. Requer DMEXE instalada. Após editar, chama
+TelasAdicionais.restartEntity para a NOMEINSTANCIA do botão; se mudar, reinicia
+a anterior e a nova, sem duplicar. Falha na descoberta prévia impede a edição.
+Se o reinício falhar após gravar, o retorno informa gravadoNoBanco=true e
+naoRepetirGravacao=true: use mge_tela_reiniciar_entidade apenas nos nomes pendentes.
+Reabra a tela e valide. Criação/remoção continuam nas ferramentas nativas.
 
 ## Eventos
 mge_dd_listar_eventos, mge_dd_criar_evento, mge_tela_editar_evento, mge_dd_ativar_desativar_evento, mge_dd_remover_evento.
@@ -230,23 +237,30 @@ bibliotecas em JARs diferentes. O Sankhya recarrega o módulo a cada JAR incluí
 
 1. Ver: mge_modulo_listar (módulos, JARs com tamanho, próximo CODJAR).
 2. Criar módulo: mge_modulo_salvar descricao + resourceId (domínio invertido, único).
-3. Enviar JAR: mge_modulo_upload_jar (no Multica, mge_modulo_upload_jar_local) com codModulo, codJar e SHA-256 revisado.
+3. Enviar JAR: mge_modulo_upload_jar (no Multica, mge_modulo_upload_jar_local) com codModulo, codJar e SHA-256 revisado. Grava BLOB via DMEXE/Oracle numa chamada, com tamanho validado na transação; não usa DatasetSP.save. Requer DMEXE instalada com PLSQL CLOB e permissão. Os IDs informados são preservados.
+Após gravar, descobre as entidades vinculadas por botões (TSIBTA.CODMODULO ou javaCall/CONFIG) e eventos (TSIEVP.javaCall/CONFIG) e chama TelasAdicionais.restartEntity uma vez por NOMEINSTANCIA distinta. Sem vínculos não há chamadas de reinício. Dry-run não consulta/reinicia e DMEXE com falha não dispara recarga.
+reinicioEntidades informa entidadesEncontradas, reiniciadas e falhas. Se a descoberta/recarga falhar depois da gravação: gravadoNoBanco=true, sucessoParcial=true, naoRepetirGravacao=true. NÃO reenvie o JAR: corrija a causa e use mge_tela_reiniciar_entidade nos nomes pendentes.
+A escrita SQL não dispara ArquivoModuloListener nem invalida CustomModuleLoader/caches de ações agendadas. sem ativador gerenciado, ativacaoRuntimeConfirmada=false exige validar a ativação no ERP; reiniciar entidade não comprova recarga do módulo Java.
    Um JAR por chamada. Trocar versão: mesmo codJar (atualiza) ou novo codJar + mge_modulo_remover_jar do antigo.
 4. Conferir: mge_modulo_listar (bytes = tamanho do arquivo) e mge_tela_listar_classes_modulo (a classe do botão/evento aparece).
 5. Usar: botão (mge_dd_criar_botao / mge_tela_editar_botao) ou evento (mge_dd_criar_evento) com <javaCall codModulo="" className=""/>.
 
-## Upload recusado com HTTP 413
-O Sankhya não limita o tamanho; quem recusa é o proxy do cliente (ex.: nginx client_max_body_size). A tela usa o
-mesmo envio (sessionUpload.mge, um único POST), então subir "pela tela" também falha. Não existe envio em partes.
-Saídas:
-- o administrador do cliente aumenta o limite do proxy (correção definitiva);
-- dividir o JAR: o JAR do código sem as dependências e as bibliotecas em um ou mais JARs, cada um abaixo do limite,
-  todos no mesmo módulo. Cada JAR tem SHA-256 próprio e precisa de revisão e autorização como qualquer pacote.
-Não trunque o JAR nem grave bytes por SQL.
+## Ativação gerenciada (requer componente instalado)
+Pacote erp-activator/: backup, ZIP/CRC, checksum do BLOB e confirmação do classloader por nó.
+Habilitar a configuração só após instalação/REGISTER na Social (todos os nós) e RM (nó único), com URL exata e permissões.
+Upload gerenciado exige classesEsperadas e SHA-256 revisado. Retorna deploymentId.
+Após falha, NÃO reenvie: mge_modulo_ativar_jar confere o BLOB e retoma somente ativação e reinício.
+Se o cliente perdeu a resposta/UUID, mge_modulo_listar_deploys localiza os registros locais por módulo e SHA, sem reenviar. mge_modulo_status_deploy lê apenas o estado local. mge_modulo_reverter_jar restaura o backup anterior explicitamente e confere as classes da versão antiga.
+mge_modulo_registrar_ativador registra um nó; no cluster execute por acesso direto em cada nó após instalação/reinício.
+Sem configuração habilitada, permanece o fluxo com ativacaoRuntimeConfirmada=false. A entrega do pacote não prova instalação nem compatibilidade com a versão do ERP.
 
-## Remover
-mge_modulo_remover_jar (recusa com ação agendada ativa usando o módulo, CORE_E04515); mge_modulo_remover (módulo inteiro;
-confira antes botões e eventos que usam o codModulo).`;
+## Upload recusado com HTTP 413
+Confira qual componente recusou a chamada (cliente MCP, gateway, proxy ou serviço ERP).
+O gateway MCP recebe base64; a DMEXE recebe um bloco PL/SQL hexadecimal com cerca de
+2x os bytes do JAR mais instruções. A ponte precisa aceitar PLSQL CLOB desse tamanho.
+Solicite adequação do limite; não trunque o artefato revisado. A operação usa um único
+POST ao ERP e não repete a escrita automaticamente. Depois de timeout/falha, confira
+TSIJAR pela chave exata antes de qualquer nova tentativa.`;
 
 export const TEMAS = Object.keys(T);
 export const GUIAS = {
@@ -269,7 +283,7 @@ export const DICAS_ERRO = [
     [/CORE_E03111|temValorNulo/i, "Há linhas com nulo: use mge_tela_definir_valor_padrao_not_null (mge_guia tema=\"propriedades\")."],
     [/CORE_E02457/i, "Só ligações adicionais podem ser removidas (mge_guia tema=\"ligacoes\")."],
     [/ORA-02275/i, "Já existe uma FK igual no banco: o dicionário pode ter sido gravado mesmo assim; confira com mge_tela_listar_ligacoes (mge_guia tema=\"ligacoes\")."],
-    [/HTTP 413|status code 413/i, "Upload recusado pelo proxy do cliente (HTTP 413), não pelo Sankhya. Peça aumento do limite (ex.: nginx client_max_body_size) ou divida o JAR em JARs menores no mesmo módulo (mge_guia tema=\"modulos\")."],
+    [/HTTP 413|status code 413/i, "Upload recusado (HTTP 413): identifique proxy/gateway/serviço, confira o tamanho do bloco DMEXE (cerca de 2x o JAR) e o suporte a CLOB. Adeque o limite ou, com revisão, divida o JAR em JARs menores no mesmo módulo (mge_guia tema=\"modulos\")."],
     [/importado="false"/i, "Nada importado: importarCamposAdicionais só traz colunas com cadastro legado TSICOL. Para tabela criada por DDL use mge_tela_registrar_tabela_existente (mge_guia tema=\"tabela-ddl\")."]
 ];
 
