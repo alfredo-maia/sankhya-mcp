@@ -1,11 +1,14 @@
 # Ativador de módulos Java do MCP Sankhya
 
+[Início](../README.md) · [Configuração](../docs/configuration.md) · [Operação e recuperação](../docs/operations.md)
+
 Componente Java dedicado, chamado pelo serviço nativo `ActionButtonsSP.executeJava`.
 Não altera o JAR de negócio nem expõe HTTP sem autenticação. O botão deve ter
 `CONTROLAACESSO=S` e acesso restrito aos operadores autorizados de implantação.
 Instale em módulo estável separado. O fluxo gerenciado recusa atualizar esse módulo.
 
-Estado desta entrega: fonte, JAR compilado e testes locais; **não instalado nos ERPs**.
+Estado registrado nesta entrega: fonte, build e testes locais preparados; instalação
+e validação nos ERPs pendentes. Veja o [registro datado da entrega](../docs/status.md).
 APIs verificadas no fonte local 4.14 e compiladas contra os JARs locais 4.35b448.
 `REGISTER` testa a compatibilidade do classloader na versão instalada. Isso não
 substitui validação funcional na Social/RM. Não usar credenciais com bloqueio pendente.
@@ -15,7 +18,7 @@ substitui validação funcional na Social/RM. Não usar credenciais com bloqueio
 Requer JDK com `javac`, `java` e `jar`, Python 3 e bibliotecas locais licenciadas do ERP:
 
 ```sh
-python3 erp-activator/build.py --libs /home/hermes/fonte-snk/libs
+python3 erp-activator/build.py --libs /caminho/para/libs-do-erp
 ```
 
 Gera `dist/dm-mcp-module-activator-1.0.0.jar`, SHA-256 e `build-info.json`.
@@ -74,6 +77,11 @@ O teste de bytecode/linkage ocorre depois na JVM real do ERP.
    diferentes exigem configuração correspondente; o código recusa cruzar URLs.
 7. Testar primeiro um módulo controlado, com classe conhecida, backup e rollback
    validado. Só depois habilitar os demais módulos. Registrar evidências por nó.
+
+Antes de habilitar, confira o [limite de seleção dos perfis AGENT_ENV](../docs/configuration.md#limite-atual-dos-perfis-agent_env).
+O exemplo SOCIAL/RM não é selecionado automaticamente por um acesso `?profile=`.
+Os atalhos locais de upload também não encaminham `classesEsperadas`; consulte o
+[guia de JARs](../docs/jars.md) para escolher um cliente compatível com o fluxo gerenciado.
 
 ## Operações do componente
 

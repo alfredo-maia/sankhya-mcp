@@ -9,3 +9,9 @@ erp-activator/build-test/
 erp-activator/dist/
 var/module-deployments/
 module-activation.config.json
+
+# Estado criado pelo exemplo local e backups privados.
+.runtime/
+.env.*
+!.env.example
+index.js.bak-*
