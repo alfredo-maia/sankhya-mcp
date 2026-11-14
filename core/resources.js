@@ -12,9 +12,52 @@ const guide = {
 };
 const text = `# Upload de JAR pelo MCP Sankhya
 
-Use mge_modulo_upload_jar para gravar ArquivoModulo.ARQUIVO. O servidor faz
-upload multipart e depois DatasetSP.save com referência na mesma sessão. Nunca envie
-base64 diretamente no campo ARQUIVO de um saveRecord.
+Use mge_modulo_upload_jar para gravar TSIJAR.ARQUIVO via ponte DMEXE no Oracle.
+O servidor decodifica os bytes e reconstrói o BLOB em blocos hexadecimais com
+DBMS_LOB, numa única chamada/transação. Não usa multipart nem DatasetSP.save.
+Nunca envie base64 diretamente no campo ARQUIVO de um saveRecord.
+
+Requer DMEXE já instalada, PLSQL com suporte a CLOB e permissão de execução.
+CODMODULO e CODJAR são usados exatamente como informados (inclusão/alteração).
+O bloco enviado ao ERP ocupa aproximadamente 2x o tamanho do JAR mais instruções;
+confira também limites do proxy/ponte. Não há repetição automática em falhas.
+O tamanho do BLOB é validado na transação; o SHA-256 retornado é da entrada,
+não uma leitura/checksum do BLOB persistido. Os bytes não são logados nem devolvidos.
+
+Após gravar, o MCP consulta TSIBTA (CODMODULO ou javaCall/CONFIG) e TSIEVP
+(javaCall/CONFIG) e chama TelasAdicionais.restartEntity uma vez por entidade
+vinculada ao módulo. Sem vínculo, não há reinício. Dry-run não consulta nem
+reinicia. Se a DMEXE falhar, não há recarga. O retorno reinicioEntidades lista
+os nomes encontrados, reiniciados e as falhas. Falha depois da escrita retorna
+isError com gravadoNoBanco=true e naoRepetirGravacao=true: NÃO reenvie o JAR;
+use mge_tela_reiniciar_entidade apenas para as entidades pendentes após corrigir
+a causa. O reinício usa o serviço nativo, incluindo o tratamento de entidades filhas.
+
+A escrita SQL não dispara listeners Jape, ArquivoModuloListener ou limpeza dos
+caches de módulos Java/ações agendadas. O retorno informa
+ativacaoRuntimeConfirmada=false quando o ativador gerenciado não está habilitado. Nesse caso, valide a recarga pelo procedimento operacional
+do ERP antes de executar ações ou eventos. Reiniciar a entidade não comprova
+invalidação do CustomModuleLoader. Testes locais simulam o HTTP; não comprovam
+compatibilidade com a ponte de cada cliente.
+
+## Ativação gerenciada (opcional, exige instalação prévia)
+
+O pacote Java erp-activator/ deve ser instalado e registrado no ERP antes de
+habilitar module-activation.config.json. Social usa cluster com todos os nós
+esperados; RM usa nó único. Cada configuração confere a URL exata do ambiente.
+Com esse fluxo habilitado, informe classesEsperadas e SHA-256 revisado. O MCP
+valida ZIP/CRC, salva backup privado, grava, confere o BLOB e exige confirmação
+do classloader real por nó antes de reiniciar as entidades.
+
+O retorno fornece deploymentId. Se o cliente perdeu a resposta antes de receber
+o ID, use mge_modulo_listar_deploys e confira a chave/SHA antes de retomar.
+Use mge_modulo_status_deploy para ler o registro
+local, mge_modulo_ativar_jar para retomar sem reenviar e mge_modulo_reverter_jar
+para restaurar explicitamente o anterior. São necessárias classes da versão
+anterior para conferir rollback. Não há remoção automática de JAR novo.
+O registro mge_modulo_registrar_ativador deve ser feito em cada nó após reinício
+do ERP; não basta uma chamada pelo balanceador. Fonte/testes locais não são
+prova de instalação ou compatibilidade com o ERP de cada cliente.
 
 ## Arquivo no Windows ou em outro runtime do cliente
 
@@ -83,7 +126,8 @@ A ferramenta retorna isError com ALERTA_UPLOAD_JAR e orientação para corrigir:
 - ENOENT: arquivo ausente no disco do servidor; use base64 para arquivo do cliente.
 - HTTP 413: identifique o componente que recusou (proxy, gateway ou Sankhya)
   e encaminhe ao administrador para adequar o limite. O base64 de 25 MiB
-  ocupa cerca de 33,34 MiB, além dos metadados JSON.
+  ocupa cerca de 33,34 MiB no MCP; no ERP, o bloco DMEXE ocupa aproximadamente
+  50 MiB mais instruções. A ponte deve suportar PLSQL CLOB desse tamanho.
 - HTTP 401/403: confira sessão e Environment do cliente/ambiente; não envie senha
   nos argumentos da ferramenta.
 - Timeout/falha durante envio ou saveRecord: confira o estado real no ERP antes

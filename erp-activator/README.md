@@ -1,0 +1,137 @@
+# Instalar o ativador no Sankhya
+
+[Início](../README.md) · [Usar pelo agente](../docs/usage.md) · [Referência técnica](../docs/activator-reference.md)
+
+Este é o JAR que permite ao MCP conferir o carregamento dos módulos Java e limpar o cache de eventos. Instale uma vez em cada ambiente e registre novamente os nós após reiniciar o ERP.
+
+Você vai trabalhar em dois lugares: no ERP, para instalar o JAR e criar o botão; no servidor MCP, para configurar os IDs e preparar o validador local. Na Social, o registro precisa ocorrer em cada nó do cluster. Na RM, ocorre no nó único.
+
+## 1. Baixe e confira o arquivo
+
+Baixe o [JAR 1.0.0](artifacts/1.0.0/dm-mcp-module-activator-1.0.0.jar) e o [checksum SHA-256](artifacts/1.0.0/dm-mcp-module-activator-1.0.0.jar.sha256). No GitHub, abra cada arquivo e use **Download raw file**. Salve os dois na mesma pasta.
+
+No Linux, confira nessa pasta:
+
+```bash
+sha256sum -c dm-mcp-module-activator-1.0.0.jar.sha256
+```
+
+No PowerShell, calcule o hash e compare com o conteúdo do arquivo `.sha256`:
+
+```powershell
+Get-FileHash .\dm-mcp-module-activator-1.0.0.jar -Algorithm SHA256
+```
+
+O pacote foi compilado para Java 8 com bibliotecas 4.35b448 e contém somente nossas classes. Os [metadados do build](artifacts/1.0.0/build-info.json) identificam as dependências. A compatibilidade real será conferida no registro do componente; os testes locais não validam a versão do seu ERP.
+
+## 2. Autorize os operadores nas JVMs do ERP
+
+Peça ao administrador do ERP para configurar, em cada JVM participante, a propriedade `-Ddm.mcp.moduleActivation.allowedUsers=CODUSU1,CODUSU2`, substituindo os valores pelos códigos reais dos usuários que poderão executar o ativador, inclusive o usuário usado pelo MCP.
+
+A propriedade precisa estar efetiva antes de executar o botão. Se a aplicação exigir reinício para recebê-la, programe esse reinício. O componente recusa usuários fora da lista. Mantenha também o controle de acesso nativo do botão.
+
+Para a Social, obtenha os endereços diretos de todos os nós e identifique o nó de jobs. Use uma credencial administrativa válida; se o login falhar, corrija a credencial antes de tentar novamente.
+
+## 3. Suba o JAR em um módulo próprio
+
+Pela tela administrativa do ERP, crie um módulo separado para o ativador e envie o arquivo baixado. Anote o código desse módulo: ele será o `activatorModuleId` na configuração do MCP.
+
+O módulo deve permanecer estável. O fluxo gerenciado recusa atualizar o próprio ativador. Os JARs das regras de negócio ficam nos módulos que já usam.
+
+## 4. Crie o botão Java
+
+No Construtor de Telas, cadastre um botão com estes dados:
+
+| Campo | Valor |
+|---|---|
+| Entidade | `ModuloAdicional` |
+| Tipo | Java |
+| Módulo | O módulo do ativador criado no passo 3 |
+| Classe | `br.com.dm.sankhya.mcp.ModuleActivationAction` |
+| Transação | Automática: `txManual=false` |
+| Controle de acesso | `CONTROLAACESSO=S`, restrito aos operadores autorizados |
+
+A ação não exige linhas de negócio selecionadas. Cadastre os parâmetros conforme o XML abaixo, substituindo `CODMODULO_DO_ATIVADOR` pelo código real do módulo:
+
+```xml
+<actionConfig>
+  <javaCall codModulo="CODMODULO_DO_ATIVADOR"
+            className="br.com.dm.sankhya.mcp.ModuleActivationAction"
+            entityName="ModuloAdicional" refreshType="NONE" txManual="false"/>
+  <params>
+    <promptParam name="OPERACAO" label="Operação" paramType="S" required="true"/>
+    <promptParam name="CODMODULO" label="Módulo alvo" paramType="I" required="false"/>
+    <promptParam name="CODJAR" label="JAR alvo" paramType="I" required="false"/>
+    <promptParam name="SHA256" label="SHA-256 esperado" paramType="S" required="false"/>
+    <promptParam name="CLASSES" label="Classes esperadas (CSV)" paramType="S" required="false"/>
+    <promptParam name="ENTITIES" label="Entidades para RESET_EVENTS (CSV)" paramType="S" required="false"/>
+    <promptParam name="EXPECTED_NODES" label="Nós esperados (CSV)" paramType="S" required="false"/>
+  </params>
+</actionConfig>
+```
+
+Anote também o código do botão: ele será o `actionId`. O código do botão e o código do módulo são campos diferentes.
+
+## 5. Registre os nós com REGISTER
+
+Acesse o ERP pelo endereço direto do nó, abra o botão e informe `OPERACAO=REGISTER`. Os parâmetros de módulo/JAR alvo podem ficar vazios nessa operação.
+
+| Ambiente | Onde executar | O que conferir no retorno |
+|---|---|---|
+| Social | Uma vez em cada nó do cluster | `registered=true`, `cluster=true`, `node` e a lista `nodes` |
+| RM | No nó único | `registered=true`, `cluster=false` e `node` |
+
+Guarde o retorno de cada nó, incluindo `javaVersion` e `capabilities`. A lista de capacidades deve incluir `RESET_EVENTS`. Os valores de `node`/`nodes` serão usados em `expectedNodes` no passo seguinte.
+
+Uma chamada pelo balanceador pode atingir sempre o mesmo nó. Ela não registra o restante do cluster. Falta de permissão ou incompatibilidade nessa etapa precisa ser resolvida antes de habilitar o fluxo no MCP.
+
+O registro fica em memória. Repita-o após reiniciar cada nó; esta versão não tem registro automático na inicialização. Para atualizar o próprio ativador, planeje a remoção dos processadores antigos da memória por reinício e novo registro.
+
+## 6. Prepare o servidor MCP
+
+Este passo acontece no servidor onde o Node.js executa o MCP. Mantenha `enabled=false` enquanto preenche a configuração.
+
+Na raiz do repositório, copie o exemplo para um arquivo privado:
+
+```bash
+cp module-activation.config.example.json module-activation.config.json
+```
+
+Preencha os campos com os dados coletados nos passos anteriores:
+
+| Campo | O que informar |
+|---|---|
+| `stateDir` | Caminho privado e gravável para os backups e estados. Ajuste o caminho do exemplo ao seu servidor. |
+| `baseUrl` | URL exata usada por esse processo MCP para acessar o ERP |
+| `actionId` | Código do botão do passo 4 |
+| `activatorModuleId` | Código do módulo do passo 3 |
+| `masterEntity` | `ModuloAdicional` |
+| `cluster` | Valor confirmado pelo `REGISTER`: `true` na Social e `false` na RM, nos cenários previstos |
+| `expectedNodes` | Identidades exatas devolvidas pelo registro: todos os nós da Social ou o único nó da RM |
+| `activationAttempts` | Mantenha `2`, como no exemplo |
+
+O arquivo é ignorado pelo Git. Se ele ficar em outro caminho, defina `SANKHYA_MODULE_ACTIVATION_CONFIG` no ambiente do processo MCP. A URL e os IDs são específicos de cada ERP.
+
+Para conferir os próximos JARs antes da gravação, o MCP também precisa de Java disponível e de uma cópia local do ativador em `erp-activator/dist/`. Em um clone desta branch, prepare essa cópia com:
+
+```bash
+mkdir -p erp-activator/dist
+cp erp-activator/artifacts/1.0.0/dm-mcp-module-activator-1.0.0.jar erp-activator/dist/
+java -version
+```
+
+Se o executável tiver outro caminho, configure `SANKHYA_ACTIVATOR_JAVA`. O envio do JAR ao ERP não cria essa cópia no servidor MCP.
+
+**Antes de habilitar:** se seu acesso usa `?profile=`, o target efetivo é `AGENT_ENV`. As entradas `SOCIAL` e `RM` do exemplo não são selecionadas automaticamente. A seleção multicliente por perfil/URL ainda precisa de ajuste; [confira esse limite](../docs/configuration.md#limite-atual-dos-perfis-agent_env) com quem mantém o conector. Uma única entrada `AGENT_ENV` atende somente a uma URL exata.
+
+Habilite apenas uma configuração que corresponda ao processo e à URL reais. Ative `enabled=true` depois de conferir a seleção, o registro dos nós e as permissões de escrita. Alterações nas variáveis de ambiente exigem recarregar o processo responsável pelo MCP.
+
+## 7. Confira em um módulo de teste
+
+Use um módulo controlado, com classe conhecida, e siga [Usar o MCP pelo agente](../docs/usage.md). Comece pelo dry-run; para o teste de escrita autorizado, confira o arquivo gravado e a confirmação de todos os nós. Valide também o backup e o rollback antes de habilitar outros módulos.
+
+A ponte local e o script de upload ainda não enviam `classesEsperadas`. Para o upload gerenciado, use um cliente que envie esse campo pelo schema completo da ferramenta. Esse limite e o ajuste dos perfis continuam registrados nas [pendências](../docs/status.md).
+
+Ao concluir, guarde por ambiente: códigos do módulo e botão, retorno do registro de cada nó e resultado do teste controlado. A confirmação do ativador precisa ser acompanhada do teste funcional da regra.
+
+Para consultar o protocolo, os métodos internos, o build ou os detalhes do cluster, abra a [referência técnica](../docs/activator-reference.md).

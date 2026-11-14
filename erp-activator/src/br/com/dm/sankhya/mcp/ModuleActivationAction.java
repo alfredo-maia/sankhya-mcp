@@ -1,0 +1,283 @@
+package br.com.dm.sankhya.mcp;
+
+import br.com.sankhya.extensions.actionbutton.AcaoRotinaJava;
+import br.com.sankhya.extensions.actionbutton.ContextoAcao;
+import br.com.sankhya.jape.EntityFacade;
+import br.com.sankhya.jape.core.JapeSession;
+import br.com.sankhya.jape.dao.JdbcWrapper;
+import br.com.sankhya.modelcore.util.EntityFacadeFactory;
+import br.com.sankhya.modelcore.dwfdata.EntityListenerDelegator;
+import br.com.sankhya.modelcore.custommodule.CustomModuleLoader;
+import br.com.sankhya.acaoagendada.ScheduledActionsUtils;
+import br.com.sankhya.cluster.*;
+import org.json.JSONObject;
+import java.io.*;
+import java.math.BigDecimal;
+import java.net.*;
+import java.lang.reflect.*;
+import java.nio.file.*;
+import java.security.MessageDigest;
+import java.sql.*;
+import java.util.*;
+import java.util.jar.*;
+import java.util.zip.CRC32;
+
+/** Install in a dedicated stable module. It never writes TSIJAR or runs business actions. */
+public final class ModuleActivationAction implements AcaoRotinaJava {
+    public static final String PREFIX = "DM_MCP_ACTIVATION_V1:";
+    private static final String EVENT = "dmMcpModuleActivationV1";
+    private static final String MAP = "dm.mcp.module.activation.v1";
+    private static final long MAX_BYTES = 25L * 1024 * 1024;
+    private static boolean registered;
+    private static final ClusterEventProcessor PROCESSOR = new ClusterEventProcessor() {
+        public void process(Event event) {
+            JapeSession.SessionHandle handle = null;
+            String request = event.getParam("request");
+            try {
+                if (request == null || !request.matches("[0-9a-f-]{36}")) return;
+                if (!results().containsKey(request + ":active")) return;
+                handle = JapeSession.open();
+                Map<String,Object> reply;
+                try {
+                    ActivationPolicy.requireUser(System.getProperty("dm.mcp.moduleActivation.allowedUsers"), event.getParam("caller"));
+                    reply = "RESET_EVENTS".equals(event.getParam("operation"))
+                        ? resetEventNodes(entityNames(event.getParam("entities")))
+                        : activateNode(number(event.getParam("module")), number(event.getParam("jar")), hash(event.getParam("sha256")), classes(event.getParam("classes")));
+                }
+                catch (Exception e) { reply = failure(e); }
+                reply.put("processedAt", System.currentTimeMillis());
+                if (results().containsKey(request + ":active")) results().put(request + ":" + node(), new JSONObject(reply).toString());
+            } catch (Exception e) { System.err.println("DM MCP: falha ao confirmar ativacao de modulo: " + e.getClass().getSimpleName()); }
+            finally { JapeSession.close(handle); }
+        }
+    };
+
+    public void doAction(ContextoAcao ctx) throws Exception {
+        if (ctx.getUsuarioLogado() == null) throw new SecurityException("Sessao autenticada obrigatoria.");
+        final String caller = ctx.getUsuarioLogado().stripTrailingZeros().toPlainString();
+        ActivationPolicy.requireUser(System.getProperty("dm.mcp.moduleActivation.allowedUsers"), caller);
+        String operation = parameter(ctx, "OPERACAO");
+        Map<String,Object> out = new LinkedHashMap<String,Object>();
+        out.put("protocol", 1); out.put("operation", operation); out.put("node", node());
+        out.put("cluster", ClusterFactory.isClusterConfigured());
+        if (ClusterFactory.isClusterConfigured()) out.put("serverId", Long.toString(ClusterFactory.getServerInstance().getId()));
+        if ("REGISTER".equals(operation)) {
+            compatibility(); register(); out.put("javaVersion", System.getProperty("java.version")); out.put("registered", true); out.put("nodes", new ArrayList<String>(nodes())); out.put("capabilities", Arrays.asList("BACKUP", "INSPECT", "ACTIVATE", "RESET_EVENTS"));
+        } else if ("RESET_EVENTS".equals(operation)) {
+            out.putAll(resetEvents(entityNames(parameter(ctx, "ENTITIES")), csv(parameter(ctx, "EXPECTED_NODES")), caller));
+        } else {
+            final BigDecimal module = number(parameter(ctx, "CODMODULO"));
+            final BigDecimal jar = number(parameter(ctx, "CODJAR"));
+            out.put("codModulo", module); out.put("codJar", jar);
+            if ("INSPECT".equals(operation) || "BACKUP".equals(operation)) {
+                Archive archive = archive(module, jar, false);
+                out.put("exists", archive != null);
+                if (archive != null) {
+                    out.put("sha256", archive.sha256); out.put("bytes", archive.bytes.length); out.put("fileName", archive.name);
+                    if ("BACKUP".equals(operation)) out.put("contentBase64", Base64.getEncoder().encodeToString(archive.bytes));
+                }
+            } else if ("ACTIVATE".equals(operation)) {
+                final String sha = hash(parameter(ctx, "SHA256"));
+                final String[] expectedClasses = classes(parameter(ctx, "CLASSES"));
+                final Set<String> expected = csv(parameter(ctx, "EXPECTED_NODES"));
+                final String request = UUID.randomUUID().toString();
+                final boolean clustered = ClusterFactory.isClusterConfigured();
+                register(); cleanExpiredResults();
+                // Same row lock used by the DMEXE writer. Held until native action TX ends.
+                JdbcWrapper jdbc = EntityFacadeFactory.getDWFFacade().getJdbcWrapper();
+                jdbc.openSession();
+                try {
+                    try (PreparedStatement ps = jdbc.getConnection().prepareStatement("SELECT CODMODULO FROM TSIMOD WHERE CODMODULO = ? FOR UPDATE")) {
+                        ps.setBigDecimal(1, module);
+                        try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new IllegalArgumentException("Modulo inexistente."); }
+                    }
+                    if (clustered) results().put(request + ":active", Long.toString(System.currentTimeMillis()));
+                    try {
+                        out.putAll(ActivationCoordinator.activate(new ActivationCoordinator.Runtime() {
+                            public Set<String> nodes() throws Exception { return ModuleActivationAction.nodes(); }
+                            public String localNode() throws Exception { return node(); }
+                            public Map<String,Object> activateLocal() throws Exception { return activateNode(module, jar, sha, expectedClasses); }
+                            public void publish() throws Exception {
+                                Event.build().setAction(EVENT).putParam("caller", caller).putParam("request", request).putParam("module", module.toPlainString())
+                                    .putParam("jar", jar.toPlainString()).putParam("sha256", sha)
+                                    .putParam("classes", join(expectedClasses)).post();
+                            }
+                            public Map<String,Map<String,Object>> acknowledgements() throws Exception {
+                                Map<String,Map<String,Object>> replies = new LinkedHashMap<String,Map<String,Object>>();
+                                if (clustered) for (String n : expected) {
+                                    String value = results().get(request + ":" + n);
+                                    if (value != null) replies.put(n, jsonMap(new JSONObject(value)));
+                                }
+                                return replies;
+                            }
+                            public void updateScheduler() throws Exception {
+                                Collection<?> actions = ScheduledActionsUtils.moduleHasActions(module);
+                                if (actions != null && !actions.isEmpty()) ScheduledActionsUtils.updateScheduledActionsByModule(module, actions);
+                                ScheduledActionsUtils.clearCache(module);
+                            }
+                        }, expected, 8000));
+                        out.put("sha256", sha); out.put("requestId", request);
+                    } finally {
+                        if (clustered) {
+                            results().remove(request + ":active");
+                            for (String n : expected) results().remove(request + ":" + n);
+                        }
+                    }
+                } finally { JdbcWrapper.closeSession(jdbc); }
+            } else throw new IllegalArgumentException("OPERACAO deve ser REGISTER, INSPECT, BACKUP, ACTIVATE ou RESET_EVENTS.");
+        }
+        ctx.setMensagemRetorno(PREFIX + new JSONObject(out).toString());
+    }
+
+    private static Set<String> entityNames(String value) {
+        Set<String> names = csv(value);
+        if (names.isEmpty() || names.size() > 50) throw new IllegalArgumentException("Informe de 1 a 50 entidades.");
+        for (String name : names) if (!name.matches("[A-Za-z_][A-Za-z0-9_.$]*")) throw new IllegalArgumentException("Nome de instancia invalido.");
+        return names;
+    }
+    private static Map<String,Object> resetEventNodes(Set<String> names) throws Exception {
+        EntityFacade facade = EntityFacadeFactory.getDWFFacade();
+        for (String name : names) {
+            facade.restartEntity(name);
+            EntityListenerDelegator.resetListeners(name);
+        }
+        Map<String,Object> out = new LinkedHashMap<String,Object>();
+        out.put("node", node()); out.put("verified", true); out.put("entities", new ArrayList<String>(names));
+        if (ClusterFactory.isClusterConfigured()) out.put("serverId", Long.toString(ClusterFactory.getServerInstance().getId()));
+        return out;
+    }
+    private static Map<String,Object> resetEvents(final Set<String> names, final Set<String> expected, final String caller) throws Exception {
+        register(); cleanExpiredResults();
+        final boolean clustered = ClusterFactory.isClusterConfigured();
+        final String request = UUID.randomUUID().toString();
+        if (clustered) results().put(request + ":active", Long.toString(System.currentTimeMillis()));
+        try {
+            Map<String,Object> report = ActivationCoordinator.activate(new ActivationCoordinator.Runtime() {
+                public Set<String> nodes() throws Exception { return ModuleActivationAction.nodes(); }
+                public String localNode() throws Exception { return node(); }
+                public Map<String,Object> activateLocal() throws Exception { return resetEventNodes(names); }
+                public void publish() throws Exception {
+                    Event.build().setAction(EVENT).putParam("operation", "RESET_EVENTS").putParam("caller", caller)
+                        .putParam("request", request).putParam("entities", join(names.toArray(new String[names.size()]))).post();
+                }
+                public Map<String,Map<String,Object>> acknowledgements() throws Exception {
+                    Map<String,Map<String,Object>> replies = new LinkedHashMap<String,Map<String,Object>>();
+                    if (clustered) for (String name : expected) {
+                        String json = results().get(request + ":" + name);
+                        if (json != null) replies.put(name, jsonMap(new JSONObject(json)));
+                    }
+                    return replies;
+                }
+                public void updateScheduler() { /* entity-event cache only; no jobs touched */ }
+            }, expected, 8000);
+            report.remove("schedulerUpdated"); report.put("requestId", request);
+            return report;
+        } finally {
+            if (clustered) {
+                results().remove(request + ":active");
+                for (String name : expected) results().remove(request + ":" + name);
+            }
+        }
+    }
+    private static void compatibility() throws Exception {
+        Method method = CustomModuleLoader.class.getDeclaredMethod("getModule", EntityFacade.class, BigDecimal.class);
+        method.setAccessible(true);
+        Field field = method.getReturnType().getDeclaredField("classLoader"); field.setAccessible(true);
+        if (!ClassLoader.class.isAssignableFrom(field.getType())) throw new IllegalStateException("Classloader da versao instalada nao suportado.");
+    }
+    private static synchronized void register() throws Exception {
+        if (ClusterFactory.isClusterConfigured() && !registered) {
+            ClusterFactory.newClient().addEventProcessor(EVENT, PROCESSOR);
+            registered = true;
+        }
+    }
+    private static void cleanExpiredResults() {
+        if (!ClusterFactory.isClusterConfigured()) return;
+        ClusterMap<String,String> map = results();
+        long cutoff = System.currentTimeMillis() - 3600000L;
+        for (String key : new ArrayList<String>(map.keySet())) {
+            try {
+                String value = map.get(key); if (value == null) continue;
+                long time = key.endsWith(":active") ? Long.parseLong(value) : new JSONObject(value).getLong("processedAt");
+                if (time < cutoff) map.remove(key);
+            } catch (Exception ignored) { /* unknown records are never removed */ }
+        }
+    }
+    private static ClusterMap<String,String> results() { return ClusterFactory.<String,String>getDistributedMap(MAP); }
+    private static String node() throws Exception {
+        if (ClusterFactory.isClusterConfigured()) {
+            String node = String.valueOf(ClusterFactory.getServerInstance().getRuntimeInfo().get(ClusterServer.PROP_NODE_ADDRESS));
+            if ("null".equals(node) || node.trim().isEmpty()) throw new IllegalStateException("No de cluster nao identificado.");
+            return node;
+        }
+        String configured = System.getProperty("jboss.node.name");
+        return configured == null || configured.trim().isEmpty() ? InetAddress.getLocalHost().getHostName() : configured.trim();
+    }
+    private static Set<String> nodes() throws Exception {
+        if (!ClusterFactory.isClusterConfigured()) return new LinkedHashSet<String>(Arrays.asList(node()));
+        if (!ClusterFactory.getServerInstance().isServerOnCluster()) throw new IllegalStateException("Cluster configurado, mas desconectado.");
+        Object available = ClusterFactory.getServerInstance().getRuntimeInfo().get(ClusterServer.PROP_AVAILABLE_NODES);
+        if (!(available instanceof String)) throw new IllegalStateException("Formato de membros do cluster nao suportado.");
+        return ActivationPolicy.uniqueNodeHosts((String) available);
+    }
+    private static Map<String,Object> activateNode(BigDecimal module, BigDecimal jar, String sha, String[] names) throws Exception {
+        Archive archive = archive(module, jar, true);
+        if (archive == null || !sha.equals(archive.sha256)) throw new IllegalStateException("SHA-256 do BLOB divergente; cache nao alterado.");
+        for (String name : names) if (!archive.classes.contains(name)) throw new IllegalArgumentException("Classe esperada ausente do JAR: " + name);
+        CustomModuleLoader.invalidateModule(module);
+        // Private API is checked explicitly. No fallback claims runtime success.
+        // getClass() initializes static blocks in source 4.14; use the real loader passively.
+        Method getModule = CustomModuleLoader.class.getDeclaredMethod("getModule", EntityFacade.class, BigDecimal.class);
+        getModule.setAccessible(true);
+        Object runtime = getModule.invoke(null, EntityFacadeFactory.getDWFFacade(), module);
+        Field loaderField = runtime.getClass().getDeclaredField("classLoader"); loaderField.setAccessible(true);
+        ClassLoader loader = (ClassLoader) loaderField.get(runtime);
+        for (String name : names) {
+            Class<?> type;
+            try { type = Class.forName(name, false, loader); }
+            catch (LinkageError e) { throw new IllegalStateException("Falha de linkage da classe " + name, e); }
+            URL location = type.getProtectionDomain().getCodeSource().getLocation();
+            if (!"file".equals(location.getProtocol())) throw new IllegalStateException("Origem da classe nao verificavel: " + name);
+            try (InputStream in = Files.newInputStream(Paths.get(location.toURI()))) {
+                if (!sha.equals(sha256(read(in, MAX_BYTES)))) throw new IllegalStateException("Classe carregada de outro JAR/versao: " + name);
+            }
+        }
+        Map<String,Object> out = new LinkedHashMap<String,Object>();
+        out.put("node", node()); out.put("sha256", sha); out.put("verified", true); out.put("classes", Arrays.asList(names));
+        if (ClusterFactory.isClusterConfigured()) out.put("serverId", Long.toString(ClusterFactory.getServerInstance().getId()));
+        return out;
+    }
+    private static Archive archive(BigDecimal module, BigDecimal jar, boolean validate) throws Exception {
+        JdbcWrapper jdbc = EntityFacadeFactory.getDWFFacade().getJdbcWrapper(); jdbc.openSession();
+        try (PreparedStatement ps = jdbc.getConnection().prepareStatement("SELECT DESCRICAO, ARQUIVO FROM TSIJAR WHERE CODMODULO = ? AND CODJAR = ?")) {
+            ps.setBigDecimal(1, module); ps.setBigDecimal(2, jar);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return null;
+                byte[] bytes;
+                try (InputStream in = rs.getBinaryStream(2)) { bytes = read(in, MAX_BYTES); }
+                Archive out = new Archive(); out.name = rs.getString(1); out.bytes = bytes; out.sha256 = sha256(bytes);
+                if (validate) out.classes = ArchiveChecks.validateArchive(bytes);
+                return out;
+            }
+        } finally { JdbcWrapper.closeSession(jdbc); }
+    }
+    static String sha256(byte[] bytes) throws Exception {
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes); StringBuilder out = new StringBuilder();
+        for (byte b : hash) out.append(String.format("%02x", b & 255)); return out.toString();
+    }
+    private static byte[] read(InputStream in, long max) throws Exception {
+        if (in == null) throw new IOException("BLOB vazio.");
+        ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buffer = new byte[8192]; int n;
+        while ((n = in.read(buffer)) != -1) { if ((long) out.size() + n > max) throw new IOException("JAR excedeu 25 MiB."); out.write(buffer, 0, n); }
+        return out.toByteArray();
+    }
+    private static String parameter(ContextoAcao ctx, String name) { Object v = ctx.getParam(name); return v == null ? "" : v.toString().trim(); }
+    private static BigDecimal number(String value) { if (!value.matches("[1-9][0-9]{0,14}")) throw new IllegalArgumentException("Codigo invalido."); return new BigDecimal(value); }
+    private static String hash(String value) { if (!value.matches("[a-fA-F0-9]{64}")) throw new IllegalArgumentException("SHA-256 invalido."); return value.toLowerCase(Locale.ROOT); }
+    private static Set<String> csv(String value) { Set<String> out = new LinkedHashSet<String>(); for (String s : value.split(",")) if (!s.trim().isEmpty()) out.add(s.trim()); return out; }
+    private static String[] classes(String value) { Set<String> out = csv(value); if (out.isEmpty() || out.size() > 30) throw new IllegalArgumentException("Informe de 1 a 30 classes esperadas."); for (String s : out) if (!s.matches("[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*")) throw new IllegalArgumentException("Nome de classe invalido."); return out.toArray(new String[out.size()]); }
+    private static String join(String[] values) { StringBuilder out = new StringBuilder(); for (String s : values) { if (out.length() > 0) out.append(','); out.append(s); } return out.toString(); }
+    private static Map<String,Object> failure(Exception e) { Map<String,Object> out = new LinkedHashMap<String,Object>(); out.put("verified", false); out.put("error", e.getClass().getSimpleName() + ": " + e.getMessage()); return out; }
+    private static Map<String,Object> jsonMap(JSONObject json) { Map<String,Object> out = new LinkedHashMap<String,Object>(); Iterator<?> keys = json.keys(); while (keys.hasNext()) { String k = keys.next().toString(); out.put(k, json.get(k)); } return out; }
+    private static final class Archive { String name, sha256; byte[] bytes; Set<String> classes; }
+}

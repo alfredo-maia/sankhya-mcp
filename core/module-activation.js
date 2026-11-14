@@ -1,0 +1,210 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createHash, randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { BASE_URL, envTarget } from './config.js';
+import { callJson } from './http.js';
+import { buildJarWrite, executeDmexe, safeDmexeError } from './dmexe.js';
+import { restartModuleEntities } from './entity-restart.js';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const runFile = promisify(execFile);
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const HASH = /^[a-f0-9]{64}$/;
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const PREFIX = 'DM_MCP_ACTIVATION_V1:';
+
+export async function activationConfig() {
+    const file = process.env.SANKHYA_MODULE_ACTIVATION_CONFIG || path.join(root, 'module-activation.config.json');
+    let document;
+    try { document = JSON.parse(await fs.readFile(file, 'utf8')); }
+    catch (e) { if (e.code === 'ENOENT') return null; throw new Error('Configuração do ativador ausente ou inválida.'); }
+    const config = document.clients?.[envTarget];
+    if (!config?.enabled) return null;
+    if (config.baseUrl?.replace(/\/$/, '') !== BASE_URL.replace(/\/$/, '')) throw new Error('URL do ativador difere do ambiente atual.');
+    for (const k of ['actionId', 'activatorModuleId']) if (!Number.isSafeInteger(config[k]) || config[k] <= 0) throw new Error(`Configuração inválida: ${k}.`);
+    if (typeof config.masterEntity !== 'string' || !config.masterEntity.trim()) throw new Error('Configure masterEntity do botão ativador.');
+    if (typeof config.cluster !== 'boolean' || !Array.isArray(config.expectedNodes)
+        || config.expectedNodes.some(n => typeof n !== 'string' || !n.trim() || n !== n.trim() || n.includes(','))
+        || new Set(config.expectedNodes).size !== config.expectedNodes.length
+        || config.expectedNodes.length < (config.cluster ? 2 : 1) || (!config.cluster && config.expectedNodes.length !== 1)) throw new Error('Configure todos os nós esperados; RM deve ter um nó e Social em cluster ao menos dois.');
+    return { ...config, stateDir: path.resolve(document.stateDir || path.join(root, 'var/module-deployments')),
+        activationAttempts: config.activationAttempts === 1 ? 1 : 2 };
+}
+
+export function validateClasses(names) {
+    if (!Array.isArray(names) || !names.length || names.length > 30 || names.some(n => typeof n !== 'string' || !/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(n))) throw new Error('Informe de 1 a 30 classesEsperadas, com os nomes completos das classes do JAR.');
+    return [...new Set(names)];
+}
+
+export function parseActivatorResponse(data, operation) {
+    if (!['1', '2'].includes(String(data?.status))) {
+        let message = data?.statusMessage?.$ ?? data?.statusMessage;
+        if (typeof message === 'string' && /^[A-Za-z0-9+/=\s]+$/.test(message) && message.trim().length % 4 === 0) {
+            const decoded = Buffer.from(message.trim(), 'base64').toString('utf8');
+            if (!decoded.includes('\uFFFD')) message = decoded;
+        }
+        throw new Error(`O serviço nativo recusou o ativador: ${safeDmexeError(message).slice(0, 600)} Nenhum login será repetido automaticamente.`);
+    }
+    let message = data.statusMessage?.$ ?? data.statusMessage;
+    if (typeof message !== 'string') throw new Error('Retorno do ativador sem protocolo verificável.');
+    message = message.trim();
+    if (!message.startsWith(PREFIX)) {
+        const bytes = Buffer.from(message, 'base64');
+        const utf8 = bytes.toString('utf8');
+        message = (utf8.includes('\uFFFD') ? bytes.toString('latin1') : utf8).trim();
+    }
+    if (!message.startsWith(PREFIX)) throw new Error('Retorno do ativador sem protocolo verificável.');
+    let out;
+    try { out = JSON.parse(message.slice(PREFIX.length)); } catch { throw new Error('JSON do ativador inválido.'); }
+    if (out.protocol !== 1 || out.operation !== operation) throw new Error('Protocolo/operação do ativador divergente.');
+    return out;
+}
+
+export async function invokeActivator(config, operation, args = {}) {
+    const params = { OPERACAO: operation, ...(args.codModulo ? { CODMODULO: args.codModulo, CODJAR: args.codJar } : {}),
+        ...(args.sha256 ? { SHA256: args.sha256 } : {}), ...(args.classes ? { CLASSES: args.classes.join(',') } : {}),
+        ...(args.entities ? { ENTITIES: args.entities.join(',') } : {}),
+        EXPECTED_NODES: config.expectedNodes.join(',') };
+    const result = await callJson('ActionButtonsSP.executeJava', { javaCall: {
+        actionID: String(config.actionId), masterEntityName: config.masterEntity, rows: { row: [] },
+        params: { param: Object.entries(params).map(([paramName, value]) => ({ paramName, type: 'S', $: String(value) })) }
+    } }, { retrySession: false });
+    const out = parseActivatorResponse(result.data, operation);
+    if (out.cluster !== config.cluster || !config.expectedNodes.includes(out.node)) throw new Error('O ativador respondeu por nó ou topologia diferente da configuração.');
+    if (args.codModulo && (out.codModulo !== args.codModulo || out.codJar !== args.codJar)) throw new Error('O ativador respondeu para outra chave de JAR.');
+    return out;
+}
+
+async function directory(config, id) {
+    if (!ID.test(id)) throw new Error('deploymentId inválido.');
+    const dir = path.join(config.stateDir, id);
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    return dir;
+}
+async function persist(config, state) {
+    const dir = await directory(config, state.id);
+    const temporary = path.join(dir, `${randomUUID()}.tmp`);
+    await fs.writeFile(temporary, JSON.stringify({ ...state, updatedAt: new Date().toISOString() }, null, 2), { mode: 0o600, flag: 'wx' });
+    await fs.rename(temporary, path.join(dir, 'state.json'));
+}
+export async function deploymentState(config, id) {
+    if (!ID.test(id)) throw new Error('deploymentId inválido.');
+    const state = JSON.parse(await fs.readFile(path.join(config.stateDir, id, 'state.json'), 'utf8'));
+    if (state.id !== id || state.target !== envTarget || state.baseUrl !== BASE_URL) throw new Error('O deployment pertence a outro cliente/ambiente.');
+    return state;
+}
+async function validateCandidate(buffer, config, id, classes) {
+    if (buffer.length > 25 * 1024 * 1024) throw new Error('Instalação gerenciada aceita JAR até 25 MiB.');
+    const file = path.join(await directory(config, id), 'candidate.jar');
+    try {
+        await fs.writeFile(file, buffer, { flag: 'wx', mode: 0o600 });
+        await runFile(process.env.SANKHYA_ACTIVATOR_JAVA || 'java', ['-cp', path.join(root, 'erp-activator/dist/dm-mcp-module-activator-1.0.0.jar'),
+            'br.com.dm.sankhya.mcp.ArchiveChecks', file, classes.join(',')], { timeout: 30000, maxBuffer: 64000 });
+    } catch { throw new Error('JAR inválido ou validador Java indisponível. Confira o build do ativador e o ZIP/CRC antes de gravar.'); }
+    finally { await fs.rm(file, { force: true }); }
+}
+
+export async function prepareDeployment(config, args, buffer, dependencies = {}) {
+    if (args.codModulo === config.activatorModuleId) throw new Error('O módulo estável do ativador não pode ser atualizado por este fluxo.');
+    const classes = validateClasses(args.classesEsperadas);
+    const sha256 = digest(buffer);
+    if (!HASH.test((args.sha256Esperado || '').toLowerCase()) || args.sha256Esperado?.toLowerCase() !== sha256) throw new Error('Instalação gerenciada exige sha256Esperado revisado e completo.');
+    const id = randomUUID();
+    await (dependencies.validateCandidate || validateCandidate)(buffer, config, id, classes);
+    const previous = await invokeActivator(config, 'BACKUP', args);
+    const state = { schema: 1, id, target: envTarget, baseUrl: BASE_URL, codModulo: args.codModulo, codJar: args.codJar,
+        sha256, classes, phase: 'prepared', attempts: 0, previous: { exists: previous.exists } };
+    if (previous.exists === true) {
+        const bytes = Buffer.from(previous.contentBase64 || '', 'base64');
+        if (!HASH.test(previous.sha256 || '') || digest(bytes) !== previous.sha256 || bytes.length !== previous.bytes) throw new Error('Backup anterior não pôde ser conferido; nenhuma gravação enviada.');
+        const dir = await directory(config, id);
+        await fs.writeFile(path.join(dir, 'previous.jar'), bytes, { mode: 0o600, flag: 'wx' });
+        state.previous = { exists: true, sha256: previous.sha256, bytes: bytes.length, fileName: previous.fileName };
+    } else if (previous.exists !== false) throw new Error('Resposta do backup sem confirmação de existência.');
+    await persist(config, state);
+    return state;
+}
+
+export async function markDeployment(config, state, phase, extra = {}) {
+    Object.assign(state, extra, { phase }); await persist(config, state);
+}
+
+export async function finishDeployment(config, state) {
+    try {
+        await markDeployment(config, state, 'verifying_blob', { activation: null, entityRestart: null, blobHashVerified: false, error: null });
+        const inspected = await invokeActivator(config, 'INSPECT', state);
+        if (!inspected.exists || inspected.sha256 !== state.sha256) throw new Error('BLOB atual não corresponde ao SHA-256 deste deployment; ativação bloqueada.');
+        await markDeployment(config, state, 'blob_verified', { blobHashVerified: true });
+        let activation;
+        for (let attempt = 0; attempt < config.activationAttempts; attempt++) {
+            state.attempts++;
+            await markDeployment(config, state, 'activating');
+            activation = await invokeActivator(config, 'ACTIVATE', state);
+            const keys = Object.keys(activation.acknowledgements || {});
+            const verified = config.expectedNodes.every(n => activation.acknowledgements?.[n]?.verified === true && activation.acknowledgements[n].node === n
+                && activation.acknowledgements[n].sha256 === state.sha256
+                && Array.isArray(activation.acknowledgements[n].classes)
+                && state.classes.every(c => activation.acknowledgements[n].classes.includes(c)));
+            const sameNodes = Array.isArray(activation.expectedNodes) && activation.expectedNodes.length === config.expectedNodes.length
+                && config.expectedNodes.every(n => activation.expectedNodes.includes(n));
+            if (activation.completed === true && activation.sha256 === state.sha256 && activation.schedulerUpdated === true && verified && sameNodes && keys.length === config.expectedNodes.length) break;
+            activation.completed = false;
+            // Only missing node confirmations are retried automatically. Never retry upload/login.
+            if (!activation.pendingNodes?.length || activation.errors?.length
+                || Object.values(activation.acknowledgements || {}).some(r => r.verified === false || r.error)) break;
+        }
+        state.activation = activation;
+        if (!activation?.completed) throw new Error('Ativação sem confirmação de todos os nós.');
+        const reinicio = await restartModuleEntities(state.codModulo);
+        await markDeployment(config, state, reinicio.concluido ? 'complete' : 'entities_pending', { entityRestart: reinicio });
+        return summary(state);
+    } catch (e) {
+        await markDeployment(config, state, 'activation_pending', { error: safeDmexeError(e.message) });
+        return summary(state);
+    }
+}
+
+export function summary(state) {
+    return { deploymentId: state.id, codModulo: state.codModulo, codJar: state.codJar, classesEsperadas: state.classes,
+        updatedAt: state.updatedAt, phase: state.phase, gravadoNoBanco: state.blobHashVerified || state.writeConfirmed ? true : null, checksumBlobConfirmado: state.blobHashVerified === true,
+        ativacaoRuntimeConfirmada: state.activation?.completed === true, sucessoParcial: state.phase !== 'complete',
+        naoRepetirGravacao: state.phase !== 'prepared', backupDisponivel: state.previous?.exists === true,
+        sha256: state.sha256, activation: state.activation, reinicioEntidades: state.entityRestart,
+        erro: state.error, orientacao: state.phase === 'complete' ? undefined : 'Não repita o upload. Use mge_modulo_ativar_jar com deploymentId para conferir o BLOB e retomar apenas a ativação.' };
+}
+
+export async function listDeployments(config, codModulo, limit = 20) {
+    if (codModulo != null && (!Number.isSafeInteger(codModulo) || codModulo <= 0)) throw new Error('codModulo inválido.');
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new Error('limit deve estar entre 1 e 50.');
+    let entries;
+    try { entries = await fs.readdir(config.stateDir, { withFileTypes: true }); }
+    catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+    const records = [];
+    for (const entry of entries) {
+        if (!entry.isDirectory() || !ID.test(entry.name)) continue;
+        try {
+            const state = await deploymentState(config, entry.name);
+            if (codModulo == null || state.codModulo === codModulo) records.push(summary(state));
+        } catch { /* incomplete candidate or another environment: never expose it */ }
+    }
+    return records.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))).slice(0, limit);
+}
+
+export async function rollbackDeployment(config, state, classesEsperadas) {
+    const classes = validateClasses(classesEsperadas);
+    if (!state.previous?.exists) throw new Error('Este deployment não tinha JAR anterior. Remoção de JAR novo não é feita automaticamente.');
+    const current = await invokeActivator(config, 'INSPECT', state);
+    if (![state.sha256, state.previous.sha256, state.forwardSha256].includes(current.sha256)) throw new Error('Há outra versão no banco; rollback bloqueado para não sobrescrever implantação posterior.');
+    const bytes = await fs.readFile(path.join(config.stateDir, state.id, 'previous.jar'));
+    if (digest(bytes) !== state.previous.sha256) throw new Error('Backup com checksum divergente.');
+    const expected = state.previous.sha256;
+    if (current.sha256 !== expected) {
+        await markDeployment(config, state, 'rollback_writing', { forwardSha256: state.forwardSha256 || state.sha256, sha256: expected, classes, blobHashVerified: false, writeConfirmed: false, activation: null, entityRestart: null });
+        try { await executeDmexe(buildJarWrite(bytes, { fileName: state.previous.fileName, codModulo: state.codModulo, codJar: state.codJar })); await markDeployment(config, state, 'rollback_written', { writeConfirmed: true }); }
+        catch (e) { await markDeployment(config, state, 'rollback_write_unknown', { error: safeDmexeError(e.message) }); return summary(state); }
+    } else await markDeployment(config, state, 'rollback_written', { sha256: expected, classes });
+    return finishDeployment(config, state);
+}

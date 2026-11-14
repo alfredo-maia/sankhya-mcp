@@ -1,159 +1,52 @@
-# Sankhya MCP (`sankhya_mcp`)
+# Sankhya MCP
 
-Servidor **MCP (Model Context Protocol)** que expõe o Sankhya ERP (via `mge/service.sbr` e EJBs remotos) como um conjunto de *tools* para agentes de IA (Claude Desktop, Hermes Agent, etc.), com login automático, guard-rails de escrita e auditoria completa.
+Use seu agente de IA para consultar o Sankhya, subir JARs e alterar botões ou eventos. O MCP oferece ferramentas de consulta, Construtor de Telas, dashboards, gadgets, menu, preferências, logs e rotinas do ERP. A escrita depende das permissões do perfil.
 
-## Upload de JAR a partir de outro computador
+## Comece por aqui
 
-No Multica, use a ferramenta **`mge_modulo_upload_jar_local`** publicada pelo
-conector do agente. Não exige clone, npm ou script no repositório PIX.
+Se o MCP já aparece no seu agente, siga esta ordem:
 
-```json
-{
-  "caminhoArquivoCliente": "C:\\projeto\\build\\libs\\artefato-revisado.jar",
-  "codJar": 1,
-  "codModulo": 260,
-  "sha256Esperado": "HASH_REVISADO_COMPLETO_DE_64_HEX"
-}
-```
+1. [Baixe o JAR do ativador](erp-activator/artifacts/1.0.0/dm-mcp-module-activator-1.0.0.jar). No GitHub, abra o arquivo e clique em **Download raw file**. Baixe também o [checksum](erp-activator/artifacts/1.0.0/dm-mcp-module-activator-1.0.0.jar.sha256).
+2. [Instale o ativador no ERP](erp-activator/README.md). O guia mostra o módulo, o botão, o registro na Social/RM e a configuração no servidor MCP.
+3. [Use o MCP pelo agente](docs/usage.md). Há exemplos de pedidos para subir um JAR, alterar um botão ou evento e conferir a resposta.
 
-Os IDs acima são ilustrativos: use os IDs e o hash aprovados na demanda.
-O caminho pertence ao runtime do agente (Windows ou Linux). O conector lê os
-bytes e os transmite diretamente, sem base64 na conversa. Sem `confirm`, faz
-somente dry-run. Hash divergente, arquivo ausente ou acima de 25 MiB bloqueiam
-o envio. Para gravar, `confirm: true` continua exigindo autorização e rollback.
+Para consultas, você pode usar o MCP sem instalar o ativador. Se ainda precisa instalar o servidor MCP ou conectá-lo ao agente, siga [Instalar e conectar o MCP](docs/getting-started.md).
 
-O arquivo `agent-env-bridge.cjs` é distribuído no cadastro MCP do agente como
-`node -e <conteúdo> <perfil>`; não precisa existir no Windows. A ferramenta local
-é adicionada pelo conector, não pelo gateway remoto. Mudanças no cadastro são
-carregadas em uma nova execução/conexão MCP. O Environment SNK_* é preservado.
-Teste sem ERP: `node tests/agent-env-bridge.test.js`.
+## O que vai em cada lugar
 
-O fluxo de escrita usa multipart com `fitem=S`, valida o bloco `finish=true`
-do `SessionUpload.jsp` e salva com `DatasetSP.save`, incluindo nome e PK do JAR.
-As duas chamadas usam a mesma sessão fixada. Não há repetição automática nem
-novo login entre upload e save. O sucesso do serviço ainda exige QA no ERP;
-não equivale à confirmação de checksum do BLOB ou carregamento da classe.
-
-Se o agente não consegue montar o base64 completo nos argumentos, execute no
-terminal do cliente (com as dependências deste projeto e o Environment `SNK_*`
-do agente disponível):
-
-```bash
-node scripts/upload-jar-client.js --file /caminho/artefato-revisado.jar --profile sankhya-social-homologacao-interno --cod-jar 1 --cod-modulo ID_CONFIRMADO --sha256 HASH_REVISADO_COMPLETO
-```
-
-Substitua os IDs e o hash pelos valores revisados. O script lê o arquivo e
-envia o base64 pelo SDK diretamente ao gateway; o conteúdo não passa pela saída
-do terminal nem pelos argumentos gerados pelo modelo. Não exige pasta no servidor
-MCP. Usa `SNK_GATEWAY_URL`, `SNK_GATEWAY_TOKEN`, `SNK_AGENT_ID`, `SNK_ALLOW_WRITE`
-e `SNK_SOCIAL_HOMOLOGACAO_INTERNO_URL/USER/PASS` já configurados no Environment.
-Sem `--confirm`, executa somente dry-run. Confira hash, tamanho e destino;
-adicione `--confirm` somente após autorização de escrita e rollback definido.
-O script não confirma nem cria backup do registro existente.
-Validação sem ERP: `node tests/upload-jar-client.test.js`.
-
-O guia `sankhya://guides/upload-jar` é publicado em `resources/list` e pode
-ser consultado com `resources/read`, tanto via stdio como pelo gateway HTTP.
-A descrição da ferramenta aponta para esse guia. O cliente decide se consulta
-resources; a orientação essencial também permanece na ferramenta e no erro ENOENT.
-Validação do recurso nos dois transportes: `node tests/resources.test.js`.
-
-`mge_modulo_upload_jar` aceita exatamente uma origem: `caminhoArquivoLocal`
-(arquivo no disco do servidor MCP) ou `conteudoBase64` com `nomeArquivo`.
-Para clientes Windows/remotos, envie os bytes em base64 puro, até 25 MiB
-decodificados. O servidor decodifica e mantém o fluxo multipart + referência
-de sessão; o base64 nunca é persistido diretamente no campo do ERP e é omitido
-dos logs. Arquivos maiores continuam disponíveis pela origem de caminho local.
-
-25 MiB correspondem a 26.214.400 bytes; o gateway aceita JSON até 36 MiB e o
-stdio do servidor/gateway aceita mensagens até 40 MiB. O cliente e qualquer
-proxy intermediário também precisam acomodar o base64 (cerca de 33,34 MiB
-no limite). Erros de upload retornam `ALERTA_UPLOAD_JAR` com causa e orientação
-de correção; excesso de corpo HTTP retorna 413 com orientação. Falhas durante
-gravação exigem conferir o estado do ERP antes de repetir. Detalhes no resource.
-
-Informe `codJar`, `codModulo` e, preferencialmente, `sha256Esperado` com os 64
-caracteres do hash revisado. Um hash divergente bloqueia a chamada. Omita
-`confirm` para dry-run: o retorno inclui nome, tamanho e SHA-256 dos bytes.
-No Windows, o cliente pode obter o conteúdo e hash com PowerShell:
-
-```powershell
-$jarPath = 'build/libs/integracao-pix-social-28_10_2026-18_59.jar'
-$jarBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path $jarPath).Path))
-$jarSha256 = (Get-FileHash -LiteralPath $jarPath -Algorithm SHA256).Hash.ToLowerInvariant()
-```
-
-Passe `$jarBase64` em `conteudoBase64`, o nome do JAR em `nomeArquivo` e o
-hash revisado completo em `sha256Esperado`. A ferramenta não executa comandos
-PowerShell enviados como texto. Após atualizar o código, reinicie o processo
-MCP e renove a conexão do cliente para carregar o novo schema.
-
-Validação sem acesso ao ERP: `node tests/modulo-upload.test.js`.
-
-## CRUDServiceProvider.saveRecord: corpo e PK devolvida
-
-O guia `sankhya://guides/save-record` (resources/read) descreve o corpo XML e
-JSON do saveRecord e como ler a PK gravada. Foi extraído do fonte 4.14
-(`CRUDServiceProviderBean.saveRecord`, `CRUDUtils`, resposta real dos testes
-do Sankhya) e da doc oficial de `DatasetSP.save`
-(https://developer.sankhya.com.br/reference/post_salve). Pontos principais:
-
-- `<entity path=""><fieldset list="..."/></entity>` é obrigatório. A PK raiz
-  sempre volta em `responseBody/entities/entity`.
-- Sem `<key>` = inclusão; `<key>` completa = alteração, ou inclusão com essa
-  PK se ela não existir (upsert).
-- A FK do pai vai em `<foreingKey>` (grafia do Sankhya). `foreignKey` é ignorado no saveRecord.
-- No `DatasetSP.save` só voltam os campos de `fields`. Inclua a PK neles.
-
-`mge_generic_raw_service` com `CRUDServiceProvider.saveRecord` traz `avisos`
-sobre o corpo no dry-run e devolve `registrosGravados` (registros com a PK)
-depois da gravação. Escrita só com autorização de escrita da fase.
-Validação sem ERP: `node tests/save-record.test.js`.
-
-## Funcionalidades
-
-- **Sessão/login automático** (`MobileLoginSP.login`) com re-login transparente quando a sessão expira.
-- **Consultas**: `DbExplorerSP.executeQuery` (SQL livre, somente SELECT), `crud.find`, `CRUDServiceProvider.loadRecords`.
-- **Escrita com guard-rail obrigatório**: toda tool de escrita é *dry-run* por padrão — só executa de fato com `confirm: true` — além de um kill-switch global (`SANKHYA_ALLOW_WRITE=false`) que desabilita todas as escritas no servidor.
-- **Dicionário de Dados / Construtor de Telas**: criação/edição/remoção de tabelas e campos personalizados (`AD_*`), vínculos entre entidades.
-- **Menu / Lançadores**, **Eventos Programáveis**, **Botões de Ação**, **Ações Agendadas**, **Preferências (TSIPAR)**.
-- **Dashboards e Gadgets** (`DynaDashboardBuilderSP`, `DynaGadgetBuilderSP`): leitura de layout de dashboard e extração do XML de configuração de gadgets (grid, gráficos pizza/coluna/linha, cards, HTML5).
-- **NFe/Sefaz**, **DMEXE** (ponte PL/SQL), e um *escape hatch* genérico (`mge_generic_raw_service`) para qualquer serviço não mapeado.
-- **Log de auditoria** (JSON lines) de toda chamada de tool em `logs/audit.log`.
-
-## Instalação
-
-```bash
-npm install
-cp .env.example .env   # preencha SANKHYA_MGE_PASS e demais valores
-```
-
-## Configuração (variáveis de ambiente)
-
-| Variável | Descrição | Default |
+| Componente | Onde fica | Para que serve |
 |---|---|---|
-| `SANKHYA_BASE_URL` | URL base do Sankhya (`mge/service.sbr`) | `http://192.168.100.99:8380` |
-| `SANKHYA_MGE_USER` | Usuário de login | `SUP` |
-| `SANKHYA_MGE_PASS` | Senha de login (**obrigatória**, sem default — o servidor não inicia sem ela) | — |
-| `SANKHYA_COOKIES_PATH` | Onde persistir o JSESSIONID entre chamadas | `/home/hermes/cookies_sankhya.json` |
-| `SANKHYA_LOG_PATH` | Caminho do log de auditoria | `./logs/audit.log` |
-| `SANKHYA_ALLOW_WRITE` | Kill-switch global de escrita (`false` desabilita tudo) | `true` |
-| `SANKHYA_HTTP_TIMEOUT_MS` | Timeout HTTP (ms) | `20000` |
+| Servidor MCP | Servidor Node.js | Recebe os pedidos do agente e chama os serviços do Sankhya, incluindo a ponte DMEXE. |
+| JAR do ativador | Módulo separado no ERP; cópia de validação no servidor MCP | Confere o carregamento do novo JAR e limpa o cache de eventos, com confirmação dos nós. |
 
-Nunca commite o `.env` (já está no `.gitignore`) nem coloque senhas/segredos hardcoded no código.
+O JAR do ativador fica em um módulo próprio. Os JARs das regras de negócio continuam nos respectivos módulos.
 
-## Uso
+## O que já está disponível e o que falta
 
-```bash
-npm start
-# ou diretamente:
-node index.js
-```
+O código inclui upload de JAR, edição de botão e criação/edição/ativação de eventos via DMEXE. O ativador acrescenta backup, conferência do arquivo gravado, confirmação por nó, retomada e rollback.
 
-Registre como servidor MCP stdio no seu cliente (Claude Desktop, Hermes Agent, etc.) apontando para `node /caminho/para/index.js`.
+**O ativador ainda precisa ser instalado e validado nos ambientes.** A seleção para múltiplos clientes por perfil e o envio de classes pelos atalhos de upload também têm [pendências conhecidas](docs/status.md). Subir o JAR sozinho não habilita todo o fluxo.
 
-## Segurança
+Esta entrega está na branch `feat/dmexe-module-activation`, no [PR #18](https://github.com/alfredo-maia/sankhya-mcp/pull/18), ainda em rascunho contra `main` na revisão de 14/11/2026. A documentação desta entrega está nessa branch; confira o seletor do GitHub se estiver vendo outra versão.
 
-- Toda tool de escrita segue o padrão *dry-run first*: sem `confirm: true`, apenas retorna o payload que **seria** enviado, sem gravar nada.
-- `SANKHYA_ALLOW_WRITE=false` bloqueia qualquer escrita real, mesmo com `confirm: true` — útil para ambientes de demonstração/leitura.
-- Toda chamada é logada (tool, argumentos, timestamp) em `logs/audit.log`.
+## Se uma operação falhar
+
+Se a resposta tiver `gravadoNoBanco=true`, a gravação ocorreu. Não repita o upload ou a criação para tentar resolver o cache. Confira a pendência no [guia de recuperação](docs/operations.md).
+
+`dryRun=true` indica que a escrita não foi enviada. A confirmação do carregamento e o teste funcional da regra são etapas posteriores.
+
+## Referências
+
+| Quando precisar de… | Abra |
+|---|---|
+| Variáveis, credenciais e perfis | [Configuração](docs/configuration.md) |
+| Argumentos, origem do arquivo e limites | [JARs](docs/jars.md) |
+| XML e ferramentas de eventos | [Eventos](docs/events.md) |
+| Lista de ferramentas | [Ferramentas](docs/tools.md) |
+| Falha parcial, retomada ou rollback | [Operação e recuperação](docs/operations.md) |
+| Funcionamento interno do ativador ou build | [Referência do ativador](docs/activator-reference.md) |
+| Estrutura do projeto | [Arquitetura](docs/architecture.md) |
+| Evidências e pendências | [Estado da entrega](docs/status.md), [testes](docs/testing.md) |
+| Alterar o projeto | [Contribuição](CONTRIBUTING.md) |
+
+Credenciais, cookies, logs, configuração real do ativador e backups ficam fora do Git. O [binário publicado](erp-activator/artifacts/1.0.0/README.md) acompanha checksum e metadados; as saídas locais de build não são versionadas.

@@ -1,3 +1,5 @@
+import { updateEvent } from "../core/event-write.js";
+import { findButtonEntities, restartEntities, withRestartResult } from "../core/entity-restart.js";
 // Construtor de Telas: funções que a tela grava pelo CRUD do dicionário
 // (CRUDServiceProvider em Instancia/TDDINS, OpcaoCampo/TDDOPC,
 // AtributoCampo/TDDPCO, Ligacao/TDDLIG, CampoLigacao/TDDLGC, BotaoAcao/TSIBTA,
@@ -5,6 +7,7 @@
 // dos botões/eventos (AcaoProgramadaSP) e a localização do lançador no menu.
 // Formatos conferidos nos clientes Flex e HTML5 do CadastroTelasAdicionais e nos
 // listeners *DynamicListener (fonte 4.14). Guias: mge_guia / sankhya://guides/*.
+import { buildButtonUpdate, executeDmexe, safeDmexeError } from "../core/dmexe.js";
 import { xmlEscape } from "../core/config.js";
 import { buildLoadRecordsInner, buildRemoveRecordInner, callJson, callXml, errorResult, jsonResult, runGuardedWrite, textResult, wrapServiceRequest } from "../core/http.js";
 
@@ -173,18 +176,32 @@ export default [
 
     // ───────────── Botões e eventos: edição ─────────────
     writeTool("mge_tela_editar_botao",
-        `Edita um botão de ação da tela (TSIBTA, aba Ações do Construtor). Campos: DESCRICAO, TIPO (LC lançador, RJ rotina Java, SC JavaScript, SP procedure), CONFIG (XML <actionConfig> cru; a ferramenta converte para base64 no envio: <javaCall codModulo="" className="" refreshType="SEL|ALL|NONE|PARENT|MASTER" txManual="false"/>, <dbCall name="PROC" refreshType="" rootEntity=""/>, <runScript entityName="" refreshType=""><![CDATA[js]]></runScript> ou <laucher resourceID=""/> — grafia do produto — seguido de <params><promptParam label name paramType required/></params>), CONTROLAACESSO (S/N), RESOURCEID (telas onde o botão aparece), TECLAATALHO, ORDEM, CODMODULO. ${ESCRITA("botoes-eventos")}`,
+        `Edita um botão de ação da tela por UPDATE TSIBTA via ponte DMEXE (Oracle), numa única transação, sem retry. Exige ponte DMEXE instalada; após gravar chama TelasAdicionais.restartEntity nas entidades associadas ao botão, incluindo origem/destino se NOMEINSTANCIA mudar. Falha de reinício é sucesso parcial; nunca repita a edição por isso. Campos: DESCRICAO, TIPO (LC lançador, RJ rotina Java, SC JavaScript, SP procedure), CONFIG (XML <actionConfig> cru; a ferramenta grava o XML no CLOB, sem base64 no banco: <javaCall codModulo="" className="" refreshType="SEL|ALL|NONE|PARENT|MASTER" txManual="false"/>, <dbCall name="PROC" refreshType="" rootEntity=""/>, <runScript entityName="" refreshType=""><![CDATA[js]]></runScript> ou <laucher resourceID=""/> — grafia do produto — seguido de <params><promptParam label name paramType required/></params>), CONTROLAACESSO (S/N), RESOURCEID (telas onde o botão aparece), TECLAATALHO, ORDEM, CODMODULO. ${ESCRITA("botoes-eventos")}`,
         { idBtnAcao: { type: "number", description: "IDBTNACAO (mge_dd_listar_botoes)." }, campos: { type: "object", description: "Ex.: { \"DESCRICAO\": \"Gerar PIX\", \"CONFIG\": \"<actionConfig>...</actionConfig>\" }" } }, ["idBtnAcao", "campos"],
         (x) => {
-            // CONFIG tem transporte codificado (encodedtransport): vai em base64, como no mge_dd_criar_botao.
-            const campos = { ...x.campos };
-            if (campos.CONFIG !== undefined) campos.CONFIG = Buffer.from(String(campos.CONFIG), "utf-8").toString("base64");
-            return { service: "CRUDServiceProvider.saveRecord", inner: saveRecordXml("BotaoAcao", { fields: campos, key: { IDBTNACAO: x.idBtnAcao } }) };
+            try {
+                const plsql = buildButtonUpdate(x.idBtnAcao, x.campos);
+                return { service: "CRUDServiceProvider.saveRecord", preview: { via: "DMEXE", rootEntity: "DMEXE", tabela: "TSIBTA", idBtnAcao: x.idBtnAcao, campos: x.campos, plsql, reinicioEntidades: { automatico: true, servico: "TelasAdicionais.restartEntity", descoberta: "NOMEINSTANCIA do botão antes da edição + nova NOMEINSTANCIA, sem duplicatas" } },
+                    run: async () => {
+                        let entidades, resultado;
+                        try { entidades = await findButtonEntities(x.idBtnAcao); }
+                        catch (e) { return errorResult(`Falha na descoberta da entidade do botão: ${safeDmexeError(e.message)}. Nenhuma gravação foi enviada à DMEXE.`); }
+                        try { resultado = await executeDmexe(plsql); }
+                        catch (e) {
+                            return errorResult(`Falha ao editar botão via DMEXE: ${safeDmexeError(e.message)}. Confira o estado no ERP antes de repetir; a falha de resposta não comprova rollback.`);
+                        }
+                        const reinicio = await restartEntities([...entidades, x.campos.NOMEINSTANCIA]);
+                        return withRestartResult({ ...resultado, gravadoNoBanco: true, idBtnAcao: x.idBtnAcao,
+                            aviso: "Reinício de entidade é distinto da invalidação do cache do módulo Java. Reabra a tela e valide o botão no ERP." }, reinicio);
+                    } };
+            } catch (e) { return { error: e.message }; }
         }),
-    writeTool("mge_tela_editar_evento",
-        `Edita um evento programável da tela (TSIEVP, aba Eventos). Campos: DESCRICAO, TIPO (RJ Java, SP procedure), CONFIG (<eventConfig><javaCall codModulo="" className=""/></eventConfig> ou <eventConfig><dbCall name="STP_X"/></eventConfig>), ATIVO (S/N), RESOURCEID, ORDEM. Depois de mudar, reinicie a entidade (mge_tela_reiniciar_entidade) para o evento valer. ${ESCRITA("botoes-eventos")}`,
-        { nuEvento: { type: "number", description: "NUEVENTO (mge_dd_listar_eventos)." }, campos: { type: "object" } }, ["nuEvento", "campos"],
-        (x) => ({ service: "CRUDServiceProvider.saveRecord", inner: saveRecordXml("EventoProgramavel", { fields: x.campos, key: { NUEVENTO: x.nuEvento } }) })),
+    {
+        definition: def("mge_tela_editar_evento",
+            `Edita somente o NUEVENTO informado por UPDATE TSIEVP via DMEXE/Oracle. Campos: DESCRICAO, TIPO (RJ/SP), CONFIG (XML <eventConfig> cru, sem base64), ATIVO (S/N), RESOURCEID, ORDEM e NOMEINSTANCIA. Não altera JAR nem outros eventos. Após sucesso reinicia a instância anterior/nova e solicita RESET_EVENTS no componente Java em todos os nós. Sem confirmação do cache, retorna gravadoNoBanco=true com sucesso parcial: não repita a escrita nem desative eventos antigos antes da conferência. ${ESCRITA("botoes-eventos")}`,
+            { nuEvento: { type: "number", description: "NUEVENTO (mge_dd_listar_eventos)." }, campos: { type: "object" } }, ["nuEvento", "campos"], true),
+        handler: async (args = {}) => faltando(args, ["nuEvento", "campos"]) || updateEvent(args, args.nuEvento, args.campos)
+    },
     readTool("mge_tela_listar_classes_modulo",
         `Lista as classes de um Módulo Java que podem ser usadas num botão de ação (interface ActionButtonsCtx) ou num evento programável (EventoProgramavelCtx), como o seletor de classe do Construtor (AcaoProgramadaSP.getAcoesModulo). Use para conferir se o JAR instalado tem a classe antes de configurar o botão/evento. ${LEITURA("botoes-eventos")}`,
         { codModulo: { type: "number" }, evento: { type: "boolean", description: "true para classes de evento; padrão: botão." } }, ["codModulo"],

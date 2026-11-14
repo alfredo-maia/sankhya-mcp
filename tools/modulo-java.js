@@ -1,6 +1,9 @@
+import { activationConfig, validateClasses, prepareDeployment, markDeployment, finishDeployment, summary } from "../core/module-activation.js";
+import { restartModuleEntities, withRestartResult } from "../core/entity-restart.js";
 // Tools: mge_modulo_upload_jar
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
-import { errorResult, jsonResult, runGuardedWrite, saveJarInSession } from "../core/http.js";
+import { errorResult, jsonResult, runGuardedWrite } from "../core/http.js";
+import { buildJarWrite, executeDmexe, safeDmexeError } from "../core/dmexe.js";
 import fs from "fs";
 import path from "path";
 import { MAX_JAR_BYTES, JAR_LIMIT_LABEL } from "../core/upload-limits.js";
@@ -10,17 +13,18 @@ export default [
   {
     definition: {
     name: "mge_modulo_upload_jar",
-    description: "Guia disponível no resource sankhya://guides/upload-jar (resources/read). ARQUIVO NO CLIENTE WINDOWS/REMOTO: no Multica prefira mge_modulo_upload_jar_local com caminhoArquivoCliente e SHA-256 revisado; o conector lê o disco deste runtime e envia os bytes sem base64 na conversa. Não exige clone nem script manual. Em outros clientes, para JAR grande, execute scripts/upload-jar-client.js do repositório alfredo-maia/sankhya-mcp (branch fix/upload-jar-session) no terminal com Environment SNK_*. O programa transmite o base64 diretamente, sem copiar megabytes para a conversa. Alternativamente, leia os bytes pelo terminal do cliente, converta para base64 puro e envie em conteudoBase64 com nomeArquivo, codJar, codModulo e preferencialmente sha256Esperado completo (64 hex). Omita caminhoArquivoLocal nessa modalidade. Máximo 25 MiB decodificados. Comece sem confirm para validar nome, tamanho e hash em dry-run; só envie confirm=true quando a escrita estiver autorizada. caminhoArquivoLocal refere-se EXCLUSIVAMENTE ao disco do servidor MCP, não ao computador do cliente: não tente variações Windows, WSL ou caminhos cadastrados no projeto após ENOENT. Se não puder ler o arquivo no cliente, informe essa limitação. Nunca invente bytes, hash ou caminhos. Faz upload CORRETO de um .jar para o campo BLOB ArquivoModulo.ARQUIVO (TSIJAR), usado por Módulo Java (ModuloAdicional) referenciado em Eventos Programáveis (RJ) e Botões de Ação. IMPORTANTE: NUNCA envie o conteúdo do jar (bytes crus ou base64) direto num saveRecord — o Sankhya não decodifica base64 nesse caminho (persiste o texto literal como bytes, corrompendo o jar) e bytes de controle quebram o XML interno; o carregamento da classe falha depois em runtime com uma ZipException SILENCIOSA (sem erro visível), fazendo o Evento/Ação nunca disparar mesmo com tudo 'parecendo' certo. Esta tool faz o fluxo real em 2 passos: (1) upload multipart para /mge/sessionUpload.mge guardando os bytes crus na sessão HTTP; (2) DatasetSP.save do ArquivoModulo na mesma sessão, incluindo DESCRICAO e usando a referência mágica $file.session.key{...} em vez do conteúdo inline. ESCRITA NO ERP: dry-run por padrão.",
+    description: "Guia disponível no resource sankhya://guides/upload-jar (resources/read). ARQUIVO NO CLIENTE WINDOWS/REMOTO: no Multica prefira mge_modulo_upload_jar_local com caminhoArquivoCliente e SHA-256 revisado; o conector lê o disco deste runtime e envia os bytes sem base64 na conversa. Não exige clone nem script manual. Em outros clientes, para JAR grande, execute scripts/upload-jar-client.js do repositório alfredo-maia/sankhya-mcp (branch fix/upload-jar-session) no terminal com Environment SNK_*. O programa transmite o base64 diretamente, sem copiar megabytes para a conversa. Alternativamente, leia os bytes pelo terminal do cliente, converta para base64 puro e envie em conteudoBase64 com nomeArquivo, codJar, codModulo e preferencialmente sha256Esperado completo (64 hex). Omita caminhoArquivoLocal nessa modalidade. Máximo 25 MiB decodificados. Comece sem confirm para validar nome, tamanho e hash em dry-run; só envie confirm=true quando a escrita estiver autorizada. caminhoArquivoLocal refere-se EXCLUSIVAMENTE ao disco do servidor MCP, não ao computador do cliente: não tente variações Windows, WSL ou caminhos cadastrados no projeto após ENOENT. Se não puder ler o arquivo no cliente, informe essa limitação. Nunca invente bytes, hash ou caminhos. Grava o JAR em TSIJAR via ponte DMEXE (Oracle), reconstruindo os bytes em BLOB com HEXTORAW + DBMS_LOB, numa única transação. Não usa sessionUpload nem DatasetSP.save. Preserva os CODMODULO/CODJAR informados na inclusão ou atualização. Exige DMEXE instalada com PLSQL CLOB e permissão de execução. Não repete a escrita automaticamente. Após gravar, descobre entidades de botões (TSIBTA.CODMODULO ou CONFIG/javaCall) e eventos (TSIEVP.CONFIG/javaCall) ligados ao módulo e chama TelasAdicionais.restartEntity uma vez por entidade. Falha de descoberta/reinício retorna sucesso parcial; não reenvie o JAR. Com o ativador gerenciado configurado, exige classesEsperadas e hash revisado; valida ZIP/CRC, salva backup privado, verifica SHA-256 do BLOB, invalida o módulo em todos os nós esperados e verifica o classloader real, antes do reinício de entidades. Retorna deploymentId para mge_modulo_ativar_jar (retomar sem reenviar) e mge_modulo_reverter_jar (rollback explícito). Sem o ativador, reiniciar entidades não comprova invalidação do cache do módulo Java. ESCRITA NO ERP: dry-run por padrão.",
     inputSchema: {
         type: "object",
         properties: {
             caminhoArquivoLocal: { type: "string", description: "Use somente se o arquivo já existir no disco do servidor MCP. Caminhos Windows/WSL do cliente não são acessíveis aqui; nesse caso use conteudoBase64 + nomeArquivo" },
-            conteudoBase64: { type: "string", description: "Bytes do JAR em base64 puro (máximo 25 MiB decodificados). Alternativa ao caminho no servidor; decodificado antes do multipart, nunca enviado como texto ao ERP." },
+            conteudoBase64: { type: "string", description: "Bytes do JAR em base64 puro (máximo 25 MiB decodificados). Alternativa ao caminho no servidor; decodificado e reconstruído como BLOB pela DMEXE; nunca persistido como texto no ARQUIVO." },
             nomeArquivo: { type: "string", description: "Nome terminado em .jar; obrigatório com conteudoBase64." },
             sha256Esperado: { type: "string", pattern: "^[a-fA-F0-9]{64}$", description: "SHA-256 completo esperado; divergência bloqueia inclusive o dry-run." },
+            classesEsperadas: { type: "array", minItems: 1, maxItems: 30, items: { type: "string" }, description: "Classes do JAR novo para verificar passivamente o classloader real. Obrigatório quando o ativador gerenciado estiver habilitado." },
             codJar: { type: "number", description: "CODJAR do registro ArquivoModulo (novo ou existente para atualizar)" },
             codModulo: { type: "number", description: "CODMODULO (TSIMOD) ao qual este jar pertence" },
-            confirm: { type: "boolean", description: "true para executar de fato (fazer o upload multipart real e o saveRecord)." }
+            confirm: { type: "boolean", description: "true para gravar o BLOB via DMEXE; sem ele apenas valida e mostra metadados." }
         },
         required: ["codJar", "codModulo"],
         oneOf: [
@@ -58,6 +62,8 @@ export default [
             fileBuffer = fs.readFileSync(args.caminhoArquivoLocal);
             fileName = path.basename(args.caminhoArquivoLocal);
         }
+        if (!fileBuffer.length) throw new Error("JAR vazio; nenhum upload realizado.");
+        if (!/^[^\\/\x00-\x1f\x7f]+\.jar$/i.test(fileName) || Buffer.byteLength(fileName) > 2000) throw new Error("Nome do arquivo .jar inválido ou muito longo.");
         if (args.sha256Esperado !== undefined && (typeof args.sha256Esperado !== "string"
             || !/^[a-fA-F0-9]{64}$/.test(args.sha256Esperado)
             || createHash("sha256").update(fileBuffer).digest("hex") !== args.sha256Esperado.toLowerCase())) {
@@ -70,33 +76,70 @@ export default [
         return errorResult(`ALERTA_UPLOAD_JAR: falha na preparação; nenhum upload realizado. ${e.message}`);
     }
     const sha256 = createHash("sha256").update(fileBuffer).digest("hex");
+    let manager;
+    try {
+        manager = await activationConfig();
+        if (manager) {
+            validateClasses(args.classesEsperadas);
+            if (!args.sha256Esperado) throw new Error("Ativação gerenciada exige sha256Esperado revisado.");
+            if (args.codModulo === manager.activatorModuleId) throw new Error("O módulo estável do ativador não pode ser atualizado por este fluxo.");
+        }
+    } catch (e) { return errorResult(`ALERTA_UPLOAD_JAR: ${safeDmexeError(e.message)} Nenhuma gravação enviada.`); }
     const requestBody = {
         sha256,
         nomeArquivo: fileName,
         bytes: fileBuffer.length,
         rootEntity: "ArquivoModulo",
-        serviceName: "DatasetSP.save",
+        serviceName: "CRUDServiceProvider.saveRecord",
+        via: "DMEXE",
         key: { CODJAR: args.codJar, CODMODULO: args.codModulo },
-        fields: { CODJAR: args.codJar, CODMODULO: args.codModulo, DESCRICAO: fileName, ARQUIVO: `<${fileBuffer.length} bytes de '${fileName}', via $file.session.key{...}>` },
-        _observacao: "Upload real via multipart /mge/sessionUpload.mge + $file.session.key{...} -- NÃO via CDATA/base64 inline (ver comentário de uploadFileToSessionKey no código); fields.ARQUIVO acima é só ilustrativo no dry-run."
+        fields: { CODJAR: args.codJar, CODMODULO: args.codModulo, DESCRICAO: fileName, ARQUIVO: `<${fileBuffer.length} bytes; BLOB via DMEXE>` },
+        ativacaoGerenciada: manager ? { backup: true, checksumBlob: true, expectedNodes: manager.expectedNodes, classesEsperadas: args.classesEsperadas } : false,
+        reinicioEntidades: { automatico: true, servico: "TelasAdicionais.restartEntity", descoberta: "Entidades vinculadas ao módulo por botões TSIBTA e eventos TSIEVP, sem duplicatas" },
+        _observacao: "Oracle: DMEXE com PLSQL CLOB; reconstrução binária em blocos de até 2000 bytes, escrita atômica sem retry. Não dispara listeners/cache Java. Confira a ativação no ERP."
     };
     try {
     return await runGuardedWrite({
         args, toolName: "mge_modulo_upload_jar", requestBody,
         execute: async () => {
-            const result = await saveJarInSession(fileBuffer, { fileName, codJar: args.codJar, codModulo: args.codModulo });
-            const sessionKey = result.sessionKey;
-            return jsonResult({ sessionKeyUsado: sessionKey, sha256, bytesEnviados: fileBuffer.length, resultado: result.data });
+            const plsql = buildJarWrite(fileBuffer, { fileName, codJar: args.codJar, codModulo: args.codModulo });
+            if (manager) {
+                const state = await prepareDeployment(manager, args, fileBuffer);
+                await markDeployment(manager, state, 'writing');
+                try { await executeDmexe(plsql); }
+                catch (e) {
+                    state.phase = 'write_unknown'; state.error = safeDmexeError(e.message);
+                    try { await markDeployment(manager, state, state.phase); } catch { state.error += ' Falha ao persistir o estado local.'; }
+                    return { ...jsonResult(summary(state)), isError: true };
+                }
+                state.writeConfirmed = true;
+                let managed;
+                try {
+                    await markDeployment(manager, state, 'written');
+                    managed = await finishDeployment(manager, state);
+                } catch (e) {
+                    state.phase = 'activation_pending'; state.error = safeDmexeError(e.message);
+                    managed = summary(state);
+                }
+                return { ...jsonResult(managed), ...(managed.sucessoParcial ? { isError: true } : {}) };
+            }
+            const result = await executeDmexe(plsql);
+            const reinicio = await restartModuleEntities(args.codModulo);
+            return withRestartResult({ ...result, gravadoNoBanco: true, key: requestBody.key,
+                sha256, bytesEnviados: fileBuffer.length, formatoDoSave: "DMEXE/BLOB",
+                conferenciaNoBanco: { tamanhoValidadoNaTransacao: true, hashDoBlobVerificado: false },
+                ativacaoRuntimeConfirmada: false,
+                aviso: "A escrita SQL não dispara ArquivoModuloListener nem limpa caches Java/ações agendadas. Valide a ativação do módulo no ERP. O reinício das entidades vinculadas é informado separadamente e não comprova invalidação do CustomModuleLoader. SHA-256 retornado é dos bytes de entrada, não uma leitura do BLOB persistido." }, reinicio);
         }
     });
     } catch (e) {
         const status = e.response?.status;
         const correction = status === 413
-            ? "O servidor do cliente recusou o tamanho (HTTP 413). O Sankhya não limita o upload; quem recusa é o proxy na frente dele (ex.: nginx client_max_body_size; na MOTA o limite fica perto de 5 MiB). A tela Módulos Adicionais usa o mesmo envio e também receberia 413. Saídas: o administrador do cliente aumenta o limite do proxy, ou o JAR é dividido em JARs menores no mesmo módulo (código e bibliotecas), cada um abaixo do limite (mge_guia tema=\"modulos\"). Não trunque o JAR."
+            ? "O proxy ou serviço recusou o bloco DMEXE (HTTP 413). O PL/SQL hexadecimal ocupa aproximadamente o dobro dos bytes do JAR, mais instruções. Confira o limite do proxy e o suporte a CLOB na DMEXE; solicite adequação ao administrador. Não trunque o JAR."
             : status === 401 || status === 403
                 ? "Confira a sessão e o Environment do cliente/ambiente escolhido; corrija a autenticação/permissão antes de nova tentativa, sem enviar senhas nos argumentos."
                 : "Confira a conexão e a sessão do cliente/ambiente. Se houve timeout ou falha durante saveRecord, consulte o estado do registro e o artefato no ERP antes de decidir se pode repetir; a gravação pode ter sido aceita.";
-        return errorResult(`ALERTA_UPLOAD_JAR: falha durante envio/gravação${status ? ` (HTTP ${status})` : ""}: ${e.message}. ${correction} O resultado da escrita deve ser conferido; não há confirmação de conclusão.`);
+        return errorResult(`ALERTA_UPLOAD_JAR: falha durante envio/gravação${status ? ` (HTTP ${status})` : ""}: ${safeDmexeError(e.message)}. ${correction} O resultado da escrita deve ser conferido; não há confirmação de conclusão.`);
     }
     }
   }

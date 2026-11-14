@@ -1,0 +1,62 @@
+# Testes e evidências
+
+[Início](../README.md) · [Estado da entrega](status.md) · [Contribuição](../CONTRIBUTING.md)
+
+## Testes Node sem build do ativador
+
+Depois de `npm ci`, exemplos de verificações locais:
+
+```bash
+node tests/tool-policy.test.js
+node tests/events-dmexe.test.js
+node tests/entity-restart.test.js
+node tests/resources.test.js
+```
+
+Os testes usam credenciais/sessões fictícias e HTTP/ERP simulado. O teste de recursos também inicia um gateway local de teste para stdio/HTTP e payloads grandes. Não use essas execuções como teste de login ou de gravação em produção.
+
+`module-activation.test.js` tem um pré-requisito adicional: o JAR local com `ArchiveChecks`. Ele testa a validação real do arquivo e simula as chamadas ao ERP.
+
+## Build e testes Java
+
+Requer JDK, Python 3 e as bibliotecas licenciadas da versão usada pelo build:
+
+```bash
+python3 erp-activator/build.py --libs /caminho/para/libs-do-erp
+```
+
+O diretório precisa ter as subpastas e os nomes esperados por [build.py](../erp-activator/build.py). O script atual usa APIs locais 4.35b448, compila com alvo Java 8, executa os testes Java e gera JAR, checksum e metadados em `erp-activator/dist/`.
+
+As bibliotecas do ERP são dependências de compilação e não entram no pacote nem no Git. Não há download automático desses arquivos privados.
+
+## Suíte completa
+
+Depois do build Java, em um shell POSIX:
+
+```bash
+for test_file in tests/*.test.js; do
+  node "$test_file" || exit 1
+done
+
+TEST_ACTIVATION_TARGET=RM node tests/module-activation.test.js
+```
+
+Não há um script `npm test` configurado atualmente. A última suíte registrada nesta entrega teve **17 execuções Node**: 16 arquivos de teste e uma execução adicional do cenário RM.
+
+## O que é verificado
+
+| Área | Cobertura local |
+|---|---|
+| Escrita | Dry-run, bloqueio de perfis somente leitura e validação de argumentos. |
+| Arquivos | Base64, SHA-256, ZIP/CRC e limites de tamanho. |
+| DMEXE | Geração do payload e reconstrução de bytes/CLOB com HTTP simulado. |
+| Eventos | Chave nativa no bloco preparado, escopo do UPDATE, falhas parciais e retomada do cache. |
+| Cluster | Confirmações esperadas, nó ausente, topologia divergente e erros locais. |
+| Recuperação | Resposta perdida após commit simulado, backup e rollback. |
+| Transportes | Recursos/ferramentas em stdio e HTTP, inclusive dry-run de 25 MiB. |
+
+## O que continua dependente do ambiente
+
+Os testes não executam o PL/SQL gerado no Oracle do cliente, não instalam a DMEXE nem o componente Java e não exercitam regras funcionais de faturamento/PIX. As APIs privadas do classloader, o XML DB, o gerador de chaves e a propagação no cluster precisam de validação na versão instalada.
+
+Ao registrar evidências em um PR, informe comando, resultado e se houve ERP simulado ou acesso real. Aprovação funcional de QA é uma evidência separada; não a deduza do número de testes locais.
