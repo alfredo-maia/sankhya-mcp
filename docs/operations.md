@@ -2,6 +2,8 @@
 
 [Início](../README.md) · [JARs](jars.md) · [Eventos](events.md)
 
+Se a resposta tiver `gravadoNoBanco=true`, confira a recarga antes de repetir qualquer escrita. Os [exemplos de retomada pelo agente](usage.md#5-se-ficou-pendente) ajudam a escolher o próximo pedido.
+
 ## Níveis de confirmação
 
 | Nível | Evidência necessária |

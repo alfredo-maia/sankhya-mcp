@@ -2,6 +2,8 @@
 
 [Início](../README.md) · [Primeiros passos](getting-started.md) · [Operação](operations.md)
 
+Para uma instalação nova, comece por [Instalar e conectar o MCP](getting-started.md). Para configurar os IDs do ativador, siga o [passo 6 da instalação](../erp-activator/README.md#6-prepare-o-servidor-mcp).
+
 ## Origem das credenciais
 
 O processo stdio recebe variáveis de ambiente. Use `node -r dotenv/config index.js` para carregar um `.env` local; `http-server.js` já importa o carregador.

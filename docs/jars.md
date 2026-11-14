@@ -2,6 +2,8 @@
 
 [Início](../README.md) · [Operação](operations.md) · [Ativador Java](../erp-activator/README.md)
 
+Para pedir o upload ao agente, comece pelo [exemplo de uso](usage.md#subir-um-jar-de-negócio). Os argumentos e limites estão abaixo. Para instalar o próprio ativador, use o [passo a passo de instalação](../erp-activator/README.md).
+
 ## Escolher o fluxo
 
 | Fluxo | Pré-requisitos | Confirmação disponível |

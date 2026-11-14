@@ -2,6 +2,8 @@
 
 [Início](../README.md) · [Ferramentas](tools.md) · [Operação](operations.md)
 
+Para pedir uma alteração ao agente, siga o [exemplo de uso](usage.md#alterar-um-evento). Abaixo estão as ferramentas, o formato da configuração e como interpretar uma gravação com cache pendente.
+
 ## Caminhos de escrita
 
 | Ferramenta | Operação |

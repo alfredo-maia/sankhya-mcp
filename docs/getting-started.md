@@ -1,6 +1,8 @@
-# Primeiros passos
+# Instalar e conectar o servidor MCP
 
 [Início](../README.md) · [Configuração](configuration.md) · [Ferramentas](tools.md)
+
+Se o MCP já aparece no seu agente, vá para [Usar o MCP pelo agente](usage.md). Para subir o JAR do ativador nos ambientes, siga [Instalar o ativador no Sankhya](../erp-activator/README.md).
 
 ## Pré-requisitos
 
@@ -11,20 +13,25 @@
 
 As consultas e os serviços nativos não dependem do ativador Java. Compilar o ativador também não o instala no ERP.
 
-## Instalar dependências
+## 1. Baixe o projeto e instale as dependências
 
 ```bash
 git clone https://github.com/alfredo-maia/sankhya-mcp.git
 cd sankhya-mcp
+git switch feat/dmexe-module-activation
 npm ci
 cp .env.example .env
 ```
 
 Edite o `.env` local. A URL de exemplo é fictícia, a senha fica em branco e `SANKHYA_ALLOW_WRITE=false` inicia o projeto em modo somente leitura. Não envie valores reais ao Git.
 
-Este guia descreve o código desta entrega. Antes de usar uma funcionalidade, confira a branch obtida e o [estado de integração](status.md).
+O comando `git switch` seleciona a entrega do PR #18, que ainda está em rascunho. Confira o [estado de integração](status.md) se o PR já tiver mudado de situação.
 
-## Executar por stdio
+## 2. Escolha como conectar o agente
+
+Use stdio quando o cliente iniciar o processo Node.js. Use o gateway HTTP quando o MCP rodar como um serviço acessado pelo cliente. Escolha uma dessas formas para a sua instalação.
+
+### Stdio: o cliente inicia o processo
 
 Quando as variáveis estão no `.env` do diretório atual:
 
@@ -61,7 +68,7 @@ Exemplo de cadastro em um cliente que aceite `mcpServers`:
 
 Disponibilize `SANKHYA_MGE_PASS` pelo gerenciador de segredos/ambiente do cliente; ela foi omitida do exemplo. Sem senha resolvida, o processo encerra. Use caminhos privados e graváveis para cookies e logs. A configuração exata do cliente pode variar.
 
-## Executar o gateway HTTP
+### HTTP: o cliente se conecta ao gateway
 
 Preencha `SANKHYA_HTTP_TOKEN` no ambiente e inicie:
 
@@ -84,7 +91,7 @@ O cliente MCP precisa iniciar uma sessão pelo protocolo antes de chamar ferrame
 
 Para acessos por agente, use os perfis aprovados e as variáveis `SNK_*` descritas em [configuração](configuration.md). Não substitua credenciais enviando usuário/senha nos argumentos de ferramentas.
 
-## Primeira verificação
+## 3. Confira a conexão
 
 1. Confirme que o cliente negocia a sessão e consegue listar ferramentas e recursos.
 2. Confira o perfil, o ambiente, a URL e o usuário antes de qualquer consulta ao ERP.
@@ -94,6 +101,7 @@ Em caso de falha de login, pare e corrija a credencial antes de iniciar outra se
 
 ## Próximos guias
 
+- [Usar pelo agente, com exemplos de pedidos](usage.md)
 - [Configuração e seleção de ambiente](configuration.md)
 - [Upload de JAR](jars.md)
 - [Eventos programáveis](events.md)
