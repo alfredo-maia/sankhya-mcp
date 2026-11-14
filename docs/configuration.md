@@ -6,9 +6,11 @@ Para uma instalação nova, comece por [Instalar e conectar o MCP](getting-start
 
 ## Origem das credenciais
 
+No modelo usado pelos agentes, as credenciais permanecem nas variáveis do ambiente de execução do agente e são enviadas ao gateway pela conexão HTTPS. Não é necessário Infisical nem arquivo central de senhas. Para esse acesso, consulte [perfis de agente](#perfis-de-agente).
+
 O processo stdio recebe variáveis de ambiente. Use `node -r dotenv/config index.js` para carregar um `.env` local; `http-server.js` já importa o carregador.
 
-Quando `INFISICAL_CLIENT_ID` e `INFISICAL_CLIENT_SECRET` estão definidos, o código tenta resolver as credenciais no Infisical **antes** das variáveis diretas. Se essa busca falhar, usa o fallback. O `.env` por si só não garante que a credencial usada venha dele: confira também as variáveis herdadas do processo.
+O suporte ao Infisical permanece no código como opção para conexões diretas. Quando `INFISICAL_CLIENT_ID` e `INFISICAL_CLIENT_SECRET` estão definidos, esse resolvedor tenta o Infisical antes das variáveis diretas. Se a busca falhar, usa o fallback. Para mantê-lo desativado nesse modo, não forneça essas duas variáveis; confira também as variáveis herdadas do processo. No acesso por perfil de agente, o resolvedor já desativa essa consulta e usa a credencial recebida do agente.
 
 O mapeamento de projetos Infisical em [core/config.js](../core/config.js) pertence à implantação atual. Outra instalação precisa revisar esses mapeamentos ou fornecer credenciais diretas sem identidade Infisical no processo.
 
@@ -69,8 +71,11 @@ Copie [module-activation.config.example.json](../module-activation.config.exampl
 | `clients[<target>]` | A seleção atual usa literalmente o `SANKHYA_TARGET` efetivo. |
 | `baseUrl` | Deve corresponder à URL efetiva do processo; evita aplicar a configuração em outro ambiente. |
 | `actionId` e `activatorModuleId` | IDs reais do botão e do módulo estável do ativador. |
+| `masterEntity` | Instância onde o botão foi cadastrado no Construtor, por exemplo `ModuloAdicional` ou `DMEXE`; enviada como `masterEntityName` ao serviço nativo. |
 | `cluster` e `expectedNodes` | Topologia esperada, comparada à resposta do ERP. |
 | `stateDir` | Diretório privado dos backups e estados locais. |
+
+O cadastro da ação no ERP não preenche essa configuração automaticamente. Copie o código da lista de ações para `actionId`, a instância para `masterEntity` e o código do módulo que contém o JAR para `activatorModuleId`. Essa configuração não guarda senhas: mantenha as credenciais no ambiente do agente.
 
 ### Limite atual dos perfis `AGENT_ENV`
 

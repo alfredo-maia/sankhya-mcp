@@ -40,18 +40,40 @@ O módulo deve permanecer estável. O fluxo gerenciado recusa atualizar o própr
 
 ## 4. Crie o botão Java
 
-No Construtor de Telas, cadastre um botão com estes dados:
+No Construtor de Telas, abra a entidade escolhida, entre na aba **Ações** e clique no **+ da própria aba** para incluir uma ação. O botão **+ do cabeçalho** cria outro cadastro de tabela/instância.
+
+O exemplo abaixo usa `ModuloAdicional`. Se você já cadastrou a ação em `DMEXE`, mantenha essa entidade e use `DMEXE` também no `entityName` do XML e no `masterEntity` da configuração do MCP. O código do conector recebe essa entidade pela configuração; a chamada ainda precisa ser validada no seu ERP.
+
+Preencha os dados da ação:
 
 | Campo | Valor |
 |---|---|
 | Entidade | `ModuloAdicional` |
+| Descrição | Um nome que identifique a ação, por exemplo MCP Ativador |
 | Tipo | Java |
 | Módulo | O módulo do ativador criado no passo 3 |
 | Classe | `br.com.dm.sankhya.mcp.ModuleActivationAction` |
 | Transação | Automática: `txManual=false` |
 | Controle de acesso | `CONTROLAACESSO=S`, restrito aos operadores autorizados |
 
-A ação não exige linhas de negócio selecionadas. Cadastre os parâmetros conforme o XML abaixo, substituindo `CODMODULO_DO_ATIVADOR` pelo código real do módulo:
+A ação não exige linhas de negócio selecionadas. Cadastre os parâmetros com os nomes exatos abaixo; o MCP os usa para chamar o botão:
+
+| Nome | Tipo | Obrigatório |
+|---|---|---|
+| `OPERACAO` | Texto (`S`) | Sim |
+| `CODMODULO` | Inteiro (`I`) | Não |
+| `CODJAR` | Inteiro (`I`) | Não |
+| `SHA256` | Texto (`S`) | Não |
+| `CLASSES` | Texto (`S`) | Não |
+| `ENTITIES` | Texto (`S`) | Não |
+| `EXPECTED_NODES` | Texto (`S`) | Não |
+
+Salve a ação e confira na lista seu código, o tipo Rotina Java e **Controla Acesso = Sim**. Libere o acesso aos operadores autorizados. Criar o botão com acesso irrestrito não substitui a autorização exigida na JVM.
+
+<details>
+<summary>XML equivalente da ação</summary>
+
+Substitua `CODMODULO_DO_ATIVADOR` pelo código real do módulo e ajuste `entityName` se escolheu outra entidade:
 
 ```xml
 <actionConfig>
@@ -70,7 +92,9 @@ A ação não exige linhas de negócio selecionadas. Cadastre os parâmetros con
 </actionConfig>
 ```
 
-Anote também o código do botão: ele será o `actionId`. O código do botão e o código do módulo são campos diferentes.
+</details>
+
+Anote o código exibido na lista de ações e a entidade onde cadastrou o botão. O código será o `actionId`; a entidade será o `masterEntity`. O código do módulo que contém o JAR será o `activatorModuleId`. São três dados distintos, e o MCP não descobre esse cadastro automaticamente.
 
 ## 5. Registre os nós com REGISTER
 
@@ -105,12 +129,12 @@ Preencha os campos com os dados coletados nos passos anteriores:
 | `baseUrl` | URL exata usada por esse processo MCP para acessar o ERP |
 | `actionId` | Código do botão do passo 4 |
 | `activatorModuleId` | Código do módulo do passo 3 |
-| `masterEntity` | `ModuloAdicional` |
+| `masterEntity` | Nome da instância onde a ação foi cadastrada: `ModuloAdicional` no exemplo ou `DMEXE` se cadastrou nela |
 | `cluster` | Valor confirmado pelo `REGISTER`: `true` na Social e `false` na RM, nos cenários previstos |
 | `expectedNodes` | Identidades exatas devolvidas pelo registro: todos os nós da Social ou o único nó da RM |
 | `activationAttempts` | Mantenha `2`, como no exemplo |
 
-O arquivo é ignorado pelo Git. Se ele ficar em outro caminho, defina `SANKHYA_MODULE_ACTIVATION_CONFIG` no ambiente do processo MCP. A URL e os IDs são específicos de cada ERP.
+O arquivo é ignorado pelo Git. Ele contém o vínculo com o botão e a configuração dos nós; não coloque senhas nele. As credenciais do ERP continuam nas variáveis do ambiente do agente, conforme o modelo atual. Se o arquivo ficar em outro caminho, defina `SANKHYA_MODULE_ACTIVATION_CONFIG` no ambiente do processo MCP. A URL e os IDs são específicos de cada ERP.
 
 Para conferir os próximos JARs antes da gravação, o MCP também precisa de Java disponível e de uma cópia local do ativador em `erp-activator/dist/`. Em um clone desta branch, prepare essa cópia com:
 
