@@ -72,7 +72,7 @@ export async function invokeActivator(config, operation, args = {}) {
     const result = await callJson('ActionButtonsSP.executeJava', { javaCall: {
         actionID: String(config.actionId), masterEntityName: config.masterEntity, rows: { row: [] },
         params: { param: Object.entries(params).map(([paramName, value]) => ({ paramName, type: 'S', $: String(value) })) }
-    } }, { retrySession: false });
+    } }, { retrySession: false, resourceID: config.resourceId || null });
     const out = parseActivatorResponse(result.data, operation);
     if (operation === 'REGISTER') {
         const nodes = out.nodes;
@@ -113,7 +113,7 @@ async function validateCandidate(buffer, config, id, classes) {
     const file = path.join(await directory(config, id), 'candidate.jar');
     try {
         await fs.writeFile(file, buffer, { flag: 'wx', mode: 0o600 });
-        await runFile(process.env.SANKHYA_ACTIVATOR_JAVA || 'java', ['-cp', path.join(root, 'erp-activator/dist/dm-mcp-module-activator-1.0.0.jar'),
+        await runFile(process.env.SANKHYA_ACTIVATOR_JAVA || 'java', ['-cp', path.join(root, 'erp-activator/artifacts/1.1.0/dm-mcp-module-activator-1.1.0.jar'),
             'br.com.dm.sankhya.mcp.ArchiveChecks', file, classes.join(',')], { timeout: 30000, maxBuffer: 64000 });
     } catch { throw new Error('JAR inválido ou validador Java indisponível. Confira o build do ativador e o ZIP/CRC antes de gravar.'); }
     finally { await fs.rm(file, { force: true }); }

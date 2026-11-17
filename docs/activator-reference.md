@@ -6,7 +6,7 @@ Para instalar o JAR publicado, siga o [passo a passo](../erp-activator/README.md
 
 ## Compatibilidade e acesso
 
-O componente é chamado por `ActionButtonsSP.executeJava`. O botão exige `CONTROLAACESSO=S`, sessão autenticada e usuário autorizado na propriedade da JVM. Essa autorização também vale para backup e inspeção; os pares do cluster conferem o mesmo usuário. O componente não expõe um endpoint HTTP próprio.
+O componente é chamado por `ActionButtonsSP.executeJava`. O botão exige `CONTROLAACESSO=S`, sessão autenticada e autorização nativa do botão. O SUP (código 0) segue o acesso administrativo nativo; outros usuários precisam da permissão no domínio `resourceId.IDBTNACAO`. Essa autorização também vale para backup e inspeção. Uma propriedade JVM existente é apenas uma restrição adicional opcional. O componente não expõe um endpoint HTTP próprio.
 
 As APIs foram verificadas no fonte local 4.14 e a compilação usou bibliotecas 4.35b448. `REGISTER` verifica a compatibilidade do classloader na versão instalada. A validação funcional na Social e na RM continua pendente no registro desta entrega.
 
@@ -18,7 +18,7 @@ Requer JDK com `javac`, `java` e `jar`, Python 3 e bibliotecas locais licenciada
 python3 erp-activator/build.py --libs /caminho/para/libs-do-erp
 ```
 
-Gera `dist/dm-mcp-module-activator-1.0.0.jar`, SHA-256 e `build-info.json`.
+Gera `dist/dm-mcp-module-activator-1.1.0.jar`, SHA-256 e `build-info.json`.
 O pacote contém somente nossas classes; não redistribui os JARs do ERP.
 O mesmo JAR contém `ArchiveChecks`, utilizado no servidor MCP para validar
 estrutura ZIP, CRC, limite expandido e impedir autoatualização antes da gravação.
@@ -89,6 +89,12 @@ de proteção e backup operacional. Não há expurgo automático dos JARs anteri
 `mge_modulo_status_deploy` consulta somente o registro local; não prova que o ERP
 permaneceu naquele estado após outra implantação. Evitar implantações concorrentes
 do mesmo módulo e não remover o diretório de estado enquanto houver recuperação pendente.
+
+## Autorização entre nós
+
+Após autorizar a sessão e o botão na origem, o componente guarda uma delegação temporária no mapa interno do cluster. Os pares conferem UUID, usuário, operação e todos os argumentos contra essa delegação, válida por até 60 segundos e removida ao terminar. Alterar módulo, JAR, hash, classes ou entidades invalida a mensagem; informar apenas um código de usuário no evento não autoriza uma operação.
+
+A versão 1.1 usa o canal e mapa internos V2. O protocolo de resposta ao MCP permanece V1 para compatibilidade. Processadores da versão 1.0 não recebem as operações V2; cada nó precisa registrar o componente novo.
 
 ## Limites do cluster
 

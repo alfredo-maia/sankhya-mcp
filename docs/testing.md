@@ -15,7 +15,7 @@ node tests/resources.test.js
 
 Os testes usam credenciais/sessões fictícias e HTTP/ERP simulado. O teste de recursos também inicia um gateway local de teste para stdio/HTTP e payloads grandes. Não use essas execuções como teste de login ou de gravação em produção.
 
-`module-activation.test.js` tem um pré-requisito adicional: o JAR local com `ArchiveChecks`. Ele testa a validação real do arquivo e simula as chamadas ao ERP.
+`module-activation.test.js` requer Java e o JAR versionado 1.1.0 com `ArchiveChecks`. Ele testa a validação real do arquivo e simula as chamadas ao ERP.
 
 ## Build e testes Java
 
@@ -31,7 +31,7 @@ As bibliotecas do ERP são dependências de compilação e não entram no pacote
 
 ## Suíte completa
 
-Depois do build Java, em um shell POSIX:
+Com Java disponível e o JAR versionado presente, em um shell POSIX:
 
 ```bash
 for test_file in tests/*.test.js; do
@@ -51,7 +51,7 @@ Não há um script `npm test` configurado atualmente. A suíte completa conferid
 | Arquivos | Base64, SHA-256, ZIP/CRC e limites de tamanho. |
 | DMEXE | Geração do payload e reconstrução de bytes/CLOB com HTTP simulado. |
 | Eventos | Chave nativa no bloco preparado, escopo do UPDATE, falhas parciais e retomada do cache. |
-| Cluster | Confirmações esperadas, nó ausente, topologia divergente e erros locais. |
+| Cluster | Confirmações esperadas, nó ausente, topologia divergente e erros locais. Os testes Java também verificam delegações ausentes, adulteradas e expiradas. |
 | Clientes e perfis | Social e RM/Mota no mesmo gateway, conferência de URL, estados separados mesmo em perfis com a mesma URL e compatibilidade de targets diretos. |
 | Recuperação | Resposta perdida após commit simulado, backup e rollback. |
 | Transportes | Recursos/ferramentas em stdio e HTTP, inclusive dry-run de 25 MiB. |

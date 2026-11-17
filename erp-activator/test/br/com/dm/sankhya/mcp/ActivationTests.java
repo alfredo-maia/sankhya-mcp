@@ -30,6 +30,31 @@ public class ActivationTests {
         return bytes.toByteArray();
     }
     public static void main(String[] args) throws Exception {
+        ActivationPolicy.requireNativeAccess("0", true, true, true, false);
+        ActivationPolicy.requireNativeAccess("12", true, true, false, true);
+        for (boolean[] access : new boolean[][] {{false,true,true,true}, {true,false,true,true}, {true,true,false,false}}) {
+            try { ActivationPolicy.requireNativeAccess("12", access[0],access[1],access[2],access[3]); throw new AssertionError("native access bypass"); }
+            catch(SecurityException expected) { }
+        }
+        try { ActivationPolicy.requireNativeAccess(null,true,true,true,true); throw new AssertionError("anonymous accepted"); }
+        catch(SecurityException expected) { }
+        Map<String,String> payload = new LinkedHashMap<String,String>();
+        payload.put("request", "11111111-1111-4111-8111-111111111111"); payload.put("caller", "0");
+        payload.put("operation", "RESET_EVENTS"); payload.put("entities", "ItemNota");
+        payload.put("module", "42"); payload.put("jar", "1"); payload.put("sha256", "checksum"); payload.put("classes", "br.test.Action");
+        Map<String,String> grant = ActivationPolicy.grant(payload, 100000L);
+        ActivationPolicy.requireGrant(grant,payload,100001L);
+        for (String key : payload.keySet()) {
+            Map<String,String> tampered = new LinkedHashMap<String,String>(payload); tampered.put(key,"changed");
+            try { ActivationPolicy.requireGrant(grant,tampered,100001L); throw new AssertionError("tampered delegation accepted"); }
+            catch(SecurityException expected) { }
+        }
+        for (long now : new long[]{99999L,160001L}) {
+            try { ActivationPolicy.requireGrant(grant,payload,now); throw new AssertionError("expired/future grant accepted"); }
+            catch(SecurityException expected) { }
+        }
+        try { ActivationPolicy.requireGrant(null,payload,100001L); throw new AssertionError("missing grant accepted"); }
+        catch(SecurityException expected) { }
         ActivationPolicy.requireUser("0, 12", "0");
         ActivationPolicy.requireUser("0, 12", "12");
         check(ActivationPolicy.uniqueNodeHosts("A, B").equals(set("A","B")),"node identities");
@@ -62,6 +87,6 @@ public class ActivationTests {
         try { ArchiveChecks.validateArchive(broken); throw new AssertionError("CRC not checked"); } catch(IOException expected) { }
         try { ArchiveChecks.validateArchive(Arrays.copyOf(archive,archive.length/2)); throw new AssertionError("truncation accepted"); } catch(IOException expected) { }
         try { ArchiveChecks.validateArchive(jar("br/com/dm/sankhya/mcp/ModuleActivationAction.class",new byte[]{1})); throw new AssertionError("self update accepted"); } catch(IllegalArgumentException expected) { }
-        System.out.println("JAVA TESTS OK: single/cluster ACKs, missing node, checksum failure, scheduler, topology, ZIP/CRC and self-update guard.");
+        System.out.println("JAVA TESTS OK: native access allow/deny, bound/expired cluster grants, legacy restrictions, single/cluster ACKs, checksum, topology, ZIP/CRC and self-update guard.");
     }
 }

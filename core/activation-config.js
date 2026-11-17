@@ -26,6 +26,8 @@ function validateBinding(config, context) {
         if (!Number.isSafeInteger(config[key]) || config[key] <= 0) throw new Error(`Configuração inválida: ${key}.`);
     }
     if (typeof config.masterEntity !== 'string' || !config.masterEntity.trim()) throw new Error('Configure masterEntity do botão ativador.');
+    if (config.resourceId != null && (typeof config.resourceId !== 'string' || !config.resourceId.trim()
+        || config.resourceId !== config.resourceId.trim() || config.resourceId.length > 300)) throw new Error('Configuração inválida: resourceId.');
 }
 
 function resolved(document, config, context) {
@@ -71,7 +73,7 @@ export function activationStatus(document, context) {
         entrada: `${selection.source}.${selection.key}`, cadastroEncontrado: !!entry,
         habilitado: entry?.enabled === true, configurado: !!config, cadastroValidoParaRegistro: registrationReady, instalacaoNoErpVerificada: false,
         ...(entry ? { actionId: entry.actionId, activatorModuleId: entry.activatorModuleId,
-            masterEntity: entry.masterEntity, cluster: entry.cluster, expectedNodes: entry.expectedNodes } : {}),
+            masterEntity: entry.masterEntity, resourceId: entry.resourceId, cluster: entry.cluster, expectedNodes: entry.expectedNodes } : {}),
         orientacao: config ? 'Configuração local selecionada e validada. Isso não comprova instalação ou registro no ERP.'
             : registrationReady ? 'O cadastro permite mge_modulo_registrar_ativador, com confirmação e permissão de escrita, mesmo desabilitado. Use REGISTER para obter a topologia, confira todos os nós e só então habilite ativação/cache.'
                 : `Complete URL, actionId, activatorModuleId e masterEntity em ${selection.source}[${JSON.stringify(selection.key)}]. REGISTER permite descobrir os nós antes de habilitar ativação/cache.` };

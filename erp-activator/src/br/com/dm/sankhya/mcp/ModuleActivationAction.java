@@ -25,8 +25,9 @@ import java.util.zip.CRC32;
 /** Install in a dedicated stable module. It never writes TSIJAR or runs business actions. */
 public final class ModuleActivationAction implements AcaoRotinaJava {
     public static final String PREFIX = "DM_MCP_ACTIVATION_V1:";
-    private static final String EVENT = "dmMcpModuleActivationV1";
-    private static final String MAP = "dm.mcp.module.activation.v1";
+    public static final String VERSION = "1.1.0";
+    private static final String EVENT = "dmMcpModuleActivationV2";
+    private static final String MAP = "dm.mcp.module.activation.v2";
     private static final long MAX_BYTES = 25L * 1024 * 1024;
     private static boolean registered;
     private static final ClusterEventProcessor PROCESSOR = new ClusterEventProcessor() {
@@ -35,11 +36,17 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
             String request = event.getParam("request");
             try {
                 if (request == null || !request.matches("[0-9a-f-]{36}")) return;
-                if (!results().containsKey(request + ":active")) return;
+                String authorized = results().get(request + ":active");
+                if (authorized == null) return;
+                Map<String,String> payload = eventPayload(event);
+                ActivationPolicy.requireGrant(stringMap(new JSONObject(authorized)), payload, System.currentTimeMillis());
+                if (!Arrays.asList("ACTIVATE", "RESET_EVENTS").contains(payload.get("operation"))) return;
+                if (results().containsKey(request + ":" + node())) return;
                 handle = JapeSession.open();
                 Map<String,Object> reply;
                 try {
-                    ActivationPolicy.requireUser(System.getProperty("dm.mcp.moduleActivation.allowedUsers"), event.getParam("caller"));
+                    String additional = System.getProperty("dm.mcp.moduleActivation.allowedUsers");
+                    if (additional != null) ActivationPolicy.requireUser(additional, payload.get("caller"));
                     reply = "RESET_EVENTS".equals(event.getParam("operation"))
                         ? resetEventNodes(entityNames(event.getParam("entities")))
                         : activateNode(number(event.getParam("module")), number(event.getParam("jar")), hash(event.getParam("sha256")), classes(event.getParam("classes")));
@@ -53,12 +60,11 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
     };
 
     public void doAction(ContextoAcao ctx) throws Exception {
-        if (ctx.getUsuarioLogado() == null) throw new SecurityException("Sessao autenticada obrigatoria.");
-        final String caller = ctx.getUsuarioLogado().stripTrailingZeros().toPlainString();
-        ActivationPolicy.requireUser(System.getProperty("dm.mcp.moduleActivation.allowedUsers"), caller);
+        final String caller = ButtonAuthorization.require(ctx);
         String operation = parameter(ctx, "OPERACAO");
         Map<String,Object> out = new LinkedHashMap<String,Object>();
         out.put("protocol", 1); out.put("operation", operation); out.put("node", node());
+        out.put("activatorVersion", VERSION); out.put("authorizationMode", "sankhya-button"); out.put("clusterChannel", 2);
         out.put("cluster", ClusterFactory.isClusterConfigured());
         if (ClusterFactory.isClusterConfigured()) out.put("serverId", Long.toString(ClusterFactory.getServerInstance().getId()));
         if ("REGISTER".equals(operation)) {
@@ -91,14 +97,14 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                         ps.setBigDecimal(1, module);
                         try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new IllegalArgumentException("Modulo inexistente."); }
                     }
-                    if (clustered) results().put(request + ":active", Long.toString(System.currentTimeMillis()));
+                    if (clustered) authorizeRequest(payload(request, caller, "ACTIVATE", module.toPlainString(), jar.toPlainString(), sha, join(expectedClasses), ""));
                     try {
                         out.putAll(ActivationCoordinator.activate(new ActivationCoordinator.Runtime() {
                             public Set<String> nodes() throws Exception { return ModuleActivationAction.nodes(); }
                             public String localNode() throws Exception { return node(); }
                             public Map<String,Object> activateLocal() throws Exception { return activateNode(module, jar, sha, expectedClasses); }
                             public void publish() throws Exception {
-                                Event.build().setAction(EVENT).putParam("caller", caller).putParam("request", request).putParam("module", module.toPlainString())
+                                Event.build().setAction(EVENT).putParam("operation", "ACTIVATE").putParam("caller", caller).putParam("request", request).putParam("module", module.toPlainString())
                                     .putParam("jar", jar.toPlainString()).putParam("sha256", sha)
                                     .putParam("classes", join(expectedClasses)).post();
                             }
@@ -150,7 +156,7 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
         register(); cleanExpiredResults();
         final boolean clustered = ClusterFactory.isClusterConfigured();
         final String request = UUID.randomUUID().toString();
-        if (clustered) results().put(request + ":active", Long.toString(System.currentTimeMillis()));
+        if (clustered) authorizeRequest(payload(request, caller, "RESET_EVENTS", "", "", "", "", join(names.toArray(new String[names.size()]))));
         try {
             Map<String,Object> report = ActivationCoordinator.activate(new ActivationCoordinator.Runtime() {
                 public Set<String> nodes() throws Exception { return ModuleActivationAction.nodes(); }
@@ -198,12 +204,34 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
         for (String key : new ArrayList<String>(map.keySet())) {
             try {
                 String value = map.get(key); if (value == null) continue;
-                long time = key.endsWith(":active") ? Long.parseLong(value) : new JSONObject(value).getLong("processedAt");
+                long time = new JSONObject(value).getLong(key.endsWith(":active") ? "issuedAt" : "processedAt");
                 if (time < cutoff) map.remove(key);
             } catch (Exception ignored) { /* unknown records are never removed */ }
         }
     }
     private static ClusterMap<String,String> results() { return ClusterFactory.<String,String>getDistributedMap(MAP); }
+    private static Map<String,String> payload(String request, String caller, String operation, String module, String jar, String sha, String classes, String entities) {
+        Map<String,String> out = new LinkedHashMap<String,String>();
+        String[] keys = {"request", "caller", "operation", "module", "jar", "sha256", "classes", "entities"};
+        String[] values = {request, caller, operation, module, jar, sha, classes, entities};
+        for (int i = 0; i < keys.length; i++) out.put(keys[i], values[i]);
+        return out;
+    }
+    private static Map<String,String> eventPayload(Event event) {
+        Map<String,String> out = new LinkedHashMap<String,String>();
+        for (String key : Arrays.asList("request", "caller", "operation", "module", "jar", "sha256", "classes", "entities")) {
+            String value = event.getParam(key); out.put(key, value == null ? "" : value);
+        }
+        return out;
+    }
+    private static Map<String,String> stringMap(JSONObject json) {
+        Map<String,String> out = new LinkedHashMap<String,String>();
+        Iterator<?> keys = json.keys(); while (keys.hasNext()) { String key = keys.next().toString(); out.put(key, json.getString(key)); }
+        return out;
+    }
+    private static void authorizeRequest(Map<String,String> payload) {
+        results().put(payload.get("request") + ":active", new JSONObject(ActivationPolicy.grant(payload, System.currentTimeMillis())).toString());
+    }
     private static String node() throws Exception {
         if (ClusterFactory.isClusterConfigured()) {
             String node = String.valueOf(ClusterFactory.getServerInstance().getRuntimeInfo().get(ClusterServer.PROP_NODE_ADDRESS));

@@ -6,7 +6,7 @@ Use seu agente de IA para consultar o Sankhya, subir JARs e alterar botões ou e
 
 Se o MCP já aparece no seu agente, siga esta ordem:
 
-1. [Baixe o JAR do ativador](erp-activator/artifacts/1.0.0/dm-mcp-module-activator-1.0.0.jar). No GitHub, abra o arquivo e clique em **Download raw file**. Baixe também o [checksum](erp-activator/artifacts/1.0.0/dm-mcp-module-activator-1.0.0.jar.sha256).
+1. [Baixe o JAR do ativador](erp-activator/artifacts/1.1.0/dm-mcp-module-activator-1.1.0.jar). No GitHub, abra o arquivo e clique em **Download raw file**. Baixe também o [checksum](erp-activator/artifacts/1.1.0/dm-mcp-module-activator-1.1.0.jar.sha256).
 2. [Instale o ativador no ERP](erp-activator/README.md). O guia mostra o módulo, o botão, o registro na Social/RM e a configuração no servidor MCP.
 3. [Use o MCP pelo agente](docs/usage.md). Há exemplos de pedidos para subir um JAR, alterar um botão ou evento e conferir a resposta.
 
@@ -49,4 +49,4 @@ Se a resposta tiver `gravadoNoBanco=true`, a gravação ocorreu. Não repita o u
 | Evidências e pendências | [Estado da entrega](docs/status.md), [testes](docs/testing.md) |
 | Alterar o projeto | [Contribuição](CONTRIBUTING.md) |
 
-Credenciais, cookies, logs, configuração real do ativador e backups ficam fora do Git. O [binário publicado](erp-activator/artifacts/1.0.0/README.md) acompanha checksum e metadados; as saídas locais de build não são versionadas.
+Credenciais, cookies, logs, configuração real do ativador e backups ficam fora do Git. O [binário publicado](erp-activator/artifacts/1.1.0/README.md) acompanha checksum e metadados; as saídas locais de build não são versionadas.

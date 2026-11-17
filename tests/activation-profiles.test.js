@@ -13,7 +13,7 @@ const configs = { profiles: {
     'perfil-a': { enabled: true, baseUrl: 'http://127.0.0.1:9', actionId: 11, activatorModuleId: 99,
         masterEntity: 'DMEXE', cluster: true, expectedNodes: ['A', 'B'] },
     'perfil-b': { enabled: true, baseUrl: 'http://127.0.0.1:9', actionId: 22, activatorModuleId: 199,
-        masterEntity: 'ModuloAdicional', cluster: false, expectedNodes: ['C'] }
+        masterEntity: 'ModuloAdicional', resourceId: 'br.exemplo.Tela', cluster: false, expectedNodes: ['C'] }
 }, stateDir: path.join(dir, 'states') };
 writeFileSync(process.env.SANKHYA_MODULE_ACTIVATION_CONFIG, JSON.stringify(configs));
 const { default: axios } = await import('axios');
@@ -38,6 +38,7 @@ try {
         const call = payload.requestBody.javaCall;
         assert.equal(call.actionID, String(current.actionId));
         assert.equal(call.masterEntityName, current.masterEntity);
+        assert.equal(new URL(url).searchParams.get('resourceID'), current.resourceId || null);
         const params = Object.fromEntries(call.params.param.map(p => [p.paramName, p.$]));
         if (params.OPERACAO === 'REGISTER') {
             assert.equal(params.EXPECTED_NODES, '');

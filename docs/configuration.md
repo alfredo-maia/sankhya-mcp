@@ -77,6 +77,7 @@ Copie [module-activation.config.example.json](../module-activation.config.exampl
 | `baseUrl` | Deve corresponder à URL efetiva do processo; evita aplicar a configuração em outro ambiente. |
 | `actionId` e `activatorModuleId` | IDs reais do botão e do módulo estável do ativador. |
 | `masterEntity` | Instância onde o botão foi cadastrado no Construtor, por exemplo `ModuloAdicional` ou `DMEXE`; enviada como `masterEntityName` ao serviço nativo. |
+| `resourceId` | Recurso da tela que concede acesso ao botão; necessário para a autorização nativa de usuários diferentes do SUP no ativador 1.1. |
 | `cluster` e `expectedNodes` | Topologia esperada, comparada à resposta do ERP. |
 | `stateDir` | Diretório privado dos backups e estados locais. |
 

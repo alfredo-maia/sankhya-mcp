@@ -24,8 +24,8 @@ Não há workflow GitHub Actions nem merge automático configurados nesta revis�
 | Gateway da implantação atual | Atualização de 17/11: seleção por perfil e diagnóstico local do ativador; a conferência local não comprova registro dos nós no ERP. |
 | Testes Node | 20 execuções locais com ERP simulado passaram em 17/11/2026, incluindo seleção multicliente, isolamento de registros e RM em nó único. |
 | Componente Java | Fonte e build local preparados; compatibilidade real precisa ser validada no cliente. |
-| Download do ativador | [JAR 1.0.0, checksum e metadados](../erp-activator/artifacts/1.0.0/README.md) publicados na branch do PR #18. |
-| Instalação/registro Java | Pendente no plano desta entrega: exige acesso autorizado, IDs reais e registro de todos os nós. |
+| Download do ativador | [JAR 1.1.0, checksum e metadados](../erp-activator/artifacts/1.1.0/README.md) preparados nesta revisão; a versão 1.0.0 permanece preservada no histórico. |
+| Instalação/registro Java | A versão 1.1.0 com autorização nativa está preparada; falta substituir o JAR 1.0 instalado e conferir a versão/registro em cada nó. Não foi enviada ao ERP nesta revisão. |
 | Validação funcional | Não declarada aprovada pelos testes locais nem pelo dry-run do gateway. |
 
 Os cenários previstos são Social com cluster e RM com nó único. A configuração esperada não substitui a detecção/confirmação do ERP, e nenhum desses nomes prova que o componente já esteja instalado.

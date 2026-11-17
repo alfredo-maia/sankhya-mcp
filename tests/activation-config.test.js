@@ -48,6 +48,7 @@ for (const [change, message] of [
     [{ expectedNodes: ['S1', 'S1'] }, /nós esperados/],
     [{ expectedNodes: ['S1', ' S2'] }, /nós esperados/],
     [{ actionId: 0 }, /actionId/],
+    [{ resourceId: '' }, /resourceId/],
     [{ enabled: 'false' }, /enabled/],
     [{ baseUrl: 'https://user:password@social.example.invalid' }, /URL.*inválida/],
     [{ baseUrl: 'https://social.example.invalid?client=other' }, /URL.*inválida/],
