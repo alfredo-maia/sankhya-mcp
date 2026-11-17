@@ -89,6 +89,8 @@ for (const n of prodNames) {
 // Um processo de leitura não pode atender escrita, nem um de escrita atender leitura.
 const socialProfile = 'sankhya-social-producao-interno';
 const readAccess = resolveAgentProfile(fakeReq(socialProfile, 'false', LIDER_TURBO));
+assert.equal(readAccess.env.SANKHYA_PROFILE, socialProfile);
+assert.equal(checkCall('mge_modulo_status_ativador', {}, false), null);
 const writeAccess = resolveAgentProfile(fakeReq(socialProfile, 'true', LIDER_TURBO));
 assert.notEqual(readAccess.key, writeAccess.key, 'o pool deve separar leitura e escrita efetivamente autorizada');
 assert.equal(resolveAgentProfile(fakeReq(socialProfile, 'false', LIDER_TURBO)).key, readAccess.key);

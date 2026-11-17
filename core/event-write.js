@@ -105,7 +105,7 @@ export async function resetEventRuntime(names) {
     let cacheEventos = { confirmado: false, entidades: entities };
     try {
         const config = await activationConfig();
-        if (!config) throw new Error('Ativador Java não instalado/configurado: restartEntity não confirma limpeza de EntityListenerDelegator.');
+        if (!config) throw new Error('Nenhuma configuração local de ativador habilitada para este perfil/ambiente. Consulte mge_modulo_status_ativador; isso não verifica se o botão/JAR já existe no ERP. restartEntity não confirma limpeza de EntityListenerDelegator.');
         const reply = await invokeActivator(config, 'RESET_EVENTS', { entities });
         const ack = reply.acknowledgements || {};
         const confirmed = reply.completed === true && Array.isArray(reply.expectedNodes) && reply.expectedNodes.length === config.expectedNodes.length

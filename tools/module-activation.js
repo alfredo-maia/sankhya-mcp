@@ -1,4 +1,4 @@
-import { activationConfig, deploymentState, finishDeployment, invokeActivator, rollbackDeployment, summary, listDeployments } from '../core/module-activation.js';
+import { activationConfig, activatorStatus, deploymentState, finishDeployment, invokeActivator, rollbackDeployment, summary, listDeployments } from '../core/module-activation.js';
 import { errorResult, jsonResult, runGuardedWrite } from '../core/http.js';
 import { safeDmexeError } from '../core/dmexe.js';
 
@@ -7,7 +7,7 @@ const confirm = { type: 'boolean', description: 'true para executar. Sem confirm
 const result = data => ({ ...jsonResult(data), ...(data.sucessoParcial ? { isError: true } : {}) });
 async function configured() {
     const config = await activationConfig();
-    if (!config) throw new Error('Ativador não configurado para este ambiente. Instale o pacote Java e configure module-activation.config.json.');
+    if (!config) throw new Error('Sem configuração local de ativador habilitada para este perfil/ambiente. Consulte mge_modulo_status_ativador. O botão/JAR pode já estar instalado no ERP.');
     return config;
 }
 function tool(name, description, properties, required, execute, read = false) {
@@ -17,12 +17,22 @@ function tool(name, description, properties, required, execute, read = false) {
                 if (required.some(k => args[k] == null)) return errorResult('Informe os parâmetros obrigatórios.');
                 const run = async () => execute(await configured(), args);
                 return read ? await run() : await runGuardedWrite({ args, toolName: name,
-                    requestBody: { operacao: name, deploymentId: args.deploymentId, semReenviarJar: name.includes('ativar_jar') }, execute: run });
+                    requestBody: { operacao: name, deploymentId: args.deploymentId,
+                        semReenviarJar: ['mge_modulo_ativar_jar', 'mge_modulo_registrar_ativador'].includes(name) }, execute: run });
             } catch (e) { return errorResult(`Ativador: ${safeDmexeError(e.message)}. Nenhum login ou upload será repetido automaticamente.`); }
         } };
 }
 
 export default [
+    {
+        definition: { name: 'mge_modulo_status_ativador',
+            description: 'Consulta somente a configuração LOCAL do ativador selecionada pelo perfil e URL desta sessão. Informa botão, módulo e topologia, inclusive cadastro ausente/desabilitado. Não chama o ERP, não registra nós nem confirma instalação do JAR.',
+            inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+        handler: async () => {
+            try { return jsonResult(await activatorStatus()); }
+            catch (e) { return errorResult(`Configuração do ativador: ${safeDmexeError(e.message)}`); }
+        }
+    },
     tool('mge_modulo_listar_deploys', 'Lista registros LOCAIS recentes deste cliente/URL. Use se o cliente MCP perdeu a resposta antes de receber deploymentId; localize por codModulo/codJar e SHA-256, sem reenviar o JAR. Não consulta o ERP nem retorna os bytes dos backups.',
         { codModulo: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, [],
         async (config, args) => jsonResult({ deployments: await listDeployments(config, args.codModulo, args.limit ?? 20) }), true),

@@ -70,7 +70,10 @@ Copie [module-activation.config.example.json](../module-activation.config.exampl
 |---|---|
 | `SANKHYA_MODULE_ACTIVATION_CONFIG` | Caminho do JSON. Sem ele, procura `module-activation.config.json` na raiz. |
 | `SANKHYA_ACTIVATOR_JAVA` | Executável Java usado pelo validador local do JAR; padrão `java`. |
-| `clients[<target>]` | A seleção atual usa literalmente o `SANKHYA_TARGET` efetivo. |
+| `SANKHYA_PROFILE` | Perfil completo preservado automaticamente pelo gateway. Em stdio direto, pode ser informado para selecionar `profiles` usando as credenciais já fornecidas ao processo. |
+| `profiles[<perfil>]` | Cadastro do ativador por perfil completo, como `sankhya-social-producao-interno`. Usado pelo gateway. |
+| `clients[<target>]` | Compatibilidade com conexão direta sem perfil, por exemplo `SOCIAL` ou `RM`. |
+| `SANKHYA_PROFILE` | Perfil selecionado pelo gateway; em stdio pode ser informado explicitamente. Não altera a origem das credenciais. |
 | `baseUrl` | Deve corresponder à URL efetiva do processo; evita aplicar a configuração em outro ambiente. |
 | `actionId` e `activatorModuleId` | IDs reais do botão e do módulo estável do ativador. |
 | `masterEntity` | Instância onde o botão foi cadastrado no Construtor, por exemplo `ModuloAdicional` ou `DMEXE`; enviada como `masterEntityName` ao serviço nativo. |
@@ -79,10 +82,16 @@ Copie [module-activation.config.example.json](../module-activation.config.exampl
 
 O cadastro da ação no ERP não preenche essa configuração automaticamente. Copie o código da lista de ações para `actionId`, a instância para `masterEntity` e o código do módulo que contém o JAR para `activatorModuleId`. Essa configuração não guarda senhas: mantenha as credenciais no ambiente do agente.
 
-### Limite atual dos perfis `AGENT_ENV`
+### Seleção por perfil e URL
 
-Os upstreams criados por `?profile=` usam `SANKHYA_TARGET=AGENT_ENV`. Portanto, as entradas `clients.SOCIAL` e `clients.RM` do exemplo **não são selecionadas automaticamente** por esses perfis.
+O gateway preserva o nome do perfil em `SANKHYA_PROFILE`. O ativador usa `profiles[<nome completo>]` e confere se `baseUrl` corresponde ao ERP da sessão. A URL pode ser informada com ou sem o sufixo `/mge/`.
 
-Uma entrada `clients.AGENT_ENV` atende somente à URL exata configurada; não representa dois clientes com URLs diferentes. A seleção multicliente do ativador por perfil/URL ainda precisa de integração e validação. Não habilite o exemplo supondo que o nome do perfil ou a detecção de cluster já resolva essa seleção.
+Social produção, Social homologação e RM/Mota recebem entradas distintas no mesmo arquivo. Cada entrada tem seu botão, módulo e nós esperados. Vários agentes que usam o mesmo perfil consultam o mesmo cadastro; eles não precisam recadastrar o ativador.
 
-Outro limite: a ponte de upload local e o script de upload ainda não encaminham `classesEsperadas`, exigida pelo fluxo gerenciado. Veja [JARs](jars.md).
+Uma sessão com perfil nunca usa `clients.AGENT_ENV` nem outro cliente como fallback. Para conexões diretas sem perfil, `clients.SOCIAL`/`clients.RM` continuam válidos e também exigem correspondência da URL. Registros antigos de implantação sem perfil não são atribuídos automaticamente a uma sessão com perfil.
+
+Depois de atualizar o gateway, reconecte os clientes para que os processos recebam o perfil. Use `mge_modulo_status_ativador`: a consulta é local, funciona em modo leitura e informa a entrada selecionada, IDs e topologia. `configurado=true` confirma a configuração local; a instalação e o registro dos nós no ERP são conferências separadas.
+
+O cadastro guarda somente metadados operacionais. As senhas continuam nas variáveis do agente. Para acrescentar um cliente, adicione sua entrada em `profiles` usando o [exemplo](../module-activation.config.example.json); mantenha `enabled=false` até preencher e conferir todos os dados. Não use os IDs da Social em outro ERP.
+
+Outro limite: a ponte de upload local e o script ainda não encaminham `classesEsperadas`, exigida pelo fluxo gerenciado. Veja [JARs](jars.md).

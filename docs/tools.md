@@ -27,6 +27,7 @@
 | `mge_modulo_upload_jar` | Preparar/gravar um JAR; pode usar ativação gerenciada quando configurada. |
 | `mge_modulo_listar_deploys` | Recuperar IDs de registros locais recentes. |
 | `mge_modulo_status_deploy` | Ler o estado local de um deployment. |
+| `mge_modulo_status_ativador` | Conferir o cadastro local selecionado por perfil/URL, sem chamar o ERP. |
 | `mge_modulo_ativar_jar` | Conferir o BLOB e retomar ativação, sem reenviar o arquivo. |
 | `mge_modulo_reverter_jar` | Restaurar explicitamente o backup anterior e ativá-lo. |
 | `mge_modulo_registrar_ativador` | Registrar o processador no nó que atender a chamada. |

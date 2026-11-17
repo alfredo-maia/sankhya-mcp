@@ -8,6 +8,7 @@ import { BASE_URL, envTarget } from './config.js';
 import { callJson } from './http.js';
 import { buildJarWrite, executeDmexe, safeDmexeError } from './dmexe.js';
 import { restartModuleEntities } from './entity-restart.js';
+import { resolveActivationConfig, activationStatus } from './activation-config.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const runFile = promisify(execFile);
@@ -16,22 +17,18 @@ const HASH = /^[a-f0-9]{64}$/;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const PREFIX = 'DM_MCP_ACTIVATION_V1:';
 
-export async function activationConfig() {
+async function activationDocument() {
     const file = process.env.SANKHYA_MODULE_ACTIVATION_CONFIG || path.join(root, 'module-activation.config.json');
-    let document;
-    try { document = JSON.parse(await fs.readFile(file, 'utf8')); }
+    try { return JSON.parse(await fs.readFile(file, 'utf8')); }
     catch (e) { if (e.code === 'ENOENT') return null; throw new Error('Configuração do ativador ausente ou inválida.'); }
-    const config = document.clients?.[envTarget];
-    if (!config?.enabled) return null;
-    if (config.baseUrl?.replace(/\/$/, '') !== BASE_URL.replace(/\/$/, '')) throw new Error('URL do ativador difere do ambiente atual.');
-    for (const k of ['actionId', 'activatorModuleId']) if (!Number.isSafeInteger(config[k]) || config[k] <= 0) throw new Error(`Configuração inválida: ${k}.`);
-    if (typeof config.masterEntity !== 'string' || !config.masterEntity.trim()) throw new Error('Configure masterEntity do botão ativador.');
-    if (typeof config.cluster !== 'boolean' || !Array.isArray(config.expectedNodes)
-        || config.expectedNodes.some(n => typeof n !== 'string' || !n.trim() || n !== n.trim() || n.includes(','))
-        || new Set(config.expectedNodes).size !== config.expectedNodes.length
-        || config.expectedNodes.length < (config.cluster ? 2 : 1) || (!config.cluster && config.expectedNodes.length !== 1)) throw new Error('Configure todos os nós esperados; RM deve ter um nó e Social em cluster ao menos dois.');
-    return { ...config, stateDir: path.resolve(document.stateDir || path.join(root, 'var/module-deployments')),
-        activationAttempts: config.activationAttempts === 1 ? 1 : 2 };
+}
+
+const activationContext = () => ({ target: envTarget, profile: process.env.SANKHYA_PROFILE || null, baseUrl: BASE_URL, root });
+export async function activationConfig() {
+    return resolveActivationConfig(await activationDocument(), activationContext());
+}
+export async function activatorStatus() {
+    return activationStatus(await activationDocument(), activationContext());
 }
 
 export function validateClasses(names) {
@@ -93,7 +90,8 @@ async function persist(config, state) {
 export async function deploymentState(config, id) {
     if (!ID.test(id)) throw new Error('deploymentId inválido.');
     const state = JSON.parse(await fs.readFile(path.join(config.stateDir, id, 'state.json'), 'utf8'));
-    if (state.id !== id || state.target !== envTarget || state.baseUrl !== BASE_URL) throw new Error('O deployment pertence a outro cliente/ambiente.');
+    if (state.id !== id || state.target !== envTarget || state.baseUrl !== BASE_URL
+        || (state.profile ?? null) !== (process.env.SANKHYA_PROFILE || null)) throw new Error('O deployment pertence a outro cliente/perfil/ambiente.');
     return state;
 }
 async function validateCandidate(buffer, config, id, classes) {
@@ -115,7 +113,7 @@ export async function prepareDeployment(config, args, buffer, dependencies = {})
     const id = randomUUID();
     await (dependencies.validateCandidate || validateCandidate)(buffer, config, id, classes);
     const previous = await invokeActivator(config, 'BACKUP', args);
-    const state = { schema: 1, id, target: envTarget, baseUrl: BASE_URL, codModulo: args.codModulo, codJar: args.codJar,
+    const state = { schema: 1, id, target: envTarget, profile: process.env.SANKHYA_PROFILE || null, baseUrl: BASE_URL, codModulo: args.codModulo, codJar: args.codJar,
         sha256, classes, phase: 'prepared', attempts: 0, previous: { exists: previous.exists } };
     if (previous.exists === true) {
         const bytes = Buffer.from(previous.contentBase64 || '', 'base64');
@@ -168,7 +166,7 @@ export async function finishDeployment(config, state) {
 }
 
 export function summary(state) {
-    return { deploymentId: state.id, codModulo: state.codModulo, codJar: state.codJar, classesEsperadas: state.classes,
+    return { deploymentId: state.id, perfil: state.profile ?? null, codModulo: state.codModulo, codJar: state.codJar, classesEsperadas: state.classes,
         updatedAt: state.updatedAt, phase: state.phase, gravadoNoBanco: state.blobHashVerified || state.writeConfirmed ? true : null, checksumBlobConfirmado: state.blobHashVerified === true,
         ativacaoRuntimeConfirmada: state.activation?.completed === true, sucessoParcial: state.phase !== 'complete',
         naoRepetirGravacao: state.phase !== 'prepared', backupDisponivel: state.previous?.exists === true,

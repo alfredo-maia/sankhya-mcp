@@ -121,7 +121,7 @@ Na raiz do repositório, copie o exemplo para um arquivo privado:
 cp module-activation.config.example.json module-activation.config.json
 ```
 
-Preencha os campos com os dados coletados nos passos anteriores:
+No objeto `profiles`, escolha o nome completo do perfil deste ambiente, conforme o exemplo. Cada cliente/ambiente tem sua própria entrada. Preencha os campos com os dados coletados nos passos anteriores:
 
 | Campo | O que informar |
 |---|---|
@@ -146,15 +146,15 @@ java -version
 
 Se o executável tiver outro caminho, configure `SANKHYA_ACTIVATOR_JAVA`. O envio do JAR ao ERP não cria essa cópia no servidor MCP.
 
-**Antes de habilitar:** se seu acesso usa `?profile=`, o target efetivo é `AGENT_ENV`. As entradas `SOCIAL` e `RM` do exemplo não são selecionadas automaticamente. A seleção multicliente por perfil/URL ainda precisa de ajuste; [confira esse limite](../docs/configuration.md#limite-atual-dos-perfis-agent_env) com quem mantém o conector. Uma única entrada `AGENT_ENV` atende somente a uma URL exata.
+O gateway seleciona o cadastro por `SANKHYA_PROFILE`, mesmo quando o target interno é `AGENT_ENV`, e confere a URL. Por exemplo, `profiles["sankhya-social-producao-interno"]` vale para esse perfil da Social; `profiles["sankhya-mota-producao"]` tem os dados da RM/Mota. Veja [seleção por perfil e URL](../docs/configuration.md#seleção-por-perfil-e-url). Conexões diretas sem perfil podem manter o formato anterior `clients.SOCIAL`/`clients.RM`.
 
-Habilite apenas uma configuração que corresponda ao processo e à URL reais. Ative `enabled=true` depois de conferir a seleção, o registro dos nós e as permissões de escrita. Alterações nas variáveis de ambiente exigem recarregar o processo responsável pelo MCP.
+Habilite apenas uma configuração que corresponda ao processo e à URL reais. Ative `enabled=true` depois de conferir a seleção, o registro dos nós e as permissões de escrita. Peça ao agente `mge_modulo_status_ativador` para conferir o cadastro local selecionado, sem chamar o ERP. Alterações nas variáveis de ambiente exigem recarregar o processo responsável pelo MCP.
 
 ## 7. Confira em um módulo de teste
 
 Use um módulo controlado, com classe conhecida, e siga [Usar o MCP pelo agente](../docs/usage.md). Comece pelo dry-run; para o teste de escrita autorizado, confira o arquivo gravado e a confirmação de todos os nós. Valide também o backup e o rollback antes de habilitar outros módulos.
 
-A ponte local e o script de upload ainda não enviam `classesEsperadas`. Para o upload gerenciado, use um cliente que envie esse campo pelo schema completo da ferramenta. Esse limite e o ajuste dos perfis continuam registrados nas [pendências](../docs/status.md).
+A ponte local e o script de upload ainda não enviam `classesEsperadas`. Para o upload gerenciado, use um cliente que envie esse campo pelo schema completo da ferramenta. Esse limite continua registrado nas [pendências](../docs/status.md).
 
 Ao concluir, guarde por ambiente: códigos do módulo e botão, retorno do registro de cada nó e resultado do teste controlado. A confirmação do ativador precisa ser acompanhada do teste funcional da regra.
 

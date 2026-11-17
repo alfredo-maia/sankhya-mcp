@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { rmSync } from 'node:fs';
+import { rmSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -10,16 +11,26 @@ import { agentProfiles, resolveAgentProfile } from '../agent-profiles.js';
 
 const profileName = 'sankhya-social-producao-interno';
 const profile = agentProfiles[profileName];
+const otherProfile = 'sankhya-mota-producao';
+const dir = mkdtempSync(path.join(tmpdir(), 'gateway-profiles-'));
+const configFile = path.join(dir, 'activation.json');
+writeFileSync(configFile, JSON.stringify({ profiles: {
+    [profileName]: { enabled: true, baseUrl: profile.url, actionId: 11, activatorModuleId: 99,
+        masterEntity: 'DMEXE', cluster: true, expectedNodes: ['S1', 'S2'] },
+    [otherProfile]: { enabled: true, baseUrl: agentProfiles[otherProfile].url, actionId: 22, activatorModuleId: 199,
+        masterEntity: 'ModuloAdicional', cluster: false, expectedNodes: ['R1'] }
+} }));
 const leader = '605a370b-ac7f-41a5-90e2-cdecf8fc1d61';
 const qa = '934765bd-eacc-4560-b4cf-ed97b62aed9e';
 const token = 'gateway-permissions-test-only';
 const cacheDirs = new Set();
-function headers(agent, requested) {
+function headers(agent, requested, name) {
+    const selected = agentProfiles[name];
     const values = { Authorization: `Bearer ${token}`, 'X-Sankhya-Agent': agent,
-        'X-Sankhya-Url': profile.url, 'X-Sankhya-User': profile.user,
+        'X-Sankhya-Url': selected.url, 'X-Sankhya-User': selected.user,
         'X-Sankhya-Password': Buffer.from('gateway-permissions-test-only').toString('base64'),
         'X-Sankhya-Allow-Write': requested };
-    const access = resolveAgentProfile({ query: { profile: profileName }, header: key => values[key] });
+    const access = resolveAgentProfile({ query: { profile: name }, header: key => values[key] });
     cacheDirs.add(path.dirname(access.env.SANKHYA_COOKIES_PATH));
     return values;
 }
@@ -30,15 +41,16 @@ const port = portProbe.address().port;
 await new Promise(resolve => portProbe.close(resolve));
 const gateway = spawn(process.execPath, ['http-server.js'], { stdio: ['ignore', 'ignore', 'pipe'],
     env: { ...process.env, INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '',
-        SANKHYA_HTTP_TOKEN: token, SANKHYA_HTTP_HOST: '127.0.0.1', SANKHYA_HTTP_PORT: String(port) } });
+        SANKHYA_HTTP_TOKEN: token, SANKHYA_HTTP_HOST: '127.0.0.1', SANKHYA_HTTP_PORT: String(port),
+        SANKHYA_MODULE_ACTIVATION_CONFIG: configFile } });
 let stderr = '';
 gateway.stderr.on('data', chunk => { stderr += chunk; });
 const clients = [];
-async function connect(agent, requested) {
+async function connect(agent, requested, name = profileName) {
     const client = new Client({ name: 'gateway-permissions-test', version: '1' });
     clients.push(client);
-    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp?profile=${profileName}`),
-        { requestInit: { headers: headers(agent, requested) } }));
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp?profile=${name}`),
+        { requestInit: { headers: headers(agent, requested, name) } }));
     return client;
 }
 async function verify(client, writable) {
@@ -70,8 +82,22 @@ try {
     await verify(read, false); // A sessão antiga não ganha escrita por outra sessão.
     await verify(await connect(leader, 'false'), false); // Nem herda o processo de escrita.
     await verify(await connect(qa, 'true'), false); // A lista de produção continua valendo.
+    const localStatus = async client => {
+        const result = await client.callTool({ name: 'mge_modulo_status_ativador', arguments: {} });
+        assert.ok(!result.isError, JSON.stringify(result));
+        return JSON.parse(result.content[0].text);
+    };
+    const social = await localStatus(read);
+    assert.equal(social.perfil, profileName);
+    assert.equal(social.actionId, 11);
+    assert.deepEqual(social.expectedNodes, ['S1', 'S2']);
+    const rm = await localStatus(await connect(leader, 'false', otherProfile));
+    assert.equal(rm.perfil, otherProfile);
+    assert.equal(rm.actionId, 22);
+    assert.deepEqual(rm.expectedNodes, ['R1']);
+    assert.equal((await localStatus(read)).actionId, 11, 'outro cliente não substitui a configuração da Social');
     const health = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
-    assert.equal(health.upstreams.length, 3); // Líder leitura/escrita e QA leitura.
+    assert.equal(health.upstreams.length, 4); // Social líder leitura/escrita + QA, e Mota leitura.
 } finally {
     for (const client of clients) await client.close();
     if (gateway.exitCode === null) {
@@ -80,5 +106,6 @@ try {
         await exited;
     }
     for (const dir of cacheDirs) rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
 }
-console.log('OK: HTTP mantém leitura/escrita separadas e bloqueia QA na Social; somente dry-runs, sem chamadas ao ERP.');
+console.log('OK: HTTP separa leitura/escrita e configurações Social/Mota, mantendo QA bloqueado; dry-runs/status sem ERP.');

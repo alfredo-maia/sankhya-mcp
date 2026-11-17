@@ -2,7 +2,7 @@
 
 [Início](../README.md) · [Testes](testing.md) · [Instalação do ativador](../erp-activator/README.md)
 
-PR #18 conferido em 17/11/2026: mesclado em `main` em 14/11/2026. As evidências da suíte completa e do gateway na tabela abaixo são da etapa de 12/11/2026; elas não comprovam uma nova instalação do ativador. Consulte os links do GitHub para mudanças posteriores.
+PR #18 conferido em 17/11/2026: mesclado em `main` em 14/11/2026. A suíte completa foi repetida em 17/11 com a seleção do ativador por perfil. As evidências anteriores do gateway são de 12/11; elas não comprovam uma nova instalação do ativador. Consulte os links do GitHub para mudanças posteriores.
 
 ## Integração no Git
 
@@ -21,8 +21,8 @@ Não há workflow GitHub Actions nem merge automático configurados nesta revis�
 | Item | Evidência/estado registrado |
 |---|---|
 | Conector DMEXE | Código implementado para JAR, edição de botão e criação/edição/ativação de evento. |
-| Gateway da implantação atual | Recarregado e conferido por listagem/dry-run na etapa anterior; esta revisão documental não reinicia serviços. |
-| Testes Node | 17 execuções locais com ERP simulado passaram. |
+| Gateway da implantação atual | Atualização de 17/11: seleção por perfil e diagnóstico local do ativador; a conferência local não comprova registro dos nós no ERP. |
+| Testes Node | 20 execuções locais com ERP simulado passaram em 17/11/2026, incluindo seleção multicliente, isolamento de registros e RM em nó único. |
 | Componente Java | Fonte e build local preparados; compatibilidade real precisa ser validada no cliente. |
 | Download do ativador | [JAR 1.0.0, checksum e metadados](../erp-activator/artifacts/1.0.0/README.md) publicados na branch do PR #18. |
 | Instalação/registro Java | Pendente no plano desta entrega: exige acesso autorizado, IDs reais e registro de todos os nós. |
@@ -32,7 +32,7 @@ Os cenários previstos são Social com cluster e RM com nó único. A configura�
 
 ## Limites conhecidos antes de habilitar o ativador
 
-1. O resolvedor dos perfis de agente cria processos com target `AGENT_ENV`, enquanto o exemplo do ativador traz `SOCIAL`/`RM`. A seleção multicliente por perfil/URL exige integração e validação; ver [configuração](configuration.md#limite-atual-dos-perfis-agent_env).
+1. A seleção agora usa o perfil completo e confere a URL. Cada ambiente ainda precisa ter seu cadastro preenchido e habilitado; consulte [configuração](configuration.md#seleção-por-perfil-e-url). Esse cadastro não confirma o estado do registro no ERP.
 2. A ponte local e o script de upload não encaminham `classesEsperadas` e não concluem o fluxo gerenciado atual; ver [JARs](jars.md).
 3. O processador Java é registrado em memória e exige novo registro após reinício. Não há hook automático de inicialização.
 4. O acesso privado ao classloader depende da versão do ERP e falha explicitamente quando incompatível.

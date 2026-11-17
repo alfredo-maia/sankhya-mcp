@@ -41,7 +41,7 @@ done
 TEST_ACTIVATION_TARGET=RM node tests/module-activation.test.js
 ```
 
-Não há um script `npm test` configurado atualmente. A última suíte registrada nesta entrega teve **17 execuções Node**: 16 arquivos de teste e uma execução adicional do cenário RM.
+Não há um script `npm test` configurado atualmente. A suíte completa conferida em 17/11/2026 teve 20 execuções Node: 19 arquivos de teste e uma execução adicional do cenário RM. Todas passaram com ERP simulado.
 
 ## O que é verificado
 
@@ -52,6 +52,7 @@ Não há um script `npm test` configurado atualmente. A última suíte registrad
 | DMEXE | Geração do payload e reconstrução de bytes/CLOB com HTTP simulado. |
 | Eventos | Chave nativa no bloco preparado, escopo do UPDATE, falhas parciais e retomada do cache. |
 | Cluster | Confirmações esperadas, nó ausente, topologia divergente e erros locais. |
+| Clientes e perfis | Social e RM/Mota no mesmo gateway, conferência de URL, estados separados mesmo em perfis com a mesma URL e compatibilidade de targets diretos. |
 | Recuperação | Resposta perdida após commit simulado, backup e rollback. |
 | Transportes | Recursos/ferramentas em stdio e HTTP, inclusive dry-run de 25 MiB. |
 

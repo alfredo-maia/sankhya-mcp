@@ -54,7 +54,7 @@ async function getUpstreamClient(target, env, agentAccess) {
     const key = agentAccess?.key || upstreamKey(target, env);
     if (upstreamPool.has(key)) return upstreamPool.get(key);
 
-    const childEnv = { ...process.env, SANKHYA_TARGET: target };
+    const childEnv = { ...process.env, SANKHYA_TARGET: target, SANKHYA_PROFILE: '' };
     if (target === "AM" || target === "SOCIAL") {
         childEnv.SANKHYA_INFISICAL_ENV = env || "prod";
         childEnv.SANKHYA_ACCESS_MODE = env === "dev" ? "INTERNAL" : "REMOTE";

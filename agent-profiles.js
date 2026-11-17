@@ -57,6 +57,7 @@ export function resolveAgentProfile(req) {
     key: `agent:${hash}:${writeAllowed ? 'write' : 'read'}`, name, profile,
     env: {
       SANKHYA_TARGET: 'AGENT_ENV',
+      SANKHYA_PROFILE: name,
       SANKHYA_BASE_URL: profile.url.replace(/\/mge\/?$/, ''),
       SANKHYA_MGE_USER: profile.user,
       SANKHYA_MGE_PASS: password,

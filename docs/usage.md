@@ -12,7 +12,7 @@ Peça:
 
 As ferramentas dependem das permissões da sessão. Se as de escrita não aparecerem, confira a política do perfil com o administrador. Se houver falha de login, corrija a credencial antes de tentar outra vez.
 
-Para usar a recarga por nó e o cache de eventos, conclua a [instalação do ativador](../erp-activator/README.md). A configuração multicliente por perfil ainda tem [pendências](status.md); instalar o JAR não resolve essa seleção automaticamente.
+Para usar a recarga por nó e o cache de eventos, conclua a [instalação do ativador](../erp-activator/README.md). Peça `mge_modulo_status_ativador` para conferir o cadastro local deste perfil: botão, módulo, URL validada e nós esperados. Se estiver ausente ou desabilitado, complete a [configuração por perfil](configuration.md#seleção-por-perfil-e-url); instalar o JAR no ERP não preenche esse cadastro automaticamente.
 
 ## 2. Prepare a alteração
 

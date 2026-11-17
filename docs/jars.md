@@ -11,7 +11,7 @@ Para pedir o upload ao agente, comece pelo [exemplo de uso](usage.md#subir-um-ja
 | Upload pela DMEXE | Ponte existente, permissão e arquivo revisado. | Gravação e tamanho; reinício das entidades vinculadas. Não comprova recarga do módulo Java. |
 | Upload gerenciado | Os anteriores, validador Java local e ativador instalado/registrado no ERP. | Backup, checksum do BLOB e confirmação das classes nos nós esperados. |
 
-O ativador não é instalado pelo upload. Confira os [limites atuais de configuração](configuration.md#limite-atual-dos-perfis-agent_env) antes de habilitá-lo em um perfil de agente.
+O ativador não é instalado pelo upload. Confira os [limites atuais de configuração](configuration.md#seleção-por-perfil-e-url) antes de habilitá-lo em um perfil de agente.
 
 ## Origem do arquivo
 
