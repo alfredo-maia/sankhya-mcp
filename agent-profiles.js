@@ -47,11 +47,14 @@ export function resolveAgentProfile(req) {
   if (!/^[a-f0-9-]{36}$/i.test(agent || '')) throw new Error('Identificação do agente ausente ou inválida.');
   const password = Buffer.from(req.header('X-Sankhya-Password') || '', 'base64').toString('utf8');
   if (!password) throw new Error(`RESULTADO=BLOQUEADO; MCP=${name}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}; senha ausente. Nenhum login executado.`);
+  const writeAllowed = allowWrite(profile, agent, req.header('X-Sankhya-Allow-Write'), name);
   const hash = createHash('sha256').update(agent + '\0' + name + '\0' + password).digest('hex');
   const dir = path.join(os.homedir(), '.cache', 'sankhya-agent-env', hash);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   return {
-    key: `agent:${hash}`, name, profile,
+    // O upstream conserva o ambiente com que nasceu. Separar pela permissão
+    // efetiva impede reutilizar leitura para escrita e escrita para leitura.
+    key: `agent:${hash}:${writeAllowed ? 'write' : 'read'}`, name, profile,
     env: {
       SANKHYA_TARGET: 'AGENT_ENV',
       SANKHYA_BASE_URL: profile.url.replace(/\/mge\/?$/, ''),
@@ -62,7 +65,7 @@ export function resolveAgentProfile(req) {
       SANKHYA_LOG_PATH: path.join(dir, 'audit.log'),
       // Produção é somente leitura, exceto para os agentes de prod-write-agents.json;
       // homologação respeita o pedido do Environment.
-      SANKHYA_ALLOW_WRITE: allowWrite(profile, agent, req.header('X-Sankhya-Allow-Write'), name) ? 'true' : 'false',
+      SANKHYA_ALLOW_WRITE: writeAllowed ? 'true' : 'false',
     },
   };
 }

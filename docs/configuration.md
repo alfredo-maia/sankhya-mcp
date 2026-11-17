@@ -44,6 +44,8 @@ Variáveis adicionais do resolvedor Infisical: `INFISICAL_SITE_URL`, `SANKHYA_IN
 
 O token do gateway não substitui a credencial do ERP. O gateway mantém processos upstream separados por target/ambiente ou chave de agente/perfil/credencial.
 
+Nos acessos por perfil de agente, o pool também separa a permissão efetiva de leitura/escrita. Uma nova sessão que solicita escrita autorizada não reutiliza o processo criado em modo somente leitura; uma sessão de leitura também não herda um processo de escrita. A sessão já aberta conserva o modo inicial: após mudar `SNK_ALLOW_WRITE`, reconecte o cliente MCP.
+
 ## Perfis de agente
 
 O acesso `?profile=<nome>` usa [agent-profiles.json](../agent-profiles.json) e verifica os dados recebidos contra o cadastro. A escrita depende do pedido do cliente e, em produção, da política em [prod-write-agents.json](../prod-write-agents.json).

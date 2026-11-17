@@ -86,6 +86,16 @@ for (const n of prodNames) {
     assert.equal(resolveAgentProfile(fakeReq(n, 'true', QA_RAPIDO)).env.SANKHYA_ALLOW_WRITE, semHomolog.includes(n) ? 'true' : 'false', n);
     assert.equal(resolveAgentProfile(fakeReq(n, 'true', EXECUTOR_RAPIDO)).env.SANKHYA_ALLOW_WRITE, 'false', n);
 }
+// Um processo de leitura não pode atender escrita, nem um de escrita atender leitura.
+const socialProfile = 'sankhya-social-producao-interno';
+const readAccess = resolveAgentProfile(fakeReq(socialProfile, 'false', LIDER_TURBO));
+const writeAccess = resolveAgentProfile(fakeReq(socialProfile, 'true', LIDER_TURBO));
+assert.notEqual(readAccess.key, writeAccess.key, 'o pool deve separar leitura e escrita efetivamente autorizada');
+assert.equal(resolveAgentProfile(fakeReq(socialProfile, 'false', LIDER_TURBO)).key, readAccess.key);
+assert.equal(resolveAgentProfile(fakeReq(socialProfile, 'true', LIDER_TURBO)).key, writeAccess.key);
+assert.equal(resolveAgentProfile(fakeReq(socialProfile, 'true', QA_TURBO)).key,
+    resolveAgentProfile(fakeReq(socialProfile, 'false', QA_TURBO)).key, 'pedido recusado continua no pool de leitura');
+
 // resolveAgentProfile cria ~/.cache/sankhya-agent-env/<hash>; remove os dos agentes de teste.
 for (const n of Object.keys(agentProfiles)) {
     for (const id of [undefined, LIDER_TURBO, LIDER_TURBO.toUpperCase(), QA_TURBO, LIDER_RAPIDO, QA_RAPIDO, EXECUTOR_RAPIDO]) {

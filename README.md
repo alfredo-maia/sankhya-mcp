@@ -27,7 +27,7 @@ O código inclui upload de JAR, edição de botão e criação/edição/ativaç�
 
 **O ativador ainda precisa ser instalado e validado nos ambientes.** A seleção para múltiplos clientes por perfil e o envio de classes pelos atalhos de upload também têm [pendências conhecidas](docs/status.md). Subir o JAR sozinho não habilita todo o fluxo.
 
-Esta entrega está na branch `feat/dmexe-module-activation`, no [PR #18](https://github.com/alfredo-maia/sankhya-mcp/pull/18), ainda em rascunho contra `main` na revisão de 14/11/2026. A documentação desta entrega está nessa branch; confira o seletor do GitHub se estiver vendo outra versão.
+A entrega do [PR #18](https://github.com/alfredo-maia/sankhya-mcp/pull/18) foi integrada à `main` em 14/11/2026. Correções posteriores podem estar em branches de revisão; consulte o [estado da entrega](docs/status.md) e confira o seletor de branch do GitHub.
 
 ## Se uma operação falhar
 

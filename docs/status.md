@@ -2,7 +2,7 @@
 
 [Início](../README.md) · [Testes](testing.md) · [Instalação do ativador](../erp-activator/README.md)
 
-PR #18 conferido em 14/11/2026: aberto, em rascunho e com destino `main`. As evidências de testes e do gateway abaixo são da etapa de 12/11/2026; esta revisão não repetiu testes no ERP nem conferiu uma nova instalação. Consulte os links do GitHub para mudanças posteriores.
+PR #18 conferido em 17/11/2026: mesclado em `main` em 14/11/2026. As evidências da suíte completa e do gateway na tabela abaixo são da etapa de 12/11/2026; elas não comprovam uma nova instalação do ativador. Consulte os links do GitHub para mudanças posteriores.
 
 ## Integração no Git
 
@@ -10,9 +10,9 @@ PR #18 conferido em 14/11/2026: aberto, em rascunho e com destino `main`. As evi
 |---|---|---|
 | [#16](https://github.com/alfredo-maia/sankhya-mcp/pull/16) | DMEXE para JAR/botão e componente de ativação preparado. | Mesclado em `feat/mge-servidor-log`; isso, isoladamente, não o colocou em `main`. |
 | [#17](https://github.com/alfredo-maia/sankhya-mcp/pull/17) | Integração anterior da branch de upload/sessão. | Mesclado em `main`; não continha toda a entrega posterior do #16. |
-| [#18](https://github.com/alfredo-maia/sankhya-mcp/pull/18) | Consolidação da entrega DMEXE, eventos/cache e documentação. | PR de integração contra `main`, mantido em rascunho para revisão/validação. |
+| [#18](https://github.com/alfredo-maia/sankhya-mcp/pull/18) | Consolidação da entrega DMEXE, eventos/cache e documentação. | Mesclado em `main` em 14/11/2026. |
 
-O histórico foi alinhado com `main` sem mudar o conteúdo do código de execução. O PR #18 reúne as mudanças que ainda não tinham chegado à branch principal, evitando depender de uma branch intermediária como destino final.
+O PR #18 integrou a entrega que antes estava em uma branch intermediária. Integração no Git não confirma instalação do ativador ou validação funcional no ERP.
 
 Não há workflow GitHub Actions nem merge automático configurados nesta revisão. Os resultados de testes foram obtidos localmente; não são um status de CI do GitHub. Nenhum novo release/tag é criado por esta revisão documental.
 
