@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { activationSelection, resolveActivationConfig, activationStatus } from '../core/activation-config.js';
+import { activationSelection, resolveActivationConfig, resolveRegistrationConfig, activationStatus } from '../core/activation-config.js';
 
 const entry = (baseUrl, actionId, cluster, expectedNodes) => ({ enabled: true, baseUrl, actionId,
     activatorModuleId: actionId + 100, masterEntity: 'DMEXE', cluster, expectedNodes });
@@ -34,6 +34,15 @@ assert.equal(disabled.cadastroEncontrado, true);
 assert.equal(disabled.habilitado, false);
 assert.equal(disabled.actionId, 11);
 assert.equal(activationStatus(document, r).configurado, true);
+const bootstrap = { profiles: { 'social-prod': { ...social, enabled: false, expectedNodes: [] } } };
+assert.equal(resolveActivationConfig(bootstrap, s), null);
+assert.equal(resolveRegistrationConfig(bootstrap, s).registrationOnly, true);
+assert.deepEqual(resolveRegistrationConfig(bootstrap, s).expectedNodes, []);
+assert.equal(activationStatus(bootstrap, s).cadastroValidoParaRegistro, true);
+assert.equal(activationStatus(bootstrap, s).configurado, false);
+assert.throws(() => resolveRegistrationConfig(bootstrap, { ...s, baseUrl: r.baseUrl }), /URL.*difere/);
+assert.equal(resolveRegistrationConfig(bootstrap, { ...s, profile: 'outro' }), null);
+assert.throws(() => resolveRegistrationConfig({ profiles: { 'social-prod': { ...social, actionId: 0 } } }, s), /actionId/);
 for (const [change, message] of [
     [{ expectedNodes: ['S1'] }, /nós esperados/],
     [{ expectedNodes: ['S1', 'S1'] }, /nós esperados/],

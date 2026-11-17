@@ -19,7 +19,7 @@ writeFileSync(process.env.SANKHYA_MODULE_ACTIVATION_CONFIG, JSON.stringify(confi
 const { default: axios } = await import('axios');
 const original = axios.post;
 try {
-    const { activationConfig, deploymentState, listDeployments } = await import('../core/module-activation.js');
+    const { activationConfig, registrationConfig, invokeActivator, deploymentState, listDeployments } = await import('../core/module-activation.js');
     const { resetEventRuntime } = await import('../core/event-write.js');
     const { setCachedSession } = await import('../core/session.js');
     const { default: tools } = await import('../tools/module-activation.js');
@@ -28,7 +28,8 @@ try {
     const dry = JSON.parse((await register({ confirm: false })).content[0].text);
     assert.equal(dry.dryRun, true);
     assert.equal(dry.wouldSend.semReenviarJar, true);
-    let calls = 0;
+    let calls = 0, registrationReply = { protocol: 1, operation: 'REGISTER', registered: true,
+        node: 'A', nodes: ['A', 'B'], cluster: true, capabilities: ['RESET_EVENTS'] };
     axios.post = async (url, payload) => {
         calls++;
         if (String(url).includes('TelasAdicionais.restartEntity')) return { data: '<serviceResponse status="1"/>' };
@@ -38,6 +39,10 @@ try {
         assert.equal(call.actionID, String(current.actionId));
         assert.equal(call.masterEntityName, current.masterEntity);
         const params = Object.fromEntries(call.params.param.map(p => [p.paramName, p.$]));
+        if (params.OPERACAO === 'REGISTER') {
+            assert.equal(params.EXPECTED_NODES, '');
+            return { data: { status: '2', statusMessage: 'DM_MCP_ACTIVATION_V1:' + JSON.stringify(registrationReply) } };
+        }
         assert.equal(params.OPERACAO, 'RESET_EVENTS');
         assert.equal(params.EXPECTED_NODES, current.expectedNodes.join(','));
         const out = { protocol: 1, operation: 'RESET_EVENTS', node: current.expectedNodes[0], cluster: current.cluster,
@@ -67,6 +72,24 @@ try {
         assert.equal(calls, before, 'status/listagem não chamam ERP');
         assert.equal((await resetEventRuntime(['ItemNota'])).cacheEventos.confirmado, true);
     }
+    process.env.SANKHYA_PROFILE = 'perfil-a';
+    configs.profiles['perfil-a'].enabled = false;
+    configs.profiles['perfil-a'].expectedNodes = [];
+    writeFileSync(process.env.SANKHYA_MODULE_ACTIVATION_CONFIG, JSON.stringify(configs));
+    assert.equal(await activationConfig(), null);
+    const registered = await register({ confirm: true });
+    assert.ok(!registered.isError, JSON.stringify(registered));
+    assert.deepEqual(JSON.parse(registered.content[0].text).nodes, ['A', 'B']);
+    assert.equal(await activationConfig(), null, 'REGISTER não habilita configuração automaticamente');
+    const beforeUnsafe = calls;
+    await assert.rejects(invokeActivator(await registrationConfig(), 'RESET_EVENTS', { entities: ['ItemNota'] }), /somente REGISTER/);
+    assert.equal(calls, beforeUnsafe, 'cadastro de descoberta não pode limpar cache nem gravar JAR');
+    const goodReply = registrationReply;
+    for (const change of [{ registered: false }, { nodes: ['A'] }, { nodes: ['A', 'A'] }, { node: 'X' }, { cluster: false, nodes: ['A'] }]) {
+        registrationReply = { ...goodReply, ...change };
+        assert.equal((await register({ confirm: true })).isError, true, 'topologia inválida não é aceita');
+    }
+    registrationReply = goodReply;
     process.env.SANKHYA_PROFILE = 'perfil-sem-cadastro';
     const before = calls;
     const missing = JSON.parse((await status()).content[0].text);

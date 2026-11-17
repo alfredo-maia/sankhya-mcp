@@ -92,6 +92,8 @@ Uma sessão com perfil nunca usa `clients.AGENT_ENV` nem outro cliente como fall
 
 Depois de atualizar o gateway, reconecte os clientes para que os processos recebam o perfil. Use `mge_modulo_status_ativador`: a consulta é local, funciona em modo leitura e informa a entrada selecionada, IDs e topologia. `configurado=true` confirma a configuração local; a instalação e o registro dos nós no ERP são conferências separadas.
 
+Para iniciar pelo MCP, preencha URL, botão, módulo e entidade, mantendo `enabled=false` e `expectedNodes=[]`. `mge_modulo_registrar_ativador` pode executar REGISTER nesse estado, com confirmação e permissão de escrita. O retorno informa a topologia; confira os nós e preencha `expectedNodes` antes de habilitar. REGISTER não habilita a configuração automaticamente e não grava JARs/eventos. As demais operações continuam exigindo a configuração completa e habilitada.
+
 O cadastro guarda somente metadados operacionais. As senhas continuam nas variáveis do agente. Para acrescentar um cliente, adicione sua entrada em `profiles` usando o [exemplo](../module-activation.config.example.json); mantenha `enabled=false` até preencher e conferir todos os dados. Não use os IDs da Social em outro ERP.
 
 Outro limite: a ponte de upload local e o script ainda não encaminham `classesEsperadas`, exigida pelo fluxo gerenciado. Veja [JARs](jars.md).

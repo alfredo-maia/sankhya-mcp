@@ -8,7 +8,7 @@ import { BASE_URL, envTarget } from './config.js';
 import { callJson } from './http.js';
 import { buildJarWrite, executeDmexe, safeDmexeError } from './dmexe.js';
 import { restartModuleEntities } from './entity-restart.js';
-import { resolveActivationConfig, activationStatus } from './activation-config.js';
+import { resolveActivationConfig, resolveRegistrationConfig, activationStatus } from './activation-config.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const runFile = promisify(execFile);
@@ -26,6 +26,9 @@ async function activationDocument() {
 const activationContext = () => ({ target: envTarget, profile: process.env.SANKHYA_PROFILE || null, baseUrl: BASE_URL, root });
 export async function activationConfig() {
     return resolveActivationConfig(await activationDocument(), activationContext());
+}
+export async function registrationConfig() {
+    return resolveRegistrationConfig(await activationDocument(), activationContext());
 }
 export async function activatorStatus() {
     return activationStatus(await activationDocument(), activationContext());
@@ -61,6 +64,7 @@ export function parseActivatorResponse(data, operation) {
 }
 
 export async function invokeActivator(config, operation, args = {}) {
+    if (config.registrationOnly && operation !== 'REGISTER') throw new Error('Cadastro de descoberta permite somente REGISTER; ativação e cache exigem configuração habilitada e todos os nós esperados.');
     const params = { OPERACAO: operation, ...(args.codModulo ? { CODMODULO: args.codModulo, CODJAR: args.codJar } : {}),
         ...(args.sha256 ? { SHA256: args.sha256 } : {}), ...(args.classes ? { CLASSES: args.classes.join(',') } : {}),
         ...(args.entities ? { ENTITIES: args.entities.join(',') } : {}),
@@ -70,7 +74,17 @@ export async function invokeActivator(config, operation, args = {}) {
         params: { param: Object.entries(params).map(([paramName, value]) => ({ paramName, type: 'S', $: String(value) })) }
     } }, { retrySession: false });
     const out = parseActivatorResponse(result.data, operation);
-    if (out.cluster !== config.cluster || !config.expectedNodes.includes(out.node)) throw new Error('O ativador respondeu por nó ou topologia diferente da configuração.');
+    if (operation === 'REGISTER') {
+        const nodes = out.nodes;
+        if (out.registered !== true || typeof out.cluster !== 'boolean' || !Array.isArray(nodes)
+            || nodes.some(node => typeof node !== 'string' || !node.trim() || node !== node.trim() || node.includes(','))
+            || new Set(nodes).size !== nodes.length || !nodes.includes(out.node)
+            || nodes.length < (out.cluster ? 2 : 1) || (!out.cluster && nodes.length !== 1)) throw new Error('REGISTER retornou identidade ou topologia inválida/incompleta.');
+        if (config.cluster != null && out.cluster !== config.cluster
+            || config.expectedNodes.length && (nodes.length !== config.expectedNodes.length || !config.expectedNodes.every(node => nodes.includes(node)))) {
+            throw new Error('REGISTER retornou topologia diferente da configuração esperada.');
+        }
+    } else if (out.cluster !== config.cluster || !config.expectedNodes.includes(out.node)) throw new Error('O ativador respondeu por nó ou topologia diferente da configuração.');
     if (args.codModulo && (out.codModulo !== args.codModulo || out.codJar !== args.codJar)) throw new Error('O ativador respondeu para outra chave de JAR.');
     return out;
 }

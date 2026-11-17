@@ -1,12 +1,13 @@
-import { activationConfig, activatorStatus, deploymentState, finishDeployment, invokeActivator, rollbackDeployment, summary, listDeployments } from '../core/module-activation.js';
+import { activationConfig, registrationConfig, activatorStatus, deploymentState, finishDeployment, invokeActivator, rollbackDeployment, summary, listDeployments } from '../core/module-activation.js';
 import { errorResult, jsonResult, runGuardedWrite } from '../core/http.js';
 import { safeDmexeError } from '../core/dmexe.js';
 
 const deploymentId = { type: 'string', description: 'UUID retornado pelo upload gerenciado; pertence ao cliente e URL atuais.' };
 const confirm = { type: 'boolean', description: 'true para executar. Sem confirm, somente dry-run.' };
 const result = data => ({ ...jsonResult(data), ...(data.sucessoParcial ? { isError: true } : {}) });
-async function configured() {
-    const config = await activationConfig();
+async function configured(registration = false) {
+    const config = await (registration ? registrationConfig() : activationConfig());
+    if (!config && registration) throw new Error('Cadastre URL, actionId, activatorModuleId e masterEntity deste perfil para registrar/descobrir os nós. REGISTER não exige enabled=true nem expectedNodes preenchido.');
     if (!config) throw new Error('Sem configuração local de ativador habilitada para este perfil/ambiente. Consulte mge_modulo_status_ativador. O botão/JAR pode já estar instalado no ERP.');
     return config;
 }
@@ -15,7 +16,7 @@ function tool(name, description, properties, required, execute, read = false) {
         handler: async (args = {}) => {
             try {
                 if (required.some(k => args[k] == null)) return errorResult('Informe os parâmetros obrigatórios.');
-                const run = async () => execute(await configured(), args);
+                const run = async () => execute(await configured(name === 'mge_modulo_registrar_ativador'), args);
                 return read ? await run() : await runGuardedWrite({ args, toolName: name,
                     requestBody: { operacao: name, deploymentId: args.deploymentId,
                         semReenviarJar: ['mge_modulo_ativar_jar', 'mge_modulo_registrar_ativador'].includes(name) }, execute: run });
@@ -43,6 +44,6 @@ export default [
     tool('mge_modulo_reverter_jar', 'Restaura o JAR anterior do backup privado deste deployment e ativa a versão restaurada. Bloqueia se outra versão substituiu o artefato no banco. Não remove JAR novo sem versão anterior. ESCRITA NO ERP; dry-run por padrão.',
         { deploymentId, classesEsperadas: { type: 'array', minItems: 1, maxItems: 30, items: { type: 'string' }, description: 'Classes existentes no JAR ANTERIOR, para verificar a versão restaurada.' } }, ['deploymentId', 'classesEsperadas'],
         async (config, args) => result(await rollbackDeployment(config, await deploymentState(config, args.deploymentId), args.classesEsperadas))),
-    tool('mge_modulo_registrar_ativador', 'Registra o processador de ativação no nó que atender esta chamada e informa identidade/topologia. No cluster deve ser executado em CADA nó, usando acesso direto, após instalação e após reinício do ERP. Uma chamada pelo balanceador não registra todos os nós. Não altera JARs. Dry-run por padrão.',
+    tool('mge_modulo_registrar_ativador', 'Registra o processador no nó atendente e descobre a topologia. Permite cadastro local desabilitado e expectedNodes vazio, mas exige perfil/URL e IDs válidos. Não habilita ativação automaticamente. No cluster deve registrar CADA nó por acesso direto após instalação/reinício; o balanceador não registra todos. Não grava JAR/eventos. Dry-run por padrão.',
         {}, [], async config => jsonResult(await invokeActivator(config, 'REGISTER')))
 ];

@@ -100,6 +100,8 @@ Anote o código exibido na lista de ações e a entidade onde cadastrou o botão
 
 Acesse o ERP pelo endereço direto do nó, abra o botão e informe `OPERACAO=REGISTER`. Os parâmetros de módulo/JAR alvo podem ficar vazios nessa operação.
 
+Se preferir registrar pelo MCP, prepare primeiro o cadastro local do passo 6 com URL, botão, módulo e entidade. Pode manter `enabled=false` e `expectedNodes=[]`: `mge_modulo_registrar_ativador` permite descobrir/registrar o nó antes de habilitar ativação e cache. Comece pelo dry-run e use `confirm=true` somente para o registro autorizado. A ferramenta não envia JAR, não grava eventos e não habilita o cadastro automaticamente.
+
 | Ambiente | Onde executar | O que conferir no retorno |
 |---|---|---|
 | Social | Uma vez em cada nó do cluster | `registered=true`, `cluster=true`, `node` e a lista `nodes` |
