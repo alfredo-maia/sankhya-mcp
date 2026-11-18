@@ -40,9 +40,9 @@ As ferramentas de estado local não consultam o ERP e não provam que outra impl
 | Operação | Caminho atual |
 |---|---|
 | Upload de JAR | DMEXE → `TSIJAR`. |
-| Edição de botão | DMEXE → `TSIBTA`. |
+| Criação/edição de botão | DMEXE → `TSIBTA`. |
 | Criação/edição/ativação de evento | DMEXE → `TSIEVP`. |
-| Criação/remoção de botão | Serviços nativos existentes. |
+| Remoção de botão | Serviço nativo existente. |
 | Remoção de evento | Serviço nativo existente. |
 
 Isso não converte todo CRUD em SQL. Campos e tabelas adicionais continuam seguindo o Construtor de Telas para manter o Dicionário de Dados coerente.

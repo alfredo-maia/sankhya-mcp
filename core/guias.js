@@ -158,18 +158,19 @@ Ordem certa: tabela e campos no dicionário → Módulo Java com o JAR (mge_modu
 ## Botões
 mge_dd_listar_botoes, mge_dd_criar_botao, mge_tela_editar_botao, mge_dd_remover_botao, ordem: mge_tela_ordenar_registros entidade="BotaoAcao".
 TIPO: LC lançador, RJ rotina Java, SC JavaScript, SP procedure. CONFIG (<actionConfig>):
-- RJ: <javaCall codModulo="42" className="br.com.x.Classe"/> (confira a classe com mge_tela_listar_classes_modulo; interface ActionButtonsCtx);
+- RJ: <javaCall codModulo="42" className="br.com.x.Classe" entityName="Produto" refreshType="NONE" txManual="false"/> (entityName deve corresponder a nomeInstancia; confira a classe com mge_tela_listar_classes_modulo; interface ActionButtonsCtx);
 - SP: <dbCall name="PROC"/> (esqueleto: mge_tela_criar_procedure_padrao; existe? mge_tela_procedure_existe);
 - SC: <runScript><![CDATA[...]]></runScript>; LC: <laucher resourceID="..."/> (grafia do produto).
 Parâmetros pedidos ao usuário: <params><promptParam label="" name="" paramType="S|I|F|D|E" required="true"/></params>.
 CONTROLAACESSO S/N; RESOURCEID limita em quais telas aparece.
+Criação (mge_dd_criar_botao): INSERT TSIBTA via DMEXE/Oracle, chave nativa STP_KEYGEN_TGFNUM para IDBTNACAO (não MAX+1), CONFIG XML cru no CLOB. Descrição única na instância, validação XML/TIPO/módulo e entityName no Oracle antes do INSERT. Sem retry nem fallback para CRUD direto de BotaoAcao. Após gravar, confere a chave e reinicia a entidade. Se gravadoNoBanco=true ou resultado desconhecido, confira a descrição/instância antes de repetir; nunca recrie para resolver só recarga. O gerador pode consumir números mesmo se a inclusão falhar.
 Edição (mge_tela_editar_botao): UPDATE TSIBTA via DMEXE/Oracle, CONFIG XML no CLOB,
 sem base64 persistido, sem retry. Requer DMEXE instalada. Após editar, chama
 TelasAdicionais.restartEntity para a NOMEINSTANCIA do botão; se mudar, reinicia
 a anterior e a nova, sem duplicar. Falha na descoberta prévia impede a edição.
 Se o reinício falhar após gravar, o retorno informa gravadoNoBanco=true e
 naoRepetirGravacao=true: use mge_tela_reiniciar_entidade apenas nos nomes pendentes.
-Reabra a tela e valide. Criação/remoção continuam nas ferramentas nativas.
+Reabra a tela e valide. Remoção continua nativa. Criação/edição não executam a rotina do botão; o clique e a validação funcional são etapas separadas.
 
 ## Eventos
 mge_dd_listar_eventos, mge_dd_criar_evento, mge_tela_editar_evento, mge_dd_ativar_desativar_evento, mge_dd_remover_evento.

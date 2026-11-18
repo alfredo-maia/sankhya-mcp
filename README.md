@@ -23,7 +23,7 @@ O JAR do ativador fica em um módulo próprio. Os JARs das regras de negócio co
 
 ## O que já está disponível e o que falta
 
-O código inclui upload de JAR, edição de botão e criação/edição/ativação de eventos via DMEXE. O ativador acrescenta backup, conferência do arquivo gravado, confirmação por nó, retomada e rollback.
+O código inclui upload de JAR, criação/edição de botão e criação/edição/ativação de eventos via DMEXE. O ativador acrescenta backup, conferência do arquivo gravado, confirmação por nó, retomada e rollback.
 
 **O ativador ainda precisa ser instalado e validado nos ambientes.** O MCP seleciona o cadastro por perfil e URL de cada cliente. O envio de classes pelos atalhos de upload ainda tem [pendências conhecidas](docs/status.md). Subir o JAR sozinho não habilita todo o fluxo.
 
@@ -41,6 +41,7 @@ Se a resposta tiver `gravadoNoBanco=true`, a gravação ocorreu. Não repita o u
 |---|---|
 | Variáveis, credenciais e perfis | [Configuração](docs/configuration.md) |
 | Argumentos, origem do arquivo e limites | [JARs](docs/jars.md) |
+| Criação e edição de botões | [Botões](docs/buttons.md) |
 | XML e ferramentas de eventos | [Eventos](docs/events.md) |
 | Lista de ferramentas | [Ferramentas](docs/tools.md) |
 | Falha parcial, retomada ou rollback | [Operação e recuperação](docs/operations.md) |

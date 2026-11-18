@@ -41,7 +41,7 @@ done
 TEST_ACTIVATION_TARGET=RM node tests/module-activation.test.js
 ```
 
-Não há um script `npm test` configurado atualmente. A suíte completa conferida em 17/11/2026 teve 20 execuções Node: 19 arquivos de teste e uma execução adicional do cenário RM. Todas passaram com ERP simulado.
+Não há um script `npm test` configurado atualmente. A suíte completa conferida em 18/11/2026 teve 21 execuções Node: 20 arquivos de teste e uma execução adicional do cenário RM. Todas passaram com ERP simulado.
 
 ## O que é verificado
 

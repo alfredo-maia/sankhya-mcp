@@ -22,7 +22,7 @@ Não há workflow GitHub Actions nem merge automático configurados nesta revis�
 |---|---|
 | Conector DMEXE | Código implementado para JAR, edição de botão e criação/edição/ativação de evento. |
 | Gateway da implantação atual | Atualização de 17/11: seleção por perfil e diagnóstico local do ativador; a conferência local não comprova registro dos nós no ERP. |
-| Testes Node | 20 execuções locais com ERP simulado passaram em 17/11/2026, incluindo seleção multicliente, isolamento de registros e RM em nó único. |
+| Testes Node | 21 execuções locais com ERP simulado passaram em 18/11/2026, incluindo criação de botões por DMEXE, seleção multicliente e RM em nó único. |
 | Componente Java | Fonte e build local preparados; compatibilidade real precisa ser validada no cliente. |
 | Download do ativador | [JAR 1.1.0, checksum e metadados](../erp-activator/artifacts/1.1.0/README.md) preparados nesta revisão; a versão 1.0.0 permanece preservada no histórico. |
 | Instalação/registro Java | A versão 1.1.0 com autorização nativa está preparada; falta substituir o JAR 1.0 instalado e conferir a versão/registro em cada nó. Não foi enviada ao ERP nesta revisão. |

@@ -29,7 +29,7 @@ flowchart LR
 
 ## Serviços nativos e ponte DMEXE
 
-As operações nativas chamam serviços de `mge/service.sbr` e módulos relacionados. As escritas especializadas de JAR, edição de botão e criação/edição/ativação de evento usam `CRUDServiceProvider.saveRecord` **da entidade DMEXE**, que executa o bloco PL/SQL preparado pelo conector.
+As operações nativas chamam serviços de `mge/service.sbr` e módulos relacionados. As escritas especializadas de JAR, criação/edição de botão e criação/edição/ativação de evento usam `CRUDServiceProvider.saveRecord` **da entidade DMEXE**, que executa o bloco PL/SQL preparado pelo conector.
 
 Ver `saveRecord` no endpoint, portanto, não basta para identificar o caminho: a entidade raiz distingue a ponte de uma gravação nativa de `ArquivoModulo`, `BotaoAcao` ou `EventoProgramavel`.
 

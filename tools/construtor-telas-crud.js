@@ -20,7 +20,7 @@ const cd = (v) => `<![CDATA[${String(v).replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
 const tags = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `<${k}>${cd(v)}</${k}>`).join("");
 
 // resourceID: tela de origem da gravação (padrão: Dicionário de Dados, o mesmo que
-// mge_dd_criar_botao e as leituras usam). Sem ele, a camada de autorização das
+// as leituras usam). Sem ele, a camada de autorização das
 // versões novas recusa o saveRecord das entidades do dicionário ("Não autorizado").
 export function saveRecordXml(rootEntity, { fields = {}, key, oldKey, foreignKey, resourceID = DD } = {}) {
     return `<dataSet rootEntity="${xmlEscape(rootEntity)}"${resourceID ? ` resourceID="${xmlEscape(resourceID)}"` : ""} includePresentationFields="S"><entity path=""><fieldset list="*"/></entity><dataRow>`
