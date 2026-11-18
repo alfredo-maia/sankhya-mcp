@@ -18,7 +18,7 @@ Requer JDK com `javac`, `java` e `jar`, Python 3 e bibliotecas locais licenciada
 python3 erp-activator/build.py --libs /caminho/para/libs-do-erp
 ```
 
-Gera `dist/dm-mcp-module-activator-1.1.0.jar`, SHA-256 e `build-info.json`.
+Gera `dist/dm-mcp-module-activator-1.1.1.jar`, SHA-256 e `build-info.json`.
 O pacote contém somente nossas classes; não redistribui os JARs do ERP.
 O mesmo JAR contém `ArchiveChecks`, utilizado no servidor MCP para validar
 estrutura ZIP, CRC, limite expandido e impedir autoatualização antes da gravação.

@@ -15,7 +15,7 @@ node tests/resources.test.js
 
 Os testes usam credenciais/sessões fictícias e HTTP/ERP simulado. O teste de recursos também inicia um gateway local de teste para stdio/HTTP e payloads grandes. Não use essas execuções como teste de login ou de gravação em produção.
 
-`module-activation.test.js` requer Java e o JAR versionado 1.1.0 com `ArchiveChecks`. Ele testa a validação real do arquivo e simula as chamadas ao ERP.
+`module-activation.test.js` requer Java e o JAR versionado 1.1.1 com `ArchiveChecks`. Ele testa a validação real do arquivo e simula as chamadas ao ERP.
 
 ## Build e testes Java
 
@@ -39,9 +39,11 @@ for test_file in tests/*.test.js; do
 done
 
 TEST_ACTIVATION_TARGET=RM node tests/module-activation.test.js
+TEST_ACTIVATION_DB=sqlserver node tests/module-activation.test.js
+TEST_ACTIVATION_DB=sqlserver TEST_ACTIVATION_TARGET=RM node tests/module-activation.test.js
 ```
 
-Não há um script `npm test` configurado atualmente. A suíte completa conferida em 18/11/2026 teve 21 execuções Node: 20 arquivos de teste e uma execução adicional do cenário RM. Todas passaram com ERP simulado.
+Não há um script `npm test` configurado atualmente. A suíte completa conferida em 18/11/2026 teve 24 cenários Node: 21 arquivos de teste, cenário adicional RM e ativação SQL Server simulada com e sem cluster. Todas passaram com ERP simulado.
 
 ## O que é verificado
 
@@ -49,7 +51,7 @@ Não há um script `npm test` configurado atualmente. A suíte completa conferid
 |---|---|
 | Escrita | Dry-run, bloqueio de perfis somente leitura e validação de argumentos. |
 | Arquivos | Base64, SHA-256, ZIP/CRC e limites de tamanho. |
-| DMEXE | Geração do payload e reconstrução de bytes/CLOB com HTTP simulado. |
+| DMEXE | Geração Oracle/SQL Server, reconstrução binária/Unicode, bloqueio de banco ausente, isolamento por perfil e HTTP simulado. |
 | Eventos | Chave nativa no bloco preparado, escopo do UPDATE, falhas parciais e retomada do cache. |
 | Cluster | Confirmações esperadas, nó ausente, topologia divergente e erros locais. Os testes Java também verificam delegações ausentes, adulteradas e expiradas. |
 | Clientes e perfis | Social e RM/Mota no mesmo gateway, conferência de URL, estados separados mesmo em perfis com a mesma URL e compatibilidade de targets diretos. |
@@ -61,3 +63,9 @@ Não há um script `npm test` configurado atualmente. A suíte completa conferid
 Os testes não executam o PL/SQL gerado no Oracle do cliente, não instalam a DMEXE nem o componente Java e não exercitam regras funcionais de faturamento/PIX. As APIs privadas do classloader, o XML DB, o gerador de chaves e a propagação no cluster precisam de validação na versão instalada.
 
 Ao registrar evidências em um PR, informe comando, resultado e se houve ERP simulado ou acesso real. Aprovação funcional de QA é uma evidência separada; não a deduza do número de testes locais.
+
+## Conferência Oracle em 18/11/2026
+
+Em um ambiente Oracle autorizado, uma consulta com XML constante confirmou `XMLTABLE`. Os cinco blocos gerados para criação/edição de botão, criação/edição de evento e upload de JAR passaram por `DBMS_SQL.PARSE`, sem `DBMS_SQL.EXECUTE`. Não foram executados INSERT/UPDATE de negócio, gerador de chave ou troca de JAR nesse teste.
+
+A conferência cobre compilação e resolução dos identificadores na versão consultada. Ela não prova sucesso de gravação, recarga de caches, clique do botão ou critérios de negócio. O caminho SQL Server tem geração e fluxo simulados aprovados; ainda falta homologação em SQL Server real.

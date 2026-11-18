@@ -101,3 +101,5 @@ No fluxo sem ativador, a origem por caminho local não aplica o mesmo limite de 
 Sem ativação gerenciada, `sha256` é o hash dos bytes de entrada, não uma leitura do BLOB persistido. O tamanho é conferido na transação, mas o retorno mantém `ativacaoRuntimeConfirmada=false`.
 
 Mesmo no fluxo gerenciado, verificar a origem de classes selecionadas não executa nem aprova o comportamento de negócio. Objetos já em execução não são substituídos.
+
+Configure o [banco por ambiente](configuration.md#banco-de-dados-por-ambiente) antes de usar a DMEXE. Oracle usa BLOB; SQL Server usa `varbinary(max)`. Ativação gerenciada no SQL Server requer o ativador 1.1.1; esse caminho ainda precisa de homologação em banco real.

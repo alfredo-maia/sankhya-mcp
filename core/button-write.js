@@ -1,8 +1,10 @@
+import { databaseType } from './database.js';
+import { sqlServerButtonCreate } from './dmexe-sqlserver.js';
 import { textExpression, clobAppend, clobChunks, positiveId, executeDmexe, safeDmexeError } from './dmexe.js';
 import { callJson, errorResult, jsonResult, runGuardedWrite } from './http.js';
 import { restartEntities } from './entity-restart.js';
 
-export function planButtonCreate(args) {
+export function planButtonCreate(args, dialect = databaseType()) {
     for (const key of ['nomeInstancia', 'descricao']) {
         if (typeof args[key] !== 'string' || !args[key].trim()) throw new Error(`Informe ${key}.`);
         textExpression(args[key]);
@@ -17,13 +19,14 @@ export function planButtonCreate(args) {
     clobChunks(xml).forEach(textExpression);
     const fields = { NOMEINSTANCIA: args.nomeInstancia, DESCRICAO: args.descricao, TIPO: type,
         CONFIG: xml, CONTROLAACESSO: args.controlaAcesso === false ? 'N' : 'S' };
+    if (databaseType(dialect) === 'sqlserver') return { fields, dialect, ...sqlServerButtonCreate(fields) };
     const name = textExpression(args.nomeInstancia), description = textExpression(args.descricao);
     const required = { RJ: 'javaCall[@codModulo and normalize-space(@className)!="" and normalize-space(@entityName)!=""]',
         SP: 'dbCall[normalize-space(@name)!=""]', SC: 'runScript', LC: 'laucher[normalize-space(@resourceID)!=""]' }[type];
     const cleanup = '  IF DBMS_LOB.ISTEMPORARY(v_config) = 1 THEN DBMS_LOB.FREETEMPORARY(v_config); END IF;';
     const plsql = `DECLARE
   v_config CLOB; v_text VARCHAR2(32767); v_xml SYS.XMLTYPE;
-  v_botao NUMBER; v_count NUMBER;
+  v_botao NUMBER; v_count NUMBER; v_modulo NUMBER; v_entity VARCHAR2(200);
 BEGIN
   DBMS_LOB.CREATETEMPORARY(v_config, TRUE);
 ${clobAppend(xml)}
@@ -31,9 +34,12 @@ ${clobAppend(xml)}
   IF v_xml.EXISTSNODE('/actionConfig/${required}') <> 1 OR v_xml.EXISTSNODE('/actionConfig/*[self::javaCall or self::dbCall or self::runScript or self::laucher][2]') = 1 THEN
     RAISE_APPLICATION_ERROR(-20020, 'CONFIG nao corresponde ao TIPO do botao ou possui chamadas ambiguas.');
   END IF;
-${type === 'RJ' ? `  SELECT COUNT(*) INTO v_count FROM TSIMOD WHERE CODMODULO = TO_NUMBER(EXTRACTVALUE(v_xml, '/actionConfig/javaCall/@codModulo'));
+${type === 'RJ' ? `  SELECT X.codModulo, X.entityName INTO v_modulo, v_entity
+  FROM XMLTABLE('/actionConfig/javaCall' PASSING v_xml
+    COLUMNS codModulo NUMBER PATH '@codModulo', entityName VARCHAR2(200) PATH '@entityName') X;
+  SELECT COUNT(*) INTO v_count FROM TSIMOD WHERE CODMODULO = v_modulo;
   IF v_count <> 1 THEN RAISE_APPLICATION_ERROR(-20021, 'Modulo Java inexistente.'); END IF;
-  IF EXTRACTVALUE(v_xml, '/actionConfig/javaCall/@entityName') <> ${name} THEN
+  IF v_entity IS NULL OR v_entity <> ${name} THEN
     RAISE_APPLICATION_ERROR(-20022, 'entityName do javaCall difere da instancia do botao.');
   END IF;` : ''}
   SELECT COUNT(*) INTO v_count FROM TDDINS WHERE NOMEINSTANCIA = ${name};
@@ -53,7 +59,7 @@ ${cleanup}
 END;`;
     const sqlClob = clobChunks(xml).map(chunk => `TO_CLOB(${textExpression(chunk)})`).join(' || ');
     const lookupSql = `SELECT IDBTNACAO FROM TSIBTA WHERE NOMEINSTANCIA = ${name} AND DESCRICAO = ${description} AND TIPO = '${type}' AND CONTROLAACESSO = '${fields.CONTROLAACESSO}' AND DBMS_LOB.COMPARE(CONFIG, ${sqlClob}) = 0`;
-    return { fields, plsql, lookupSql };
+    return { fields, dialect, plsql, lookupSql };
 }
 
 export async function createButton(args) {
@@ -61,7 +67,7 @@ export async function createButton(args) {
     try {
         const plan = planButtonCreate(args);
         return await runGuardedWrite({ args, toolName: 'mge_dd_criar_botao',
-            requestBody: { via: 'DMEXE', rootEntity: 'DMEXE', tabela: 'TSIBTA', fields: plan.fields,
+            requestBody: { banco: plan.dialect, via: 'DMEXE', rootEntity: 'DMEXE', tabela: 'TSIBTA', fields: plan.fields,
                 geradorIdBtnAcao: 'STP_KEYGEN_TGFNUM', plsql: plan.plsql,
                 reinicioEntidades: { automatico: true, entidades: [plan.fields.NOMEINSTANCIA] } },
             execute: async () => {

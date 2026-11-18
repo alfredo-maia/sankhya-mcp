@@ -1,3 +1,5 @@
+import { databaseType } from './database.js';
+import { sqlServerModuleEntities } from './dmexe-sqlserver.js';
 import { xmlEscape } from './config.js';
 import { callJson, callXml, jsonResult, wrapServiceRequest } from './http.js';
 import { safeDmexeError } from './dmexe.js';
@@ -9,8 +11,9 @@ function id(value) {
     return value;
 }
 
-export function moduleEntitiesSql(codModulo) {
+export function moduleEntitiesSql(codModulo, dialect = databaseType()) {
     const code = id(codModulo);
+    if (databaseType(dialect) === 'sqlserver') return sqlServerModuleEntities(code);
     // Match do atributo completo: módulo 42 não pode casar com 420. CONFIG é
     // XML cru no banco (encodedTransport só se aplica ao transporte do CRUD).
     const pattern = `<javaCall([[:space:]][^>]*)?[[:space:]]codModulo[[:space:]]*=[[:space:]]*["']0*${code}["']`;

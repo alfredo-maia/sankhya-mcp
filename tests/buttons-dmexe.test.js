@@ -1,3 +1,5 @@
+// Banco explícito do ERP simulado; nenhum banco real é acessado.
+process.env.SANKHYA_DB_TYPE = 'oracle';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,7 +24,7 @@ try {
     assert.match(plan.plsql, /LOCK TABLE TSIBTA IN EXCLUSIVE MODE NOWAIT/);
     assert.match(plan.plsql, /INSERT INTO TSIBTA/);
     assert.match(plan.plsql, /SYS.XMLTYPE/);
-    assert.match(plan.plsql, /javaCall\/@entityName/);
+    assert.match(plan.plsql, /entityName VARCHAR2\(200\) PATH '@entityName'/);
     assert.doesNotMatch(plan.plsql, /MAX\(IDBTNACAO\)/i);
     assert.equal(plan.fields.CONTROLAACESSO, 'N');
     assert.equal(plan.fields.CONFIG, xml);

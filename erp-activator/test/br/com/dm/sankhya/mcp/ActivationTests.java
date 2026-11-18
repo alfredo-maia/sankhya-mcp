@@ -30,6 +30,11 @@ public class ActivationTests {
         return bytes.toByteArray();
     }
     public static void main(String[] args) throws Exception {
+        check(DatabaseSql.moduleLock("Oracle").endsWith("FOR UPDATE"), "Oracle row lock");
+        check(DatabaseSql.moduleLock("Microsoft SQL Server").contains("UPDLOCK, HOLDLOCK, NOWAIT"), "SQL Server row lock");
+        try { DatabaseSql.moduleLock("unknown"); throw new AssertionError("unknown database accepted"); }
+        catch (IllegalArgumentException expected) { }
+
         ActivationPolicy.requireNativeAccess("0", true, true, true, false);
         ActivationPolicy.requireNativeAccess("12", true, true, false, true);
         for (boolean[] access : new boolean[][] {{false,true,true,true}, {true,false,true,true}, {true,true,false,false}}) {

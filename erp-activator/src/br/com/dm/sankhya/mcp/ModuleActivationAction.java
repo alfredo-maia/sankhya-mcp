@@ -25,7 +25,7 @@ import java.util.zip.CRC32;
 /** Install in a dedicated stable module. It never writes TSIJAR or runs business actions. */
 public final class ModuleActivationAction implements AcaoRotinaJava {
     public static final String PREFIX = "DM_MCP_ACTIVATION_V1:";
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = "1.1.1";
     private static final String EVENT = "dmMcpModuleActivationV2";
     private static final String MAP = "dm.mcp.module.activation.v2";
     private static final long MAX_BYTES = 25L * 1024 * 1024;
@@ -65,10 +65,11 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
         Map<String,Object> out = new LinkedHashMap<String,Object>();
         out.put("protocol", 1); out.put("operation", operation); out.put("node", node());
         out.put("activatorVersion", VERSION); out.put("authorizationMode", "sankhya-button"); out.put("clusterChannel", 2);
+        out.put("databaseLockDialects", Arrays.asList("oracle", "sqlserver"));
         out.put("cluster", ClusterFactory.isClusterConfigured());
         if (ClusterFactory.isClusterConfigured()) out.put("serverId", Long.toString(ClusterFactory.getServerInstance().getId()));
         if ("REGISTER".equals(operation)) {
-            compatibility(); register(); out.put("javaVersion", System.getProperty("java.version")); out.put("registered", true); out.put("nodes", new ArrayList<String>(nodes())); out.put("capabilities", Arrays.asList("BACKUP", "INSPECT", "ACTIVATE", "RESET_EVENTS"));
+            compatibility(); register(); out.put("javaVersion", System.getProperty("java.version")); out.put("registered", true); out.put("nodes", new ArrayList<String>(nodes())); out.put("capabilities", Arrays.asList("BACKUP", "INSPECT", "ACTIVATE", "RESET_EVENTS", "SQLSERVER_LOCK"));
         } else if ("RESET_EVENTS".equals(operation)) {
             out.putAll(resetEvents(entityNames(parameter(ctx, "ENTITIES")), csv(parameter(ctx, "EXPECTED_NODES")), caller));
         } else {
@@ -93,7 +94,7 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                 JdbcWrapper jdbc = EntityFacadeFactory.getDWFFacade().getJdbcWrapper();
                 jdbc.openSession();
                 try {
-                    try (PreparedStatement ps = jdbc.getConnection().prepareStatement("SELECT CODMODULO FROM TSIMOD WHERE CODMODULO = ? FOR UPDATE")) {
+                    try (PreparedStatement ps = jdbc.getConnection().prepareStatement(DatabaseSql.moduleLock(jdbc.getConnection().getMetaData().getDatabaseProductName()))) {
                         ps.setBigDecimal(1, module);
                         try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new IllegalArgumentException("Modulo inexistente."); }
                     }

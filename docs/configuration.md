@@ -98,3 +98,42 @@ Para iniciar pelo MCP, preencha URL, botão, módulo e entidade, mantendo `enabl
 O cadastro guarda somente metadados operacionais. As senhas continuam nas variáveis do agente. Para acrescentar um cliente, adicione sua entrada em `profiles` usando o [exemplo](../module-activation.config.example.json); mantenha `enabled=false` até preencher e conferir todos os dados. Não use os IDs da Social em outro ERP.
 
 Outro limite: a ponte de upload local e o script ainda não encaminham `classesEsperadas`, exigida pelo fluxo gerenciado. Veja [JARs](jars.md).
+
+## Banco de dados por ambiente
+
+Os caminhos DMEXE de JAR, criação/edição de botão e criação/edição/ativação de evento geram SQL específico do banco. O tipo de banco é independente de cluster e de permissão de escrita.
+
+No gateway, configure `databaseType` em cada entrada de `agent-profiles.json`:
+
+```json
+{
+  "sankhya-exemplo-producao": {
+    "company": "EXEMPLO",
+    "environment": "produção",
+    "url": "https://erp.example.invalid/mge/",
+    "user": "USUARIO",
+    "prefix": "SNK_EXEMPLO_PRODUCAO",
+    "databaseType": "sqlserver"
+  }
+}
+```
+
+Valores aceitos: `oracle` e `sqlserver`. Confirme o banco com o administrador antes de preencher. Esse metadado não contém senha e não habilita escrita. Depois de mudar o cadastro, reinicie o gateway e reconecte o cliente. O gateway sobrescreve a variável do processo para impedir que um perfil herde o banco de outro.
+
+No gateway legado com `?target=...&env=...`, informe a variável específica `SANKHYA_<TARGET>_<ENV>_DB_TYPE` no processo do gateway (por exemplo `SANKHYA_SOCIAL_PROD_DB_TYPE=oracle`). O valor global não é herdado entre targets. Prefira o acesso por perfil para distinguir clientes e ambientes.
+
+No MCP direto por stdio, defina `SANKHYA_DB_TYPE=oracle` ou `SANKHYA_DB_TYPE=sqlserver` no ambiente desse processo. A variável não seleciona outro cliente nem muda credenciais. Perfis sem banco cadastrado continuam acessíveis para consultas e serviços nativos, mas os caminhos DMEXE citados param antes de enviar uma gravação. O dry-run mostra o campo `banco`.
+
+| Caminho | Oracle | SQL Server (2012 ou superior) |
+|---|---|---|
+| XML | `XMLTYPE` e `XMLTABLE`; sem `EXTRACTVALUE` | Tipo `xml`, métodos `exist()` e `value()` |
+| Texto/binário | CLOB/BLOB com blocos hex UTF-8 | `nvarchar(max)` UTF-16LE / `varbinary(max)` |
+| Chave | `STP_KEYGEN_TGFNUM`, parâmetro de saída PL/SQL | Mesma assinatura nativa, sexto parâmetro `OUTPUT` |
+| Travas | `FOR UPDATE` / `LOCK TABLE NOWAIT` | `UPDLOCK, HOLDLOCK, NOWAIT` |
+| Descoberta de vínculos | Expressão regular sobre CONFIG | XML convertido e comparado pelo módulo |
+
+A ponte DMEXE precisa estar instalada e executar a linguagem do banco correspondente. O MCP não converte o código da ponte instalado pelo cliente, nem migra o banco. Nenhum caminho faz retry ou fallback de escrita para outro dialeto. XML legado inválido no SQL Server faz a descoberta falhar explicitamente: o retorno será parcial, sem reenviar o JAR.
+
+Para ativação gerenciada de JAR em SQL Server, instale o [ativador 1.1.1](../erp-activator/artifacts/1.1.1/README.md); a trava JDBC anterior era exclusiva do Oracle. A preparação bloqueia o upload gerenciado se o componente não declarar compatibilidade. A correção XML de botões/eventos no Oracle não exige substituir um ativador 1.1.0.
+
+A suíte automatizada verifica geração e fluxo com ERP simulado. O caminho SQL Server ainda exige homologação em um banco real; não trate um dry-run como prova de execução.

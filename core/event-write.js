@@ -1,3 +1,5 @@
+import { databaseType } from './database.js';
+import { sqlServerEventCreate, sqlServerEventUpdate } from './dmexe-sqlserver.js';
 import { positiveId, textExpression, clobAppend, clobChunks, executeDmexe, safeDmexeError } from './dmexe.js';
 import { callJson, errorResult, jsonResult, runGuardedWrite } from './http.js';
 import { restartEntities } from './entity-restart.js';
@@ -29,7 +31,9 @@ const xmlCheck = `  v_xml := SYS.XMLTYPE(v_config);
     IF v_xml.EXISTSNODE('/eventConfig/javaCall[@codModulo and normalize-space(@className)!=""]') <> 1 OR v_xml.EXISTSNODE('/eventConfig/dbCall') = 1 OR v_xml.EXISTSNODE('/eventConfig/javaCall[2]') = 1 THEN
       RAISE_APPLICATION_ERROR(-20010, 'CONFIG RJ deve conter um javaCall com codModulo/className.');
     END IF;
-    SELECT COUNT(*) INTO v_count FROM TSIMOD WHERE CODMODULO = TO_NUMBER(EXTRACTVALUE(v_xml, '/eventConfig/javaCall/@codModulo'));
+    SELECT COUNT(*) INTO v_count FROM TSIMOD M JOIN
+      XMLTABLE('/eventConfig/javaCall' PASSING v_xml COLUMNS codModulo NUMBER PATH '@codModulo') X
+      ON M.CODMODULO = X.codModulo;
     IF v_count <> 1 THEN RAISE_APPLICATION_ERROR(-20016, 'Modulo Java inexistente.'); END IF;
   ELSE
     IF v_xml.EXISTSNODE('/eventConfig/dbCall[normalize-space(@name)!=""]') <> 1 OR v_xml.EXISTSNODE('/eventConfig/javaCall') = 1 OR v_xml.EXISTSNODE('/eventConfig/dbCall[2]') = 1 THEN
@@ -37,8 +41,9 @@ const xmlCheck = `  v_xml := SYS.XMLTYPE(v_config);
     END IF;
   END IF;`;
 
-export function planEventCreate(input) {
+export function planEventCreate(input, dialect = databaseType()) {
     const f = fields(input, true);
+    if (databaseType(dialect) === 'sqlserver') return { fields: f, dialect, ...sqlServerEventCreate(f) };
     const name = textExpression(f.NOMEINSTANCIA), description = textExpression(f.DESCRICAO);
     const order = f.ORDEM ?? `(SELECT NVL(MAX(ORDEM), 0) + 1 FROM TSIEVP WHERE NOMEINSTANCIA = ${name})`;
     const plsql = `DECLARE
@@ -63,12 +68,13 @@ ${cleanup}
   RAISE;
 END;`;
     const lookupSql = `SELECT NUEVENTO FROM TSIEVP WHERE NOMEINSTANCIA = ${name} AND DESCRICAO = ${description} AND TIPO = '${f.TIPO}' AND DBMS_LOB.COMPARE(CONFIG, ${sqlClob(f.CONFIG)}) = 0`;
-    return { fields: f, plsql, lookupSql };
+    return { fields: f, dialect, plsql, lookupSql };
 }
 
-export function planEventUpdate(nuEvento, input, expectedEntity) {
+export function planEventUpdate(nuEvento, input, expectedEntity, dialect = databaseType()) {
     positiveId(nuEvento, 'nuEvento');
     const f = fields(input);
+    if (databaseType(dialect) === 'sqlserver') return { fields: f, dialect, plsql: sqlServerEventUpdate(nuEvento, f, expectedEntity) };
     const configChanged = Object.hasOwn(f, 'CONFIG');
     const validateXml = configChanged || Object.hasOwn(f, 'TIPO') || f.ATIVO === 'S';
     const assignments = Object.entries(f).map(([k, v]) => `${k} = ${k === 'CONFIG' ? 'v_config' : k === 'ORDEM' ? v : expression(v)}`);
@@ -89,7 +95,7 @@ EXCEPTION WHEN OTHERS THEN
 ${cleanup}
   RAISE;
 END;`;
-    return { fields: f, plsql };
+    return { fields: f, dialect, plsql };
 }
 
 async function rows(sql) {
@@ -126,7 +132,7 @@ export async function createEvent(args) {
     try {
         if (args.ativo !== undefined && typeof args.ativo !== 'boolean') throw new Error('ativo deve ser booleano.');
         const plan = planEventCreate({ NOMEINSTANCIA: args.nomeInstancia, DESCRICAO: args.descricao, TIPO: args.tipo ?? 'SP', CONFIG: args.configXml, ATIVO: args.ativo === false ? 'N' : 'S' });
-        return await runGuardedWrite({ args, toolName: 'mge_dd_criar_evento', requestBody: { via: 'DMEXE', tabela: 'TSIEVP', fields: plan.fields, geradorNuevento: 'STP_KEYGEN_TGFNUM', plsql: plan.plsql, resetEventos: true },
+        return await runGuardedWrite({ args, toolName: 'mge_dd_criar_evento', requestBody: { banco: plan.dialect, via: 'DMEXE', tabela: 'TSIEVP', fields: plan.fields, geradorNuevento: 'STP_KEYGEN_TGFNUM', plsql: plan.plsql, resetEventos: true },
             execute: async () => {
                 await executeDmexe(plan.plsql);
                 let nuEvento = null, erroConferencia;
@@ -143,7 +149,7 @@ export async function createEvent(args) {
 export async function updateEvent(args, nuEvento, input, toolName = 'mge_tela_editar_evento') {
     try {
         const plan = planEventUpdate(nuEvento, input);
-        return await runGuardedWrite({ args, toolName, requestBody: { via: 'DMEXE', tabela: 'TSIEVP', nuEvento, fields: plan.fields, plsql: plan.plsql, resetEventos: true },
+        return await runGuardedWrite({ args, toolName, requestBody: { banco: plan.dialect, via: 'DMEXE', tabela: 'TSIEVP', nuEvento, fields: plan.fields, plsql: plan.plsql, resetEventos: true },
             execute: async () => {
                 const found = await rows(`SELECT NOMEINSTANCIA, ATIVO FROM TSIEVP WHERE NUEVENTO = ${nuEvento}`);
                 if (found.length !== 1 || typeof scalar(found[0][0]) !== 'string' || !scalar(found[0][0]).trim()) throw new Error('Evento inexistente ou sem instância; nenhuma gravação enviada.');

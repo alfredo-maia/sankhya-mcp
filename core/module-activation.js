@@ -1,3 +1,4 @@
+import { databaseType } from './database.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -113,7 +114,7 @@ async function validateCandidate(buffer, config, id, classes) {
     const file = path.join(await directory(config, id), 'candidate.jar');
     try {
         await fs.writeFile(file, buffer, { flag: 'wx', mode: 0o600 });
-        await runFile(process.env.SANKHYA_ACTIVATOR_JAVA || 'java', ['-cp', path.join(root, 'erp-activator/artifacts/1.1.0/dm-mcp-module-activator-1.1.0.jar'),
+        await runFile(process.env.SANKHYA_ACTIVATOR_JAVA || 'java', ['-cp', path.join(root, 'erp-activator/artifacts/1.1.1/dm-mcp-module-activator-1.1.1.jar'),
             'br.com.dm.sankhya.mcp.ArchiveChecks', file, classes.join(',')], { timeout: 30000, maxBuffer: 64000 });
     } catch { throw new Error('JAR inválido ou validador Java indisponível. Confira o build do ativador e o ZIP/CRC antes de gravar.'); }
     finally { await fs.rm(file, { force: true }); }
@@ -127,6 +128,7 @@ export async function prepareDeployment(config, args, buffer, dependencies = {})
     const id = randomUUID();
     await (dependencies.validateCandidate || validateCandidate)(buffer, config, id, classes);
     const previous = await invokeActivator(config, 'BACKUP', args);
+    if (databaseType() === 'sqlserver' && !previous.databaseLockDialects?.includes('sqlserver')) throw new Error('Ativação gerenciada SQL Server exige ativador 1.1.1 ou superior com trava compatível; nenhuma gravação enviada.');
     const state = { schema: 1, id, target: envTarget, profile: process.env.SANKHYA_PROFILE || null, baseUrl: BASE_URL, codModulo: args.codModulo, codJar: args.codJar,
         sha256, classes, phase: 'prepared', attempts: 0, previous: { exists: previous.exists } };
     if (previous.exists === true) {
@@ -209,6 +211,7 @@ export async function rollbackDeployment(config, state, classesEsperadas) {
     const classes = validateClasses(classesEsperadas);
     if (!state.previous?.exists) throw new Error('Este deployment não tinha JAR anterior. Remoção de JAR novo não é feita automaticamente.');
     const current = await invokeActivator(config, 'INSPECT', state);
+    if (databaseType() === 'sqlserver' && !current.databaseLockDialects?.includes('sqlserver')) throw new Error('Rollback gerenciado SQL Server exige ativador 1.1.1 ou superior; nenhuma gravação enviada.');
     if (![state.sha256, state.previous.sha256, state.forwardSha256].includes(current.sha256)) throw new Error('Há outra versão no banco; rollback bloqueado para não sobrescrever implantação posterior.');
     const bytes = await fs.readFile(path.join(config.stateDir, state.id, 'previous.jar'));
     if (digest(bytes) !== state.previous.sha256) throw new Error('Backup com checksum divergente.');

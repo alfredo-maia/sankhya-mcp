@@ -1,3 +1,5 @@
+// Banco explícito do ERP simulado; nenhum banco real é acessado.
+process.env.SANKHYA_DB_TYPE = process.env.TEST_ACTIVATION_DB || 'oracle';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -46,7 +48,8 @@ try {
             const params = Object.fromEntries(java.params.param.map(p => [p.paramName, p.$]));
             calls.push({ operation: params.OPERACAO });
             const out = { protocol: 1, operation: params.OPERACAO, node: 'A', cluster: clustered,
-                codModulo: Number(params.CODMODULO), codJar: Number(params.CODJAR) };
+                codModulo: Number(params.CODMODULO), codJar: Number(params.CODJAR),
+                databaseLockDialects: mode === 'legacy-activator' ? undefined : ['oracle', 'sqlserver'] };
             if (params.OPERACAO === 'REGISTER') return envelope({ ...out, registered: true, nodes });
             if (params.OPERACAO === 'INSPECT' && inspectFail) return { data: { status: '0' } };
             if (params.OPERACAO === 'BACKUP' || params.OPERACAO === 'INSPECT') return envelope({ ...out, exists: current !== null,
@@ -67,7 +70,10 @@ try {
         if (String(url).includes('CRUDServiceProvider.saveRecord')) {
             calls.push({ operation: 'WRITE' });
             const plsql = payload.requestBody.dataSet.dataRow.localFields.PLSQL.$;
-            current = Buffer.concat([...plsql.matchAll(/WRITEAPPEND\(v_arquivo, \d+, HEXTORAW\('([a-f0-9]+)'\)\)/g)].map(m => Buffer.from(m[1], 'hex')));
+            const chunks = process.env.SANKHYA_DB_TYPE === 'sqlserver'
+                ? [...plsql.matchAll(/SET @v_arquivo = @v_arquivo \+ 0x([a-f0-9]+);/g)]
+                : [...plsql.matchAll(/WRITEAPPEND\(v_arquivo, \d+, HEXTORAW\('([a-f0-9]+)'\)\)/g)];
+            current = Buffer.concat(chunks.map(m => Buffer.from(m[1], 'hex')));
             if (mode === 'write-timeout') throw Object.assign(new Error('Timeout após commit simulado'), { code: 'ECONNABORTED' });
             return { data: { status: '1' } };
         }
@@ -91,6 +97,12 @@ try {
         assert.equal(calls.length, 0, 'classe ausente no candidato não chama ERP');
         assert.equal((await upload({ ...args, classesEsperadas: [] })).isError, true);
         assert.equal((await upload({ ...args, codModulo: 99 })).isError, true);
+        if (process.env.SANKHYA_DB_TYPE === 'sqlserver') {
+            reset(); mode = 'legacy-activator';
+            const blocked = await upload(args);
+            assert.equal(blocked.isError, true); assert.equal(writes().length, 0, 'ativador Oracle antigo bloqueia antes de gravar no SQL Server');
+            reset();
+        }
         const success = await upload(args);
         assert.ok(!success.isError, JSON.stringify(success));
         const completed = data(success), id = completed.deploymentId;
@@ -108,6 +120,11 @@ try {
         assert.equal(calls.length, beforeStatus, 'recuperar ID perdido não acessa o ERP');
         const rollback = await tool('mge_modulo_reverter_jar')({ deploymentId: id, classesEsperadas: ['br.test.Action'], confirm: true });
         assert.ok(!rollback.isError, JSON.stringify(rollback)); assert.deepEqual(current, previous); assert.equal(writes().length, 2);
+        if (process.env.SANKHYA_DB_TYPE === 'sqlserver') {
+            mode = 'legacy-activator';
+            assert.equal((await tool('mge_modulo_reverter_jar')({ deploymentId: id, classesEsperadas: ['br.test.Action'], confirm: true })).isError, true);
+            assert.equal(writes().length, 2); mode = 'ok';
+        }
         current = other;
         assert.equal((await tool('mge_modulo_reverter_jar')({ deploymentId: id, classesEsperadas: ['br.test.Action'], confirm: true })).isError, true);
         assert.equal(writes().length, 2, 'rollback não sobrescreve outra versão');

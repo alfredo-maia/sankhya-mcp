@@ -54,7 +54,9 @@ async function getUpstreamClient(target, env, agentAccess) {
     const key = agentAccess?.key || upstreamKey(target, env);
     if (upstreamPool.has(key)) return upstreamPool.get(key);
 
-    const childEnv = { ...process.env, SANKHYA_TARGET: target, SANKHYA_PROFILE: '' };
+    const childEnv = { ...process.env, SANKHYA_TARGET: target, SANKHYA_PROFILE: '',
+        // O gateway atende vários bancos: nunca herdar o tipo global de outro target.
+        SANKHYA_DB_TYPE: process.env[`SANKHYA_${target}_${String(env || 'prod').toUpperCase()}_DB_TYPE`] || '' };
     if (target === "AM" || target === "SOCIAL") {
         childEnv.SANKHYA_INFISICAL_ENV = env || "prod";
         childEnv.SANKHYA_ACCESS_MODE = env === "dev" ? "INTERNAL" : "REMOTE";

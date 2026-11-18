@@ -54,10 +54,12 @@ export function resolveAgentProfile(req) {
   return {
     // O upstream conserva o ambiente com que nasceu. Separar pela permissão
     // efetiva impede reutilizar leitura para escrita e escrita para leitura.
-    key: `agent:${hash}:${writeAllowed ? 'write' : 'read'}`, name, profile,
+    key: `agent:${hash}:${writeAllowed ? 'write' : 'read'}:${profile.databaseType || 'unknown'}`, name, profile,
     env: {
       SANKHYA_TARGET: 'AGENT_ENV',
       SANKHYA_PROFILE: name,
+      // Sobrescrever também o valor vazio impede herança do banco de outro cliente.
+      SANKHYA_DB_TYPE: profile.databaseType || '',
       SANKHYA_BASE_URL: profile.url.replace(/\/mge\/?$/, ''),
       SANKHYA_MGE_USER: profile.user,
       SANKHYA_MGE_PASS: password,

@@ -29,7 +29,7 @@ export default [
   {
     definition: {
     name: "mge_dd_criar_botao",
-    description: "Cria Botão de Ação por INSERT TSIBTA via DMEXE (Oracle), sem saveRecord direto de BotaoAcao nem DatasetSP.save. IDBTNACAO usa STP_KEYGEN_TGFNUM, CONFIG é XML cru em CLOB e a transação valida XML/tipo/módulo/instância e descrição duplicada. Depois confere a chave e reinicia a entidade. Sem retry/fallback de escrita; se gravadoNoBanco=true ou resultado desconhecido, não repita a criação. Não executa a rotina. ESCRITA NO ERP: dry-run por padrão.",
+    description: "Cria Botão de Ação por INSERT TSIBTA via DMEXE (Oracle/SQL Server, conforme o perfil), sem saveRecord direto de BotaoAcao nem DatasetSP.save. IDBTNACAO usa STP_KEYGEN_TGFNUM, CONFIG é XML cru em CLOB e a transação valida XML/tipo/módulo/instância e descrição duplicada. Depois confere a chave e reinicia a entidade. Sem retry/fallback de escrita; se gravadoNoBanco=true ou resultado desconhecido, não repita a criação. Não executa a rotina. ESCRITA NO ERP: dry-run por padrão.",
     inputSchema: {
         type: "object",
         properties: {
