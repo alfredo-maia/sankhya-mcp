@@ -69,3 +69,9 @@ Ao registrar evidências em um PR, informe comando, resultado e se houve ERP sim
 Em um ambiente Oracle autorizado, uma consulta com XML constante confirmou `XMLTABLE`. Os cinco blocos gerados para criação/edição de botão, criação/edição de evento e upload de JAR passaram por `DBMS_SQL.PARSE`, sem `DBMS_SQL.EXECUTE`. Não foram executados INSERT/UPDATE de negócio, gerador de chave ou troca de JAR nesse teste.
 
 A conferência cobre compilação e resolução dos identificadores na versão consultada. Ela não prova sucesso de gravação, recarga de caches, clique do botão ou critérios de negócio. O caminho SQL Server tem geração e fluxo simulados aprovados; ainda falta homologação em SQL Server real.
+
+## Conferência da chave em 19/11/2026
+
+A serialização de `BigDecimal` foi reproduzida com a biblioteca JSON do build. Uma consulta `INSPECT` ao ativador 1.1.0 confirmou os dois IDs como strings decimais, sem upload, ativação ou reinício de cache. O parser corrigido validou a chave e os checksums dos artefatos existentes.
+
+O teste `module-activation.test.js` agora usa IDs em texto como resposta padrão do ERP simulado. Os quatro cenários Oracle/SQL Server, com e sem cluster, passaram para upload, retomada e rollback. Também foram verificados IDs numéricos, tipos mistos e recusa de chave divergente ou inválida antes da escrita. Isso não instala o JAR de negócio nem valida o clique do botão.

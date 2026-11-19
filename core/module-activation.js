@@ -64,6 +64,28 @@ export function parseActivatorResponse(data, operation) {
     return out;
 }
 
+export function validateActivatorJarKey(out, expected) {
+    function identifier(value, field) {
+        // JSONObject(Map) da biblioteca do ERP serializa BigDecimal como texto.
+        // Aceitar só números inteiros seguros ou sua representação decimal canônica.
+        // Number() isolado também aceitaria null, booleanos, espaços e notação científica.
+        if (typeof value === 'string' && /^[1-9][0-9]{0,15}$/.test(value)) value = Number(value);
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+            throw new Error(`Chave de JAR inválida no retorno do ativador: ${field} deve ser inteiro positivo seguro.`);
+        }
+        return value;
+    }
+    if (!Number.isSafeInteger(expected.codModulo) || expected.codModulo <= 0
+        || !Number.isSafeInteger(expected.codJar) || expected.codJar <= 0) throw new Error('Chave de JAR solicitada inválida.');
+    const codModulo = identifier(out.codModulo, 'codModulo');
+    const codJar = identifier(out.codJar, 'codJar');
+    if (codModulo !== expected.codModulo || codJar !== expected.codJar) {
+        throw new Error(`O ativador respondeu para outra chave de JAR. Esperada: módulo ${expected.codModulo}, CODJAR ${expected.codJar}; recebida: módulo ${codModulo}, CODJAR ${codJar}.`);
+    }
+    // O restante do fluxo recebe IDs numéricos, sem alterar hashes ou outros campos.
+    return { ...out, codModulo, codJar };
+}
+
 export async function invokeActivator(config, operation, args = {}) {
     if (config.registrationOnly && operation !== 'REGISTER') throw new Error('Cadastro de descoberta permite somente REGISTER; ativação e cache exigem configuração habilitada e todos os nós esperados.');
     const params = { OPERACAO: operation, ...(args.codModulo ? { CODMODULO: args.codModulo, CODJAR: args.codJar } : {}),
@@ -86,8 +108,7 @@ export async function invokeActivator(config, operation, args = {}) {
             throw new Error('REGISTER retornou topologia diferente da configuração esperada.');
         }
     } else if (out.cluster !== config.cluster || !config.expectedNodes.includes(out.node)) throw new Error('O ativador respondeu por nó ou topologia diferente da configuração.');
-    if (args.codModulo && (out.codModulo !== args.codModulo || out.codJar !== args.codJar)) throw new Error('O ativador respondeu para outra chave de JAR.');
-    return out;
+    return args.codModulo ? validateActivatorJarKey(out, args) : out;
 }
 
 async function directory(config, id) {

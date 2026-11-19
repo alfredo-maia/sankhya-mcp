@@ -30,7 +30,7 @@ try {
     const { default: axios } = await import('axios');
     const original = axios.post;
     const { setCachedSession } = await import('../core/session.js');
-    const { activationConfig, parseActivatorResponse } = await import('../core/module-activation.js');
+    const { activationConfig, parseActivatorResponse, validateActivatorJarKey } = await import('../core/module-activation.js');
     const { default: uploads } = await import('../tools/modulo-java.js');
     const { default: tools } = await import('../tools/module-activation.js');
     const tool = name => tools.find(t => t.definition.name === name).handler;
@@ -48,8 +48,13 @@ try {
             const params = Object.fromEntries(java.params.param.map(p => [p.paramName, p.$]));
             calls.push({ operation: params.OPERACAO });
             const out = { protocol: 1, operation: params.OPERACAO, node: 'A', cluster: clustered,
-                codModulo: Number(params.CODMODULO), codJar: Number(params.CODJAR),
+                // Retorno real do JSONObject(Map) com BigDecimal: IDs como strings.
+                codModulo: mode === 'numeric-keys' ? Number(params.CODMODULO) : params.CODMODULO,
+                codJar: mode === 'numeric-keys' ? Number(params.CODJAR) : params.CODJAR,
                 databaseLockDialects: mode === 'legacy-activator' ? undefined : ['oracle', 'sqlserver'] };
+            if (mode === 'wrong-module') out.codModulo = '247';
+            if (mode === 'wrong-jar') out.codJar = '2';
+            if (mode === 'invalid-key') out.codJar = true;
             if (params.OPERACAO === 'REGISTER') return envelope({ ...out, registered: true, nodes });
             if (params.OPERACAO === 'INSPECT' && inspectFail) return { data: { status: '0' } };
             if (params.OPERACAO === 'BACKUP' || params.OPERACAO === 'INSPECT') return envelope({ ...out, exists: current !== null,
@@ -83,6 +88,20 @@ try {
         return { data: `<serviceResponse status="${restartFail ? 0 : 1}"/>` };
     };
     try {
+        for (const [module, jar] of [[265,1], ['265','1'], [265,'1'], ['265',1]]) {
+            const checked = validateActivatorJarKey({codModulo:module,codJar:jar,sha256:'keep'}, {codModulo:265,codJar:1});
+            assert.equal(checked.codModulo,265); assert.equal(checked.codJar,1); assert.equal(checked.sha256,'keep');
+        }
+        for (const bad of [undefined,null,true,false,{},[],0,-1,1.5,NaN,Infinity,9007199254740992,
+            '', ' ', ' 265', '265 ', '265x', '2.65e2', '265.0', '+265', '0265', '9007199254740992']) {
+            for (const key of ['codModulo','codJar']) assert.throws(() => validateActivatorJarKey({codModulo:265,codJar:1,[key]:bad}, {codModulo:265,codJar:1}), /inválida/);
+        }
+        assert.throws(() => validateActivatorJarKey({codModulo:'247',codJar:'1'}, {codModulo:265,codJar:1}), /outra chave.*Esperada: módulo 265.*recebida: módulo 247/);
+        assert.throws(() => validateActivatorJarKey({codModulo:'265',codJar:'2'}, {codModulo:265,codJar:1}), /outra chave/);
+        assert.throws(() => validateActivatorJarKey({codModulo:'265',codJar:'1'}, {codModulo:'265',codJar:1}), /solicitada inválida/);
+        reset(); mode='numeric-keys';
+        const numeric = await upload(args);
+        assert.ok(!numeric.isError, JSON.stringify(numeric)); assert.equal(writes().length,1);
         reset();
         assert.ok(!parseActivatorResponse({ status: '2', statusMessage: 'DM_MCP_ACTIVATION_V1:{"protocol":1,"operation":"REGISTER"}' }, 'REGISTER').completed);
         const latin = Buffer.from('DM_MCP_ACTIVATION_V1:' + JSON.stringify({ protocol: 1, operation: 'BACKUP', fileName: 'ação.jar' }), 'latin1').toString('base64');
@@ -103,6 +122,12 @@ try {
             assert.equal(blocked.isError, true); assert.equal(writes().length, 0, 'ativador Oracle antigo bloqueia antes de gravar no SQL Server');
             reset();
         }
+        for (const badKey of ['wrong-module', 'wrong-jar', 'invalid-key']) {
+            reset(); mode = badKey;
+            assert.equal((await upload(args)).isError, true);
+            assert.equal(writes().length, 0, 'chave divergente ou inválida deve parar no BACKUP antes de escrever');
+        }
+        reset();
         const success = await upload(args);
         assert.ok(!success.isError, JSON.stringify(success));
         const completed = data(success), id = completed.deploymentId;
