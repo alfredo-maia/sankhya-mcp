@@ -14,8 +14,6 @@ jobs:
     name: Regressões do MCP e ativador
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      SANKHYA_TEST_REPORT_DIR: ${{ runner.temp }}/sankhya-test-results
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -30,6 +28,8 @@ jobs:
           java-version: '17'
       - run: npm ci
       - run: npm test
+        env:
+          SANKHYA_TEST_REPORT_DIR: ${{ runner.temp }}/sankhya-test-results
       - name: Guardar relatório e logs dos testes simulados
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
