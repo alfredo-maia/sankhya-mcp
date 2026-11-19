@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 const dir=mkdtempSync(path.join(tmpdir(),'sankhya-fields-'));
 Object.assign(process.env,{INFISICAL_CLIENT_ID:'',INFISICAL_CLIENT_SECRET:'',SANKHYA_TARGET:'SOCIAL',SANKHYA_DB_TYPE:'oracle',
 SANKHYA_MGE_PASS:'test-only',SANKHYA_ALLOW_WRITE:'true',SANKHYA_BASE_URL:'http://127.0.0.1:9',
@@ -49,5 +51,14 @@ try {
   assert.equal(fieldWriteResult({status:'0',statusMessage:{$:Buffer.from('Não autorizado.').toString('base64')}}).isError,true);
   assert.ok(!fieldWriteResult({status:'1'}).isError);
  } finally {axios.post=original;}
- console.log('OK: tamanho físico previsto, 4000/P recusado antes de HTTP, 4000/T aceito, recusa Campo sinalizada sem retry/login/fallback. Sem ERP real.');
+ const client=new Client({name:'field-validation-test',version:'1'});
+ try {
+  await client.connect(new StdioClientTransport({command:process.execPath,args:['index.js'],env:{...process.env},stderr:'pipe'}));
+  const invalid=await client.callTool({name:'mge_dd_criar_campo',arguments:{...args,tipoApresentacao:'P',confirm:false}});
+  assert.equal(invalid.isError,true,'a política central deve encaminhar o dry-run à validação específica');
+  const valid=await client.callTool({name:'mge_dd_criar_campo',arguments:{...args,tipoApresentacao:'T',confirm:false}});
+  assert.ok(!valid.isError,JSON.stringify(valid));
+  const dry=JSON.parse(valid.content[0].text);assert.equal(dry.dryRun,true);assert.equal(dry.wouldSend.colunaPlanejada.capacidadeFisica,4000);
+ } finally {await client.close();}
+ console.log('OK: tamanho físico previsto, 4000/P recusado antes de HTTP, 4000/T aceito, recusa Campo sinalizada sem retry/login/fallback; validação pelo protocolo MCP. Sem ERP real.');
 } finally {rmSync(dir,{recursive:true,force:true});}

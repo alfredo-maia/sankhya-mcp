@@ -60,7 +60,6 @@ export const READ_TOOLS = new Set([
 export const CONFIRM_REQUIRED = new Set([
     "mge_faturar_nota",
     "mge_action_button",
-    "mge_dd_criar_campo",
     "mge_generic_raw_service"
 ]);
 
