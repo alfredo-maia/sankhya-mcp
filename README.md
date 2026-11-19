@@ -41,6 +41,7 @@ Se a resposta tiver `gravadoNoBanco=true`, a gravação ocorreu. Não repita o u
 |---|---|
 | Variáveis, credenciais e perfis | [Configuração](docs/configuration.md) |
 | Argumentos, origem do arquivo e limites | [JARs](docs/jars.md) |
+| Tamanho de campos e recusa da entidade Campo | [Campos do Construtor](docs/fields.md) |
 | Criação e edição de botões | [Botões](docs/buttons.md) |
 | XML e ferramentas de eventos | [Eventos](docs/events.md) |
 | Lista de ferramentas | [Ferramentas](docs/tools.md) |

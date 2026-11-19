@@ -184,8 +184,11 @@ try {
         reset(); restartFail = true;
         const entitiesPending = data(await upload(args));
         assert.equal(entitiesPending.phase, 'entities_pending'); assert.equal(entitiesPending.ativacaoRuntimeConfirmada, true);
+        reset(); current = null; mode = 'wrong-module';
+        assert.equal((await upload(args)).isError, true); assert.equal(writes().length, 0, 'módulo vazio não dispensa validação da chave');
         reset(); current = null;
         const fresh = data(await upload(args));
+        assert.equal(fresh.codModulo, 42); assert.equal(fresh.codJar, 1);
         assert.equal(fresh.backupDisponivel, false);
         assert.equal((await tool('mge_modulo_reverter_jar')({ deploymentId: fresh.deploymentId, classesEsperadas: ['br.test.Action'], confirm: true })).isError, true);
         assert.equal(writes().length, 1);

@@ -57,6 +57,8 @@ T.campos = `# Campos (TDDCAM)
 Entidade Campo (chave NUCAMPO, filho de Tabela por NOMETAB). Liste com mge_dd_listar_campos.
 
 ## Criar: mge_dd_criar_campo
+O dry-run informa colunaPlanejada. Na criação de tabela, colunasPlanejadas descreve cada campo. Tamanho acima da capacidade da apresentação é recusado antes de HTTP (ex.: 4000/P; use T para caixa de texto).
+Se salvar Campo voltar Não autorizado, a ferramenta retorna isError=true sem repetir login/escrita e sem fallback. Isso é autorização do serviço, não cache. Confira banco/dicionário e revise a permissão com o administrador ou conclua pelo Construtor com metadados revisados. Não remova/recrie automaticamente o campo.
 O Sankhya grava TDDCAM e faz ALTER TABLE ADD sozinho (campo calculado não cria coluna).
 - Nome: [A-Z0-9_], não começa com número, até 30 caracteres; não pode ser palavra reservada SQL em tabela AD_;
   em tabela do sistema o Sankhya força o prefixo AD_.

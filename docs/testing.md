@@ -38,7 +38,7 @@ npm ci
 npm test
 ```
 
-`npm test` executa todos os arquivos `tests/*.test.js` e as três variações adicionais da ativação. São 24 cenários: a ativação roda em Oracle e SQL Server, com cluster e nó único. Cada arquivo roda em um processo separado; uma falha encerra o comando com código diferente de zero. Configurações de ERP, gateway e Infisical herdadas do terminal são removidas do ambiente dos testes.
+`npm test` executa todos os arquivos `tests/*.test.js` e as três variações adicionais da ativação. São 25 cenários: a ativação roda em Oracle e SQL Server, com cluster e nó único. Cada arquivo roda em um processo separado; uma falha encerra o comando com código diferente de zero. Configurações de ERP, gateway e Infisical herdadas do terminal são removidas do ambiente dos testes.
 
 Para executar somente os quatro cenários do ativador, incluindo a regressão das chaves em texto:
 
@@ -88,3 +88,9 @@ A conferência cobre compilação e resolução dos identificadores na versão c
 A serialização de `BigDecimal` foi reproduzida com a biblioteca JSON do build. Uma consulta `INSPECT` ao ativador 1.1.0 confirmou os dois IDs como strings decimais, sem upload, ativação ou reinício de cache. O parser corrigido validou a chave e os checksums dos artefatos existentes.
 
 O teste `module-activation.test.js` agora usa IDs em texto como resposta padrão do ERP simulado. Os quatro cenários Oracle/SQL Server, com e sem cluster, passaram para upload, retomada e rollback. Também foram verificados IDs numéricos, tipos mistos e recusa de chave divergente ou inválida antes da escrita. Isso não instala o JAR de negócio nem valida o clique do botão.
+
+## Campos e módulo sem JAR
+
+`fields.test.js` verifica a capacidade prevista no dry-run, a recusa de `4000/P` antes de HTTP, o aceite de `4000/T`, o retorno explícito para recusa de Campo e a ausência de retry, login ou fallback. O registro de uma coluna física existente permanece separado da criação. Essa adição eleva a suíte para 25 cenários.
+
+O teste de ativação também cobre o primeiro upload de um módulo vazio, com `BACKUP exists=false` e IDs em texto. Uma chave realmente divergente continua bloqueada nesse cenário. A inspeção real confirmou o comportamento de backup do módulo vazio; nenhum JAR foi enviado nessa conferência.
