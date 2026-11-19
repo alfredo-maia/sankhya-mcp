@@ -15,7 +15,7 @@ Estado conferido em 18/11/2026. O PR #18 foi integrado em `main`; as correções
 
 O PR #18 integrou a entrega que antes estava em uma branch intermediária. Integração no Git não confirma instalação do ativador ou validação funcional no ERP.
 
-Não há workflow GitHub Actions nem merge automático configurados nesta revisão. Os resultados de testes foram obtidos localmente; não são um status de CI do GitHub. Nenhum novo release/tag é criado por esta revisão documental.
+O workflow [Testes MCP](../.github/workflows/tests.yml) executa a suíte nos PRs e em `main`. O status de cada execução deve ser conferido no GitHub; resultados locais não provam aprovação no CI. Não há merge automático ou release/tag criado por esse workflow.
 
 ## Implementação e implantação
 

@@ -10,7 +10,7 @@ Para tabelas/campos de tela, mantenha o Dicionário de Dados coerente usando as 
 
 ## Validação
 
-Execute as verificações pertinentes ao arquivo/comportamento alterado e registre os resultados. A [documentação de testes](docs/testing.md) explica os pré-requisitos da suíte completa e do build Java.
+Execute `npm test` antes de publicar alterações de código e registre os resultados. Durante alterações no ativador, `npm run test:activation` executa os quatro cenários relacionados. O workflow Testes MCP também executa a suíte nos PRs. A [documentação de testes](docs/testing.md) explica os pré-requisitos da suíte completa e do build Java.
 
 Para mudanças somente documentais, confira links relativos, exemplos JSON, variáveis e comandos contra o código atual. Não é necessário testar uma escrita real no ERP para revisar documentação.
 

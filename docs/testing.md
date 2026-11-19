@@ -31,19 +31,32 @@ As bibliotecas do ERP são dependências de compilação e não entram no pacote
 
 ## Suíte completa
 
-Com Java disponível e o JAR versionado presente, em um shell POSIX:
+Com Node 24, Java 17 (ou compatível com o JAR Java 8), Python 3 disponível como `python3` e as dependências instaladas:
 
 ```bash
-for test_file in tests/*.test.js; do
-  node "$test_file" || exit 1
-done
-
-TEST_ACTIVATION_TARGET=RM node tests/module-activation.test.js
-TEST_ACTIVATION_DB=sqlserver node tests/module-activation.test.js
-TEST_ACTIVATION_DB=sqlserver TEST_ACTIVATION_TARGET=RM node tests/module-activation.test.js
+npm ci
+npm test
 ```
 
-Não há um script `npm test` configurado atualmente. A suíte completa conferida em 18/11/2026 teve 24 cenários Node: 21 arquivos de teste, cenário adicional RM e ativação SQL Server simulada com e sem cluster. Todas passaram com ERP simulado.
+`npm test` executa todos os arquivos `tests/*.test.js` e as três variações adicionais da ativação. São 24 cenários: a ativação roda em Oracle e SQL Server, com cluster e nó único. Cada arquivo roda em um processo separado; uma falha encerra o comando com código diferente de zero. Configurações de ERP, gateway e Infisical herdadas do terminal são removidas do ambiente dos testes.
+
+Para executar somente os quatro cenários do ativador, incluindo a regressão das chaves em texto:
+
+```bash
+npm run test:activation
+```
+
+A regressão aceita `"42"`/`"1"` como equivalentes aos números `42`/`1`, exercita backup, upload, retomada e rollback simulados, e verifica que chaves diferentes ou inválidas parem antes da gravação.
+
+O comando mostra o diretório temporário com os logs individuais e `results.json`. Para escolher outro diretório, defina `SANKHYA_TEST_REPORT_DIR` no ambiente do comando.
+
+## Testes automáticos no GitHub
+
+O workflow [Testes MCP](../.github/workflows/tests.yml) executa `npm ci` e `npm test` em PRs, em pushes para `main` e por acionamento manual. Usa Node 24, Java 17 e Python 3 do runner Ubuntu. Não recebe segredos ou credenciais do ERP, não instala o ativador e não publica nem implanta mudanças.
+
+Se uma regressão falhar, a verificação do PR falha. Os relatórios e logs dos testes simulados ficam disponíveis como artefato do workflow por sete dias. Exigir esse check para permitir merge depende da proteção de branch do repositório; o workflow não altera essa política.
+
+O build Java completo continua separado, pois requer bibliotecas licenciadas do ERP. A suíte Node usa o JAR versionado com `ArchiveChecks` e não precisa dessas bibliotecas privadas.
 
 ## O que é verificado
 
