@@ -41,14 +41,15 @@ Os IDs e o hash são ilustrativos. Não existe `confirm: true` nesse exemplo. O 
 
 ## Arquivo no runtime do agente
 
-Para o fluxo sem ativador, a ponte existente pode publicar `mge_modulo_upload_jar_local`. Ela lê o arquivo no runtime do agente e transmite os bytes, sem base64 na conversa.
+O conector local v2.0.0 publica `mge_modulo_upload_jar_local`. Ele lê o arquivo no runtime do agente e transmite os bytes, sem base64 na conversa.
 
 ```json
 {
   "caminhoArquivoCliente": "C:\\projeto\\build\\libs\\modulo.jar",
   "codJar": 1,
   "codModulo": 42,
-  "sha256Esperado": "SUBSTITUIR_PELO_SHA256_REVISADO_DE_64_HEX"
+  "sha256Esperado": "SUBSTITUIR_PELO_SHA256_REVISADO_DE_64_HEX",
+  "classesEsperadas": ["br.exemplo.Botao", "br.exemplo.Evento"]
 }
 ```
 
@@ -56,12 +57,16 @@ Como alternativa, o cliente programático lê o arquivo no computador do agente:
 
 ```bash
 node scripts/upload-jar-client.js --help
-node scripts/upload-jar-client.js --file /caminho/modulo.jar --profile PERFIL_APROVADO --cod-jar 1 --cod-modulo 42 --sha256 SHA256_REVISADO_COMPLETO
+node scripts/upload-jar-client.js --file /caminho/modulo.jar --profile PERFIL_APROVADO --cod-jar 1 --cod-modulo 42 --sha256 SHA256_REVISADO_COMPLETO --classes br.exemplo.Botao,br.exemplo.Evento
 ```
 
 O perfil precisa existir no cadastro. As variáveis `SNK_*` correspondentes precisam estar disponíveis no processo. Sem `--confirm`, o script faz dry-run; `--confirm` só pode ser usado para a escrita autorizada no ambiente correto.
 
-**Limite atual:** a ponte local e esse script ainda não encaminham `classesEsperadas`. Quando o ativador gerenciado estiver habilitado, use um cliente que consiga enviar o schema completo de `mge_modulo_upload_jar`; esses dois atalhos não concluem o fluxo gerenciado atual.
+Ambos encaminham `classesEsperadas` ao servidor. O script aceita `--classes` com nomes separados por vírgulas ou com a opção repetida. Informe de 1 a 30 classes completas, revisadas e presentes no JAR; o ativador gerenciado exige essa informação. A omissão permanece compatível com perfis sem ativação gerenciada.
+
+Confira a descrição **Conector local v2.0.0** e o parâmetro `classesEsperadas` no schema da ferramenta. No Multica, o código pode estar embutido como `node -e` no `mcp_config` do agente: atualizar o repositório ou reiniciar somente o servidor MCP não modifica essa cópia. É preciso atualizar o cadastro e reconectar o MCP para renegociar as ferramentas. Uma sessão já iniciada pode conservar o schema anterior. Não copie base64 manualmente para resolver essa defasagem.
+
+Use o script da revisão que inclui `--classes` (branch de entrega `fix/gateway-write-cache` enquanto o PR #19 estiver em revisão). A branch histórica `fix/upload-jar-session` não contém essa integração.
 
 ## Fluxo gerenciado
 

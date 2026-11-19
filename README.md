@@ -25,7 +25,7 @@ O JAR do ativador fica em um módulo próprio. Os JARs das regras de negócio co
 
 O código inclui upload de JAR, criação/edição de botão e criação/edição/ativação de eventos via DMEXE. O ativador acrescenta backup, conferência do arquivo gravado, confirmação por nó, retomada e rollback.
 
-**O ativador ainda precisa ser instalado e validado nos ambientes.** O MCP seleciona o cadastro por perfil e URL de cada cliente. O envio de classes pelos atalhos de upload ainda tem [pendências conhecidas](docs/status.md). Subir o JAR sozinho não habilita todo o fluxo.
+**O ativador ainda precisa ser instalado e validado nos ambientes.** O MCP seleciona o cadastro por perfil e URL de cada cliente. Os atalhos de upload precisam do conector local v2.0.0 ou do script com `--classes`; confira [a atualização do cliente](docs/jars.md#arquivo-no-runtime-do-agente). Subir o JAR sozinho não habilita todo o fluxo.
 
 A entrega do [PR #18](https://github.com/alfredo-maia/sankhya-mcp/pull/18) foi integrada à `main` em 14/11/2026. Correções posteriores podem estar em branches de revisão; consulte o [estado da entrega](docs/status.md) e confira o seletor de branch do GitHub.
 

@@ -94,3 +94,7 @@ O teste `module-activation.test.js` agora usa IDs em texto como resposta padrão
 `fields.test.js` verifica a capacidade prevista no dry-run, a recusa de `4000/P` antes de HTTP, o aceite de `4000/T`, o retorno explícito para recusa de Campo e a ausência de retry, login ou fallback. O registro de uma coluna física existente permanece separado da criação. Essa adição eleva a suíte para 25 cenários.
 
 O teste de ativação também cobre o primeiro upload de um módulo vazio, com `BACKUP exists=false` e IDs em texto. Uma chave realmente divergente continua bloqueada nesse cenário. A inspeção real confirmou o comportamento de backup do módulo vazio; nenhum JAR foi enviado nessa conferência.
+
+## Classes no conector local
+
+`agent-env-bridge.test.js` verifica o schema v2.0.0, o envio exato de `classesEsperadas` e a recusa local de listas inválidas. `upload-jar-client.test.js` cobre `--classes` por vírgulas e por opções repetidas, dry-run, confirmação e rejeições antes do gateway. `gateway-permissions.test.js` atravessa o conector real, o gateway e o dry-run gerenciado: o retorno precisa conter as classes e o tamanho do arquivo recebido. Todos usam arquivos sintéticos e não enviam gravações ao ERP.

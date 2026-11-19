@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { rmSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { rmSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -98,6 +100,35 @@ try {
     assert.equal((await localStatus(read)).actionId, 11, 'outro cliente não substitui a configuração da Social');
     const health = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
     assert.equal(health.upstreams.length, 4); // Social líder leitura/escrita + QA, e Mota leitura.
+    // Caminho completo do arquivo no cliente: conector -> gateway -> dry-run gerenciado.
+    // As credenciais são fictícias; qualquer tentativa de login seria um defeito.
+    const bytes = Buffer.from('synthetic-dry-run-jar');
+    const file = path.join(dir, 'local.jar'); writeFileSync(file, bytes);
+    const bridge = spawn(process.execPath, ['-e', readFileSync(new URL('../agent-env-bridge.cjs', import.meta.url), 'utf8'), profileName], {
+        env: { ...process.env, SNK_GATEWAY_URL: `http://127.0.0.1:${port}/mcp`, SNK_GATEWAY_TOKEN: token,
+            SNK_AGENT_ID: leader, SNK_ALLOW_WRITE: 'true', SNK_SOCIAL_PRODUCAO_INTERNO_URL: profile.url,
+            SNK_SOCIAL_PRODUCAO_INTERNO_USER: profile.user, SNK_SOCIAL_PRODUCAO_INTERNO_PASS: 'gateway-permissions-test-only' },
+        stdio: ['pipe', 'pipe', 'pipe'] });
+    const lines = createInterface({ input: bridge.stdout });
+    const iterator = lines[Symbol.asyncIterator](); let id = 0;
+    async function rpc(method, params) {
+        bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) + '\n');
+        return JSON.parse((await iterator.next()).value);
+    }
+    try {
+        assert.ok(!(await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'bridge-test', version: '1' } })).error);
+        bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+        const listed = await rpc('tools/list', {});
+        assert.ok(listed.result.tools.find(t => t.name === 'mge_modulo_upload_jar_local').inputSchema.properties.classesEsperadas);
+        const classesEsperadas = ['br.exemplo.Botao', 'br.exemplo.Evento'];
+        const reply = await rpc('tools/call', { name: 'mge_modulo_upload_jar_local', arguments: {
+            caminhoArquivoCliente: file, codModulo: 42, codJar: 1, sha256Esperado: createHash('sha256').update(bytes).digest('hex'), classesEsperadas, confirm: false } });
+        assert.ok(!reply.error && !reply.result.isError, JSON.stringify(reply));
+        const dry = JSON.parse(reply.result.content[0].text);
+        assert.equal(dry.dryRun, true);
+        assert.deepEqual(dry.wouldSend.ativacaoGerenciada.classesEsperadas, classesEsperadas);
+        assert.equal(dry.wouldSend.bytes, bytes.length);
+    } finally { bridge.kill(); lines.close(); }
 } finally {
     for (const client of clients) await client.close();
     if (gateway.exitCode === null) {
@@ -108,4 +139,4 @@ try {
     for (const dir of cacheDirs) rmSync(dir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
 }
-console.log('OK: HTTP separa leitura/escrita e configurações Social/Mota, mantendo QA bloqueado; dry-runs/status sem ERP.');
+console.log('OK: HTTP separa leitura/escrita e configurações Social/Mota, mantendo QA bloqueado; conector local encaminha classes ao dry-run gerenciado; status sem ERP.');
