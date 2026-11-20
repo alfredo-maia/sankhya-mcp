@@ -26,7 +26,7 @@ import { fileURLToPath } from "url";
 
 import { HTTP_BODY_LIMIT, MAX_MCP_MESSAGE_BYTES, MAX_JAR_BYTES, BODY_LIMIT_ALERT } from "./core/upload-limits.js";
 import { bearerAuth, attachOauthRejection } from "./transports/auth.js";
-import { resolveAgentProfile } from './agent-profiles.js';
+import { resolveAgentAccess } from './agent-profiles.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_JS = path.join(__dirname, "index.js");
@@ -168,7 +168,7 @@ app.post("/mcp", auth, async (req, res) => {
             return;
         }
 
-        const agentAccess = req.query.profile ? resolveAgentProfile(req) : null;
+        const agentAccess = req.query.profile ? await resolveAgentAccess(req) : null;
         const target = agentAccess ? 'AGENT_ENV' : String(req.query.target || "SOCIAL").toUpperCase();
         const envName = String(req.query.env || "prod").toLowerCase();
         if (!agentAccess && !VALID_TARGETS.has(target)) {

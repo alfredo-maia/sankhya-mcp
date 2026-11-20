@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
+import { usePortal, resolveViaPortal } from './core/portal-resolve.js';
 
 export const agentProfiles = JSON.parse(fs.readFileSync(new URL('./agent-profiles.json', import.meta.url)));
 
@@ -34,6 +35,13 @@ export function allowWrite(profile, agent, requested, name) {
   if (scope === 'todos') return true;
   if (scope === 'sem_homologacao') return !hasHomologation(name);
   return false;
+}
+
+// Seletor: portal (token de agente) quando configurado; senão, legado (header).
+// Assíncrono porque o caminho do portal faz uma chamada HTTP interna.
+export async function resolveAgentAccess(req) {
+  if (usePortal(req)) return resolveViaPortal(req);
+  return resolveAgentProfile(req);
 }
 
 export function resolveAgentProfile(req) {

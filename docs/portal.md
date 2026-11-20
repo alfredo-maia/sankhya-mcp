@@ -135,3 +135,26 @@ http_headers = { Authorization = "Bearer <token>" }
 5. **Escopo do token:** por **usuário** (vê todos os seus clientes) ou por **usuário+cliente** (um token por cliente)?
 
 Confirmadas 1, 2 e 5, dá para começar pela **Fase 0** sem bloquear o resto.
+
+---
+
+## 11. Integração portal ↔ MCP (implementada — incremento 6)
+
+O `http-server.js` passou a resolver a credencial **no portal** de forma **aditiva e com fallback** (`core/portal-resolve.js`, selecionado por `resolveAgentAccess`):
+
+- **Aciona o portal** quando `PORTAL_URL` + `PORTAL_INTERNAL_KEY` estão definidos **e** a conexão traz o header `X-Sankhya-Agent-Token` (token de agente emitido em `/me/tokens`), com `?profile=<clientId>`.
+- O MCP chama `POST {PORTAL_URL}/internal/resolve` com `X-Internal-Key: <PORTAL_INTERNAL_KEY>` e `{ agentToken, clientId }`. O portal valida token + usuário ativo + escopo + concessão e devolve `baseUrl`, `apiType`, `access` e os **segredos**.
+- O MCP monta o `env` do upstream a partir disso: `SANKHYA_BASE_URL`, `SANKHYA_MGE_USER`, `SANKHYA_MGE_PASS`, `SANKHYA_ALLOW_WRITE` (= `access === 'write'`) e, quando `apiType = gateway`, `SANKHYA_GATEWAY_CLIENT_ID/SECRET/X_TOKEN` (o Gateway do child os lê automaticamente).
+- **Sem** `PORTAL_*` ou **sem** `X-Sankhya-Agent-Token`, nada muda: segue o caminho legado (`X-Sankhya-Url/User/Password` + `agent-profiles.json`).
+
+A `PORTAL_INTERNAL_KEY` vive só no host do MCP (nunca vai ao agente). O agente guarda apenas a URL do MCP e seu token do portal.
+
+### Configuração do agente (exemplo)
+
+```
+SANKHYA_MCP_URL = https://<host-do-mcp>/mcp?profile=<clientId>
+# header por conexão:
+X-Sankhya-Agent-Token: smcp_<id>_<secret>
+```
+
+(o snippet exato sai pronto na tela **Meus tokens** do portal.)

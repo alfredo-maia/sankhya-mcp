@@ -1,0 +1,123 @@
+// core/portal-resolve.js
+// Resolução de credencial via PORTAL (incremento 6).
+//
+// Caminho aditivo e com fallback: quando o portal está configurado
+// (PORTAL_URL + PORTAL_INTERNAL_KEY) e a conexão traz um token de agente
+// (header X-Sankhya-Agent-Token), o http-server resolve o segredo chamando
+// POST {PORTAL_URL}/internal/resolve em vez de exigir a senha no header.
+// Sem portal ou sem token, cai no caminho legado (agent-profiles.js).
+
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { createHash } from 'node:crypto';
+
+export function portalConfigured() {
+    return Boolean(process.env.PORTAL_URL && process.env.PORTAL_INTERNAL_KEY);
+}
+
+export function agentTokenOf(req) {
+    const h = req.header('X-Sankhya-Agent-Token');
+    return h && String(h).trim() ? String(h).trim() : null;
+}
+
+// O token do portal identifica este caminho; sem ele, usa-se o legado.
+export function usePortal(req) {
+    return portalConfigured() && Boolean(agentTokenOf(req));
+}
+
+function stripMge(url) {
+    return String(url || '').replace(/\/+$/, '').replace(/\/mge$/i, '');
+}
+
+async function callResolve(agentToken, clientId) {
+    const base = String(process.env.PORTAL_URL).replace(/\/+$/, '');
+    const timeoutMs = Number(process.env.PORTAL_TIMEOUT_MS || 15000);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    let res;
+    try {
+        res = await fetch(`${base}/internal/resolve`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Internal-Key': String(process.env.PORTAL_INTERNAL_KEY),
+            },
+            body: JSON.stringify({ agentToken, clientId }),
+            signal: ctl.signal,
+        });
+    } catch (e) {
+        throw new Error(`Portal indisponível ao resolver credencial: ${e.message}`);
+    } finally {
+        clearTimeout(timer);
+    }
+    const text = await res.text();
+    let data = null;
+    if (text) { try { data = JSON.parse(text); } catch { data = null; } }
+    if (!res.ok) {
+        const msg = (data && (data.message || data.error)) || `HTTP ${res.status}`;
+        // Mensagem do portal é segura (não traz segredo); repassa só o essencial.
+        throw new Error(`RESULTADO=BLOQUEADO; origem=portal; status=${res.status}; ${Array.isArray(msg) ? msg.join('; ') : msg}`);
+    }
+    if (!data || !data.secrets || !data.baseUrl) {
+        throw new Error('Resposta do portal inválida ao resolver credencial.');
+    }
+    return data;
+}
+
+// Monta o mesmo shape de agentAccess que resolveAgentProfile devolve.
+export async function resolveViaPortal(req) {
+    const clientId = String(req.query.profile || '');
+    if (!clientId) throw new Error('Portal: informe ?profile=<clientId> na conexão.');
+    const agentToken = agentTokenOf(req);
+    if (!agentToken) throw new Error('Portal: token de agente ausente (X-Sankhya-Agent-Token).');
+
+    const r = await callResolve(agentToken, clientId);
+    const writeAllowed = r.access === 'write';
+    const baseUrl = stripMge(r.baseUrl);
+    const s = r.secrets || {};
+
+    // Diretório de cache isolado por (token, cliente, acesso).
+    const hash = createHash('sha256')
+        .update(`${agentToken}\0${clientId}\0${r.access}`)
+        .digest('hex');
+    const dir = path.join(os.homedir(), '.cache', 'sankhya-agent-env', hash);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+
+    const isGateway = r.apiType === 'gateway';
+    const env = {
+        SANKHYA_TARGET: 'AGENT_ENV',
+        SANKHYA_PROFILE: clientId,
+        SANKHYA_DB_TYPE: '',
+        SANKHYA_BASE_URL: baseUrl,
+        SANKHYA_MGE_USER: s.erpUser || '',
+        SANKHYA_MGE_PASS: s.erpPassword || '',
+        INFISICAL_CLIENT_ID: '',
+        INFISICAL_CLIENT_SECRET: '',
+        SANKHYA_COOKIES_PATH: path.join(dir, 'cookies.json'),
+        SANKHYA_LOG_PATH: path.join(dir, 'audit.log'),
+        SANKHYA_ALLOW_WRITE: writeAllowed ? 'true' : 'false',
+        // Gateway por env (o child o lê automaticamente). Zera sempre para não
+        // herdar credencial de Gateway de outro cliente/processo.
+        SANKHYA_GATEWAY_CLIENT_ID: isGateway ? (s.gwClientId || '') : '',
+        SANKHYA_GATEWAY_CLIENT_SECRET: isGateway ? (s.gwClientSecret || '') : '',
+        SANKHYA_GATEWAY_X_TOKEN: isGateway ? (s.gwToken || '') : '',
+        SANKHYA_GATEWAY_ATTACH: isGateway ? (process.env.SANKHYA_GATEWAY_ATTACH || 'reactive') : '',
+    };
+
+    const profile = {
+        company: r.name,
+        environment: r.environment,
+        url: r.baseUrl,
+        user: s.erpUser || '',
+        databaseType: '',
+        apiType: r.apiType,
+    };
+
+    return {
+        key: `portal:${clientId}:${writeAllowed ? 'write' : 'read'}:${isGateway ? 'gw' : 'legacy'}`,
+        name: `portal:${r.name}/${r.environment}`,
+        profile,
+        env,
+    };
+}
