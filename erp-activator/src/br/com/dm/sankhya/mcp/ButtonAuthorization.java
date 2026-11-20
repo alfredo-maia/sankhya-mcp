@@ -14,6 +14,10 @@ import org.jdom.Element;
 /** Explicitly enforces the authenticated ERP identity and native button permission. */
 public final class ButtonAuthorization {
     public static String require(ContextoAcao action) throws Exception {
+        return require(action, ModuleActivationAction.class.getName());
+    }
+
+    public static String require(ContextoAcao action, String expectedClassName) throws Exception {
         ServiceContext service = ServiceContext.getCurrent();
         AuthenticationInfo auth = AuthenticationInfo.getCurrentOrNull();
         if (service == null || auth == null || auth.getUserID() == null || action.getUsuarioLogado() == null
@@ -32,7 +36,7 @@ public final class ButtonAuthorization {
         Element source = ActionsButtonLoader.getSource(button);
         Element config = source == null ? null : source.getChild("actionConfig");
         Element java = config == null ? null : config.getChild("javaCall");
-        boolean bound = java != null && ModuleActivationAction.class.getName().equals(java.getAttributeValue("className"))
+        boolean bound = java != null && expectedClassName.equals(java.getAttributeValue("className"))
             && button.asString("NOMEINSTANCIA") != null
             && button.asString("NOMEINSTANCIA").equals(java.getAttributeValue("entityName"))
             && button.asString("NOMEINSTANCIA").equals(call.getAttributeValue("masterEntityName"));
