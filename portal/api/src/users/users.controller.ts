@@ -19,6 +19,7 @@ import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
 import { GrantsService } from '../grants/grants.service';
+import { TokensService } from '../tokens/tokens.service';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -26,6 +27,7 @@ export class UsersController {
   constructor(
     private readonly users: UsersService,
     private readonly grants: GrantsService,
+    private readonly tokens: TokensService,
   ) {}
 
   @Get()
@@ -75,5 +77,6 @@ export class UsersController {
     }
     await this.users.remove(id);
     await this.grants.removeByUser(id); // cascata: limpa concessões órfãs
+    await this.tokens.removeByUser(id); // cascata: revoga/remove tokens do usuário
   }
 }

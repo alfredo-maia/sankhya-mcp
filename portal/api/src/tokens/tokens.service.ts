@@ -1,0 +1,114 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { StoreService } from '../store/store.service';
+import {
+  AgentTokenPublic,
+  AgentTokenRecord,
+  toTokenPublic,
+} from './token.types';
+import {
+  generateToken,
+  hashSecret,
+  parseToken,
+  safeHashEqual,
+} from './token.util';
+
+const TOKENS = 'agent_tokens';
+
+export interface CreateTokenInput {
+  userId: string;
+  name: string;
+  clientIds?: string[] | null;
+  expiresInDays?: number | null;
+}
+
+export interface CreatedToken {
+  token: AgentTokenPublic;
+  plaintext: string; // mostrado UMA vez
+}
+
+@Injectable()
+export class TokensService {
+  constructor(private readonly store: StoreService) {}
+
+  async create(input: CreateTokenInput): Promise<CreatedToken> {
+    const nt = generateToken();
+    const now = new Date();
+    const expiresAt =
+      input.expiresInDays && input.expiresInDays > 0
+        ? new Date(now.getTime() + input.expiresInDays * 86400_000).toISOString()
+        : null;
+    const record: AgentTokenRecord = {
+      id: nt.id,
+      userId: input.userId,
+      name: (input.name ?? 'token').trim() || 'token',
+      secretHash: hashSecret(nt.secret),
+      clientIds:
+        input.clientIds && input.clientIds.length > 0 ? input.clientIds : null,
+      expiresAt,
+      active: true,
+      createdAt: now.toISOString(),
+      lastUsedAt: null,
+    };
+    await this.store.mutate<AgentTokenRecord, true>(TOKENS, (rows) => ({
+      rows: [...rows, record],
+      result: true,
+    }));
+    return { token: toTokenPublic(record), plaintext: nt.plaintext };
+  }
+
+  async listByUser(userId: string): Promise<AgentTokenPublic[]> {
+    const rows = await this.store.readAll<AgentTokenRecord>(TOKENS);
+    return rows.filter((r) => r.userId === userId).map(toTokenPublic);
+  }
+
+  /** Revoga (desativa) um token do usuário. */
+  async revoke(userId: string, id: string): Promise<void> {
+    const changed = await this.store.mutate<AgentTokenRecord, boolean>(
+      TOKENS,
+      (rows) => {
+        const idx = rows.findIndex((r) => r.id === id && r.userId === userId);
+        if (idx < 0) return { rows, result: false };
+        const next = [...rows];
+        next[idx] = { ...rows[idx], active: false };
+        return { rows: next, result: true };
+      },
+    );
+    if (!changed) throw new NotFoundException('token não encontrado');
+  }
+
+  async removeByUser(userId: string): Promise<void> {
+    await this.store.mutate<AgentTokenRecord, true>(TOKENS, (rows) => ({
+      rows: rows.filter((r) => r.userId !== userId),
+      result: true,
+    }));
+  }
+
+  /**
+   * Verifica um token em claro: formato, existência, segredo (tempo constante),
+   * ativo e validade. Atualiza lastUsedAt. Retorna o registro ou null.
+   */
+  async verifyAndTouch(plaintext: string): Promise<AgentTokenRecord | null> {
+    const parsed = parseToken(plaintext);
+    if (!parsed) return null;
+    const rows = await this.store.readAll<AgentTokenRecord>(TOKENS);
+    const rec = rows.find((r) => r.id === parsed.id);
+    if (!rec || !rec.active) return null;
+    if (!safeHashEqual(rec.secretHash, hashSecret(parsed.secret))) return null;
+    if (rec.expiresAt && Date.parse(rec.expiresAt) <= Date.now()) return null;
+
+    // best-effort touch (não falha a verificação se der erro de escrita)
+    this.store
+      .mutate<AgentTokenRecord, true>(TOKENS, (all) => {
+        const idx = all.findIndex((r) => r.id === rec.id);
+        if (idx >= 0) {
+          const next = [...all];
+          next[idx] = { ...all[idx], lastUsedAt: new Date().toISOString() };
+          return { rows: next, result: true };
+        }
+        return { rows: all, result: true };
+      })
+      .catch(() => undefined);
+
+    return rec;
+  }
+}

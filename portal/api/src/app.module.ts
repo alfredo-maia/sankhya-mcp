@@ -1,13 +1,25 @@
 import { Module } from '@nestjs/common';
 import { VaultModule } from './vault/vault.module';
 import { StoreModule } from './store/store.module';
+import { AuditModule } from './audit/audit.module';
 import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
 import { ClientsModule } from './clients/clients.module';
+import { TokensModule } from './tokens/tokens.module';
+import { InternalModule } from './internal/internal.module';
 import { HealthController } from './health/health.controller';
 
 @Module({
-  imports: [StoreModule, VaultModule, UsersModule, AuthModule, ClientsModule],
+  imports: [
+    StoreModule,
+    VaultModule,
+    AuditModule,
+    UsersModule,
+    AuthModule,
+    ClientsModule,
+    TokensModule,
+    InternalModule,
+  ],
   controllers: [HealthController],
 })
 export class AppModule {}

@@ -20,7 +20,13 @@ Stack: **NestJS** (API) · **React + StyleX** (web) · login usuário/senha pró
 - `GET /me/clients` — o usuário logado vê só os clientes concedidos (admin vê todos), sem segredos.
 - Cascata: excluir cliente/usuário limpa as concessões órfãs.
 
-Próximos incrementos: tokens de agente + API interna para o MCP (resolve segredos just-in-time), front React/StyleX, patch no `resolveAgentProfile`.
+**Incremento 4** — tokens de agente + API interna:
+- `api/src/tokens/` — tokens `smcp_<id>_<secret>` por usuário (só o **hash SHA-256** do segredo é guardado; plaintext mostrado **uma vez**), escopáveis a clientes, com validade opcional e **revogáveis**. Rotas `GET/POST/DELETE /me/tokens`.
+- `api/src/internal/` — `POST /internal/resolve` (guard por `X-Internal-Key` = `PORTAL_INTERNAL_KEY`): valida token de agente + concessão/escopo e devolve `baseUrl`/`apiType`/`access` + **segredos em claro** para o `http-server.js` do MCP (just-in-time). Nega tudo sem a chave configurada.
+- `api/src/audit/` — log append-only `(ator, token, cliente, ação, resultado)`, **sem segredos**.
+- Cascata: excluir usuário também remove seus tokens.
+
+Próximos incrementos: front React/StyleX (login, clientes, usuários, meus tokens), patch no `resolveAgentProfile` do MCP para buscar o segredo via API interna.
 
 ## Rodar a API
 
