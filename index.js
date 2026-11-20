@@ -36,6 +36,7 @@ import construtorTelasTools from "./tools/construtor-telas.js";
 import construtorTelasCrudTools from "./tools/construtor-telas-crud.js";
 import guiasTools from "./tools/guias.js";
 import modulosTools from "./tools/modulos.js";
+import gatewayTools from "./tools/gateway.js";
 import { SERVER_INSTRUCTIONS, dicaPara } from "./core/guias.js";
 
 // Ordem preservada da lista original do ListToolsRequestSchema no
@@ -61,7 +62,8 @@ const allTools = [
     ...botoesTools,
     ...acoesAgendadasTools,
     ...preferenciasTools,
-    ...nfeDmexeTools
+    ...nfeDmexeTools,
+    ...gatewayTools
 ];
 
 // Índice nome -> { definition, handler } para dispatch O(1) no CallTool.

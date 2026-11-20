@@ -5,6 +5,7 @@ import axios from "axios";
 import FormData from "form-data";
 import { BASE_URL, HTTP_TIMEOUT_MS, MAX_RELOGIN_RETRIES, ALLOW_WRITE, log, xmlEscape } from "./config.js";
 import { getSession, looksLikeSessionExpired, isSuccessStatus, extractErrorMessage } from "./session.js";
+import { isGatewayConfigured, gatewayAttachMode, gatewayTokenHeader, looksLikeGatewayGate, noteGate, getGatewayToken } from "./gateway.js";
 
 // resourceID (opcional) vai na URL, como os clientes Flex/HTML5 do produto fazem:
 // em versões com a camada de autorização, gravar entidades do dicionário
@@ -15,11 +16,17 @@ const resParam = (resourceID) => resourceID ? `&resourceID=${encodeURIComponent(
 async function callJson(serviceName, requestBody, { module = "mge", resourceID = null, retrySession = true } = {}) {
     let session = await getSession();
     let lastResult = null;
+    let attachToken = gatewayAttachMode() === "always" && isGatewayConfigured();
+    let gwRetried = false;
     for (let attempt = 0; attempt <= MAX_RELOGIN_RETRIES; attempt++) {
         // mgeSession na URL é obrigatório para o módulo mgecom (o Cookie sozinho não
         // autentica nele); mantemos os dois (cookie + query param) por compatibilidade.
         const url = `${BASE_URL}/${module}/service.sbr?serviceName=${serviceName}&outputType=json&mgeSession=${session}${resParam(resourceID)}`;
         const headers = { "Cookie": `JSESSIONID=${session}`, "Content-Type": "application/json;charset=UTF-8", "Accept": "application/json" };
+        if (attachToken) {
+            try { const h = await gatewayTokenHeader(); if (h) headers[h.name] = h.value; }
+            catch (e) { log({ level: "error", tool: "gateway", error: e.message }); }
+        }
         const payload = { serviceName, requestBody };
         const start = Date.now();
         try {
@@ -28,6 +35,16 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
             if (retrySession && looksLikeSessionExpired(r.data) && attempt < MAX_RELOGIN_RETRIES) {
                 session = await getSession(true);
                 continue;
+            }
+            // Opção C: trava do Gateway detectada -> obtém o access_token e re-tenta uma vez com o header `token`.
+            if (!isSuccessStatus(r.data) && looksLikeGatewayGate(r.data)) {
+                noteGate(r.data, serviceName);
+                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES) {
+                    gwRetried = true;
+                    attachToken = true;
+                    try { await getGatewayToken({ force: true }); continue; }
+                    catch (e) { log({ level: "error", tool: "gateway", error: e.message }); }
+                }
             }
             lastResult = { ok: isSuccessStatus(r.data), data: r.data, error: extractErrorMessage(r.data) };
             return lastResult;
@@ -46,9 +63,15 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
 
 async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8", resourceID = null, retrySession = true } = {}) {
     let session = await getSession();
+    let attachToken = gatewayAttachMode() === "always" && isGatewayConfigured();
+    let gwRetried = false;
     for (let attempt = 0; attempt <= MAX_RELOGIN_RETRIES; attempt++) {
         const url = `${BASE_URL}/${module}/service.sbr?serviceName=${serviceName}&mgeSession=${session}${resParam(resourceID)}`;
         const headers = { "Cookie": `JSESSIONID=${session}`, "Content-Type": `text/xml;charset=${charset}` };
+        if (attachToken) {
+            try { const h = await gatewayTokenHeader(); if (h) headers[h.name] = h.value; }
+            catch (e) { log({ level: "error", tool: "gateway", error: e.message }); }
+        }
         const start = Date.now();
         try {
             const r = await axios.post(url, xmlBody, { headers, timeout: HTTP_TIMEOUT_MS });
@@ -56,6 +79,16 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
             if (retrySession && looksLikeSessionExpired(r.data) && attempt < MAX_RELOGIN_RETRIES) {
                 session = await getSession(true);
                 continue;
+            }
+            // Opção C: trava do Gateway detectada na resposta XML -> token + re-tenta uma vez.
+            if (looksLikeGatewayGate(r.data)) {
+                noteGate(r.data, serviceName);
+                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES) {
+                    gwRetried = true;
+                    attachToken = true;
+                    try { await getGatewayToken({ force: true }); continue; }
+                    catch (e) { log({ level: "error", tool: "gateway", error: e.message }); }
+                }
             }
             return { ok: true, data: r.data };
         } catch (e) {
