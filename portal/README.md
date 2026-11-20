@@ -26,7 +26,21 @@ Stack: **NestJS** (API) · **React + StyleX** (web) · login usuário/senha pró
 - `api/src/audit/` — log append-only `(ator, token, cliente, ação, resultado)`, **sem segredos**.
 - Cascata: excluir usuário também remove seus tokens.
 
-Próximos incrementos: front React/StyleX (login, clientes, usuários, meus tokens), patch no `resolveAgentProfile` do MCP para buscar o segredo via API interna.
+**Incremento 5** — front **React + StyleX** (`web/`):
+- Vite + React 18 + StyleX (`vite-plugin-stylex`), tema claro/escuro automático via tokens.
+- Telas: **Login**, **Clientes** (CRUD + concessões por usuário, campos condicionais legacy/gateway), **Usuários** (CRUD, papéis, ativar/senha), **Meus tokens** (gerar com escopo/validade, snippet de config por agente, revogar). Navegação por papel (admin vê tudo; demais só os próprios tokens).
+- Dev server faz **proxy `/api` → NestJS**; JWT no `localStorage`.
+
+Próximo incremento: patch no `resolveAgentProfile` do MCP para buscar o segredo via `POST /internal/resolve` (X-Internal-Key).
+
+## Rodar o front (web)
+
+```bash
+cd portal/web
+npm install
+npm run dev     # http://127.0.0.1:5173  (proxy /api -> API em :3300)
+# produção: npm run build  (gera web/dist, sirva atrás do mesmo host da API)
+```
 
 ## Rodar a API
 
