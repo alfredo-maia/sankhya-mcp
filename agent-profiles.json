@@ -63,5 +63,12 @@
     "url": "http://api.socialdistribuidora.com.br:8380/mge/",
     "user": "SUP",
     "prefix": "SNK_SOCIAL_HOMOLOGACAO_EXTERNO"
+  },
+  "sankhya-perfumista-producao": {
+    "company": "PERFUMISTA",
+    "environment": "produção",
+    "url": "https://perfumistta.sankhyacloud.com.br/mge/",
+    "user": "SUP",
+    "prefix": "SNK_PERFUMISTA_PRODUCAO"
   }
 }

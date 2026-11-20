@@ -58,7 +58,7 @@ function fakeReq(profileName, allowWrite, agentId = '00000000-0000-0000-0000-000
 }
 const prodNames = Object.keys(agentProfiles).filter(n => isProduction(agentProfiles[n]));
 const homNames = Object.keys(agentProfiles).filter(n => !isProduction(agentProfiles[n]));
-assert.equal(prodNames.length, 5, 'esperados 5 perfis de produção');
+assert.equal(prodNames.length, 6, 'esperados 6 perfis de produção');
 assert.equal(homNames.length, 4, 'esperados 4 perfis de homologação');
 for (const n of prodNames) assert.equal(resolveAgentProfile(fakeReq(n, 'true')).env.SANKHYA_ALLOW_WRITE, 'false', n);
 for (const n of homNames) {
@@ -73,7 +73,7 @@ const QA_RAPIDO = 'ddf2ef2c-b0c1-49d5-aea5-1f993223d0ed';
 const EXECUTOR_RAPIDO = 'cbe78f81-8f15-4a8c-ac7e-52eb4e14342d';
 assert.deepEqual([...prodWriteAgents], [[LIDER_TURBO, 'todos'], [QA_TURBO, 'sem_homologacao'], [LIDER_RAPIDO, 'todos'], [QA_RAPIDO, 'sem_homologacao']], 'lista de escrita em produção mudou: revise o teste');
 const semHomolog = prodNames.filter(n => !hasHomologation(n));
-assert.deepEqual(semHomolog, ['sankhya-mota-producao'], 'só a MOTA não tem homologação cadastrada');
+assert.deepEqual(semHomolog, ['sankhya-mota-producao', 'sankhya-perfumista-producao'], 'só MOTA e PERFUMISTA não têm homologação cadastrada');
 for (const n of prodNames) {
     assert.equal(resolveAgentProfile(fakeReq(n, 'true', LIDER_TURBO)).env.SANKHYA_ALLOW_WRITE, 'true', n);
     assert.equal(resolveAgentProfile(fakeReq(n, 'true', LIDER_TURBO.toUpperCase())).env.SANKHYA_ALLOW_WRITE, 'true', n);
