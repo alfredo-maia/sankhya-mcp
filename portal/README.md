@@ -4,12 +4,17 @@ Portal multiusuário para cadastro seguro de clientes/credenciais e acesso ao MC
 
 Stack: **NestJS** (API) · **React + StyleX** (web) · login usuário/senha próprio · cofre próprio **AES-256-GCM** (master key em `PORTAL_MASTER_KEY`).
 
-## Estado (incremento 1)
+## Estado
 
-- `api/` — esqueleto NestJS que sobe + `GET /health`.
-- `api/src/vault/` — **cofre** (envelope AES-256-GCM) com testes.
+**Incremento 1** — `api/` NestJS que sobe + `GET /health`; `api/src/vault/` **cofre** (envelope AES-256-GCM) com testes.
 
-Próximos incrementos: auth (usuário/senha + JWT), users, clients CRUD (apiType legacy/gateway), tokens + API interna para o MCP, front React/StyleX, patch no `resolveAgentProfile`.
+**Incremento 2** — autenticação e usuários:
+- `api/src/store/` — persistência JSON atômica (sem dependência nativa; trocável por SQLite/PG).
+- `api/src/users/` — usuários com papéis `admin | operador | leitor`, senha com **scrypt** (nativo). Admin inicial semeado do ambiente (`PORTAL_ADMIN_USER`/`PORTAL_ADMIN_PASSWORD`) no primeiro boot.
+- `api/src/auth/` — login usuário/senha → **JWT** (`@nestjs/jwt`), `JwtAuthGuard` (revalida ativo a cada request) e `RolesGuard` (RBAC).
+- Rotas: `POST /auth/login`, `GET /auth/me`; `GET/POST /users`, `PATCH /users/:id/active`, `PATCH /users/:id/password`, `DELETE /users/:id` (admin).
+
+Próximos incrementos: clients CRUD (apiType legacy/gateway) + concessões, tokens de agente + API interna para o MCP, front React/StyleX, patch no `resolveAgentProfile`.
 
 ## Rodar a API
 
