@@ -1,0 +1,193 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import { StoreService } from '../store/store.service';
+import { VaultService } from '../vault/vault.service';
+import { CreateClientDto, UpdateClientDto } from './dto';
+import {
+  ApiType,
+  ClientPublic,
+  ClientRecord,
+  ClientSecretRecord,
+  SECRET_FIELDS,
+  toClientPublic,
+} from './client.types';
+
+const CLIENTS = 'clients';
+const SECRETS = 'client_secrets';
+
+@Injectable()
+export class ClientsService {
+  constructor(
+    private readonly store: StoreService,
+    private readonly vault: VaultService,
+  ) {}
+
+  private pickSecrets(
+    apiType: ApiType,
+    src: Record<string, string | undefined>,
+    requireAll: boolean,
+  ): Record<string, string> {
+    const allowed = SECRET_FIELDS[apiType];
+    const out: Record<string, string> = {};
+    for (const key of allowed) {
+      const val = src[key];
+      if (val !== undefined && val !== '') {
+        out[key] = this.vault.encrypt(val);
+      } else if (requireAll) {
+        throw new BadRequestException(
+          `segredo obrigatório ausente para apiType=${apiType}: ${key}`,
+        );
+      }
+    }
+    return out;
+  }
+
+  private async readSecretRec(
+    clientId: string,
+  ): Promise<ClientSecretRecord | undefined> {
+    const rows = await this.store.readAll<ClientSecretRecord>(SECRETS);
+    return rows.find((r) => r.clientId === clientId);
+  }
+
+  private async secretFieldsOf(clientId: string): Promise<string[]> {
+    const rec = await this.readSecretRec(clientId);
+    return rec ? Object.keys(rec.fields) : [];
+  }
+
+  async create(dto: CreateClientDto): Promise<ClientPublic> {
+    const now = new Date().toISOString();
+    const record: ClientRecord = {
+      id: randomUUID(),
+      name: dto.name.trim(),
+      environment: dto.environment.trim(),
+      baseUrl: dto.baseUrl.trim().replace(/\/+$/, ''),
+      apiType: dto.apiType,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const fields = this.pickSecrets(dto.apiType, dto as any, true);
+
+    await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => ({
+      rows: [...rows, record],
+      result: true,
+    }));
+    const secretRec: ClientSecretRecord = {
+      clientId: record.id,
+      fields,
+      updatedAt: now,
+    };
+    await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => ({
+      rows: [...rows, secretRec],
+      result: true,
+    }));
+    return toClientPublic(record, Object.keys(fields));
+  }
+
+  async list(): Promise<ClientPublic[]> {
+    const rows = await this.store.readAll<ClientRecord>(CLIENTS);
+    const secrets = await this.store.readAll<ClientSecretRecord>(SECRETS);
+    const byId = new Map(secrets.map((s) => [s.clientId, Object.keys(s.fields)]));
+    return rows.map((r) => toClientPublic(r, byId.get(r.id) ?? []));
+  }
+
+  async findPublic(id: string): Promise<ClientPublic> {
+    const rows = await this.store.readAll<ClientRecord>(CLIENTS);
+    const rec = rows.find((r) => r.id === id);
+    if (!rec) throw new NotFoundException('cliente não encontrado');
+    return toClientPublic(rec, await this.secretFieldsOf(id));
+  }
+
+  async findRecord(id: string): Promise<ClientRecord | undefined> {
+    const rows = await this.store.readAll<ClientRecord>(CLIENTS);
+    return rows.find((r) => r.id === id);
+  }
+
+  async update(id: string, dto: UpdateClientDto): Promise<ClientPublic> {
+    const existing = await this.findRecord(id);
+    if (!existing) throw new NotFoundException('cliente não encontrado');
+    const apiType = dto.apiType ?? existing.apiType;
+
+    const updated: ClientRecord = {
+      ...existing,
+      name: dto.name?.trim() ?? existing.name,
+      environment: dto.environment?.trim() ?? existing.environment,
+      baseUrl: dto.baseUrl
+        ? dto.baseUrl.trim().replace(/\/+$/, '')
+        : existing.baseUrl,
+      apiType,
+      active: dto.active ?? existing.active,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx < 0) throw new NotFoundException('cliente não encontrado');
+      const next = [...rows];
+      next[idx] = updated;
+      return { rows: next, result: true };
+    });
+
+    // rotação parcial de segredos; ao trocar apiType, exige o conjunto novo completo
+    const changedApiType = dto.apiType && dto.apiType !== existing.apiType;
+    const rotated = this.pickSecrets(apiType, dto as any, false);
+    if (changedApiType || Object.keys(rotated).length > 0) {
+      await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
+        const idx = rows.findIndex((r) => r.clientId === id);
+        const prevFields = idx >= 0 ? rows[idx].fields : {};
+        let fields: Record<string, string>;
+        if (changedApiType) {
+          // começa do zero: só campos válidos para o novo apiType
+          const complete = this.pickSecrets(apiType, dto as any, true);
+          fields = complete;
+        } else {
+          fields = { ...prevFields, ...rotated };
+        }
+        const rec: ClientSecretRecord = {
+          clientId: id,
+          fields,
+          updatedAt: new Date().toISOString(),
+        };
+        const next = [...rows];
+        if (idx >= 0) next[idx] = rec;
+        else next.push(rec);
+        return { rows: next, result: true };
+      });
+    }
+
+    return this.findPublic(id);
+  }
+
+  async remove(id: string): Promise<void> {
+    const removed = await this.store.mutate<ClientRecord, boolean>(
+      CLIENTS,
+      (rows) => {
+        const next = rows.filter((r) => r.id !== id);
+        return { rows: next, result: next.length !== rows.length };
+      },
+    );
+    if (!removed) throw new NotFoundException('cliente não encontrado');
+    await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => ({
+      rows: rows.filter((r) => r.clientId !== id),
+      result: true,
+    }));
+  }
+
+  /**
+   * Resolve os segredos em claro de um cliente. Uso INTERNO apenas
+   * (API interna do incremento 4); nunca exposto em rota pública.
+   */
+  async resolveSecrets(id: string): Promise<Record<string, string>> {
+    const rec = await this.readSecretRec(id);
+    if (!rec) throw new NotFoundException('segredos do cliente não encontrados');
+    const out: Record<string, string> = {};
+    for (const [k, blob] of Object.entries(rec.fields)) {
+      out[k] = this.vault.decrypt(blob);
+    }
+    return out;
+  }
+}

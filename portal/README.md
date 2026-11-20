@@ -14,7 +14,13 @@ Stack: **NestJS** (API) · **React + StyleX** (web) · login usuário/senha pró
 - `api/src/auth/` — login usuário/senha → **JWT** (`@nestjs/jwt`), `JwtAuthGuard` (revalida ativo a cada request) e `RolesGuard` (RBAC).
 - Rotas: `POST /auth/login`, `GET /auth/me`; `GET/POST /users`, `PATCH /users/:id/active`, `PATCH /users/:id/password`, `DELETE /users/:id` (admin).
 
-Próximos incrementos: clients CRUD (apiType legacy/gateway) + concessões, tokens de agente + API interna para o MCP, front React/StyleX, patch no `resolveAgentProfile`.
+**Incremento 3** — clientes e concessões:
+- `api/src/clients/` — CRUD de clientes/ambientes (`name`, `environment`, `baseUrl`, `apiType` `legacy|gateway`). Segredos (`erpUser`/`erpPassword` e, no gateway, `gwClientId`/`gwClientSecret`/`gwToken`) são **cifrados no cofre** e **nunca devolvidos** em claro (write-only); só `resolveSecrets()` (uso interno) decifra. Admin-only.
+- `api/src/grants/` — concessões usuário↔cliente (`read`/`write`), upsert sem duplicar. Admin-only.
+- `GET /me/clients` — o usuário logado vê só os clientes concedidos (admin vê todos), sem segredos.
+- Cascata: excluir cliente/usuário limpa as concessões órfãs.
+
+Próximos incrementos: tokens de agente + API interna para o MCP (resolve segredos just-in-time), front React/StyleX, patch no `resolveAgentProfile`.
 
 ## Rodar a API
 

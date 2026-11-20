@@ -18,11 +18,15 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
+import { GrantsService } from '../grants/grants.service';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class UsersController {
-  constructor(private readonly users: UsersService) {}
+  constructor(
+    private readonly users: UsersService,
+    private readonly grants: GrantsService,
+  ) {}
 
   @Get()
   @Roles('admin')
@@ -70,5 +74,6 @@ export class UsersController {
       throw new ForbiddenException('não é possível remover a própria conta');
     }
     await this.users.remove(id);
+    await this.grants.removeByUser(id); // cascata: limpa concessões órfãs
   }
 }
