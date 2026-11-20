@@ -7,39 +7,99 @@
 // IMPORTANTE (confirmado por decompilação de GatewayHelper):
 //  - verifyToken(getHeader("token")) -> parseJwt -> validateToken espera o JWT
 //    CRU (3 partes separadas por "."), SEM prefixo "Bearer ". Por isso o default
-//    de prefixo é vazio. Use SANKHYA_GATEWAY_TOKEN_PREFIX="Bearer " só se o seu
-//    ambiente exigir.
+//    de prefixo é vazio. Use tokenPrefix="Bearer " só se o ambiente exigir.
 //  - Se um token presente for inválido/expirado, parseJwt lança erro MESMO com a
 //    trava desligada. Por isso o modo default é "reactive": só anexamos o token
 //    quando a trava é detectada, preservando as chamadas que já funcionam.
+//
+// CONFIG POR PERFIL (multi-ambiente numa instância): credenciais vêm de
+// gateway.config.json (perfis/clients), selecionadas por SANKHYA_PROFILE /
+// SANKHYA_TARGET e validadas contra o BASE_URL. Se não houver entrada para o
+// perfil ativo, cai no fallback por variáveis de ambiente (deploy instância-única).
 import axios from 'axios';
-import { log } from './config.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { log, envTarget, BASE_URL } from './config.js';
+import { resolveGatewayConfig } from './gateway-config.js';
 
-export function gatewayConfig() {
+const root = fileURLToPath(new URL('../', import.meta.url));
+
+function attachNorm(value) {
+    const m = (value || 'reactive').toLowerCase();
+    return ['reactive', 'always'].includes(m) ? m : 'reactive';
+}
+
+let _docLoaded = false, _doc = null;
+function gatewayDocument() {
+    if (_docLoaded) return _doc;
+    _docLoaded = true;
+    const file = process.env.SANKHYA_GATEWAY_CONFIG || path.join(root, 'gateway.config.json');
+    try {
+        _doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (e) {
+        if (e.code === 'ENOENT') _doc = null;
+        else throw new Error(`gateway.config.json ausente ou inválido: ${e.message}`);
+    }
+    return _doc;
+}
+
+function envGatewayConfig() {
     const clientId = process.env.SANKHYA_GATEWAY_CLIENT_ID;
     const clientSecret = process.env.SANKHYA_GATEWAY_CLIENT_SECRET;
     const xToken = process.env.SANKHYA_GATEWAY_X_TOKEN;
     if (!clientId || !clientSecret || !xToken) return null;
     return {
-        clientId,
-        clientSecret,
-        xToken,
+        clientId, clientSecret, xToken,
         authUrl: process.env.SANKHYA_GATEWAY_AUTH_URL || 'https://api.sankhya.com.br/authenticate',
         headerName: process.env.SANKHYA_GATEWAY_TOKEN_HEADER || 'token',
         headerPrefix: process.env.SANKHYA_GATEWAY_TOKEN_PREFIX || '',
+        attach: attachNorm(process.env.SANKHYA_GATEWAY_ATTACH),
         skewMs: Number(process.env.SANKHYA_GATEWAY_SKEW_MS || 15000),
-        timeoutMs: Number(process.env.SANKHYA_HTTP_TIMEOUT_MS || 20000),
+        source: 'env',
+        profile: process.env.SANKHYA_PROFILE || null,
     };
+}
+
+function withRuntime(cfg) {
+    if (!cfg) return null;
+    return { ...cfg, timeoutMs: Number(process.env.SANKHYA_HTTP_TIMEOUT_MS || 20000) };
+}
+
+// Resolução cacheada (inputs são constantes do processo: perfil/target/BASE_URL).
+let _cfg = null, _cfgDone = false;
+export function gatewayConfig() {
+    if (_cfgDone) return _cfg;
+    _cfgDone = true;
+    const ctx = { target: envTarget, profile: process.env.SANKHYA_PROFILE || null, baseUrl: BASE_URL };
+    let doc = null;
+    try { doc = gatewayDocument(); }
+    catch (e) { log({ level: 'error', tool: 'gateway', msg: 'gateway.config.json inválido', error: e.message }); }
+    if (doc) {
+        try {
+            const fromProfile = resolveGatewayConfig(doc, ctx);
+            if (fromProfile) { _cfg = withRuntime(fromProfile); return _cfg; }
+        } catch (e) {
+            log({ level: 'error', tool: 'gateway', msg: 'config de Gateway do perfil inválida; tentando env', error: e.message });
+        }
+    }
+    _cfg = withRuntime(envGatewayConfig());
+    return _cfg;
+}
+
+// Para testes/recarga: limpa os caches de config e token.
+export function resetGatewayConfigCache() {
+    _docLoaded = false; _doc = null; _cfg = null; _cfgDone = false; cached = null;
 }
 
 export function isGatewayConfigured() {
     return gatewayConfig() !== null;
 }
 
-// "reactive" (default): anexa o token só após detectar a trava. "always": anexa em toda chamada.
+// "reactive" (default): anexa o token só após detectar a trava. "always": em toda chamada.
 export function gatewayAttachMode() {
-    const m = (process.env.SANKHYA_GATEWAY_ATTACH || 'reactive').toLowerCase();
-    return ['reactive', 'always'].includes(m) ? m : 'reactive';
+    const cfg = gatewayConfig();
+    return cfg?.attach || attachNorm(process.env.SANKHYA_GATEWAY_ATTACH);
 }
 
 let cached = null;            // { token, expMs }
@@ -48,7 +108,7 @@ let lastAuth = null;          // { at, ok, error, expiresIn }
 
 export async function getGatewayToken({ force = false } = {}) {
     const cfg = gatewayConfig();
-    if (!cfg) throw new Error('Gateway não configurado (defina SANKHYA_GATEWAY_CLIENT_ID/SECRET/X_TOKEN).');
+    if (!cfg) throw new Error('Gateway não configurado (perfil em gateway.config.json ou SANKHYA_GATEWAY_CLIENT_ID/SECRET/X_TOKEN).');
     const now = Date.now();
     if (!force && cached && (cached.expMs - cfg.skewMs) > now) return cached.token;
     const body = new URLSearchParams({
@@ -70,7 +130,7 @@ export async function getGatewayToken({ force = false } = {}) {
         if (!token || typeof token !== 'string') throw new Error('Gateway /authenticate não retornou access_token.');
         cached = { token, expMs: now + expiresIn * 1000 };
         lastAuth = { at: now, ok: true, error: null, expiresIn };
-        log({ level: 'info', tool: 'gateway', msg: 'access_token do Gateway obtido', expiresIn });
+        log({ level: 'info', tool: 'gateway', msg: 'access_token do Gateway obtido', expiresIn, source: cfg.source });
         return token;
     } catch (e) {
         lastAuth = { at: now, ok: false, error: e.response?.data ? JSON.stringify(e.response.data).slice(0, 300) : e.message, expiresIn: null };
@@ -132,6 +192,9 @@ export function gatewayStatus() {
     const now = Date.now();
     return {
         configured: cfg !== null,
+        source: cfg?.source || null,
+        profile: cfg?.profile ?? (process.env.SANKHYA_PROFILE || null),
+        target: envTarget,
         attachMode: gatewayAttachMode(),
         authUrl: cfg?.authUrl || null,
         tokenHeader: cfg?.headerName || null,

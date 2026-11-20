@@ -1,0 +1,35 @@
+{
+  "_comment": "Credenciais do Gateway (opção C) por perfil. Copie para gateway.config.json (fora do Git) e preencha. O perfil ativo é selecionado por SANKHYA_PROFILE (senão SANKHYA_TARGET em clients) e validado contra o BASE_URL do processo. Sem este arquivo, o MCP usa as variáveis SANKHYA_GATEWAY_* (deploy instância-única).",
+  "profiles": {
+    "sankhya-perfumista-producao": {
+      "enabled": true,
+      "baseUrl": "https://perfumistta.sankhyacloud.com.br/mge/",
+      "clientId": "PREENCHER_CLIENT_ID",
+      "clientSecret": "PREENCHER_CLIENT_SECRET",
+      "xToken": "PREENCHER_X_TOKEN",
+      "authUrl": "https://api.sankhya.com.br/authenticate",
+      "attach": "reactive",
+      "tokenHeader": "token",
+      "tokenPrefix": "",
+      "skewMs": 15000
+    },
+    "sankhya-mota-producao": {
+      "enabled": false,
+      "baseUrl": "https://rm.example.invalid/mge/",
+      "clientId": "",
+      "clientSecret": "",
+      "xToken": "",
+      "authUrl": "https://api.sankhya.com.br/authenticate",
+      "attach": "reactive"
+    }
+  },
+  "clients": {
+    "SOCIAL": {
+      "enabled": false,
+      "baseUrl": "https://social.example.invalid/mge/",
+      "clientId": "",
+      "clientSecret": "",
+      "xToken": ""
+    }
+  }
+}

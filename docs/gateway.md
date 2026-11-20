@@ -41,7 +41,33 @@ Referências Sankhya: [Como gerar o TOKEN — API de Serviços Gateway](https://
 
 ## 2. Configurar o MCP
 
-No `.env` (ou no cofre/Infisical), preencha:
+Há dois modos. O MCP tenta o **perfil** primeiro; se não houver entrada para o perfil ativo, cai no **env**.
+
+### 2.a. Por perfil — recomendado para multi-ambiente (uma instância, vários clientes)
+
+Copie `gateway.config.example.json` para **`gateway.config.json`** (fora do Git) e preencha por perfil:
+
+```json
+{
+  "profiles": {
+    "sankhya-perfumista-producao": {
+      "enabled": true,
+      "baseUrl": "https://perfumistta.sankhyacloud.com.br/mge/",
+      "clientId": "<client_id>",
+      "clientSecret": "<client_secret>",
+      "xToken": "<x_token>",
+      "authUrl": "https://api.sankhya.com.br/authenticate",
+      "attach": "reactive"
+    }
+  }
+}
+```
+
+O perfil ativo é selecionado por `SANKHYA_PROFILE` (senão por `SANKHYA_TARGET` na seção `clients`) e **validado contra o `BASE_URL`** do processo — se o `baseUrl` do perfil não casar com o ambiente, o MCP recusa (evita usar credencial de outro cliente). Caminho alternativo do arquivo: `SANKHYA_GATEWAY_CONFIG=/caminho/privado/gateway.config.json`.
+
+### 2.b. Por variáveis de ambiente — deploy instância-única
+
+Se cada cliente roda a sua própria instância do MCP, basta o `.env`:
 
 ```bash
 SANKHYA_GATEWAY_CLIENT_ID=<client_id>
