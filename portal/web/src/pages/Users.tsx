@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { space } from '../tokens.stylex';
 import { api, ApiError, type Role, type UserPublic } from '../api';
-import { Button, Input, Field, Card, Alert, Badge, ui } from '../ui';
+import { Button, Input, Field, Card, Alert, Badge, Scroll, ui } from '../ui';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg },
@@ -114,6 +114,7 @@ export function Users({ meId }: { meId: string }) {
       </Card>
 
       <Card>
+        <Scroll>
         <table {...stylex.props(ui.table)}>
           <thead>
             <tr>
@@ -155,6 +156,7 @@ export function Users({ meId }: { meId: string }) {
             ))}
           </tbody>
         </table>
+        </Scroll>
       </Card>
     </div>
   );

@@ -1,4 +1,5 @@
 import * as stylex from '@stylexjs/stylex';
+import { useState } from 'react';
 import { colors, space } from './tokens.stylex';
 import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes } from 'react';
 
@@ -169,6 +170,65 @@ export function Alert({ kind, children }: { kind: 'err' | 'ok'; children: ReactN
   return (
     <div {...stylex.props(s.alert, kind === 'err' ? s.alertErr : s.alertOk)} role="alert">
       {children}
+    </div>
+  );
+}
+
+const s2 = stylex.create({
+  scroll: { width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
+  code: {
+    position: 'relative',
+    backgroundColor: colors.surfaceAlt,
+    border: `1px solid ${colors.border}`,
+    borderRadius: 8,
+    padding: space.md,
+    paddingTop: 36,
+    overflowX: 'auto',
+  },
+  pre: {
+    margin: 0,
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontSize: 12.5,
+    lineHeight: 1.55,
+    whiteSpace: 'pre',
+  },
+  copyBtn: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    fontSize: 12,
+    fontWeight: 700,
+    padding: '4px 10px',
+    borderRadius: 7,
+    border: `1px solid ${colors.border}`,
+    backgroundColor: colors.surface,
+    color: colors.text,
+    cursor: 'pointer',
+  },
+});
+
+/** Faz a tabela rolar horizontalmente no celular sem quebrar o layout. */
+export function Scroll({ children }: { children: ReactNode }) {
+  return <div {...stylex.props(s2.scroll)}>{children}</div>;
+}
+
+export function CodeBlock({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* ignore */
+    }
+  }
+  return (
+    <div {...stylex.props(s2.code)}>
+      <button type="button" onClick={copy} {...stylex.props(s2.copyBtn)}>
+        {copied ? '✓ copiado' : 'copiar'}
+      </button>
+      <pre {...stylex.props(s2.pre)}>{text}</pre>
     </div>
   );
 }

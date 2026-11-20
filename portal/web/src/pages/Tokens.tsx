@@ -8,7 +8,7 @@ import {
   type CreatedToken,
   type MyClient,
 } from '../api';
-import { Button, Input, Field, Card, Alert, Badge, ui } from '../ui';
+import { Button, Input, Field, Card, Alert, Badge, Scroll, ui } from '../ui';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg },
@@ -171,6 +171,7 @@ export function Tokens() {
       </Card>
 
       <Card>
+        <Scroll>
         <table {...stylex.props(ui.table)}>
           <thead>
             <tr>
@@ -216,6 +217,7 @@ export function Tokens() {
             )}
           </tbody>
         </table>
+        </Scroll>
       </Card>
     </div>
   );

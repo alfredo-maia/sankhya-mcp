@@ -6,7 +6,10 @@ import { Login } from './pages/Login';
 import { Clients } from './pages/Clients';
 import { Users } from './pages/Users';
 import { Tokens } from './pages/Tokens';
+import { Connect } from './pages/Connect';
 import { Button, Badge, ui } from './ui';
+
+const MOBILE = '@media (max-width: 640px)';
 
 const s = stylex.create({
   app: { minHeight: '100vh', display: 'flex', flexDirection: 'column' },
@@ -23,7 +26,12 @@ const s = stylex.create({
     flexWrap: 'wrap',
   },
   brand: { fontWeight: 800, fontSize: 16 },
-  nav: { display: 'flex', gap: space.xs, flexWrap: 'wrap' },
+  nav: {
+    display: 'flex',
+    gap: space.xs,
+    flexWrap: 'wrap',
+    [MOBILE]: { order: 3, width: '100%', overflowX: 'auto', flexWrap: 'nowrap' },
+  },
   navBtn: {
     border: 'none',
     background: 'transparent',
@@ -35,16 +43,23 @@ const s = stylex.create({
     color: colors.textMuted,
   },
   navActive: { backgroundColor: colors.surfaceAlt, color: colors.text },
-  spacer: { flex: 1 },
-  main: { padding: space.lg, maxWidth: 1000, width: '100%', margin: '0 auto', boxSizing: 'border-box' },
+  spacer: { flex: 1, [MOBILE]: { display: 'none' } },
+  main: {
+    padding: space.lg,
+    maxWidth: 1000,
+    width: '100%',
+    margin: '0 auto',
+    boxSizing: 'border-box',
+    [MOBILE]: { padding: space.md },
+  },
   center: { minHeight: '100vh', display: 'grid', placeItems: 'center' },
 });
 
-type View = 'clients' | 'users' | 'tokens';
+type View = 'connect' | 'tokens' | 'clients' | 'users';
 
 export function App() {
   const { user, loading, logout } = useAuth();
-  const [view, setView] = useState<View>('tokens');
+  const [view, setView] = useState<View>('connect');
 
   if (loading) {
     return (
@@ -56,15 +71,19 @@ export function App() {
   if (!user) return <Login />;
 
   const isAdmin = user.role === 'admin';
-  const current: View = !isAdmin ? 'tokens' : view;
+  const adminViews: View[] = ['clients', 'users'];
+  const current: View = !isAdmin && adminViews.includes(view) ? 'connect' : view;
 
-  const nav: { id: View; label: string }[] = isAdmin
-    ? [
-        { id: 'clients', label: 'Clientes' },
-        { id: 'users', label: 'Usuários' },
-        { id: 'tokens', label: 'Meus tokens' },
-      ]
-    : [{ id: 'tokens', label: 'Meus tokens' }];
+  const nav: { id: View; label: string }[] = [
+    { id: 'connect', label: 'Conectar' },
+    { id: 'tokens', label: 'Meus tokens' },
+    ...(isAdmin
+      ? ([
+          { id: 'clients', label: 'Clientes' },
+          { id: 'users', label: 'Usuários' },
+        ] as { id: View; label: string }[])
+      : []),
+  ];
 
   return (
     <div {...stylex.props(s.app)}>
@@ -89,9 +108,10 @@ export function App() {
         </Button>
       </header>
       <main {...stylex.props(s.main)}>
+        {current === 'connect' && <Connect />}
+        {current === 'tokens' && <Tokens />}
         {current === 'clients' && isAdmin && <Clients />}
         {current === 'users' && isAdmin && <Users meId={user.id} />}
-        {current === 'tokens' && <Tokens />}
       </main>
     </div>
   );
