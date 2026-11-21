@@ -1,3 +1,4 @@
+import { databaseType } from './database.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,7 @@ import { BASE_URL, envTarget } from './config.js';
 import { callJson } from './http.js';
 import { buildJarWrite, executeDmexe, safeDmexeError } from './dmexe.js';
 import { restartModuleEntities } from './entity-restart.js';
+import { resolveActivationConfig, resolveRegistrationConfig, activationStatus } from './activation-config.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const runFile = promisify(execFile);
@@ -16,22 +18,21 @@ const HASH = /^[a-f0-9]{64}$/;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const PREFIX = 'DM_MCP_ACTIVATION_V1:';
 
-export async function activationConfig() {
+async function activationDocument() {
     const file = process.env.SANKHYA_MODULE_ACTIVATION_CONFIG || path.join(root, 'module-activation.config.json');
-    let document;
-    try { document = JSON.parse(await fs.readFile(file, 'utf8')); }
+    try { return JSON.parse(await fs.readFile(file, 'utf8')); }
     catch (e) { if (e.code === 'ENOENT') return null; throw new Error('Configuração do ativador ausente ou inválida.'); }
-    const config = document.clients?.[envTarget];
-    if (!config?.enabled) return null;
-    if (config.baseUrl?.replace(/\/$/, '') !== BASE_URL.replace(/\/$/, '')) throw new Error('URL do ativador difere do ambiente atual.');
-    for (const k of ['actionId', 'activatorModuleId']) if (!Number.isSafeInteger(config[k]) || config[k] <= 0) throw new Error(`Configuração inválida: ${k}.`);
-    if (typeof config.masterEntity !== 'string' || !config.masterEntity.trim()) throw new Error('Configure masterEntity do botão ativador.');
-    if (typeof config.cluster !== 'boolean' || !Array.isArray(config.expectedNodes)
-        || config.expectedNodes.some(n => typeof n !== 'string' || !n.trim() || n !== n.trim() || n.includes(','))
-        || new Set(config.expectedNodes).size !== config.expectedNodes.length
-        || config.expectedNodes.length < (config.cluster ? 2 : 1) || (!config.cluster && config.expectedNodes.length !== 1)) throw new Error('Configure todos os nós esperados; RM deve ter um nó e Social em cluster ao menos dois.');
-    return { ...config, stateDir: path.resolve(document.stateDir || path.join(root, 'var/module-deployments')),
-        activationAttempts: config.activationAttempts === 1 ? 1 : 2 };
+}
+
+const activationContext = () => ({ target: envTarget, profile: process.env.SANKHYA_PROFILE || null, baseUrl: BASE_URL, root });
+export async function activationConfig() {
+    return resolveActivationConfig(await activationDocument(), activationContext());
+}
+export async function registrationConfig() {
+    return resolveRegistrationConfig(await activationDocument(), activationContext());
+}
+export async function activatorStatus() {
+    return activationStatus(await activationDocument(), activationContext());
 }
 
 export function validateClasses(names) {
@@ -63,7 +64,30 @@ export function parseActivatorResponse(data, operation) {
     return out;
 }
 
+export function validateActivatorJarKey(out, expected) {
+    function identifier(value, field) {
+        // JSONObject(Map) da biblioteca do ERP serializa BigDecimal como texto.
+        // Aceitar só números inteiros seguros ou sua representação decimal canônica.
+        // Number() isolado também aceitaria null, booleanos, espaços e notação científica.
+        if (typeof value === 'string' && /^[1-9][0-9]{0,15}$/.test(value)) value = Number(value);
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+            throw new Error(`Chave de JAR inválida no retorno do ativador: ${field} deve ser inteiro positivo seguro.`);
+        }
+        return value;
+    }
+    if (!Number.isSafeInteger(expected.codModulo) || expected.codModulo <= 0
+        || !Number.isSafeInteger(expected.codJar) || expected.codJar <= 0) throw new Error('Chave de JAR solicitada inválida.');
+    const codModulo = identifier(out.codModulo, 'codModulo');
+    const codJar = identifier(out.codJar, 'codJar');
+    if (codModulo !== expected.codModulo || codJar !== expected.codJar) {
+        throw new Error(`O ativador respondeu para outra chave de JAR. Esperada: módulo ${expected.codModulo}, CODJAR ${expected.codJar}; recebida: módulo ${codModulo}, CODJAR ${codJar}.`);
+    }
+    // O restante do fluxo recebe IDs numéricos, sem alterar hashes ou outros campos.
+    return { ...out, codModulo, codJar };
+}
+
 export async function invokeActivator(config, operation, args = {}) {
+    if (config.registrationOnly && operation !== 'REGISTER') throw new Error('Cadastro de descoberta permite somente REGISTER; ativação e cache exigem configuração habilitada e todos os nós esperados.');
     const params = { OPERACAO: operation, ...(args.codModulo ? { CODMODULO: args.codModulo, CODJAR: args.codJar } : {}),
         ...(args.sha256 ? { SHA256: args.sha256 } : {}), ...(args.classes ? { CLASSES: args.classes.join(',') } : {}),
         ...(args.entities ? { ENTITIES: args.entities.join(',') } : {}),
@@ -71,11 +95,20 @@ export async function invokeActivator(config, operation, args = {}) {
     const result = await callJson('ActionButtonsSP.executeJava', { javaCall: {
         actionID: String(config.actionId), masterEntityName: config.masterEntity, rows: { row: [] },
         params: { param: Object.entries(params).map(([paramName, value]) => ({ paramName, type: 'S', $: String(value) })) }
-    } }, { retrySession: false });
+    } }, { retrySession: false, resourceID: config.resourceId || null });
     const out = parseActivatorResponse(result.data, operation);
-    if (out.cluster !== config.cluster || !config.expectedNodes.includes(out.node)) throw new Error('O ativador respondeu por nó ou topologia diferente da configuração.');
-    if (args.codModulo && (out.codModulo !== args.codModulo || out.codJar !== args.codJar)) throw new Error('O ativador respondeu para outra chave de JAR.');
-    return out;
+    if (operation === 'REGISTER') {
+        const nodes = out.nodes;
+        if (out.registered !== true || typeof out.cluster !== 'boolean' || !Array.isArray(nodes)
+            || nodes.some(node => typeof node !== 'string' || !node.trim() || node !== node.trim() || node.includes(','))
+            || new Set(nodes).size !== nodes.length || !nodes.includes(out.node)
+            || nodes.length < (out.cluster ? 2 : 1) || (!out.cluster && nodes.length !== 1)) throw new Error('REGISTER retornou identidade ou topologia inválida/incompleta.');
+        if (config.cluster != null && out.cluster !== config.cluster
+            || config.expectedNodes.length && (nodes.length !== config.expectedNodes.length || !config.expectedNodes.every(node => nodes.includes(node)))) {
+            throw new Error('REGISTER retornou topologia diferente da configuração esperada.');
+        }
+    } else if (out.cluster !== config.cluster || !config.expectedNodes.includes(out.node)) throw new Error('O ativador respondeu por nó ou topologia diferente da configuração.');
+    return args.codModulo ? validateActivatorJarKey(out, args) : out;
 }
 
 async function directory(config, id) {
@@ -93,7 +126,8 @@ async function persist(config, state) {
 export async function deploymentState(config, id) {
     if (!ID.test(id)) throw new Error('deploymentId inválido.');
     const state = JSON.parse(await fs.readFile(path.join(config.stateDir, id, 'state.json'), 'utf8'));
-    if (state.id !== id || state.target !== envTarget || state.baseUrl !== BASE_URL) throw new Error('O deployment pertence a outro cliente/ambiente.');
+    if (state.id !== id || state.target !== envTarget || state.baseUrl !== BASE_URL
+        || (state.profile ?? null) !== (process.env.SANKHYA_PROFILE || null)) throw new Error('O deployment pertence a outro cliente/perfil/ambiente.');
     return state;
 }
 async function validateCandidate(buffer, config, id, classes) {
@@ -101,7 +135,7 @@ async function validateCandidate(buffer, config, id, classes) {
     const file = path.join(await directory(config, id), 'candidate.jar');
     try {
         await fs.writeFile(file, buffer, { flag: 'wx', mode: 0o600 });
-        await runFile(process.env.SANKHYA_ACTIVATOR_JAVA || 'java', ['-cp', path.join(root, 'erp-activator/dist/dm-mcp-module-activator-1.0.0.jar'),
+        await runFile(process.env.SANKHYA_ACTIVATOR_JAVA || 'java', ['-cp', path.join(root, 'erp-activator/artifacts/1.1.1/dm-mcp-module-activator-1.1.1.jar'),
             'br.com.dm.sankhya.mcp.ArchiveChecks', file, classes.join(',')], { timeout: 30000, maxBuffer: 64000 });
     } catch { throw new Error('JAR inválido ou validador Java indisponível. Confira o build do ativador e o ZIP/CRC antes de gravar.'); }
     finally { await fs.rm(file, { force: true }); }
@@ -115,7 +149,8 @@ export async function prepareDeployment(config, args, buffer, dependencies = {})
     const id = randomUUID();
     await (dependencies.validateCandidate || validateCandidate)(buffer, config, id, classes);
     const previous = await invokeActivator(config, 'BACKUP', args);
-    const state = { schema: 1, id, target: envTarget, baseUrl: BASE_URL, codModulo: args.codModulo, codJar: args.codJar,
+    if (databaseType() === 'sqlserver' && !previous.databaseLockDialects?.includes('sqlserver')) throw new Error('Ativação gerenciada SQL Server exige ativador 1.1.1 ou superior com trava compatível; nenhuma gravação enviada.');
+    const state = { schema: 1, id, target: envTarget, profile: process.env.SANKHYA_PROFILE || null, baseUrl: BASE_URL, codModulo: args.codModulo, codJar: args.codJar,
         sha256, classes, phase: 'prepared', attempts: 0, previous: { exists: previous.exists } };
     if (previous.exists === true) {
         const bytes = Buffer.from(previous.contentBase64 || '', 'base64');
@@ -168,7 +203,7 @@ export async function finishDeployment(config, state) {
 }
 
 export function summary(state) {
-    return { deploymentId: state.id, codModulo: state.codModulo, codJar: state.codJar, classesEsperadas: state.classes,
+    return { deploymentId: state.id, perfil: state.profile ?? null, codModulo: state.codModulo, codJar: state.codJar, classesEsperadas: state.classes,
         updatedAt: state.updatedAt, phase: state.phase, gravadoNoBanco: state.blobHashVerified || state.writeConfirmed ? true : null, checksumBlobConfirmado: state.blobHashVerified === true,
         ativacaoRuntimeConfirmada: state.activation?.completed === true, sucessoParcial: state.phase !== 'complete',
         naoRepetirGravacao: state.phase !== 'prepared', backupDisponivel: state.previous?.exists === true,
@@ -197,6 +232,7 @@ export async function rollbackDeployment(config, state, classesEsperadas) {
     const classes = validateClasses(classesEsperadas);
     if (!state.previous?.exists) throw new Error('Este deployment não tinha JAR anterior. Remoção de JAR novo não é feita automaticamente.');
     const current = await invokeActivator(config, 'INSPECT', state);
+    if (databaseType() === 'sqlserver' && !current.databaseLockDialects?.includes('sqlserver')) throw new Error('Rollback gerenciado SQL Server exige ativador 1.1.1 ou superior; nenhuma gravação enviada.');
     if (![state.sha256, state.previous.sha256, state.forwardSha256].includes(current.sha256)) throw new Error('Há outra versão no banco; rollback bloqueado para não sobrescrever implantação posterior.');
     const bytes = await fs.readFile(path.join(config.stateDir, state.id, 'previous.jar'));
     if (digest(bytes) !== state.previous.sha256) throw new Error('Backup com checksum divergente.');

@@ -76,7 +76,22 @@ Depois de reiniciar o ERP, o registro em memória precisa ser refeito. Nó ausen
 | Hash divergente | Arquivo revisado e checksum completo. Não substituir o hash esperado silenciosamente. |
 | DMEXE recusada | Mensagem decodificada, permissões, ponte/PLSQL CLOB e versão do banco. |
 | Evento gravado sem efeito | CONFIG, cache de eventos e evidência funcional; não basta `ATIVO=S`. |
+| Ativador respondeu para outra chave de JAR | Comparar os valores de módulo/CODJAR e os tipos do retorno. Versões antigas do MCP confundiam os textos `"42"`/`"1"` com números diferentes. Chaves realmente divergentes continuam bloqueadas. |
 | Classe/versão antiga | Cache do módulo, origem da classe e confirmação de cada nó. |
 | Ferramenta com descrição antiga | Processo upstream/cadastro do cliente ainda não renovado. |
 
 O logger oculta `conteudoBase64` do JAR, mas outros argumentos podem ser registrados. Trate logs, cookies e backups como dados privados; não publique arquivos operacionais em issues ou PRs.
+
+## Chave do ativador em texto
+
+A biblioteca `JSONObject(Map)` usada pelo ativador serializa os campos Java `BigDecimal` como strings JSON. Assim, uma resposta com `codModulo="42"` e `codJar="1"` pode corresponder exatamente ao pedido numérico `42`/`1`.
+
+O MCP valida e normaliza exclusivamente esses dois identificadores antes de compará-los. Aceita inteiros positivos seguros ou strings decimais canônicas equivalentes. Campos ausentes, booleanos, objetos, frações, notação científica, valores fora do intervalo seguro e chaves diferentes são recusados. A correção funciona com o ativador 1.1.0 instalado e não exige novo JAR.
+
+No upload gerenciado, a conferência da chave já ocorre no `BACKUP`, antes do envio DMEXE e da persistência de `state.json`. Uma recusa nessa etapa pode deixar a lista de deploys vazia mesmo com o serviço nativo respondendo normalmente. Não interprete isso como recusa de permissão do ERP nem como falha de cache. Confira o BLOB existente e o arquivo revisado antes de retomar o fluxo autorizado. Depois de atualizar o MCP, reconecte o cliente para renovar o processo upstream.
+
+## Distinguir um erro antigo de uma nova tentativa
+
+Correlacione o horário e o SHA-256 do upload no audit log do MCP com o relato do agente. A mensagem atual de chave divergente informa as chaves esperada e recebida; um relato genérico de uma rodada anterior não comprova que o erro se repetiu após a atualização. O backup pode ser conferido sem reenviar o artefato, inclusive com `exists=false` em módulo vazio.
+
+Para tamanho de coluna ou recusa de `Campo`, consulte [Campos do Construtor](fields.md). São verificações separadas do ativador e do cache.

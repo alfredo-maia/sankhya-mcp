@@ -1,0 +1,64 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { ClientsService } from './clients.service';
+import { CreateClientDto, UpdateClientDto } from './dto';
+import { ClientPublic } from './client.types';
+import { GrantsService } from '../grants/grants.service';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
+
+@Controller('clients')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('admin')
+export class ClientsController {
+  constructor(
+    private readonly clients: ClientsService,
+    private readonly grants: GrantsService,
+  ) {}
+
+  @Get()
+  list(): Promise<ClientPublic[]> {
+    return this.clients.list();
+  }
+
+  @Get(':id')
+  get(@Param('id') id: string): Promise<ClientPublic> {
+    return this.clients.findPublic(id);
+  }
+
+  @Post()
+  create(@Body() dto: CreateClientDto): Promise<ClientPublic> {
+    return this.clients.create(dto);
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateClientDto,
+  ): Promise<ClientPublic> {
+    return this.clients.update(id, dto);
+  }
+
+  @Post(':id/test')
+  @HttpCode(200)
+  test(@Param('id') id: string) {
+    return this.clients.testConnection(id);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  async remove(@Param('id') id: string): Promise<void> {
+    await this.clients.remove(id);
+    await this.grants.removeByClient(id); // cascata: limpa concessões órfãs
+  }
+}

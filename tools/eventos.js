@@ -31,7 +31,7 @@ export default [
   {
     definition: {
     name: "mge_dd_criar_evento",
-    description: "Cria um Evento Programável via INSERT TSIEVP pela DMEXE/Oracle, com NUEVENTO do gerador nativo STP_KEYGEN_TGFNUM. Não altera eventos existentes nem JARs. Descrição deve ser única na instância. Após sucesso confere o ID e reinicia a entidade; confirmar cache requer RESET_EVENTS no componente Java em cada nó. Sem o componente, retorna sucesso parcial com gravadoNoBanco=true e não se deve repetir a criação ou desativar os antigos. Sem retry automático. Suporta config em Java (RJ/className) ou Stored Procedure (SP/dbCall). ESCRITA NO ERP: dry-run por padrão. " +
+    description: "Cria um Evento Programável via INSERT TSIEVP pela DMEXE (Oracle/SQL Server), com NUEVENTO do gerador nativo STP_KEYGEN_TGFNUM. Não altera eventos existentes nem JARs. Descrição deve ser única na instância. Após sucesso confere o ID e reinicia a entidade; confirmar cache requer RESET_EVENTS no componente Java em cada nó. Sem o componente, retorna sucesso parcial com gravadoNoBanco=true e não se deve repetir a criação ou desativar os antigos. Sem retry automático. Suporta config em Java (RJ/className) ou Stored Procedure (SP/dbCall). ESCRITA NO ERP: dry-run por padrão. " +
         "O novo fluxo DMEXE deve ser validado no ERP; os formatos de configuração são:\n" +
         "• Tipo 'SP' (PL/SQL) — configXml: '<eventConfig><dbCall name=\"STP_NOME_DA_PROC\"/></eventConfig>'. " +
         "A procedure Oracle DEVE ter a assinatura EXATA (3 parâmetros, nessa ordem, sem IN/OUT extras): " +
@@ -65,7 +65,7 @@ export default [
   {
     definition: {
     name: "mge_dd_ativar_desativar_evento",
-    description: "Ativa ou desativa somente o NUEVENTO informado via DMEXE/Oracle. Confere a instância antes de escrever e reinicia a entidade. Cache de eventos requer RESET_EVENTS no componente Java; sem confirmação retorna sucesso parcial. Não troca módulos, não altera outros eventos e não repete a gravação. ESCRITA NO ERP: dry-run por padrão.",
+    description: "Ativa ou desativa somente o NUEVENTO informado via DMEXE (Oracle/SQL Server). Confere a instância antes de escrever e reinicia a entidade. Cache de eventos requer RESET_EVENTS no componente Java; sem confirmação retorna sucesso parcial. Não troca módulos, não altera outros eventos e não repete a gravação. ESCRITA NO ERP: dry-run por padrão.",
     inputSchema: {
         type: "object",
         properties: {

@@ -1,0 +1,14 @@
+node_modules
+portal
+data
+.git
+.github
+.env
+.env.*
+*.log
+core/logs/*
+cookies*.json
+deploy
+Dockerfile
+.dockerignore
+docker-compose*.yml

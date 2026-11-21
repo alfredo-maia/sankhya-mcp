@@ -1,9 +1,9 @@
 {
-  "stateDir": "/home/hermes/sankhya_mcp/var/module-deployments",
-  "clients": {
-    "SOCIAL": {
+  "stateDir": "./var/module-deployments",
+  "profiles": {
+    "sankhya-social-producao-interno": {
       "enabled": false,
-      "baseUrl": "PREENCHER_URL_EXATA_DO_ERP_SOCIAL",
+      "baseUrl": "https://social.example.invalid/mge/",
       "actionId": null,
       "activatorModuleId": null,
       "masterEntity": "ModuloAdicional",
@@ -11,9 +11,9 @@
       "expectedNodes": ["PREENCHER_NO_1", "PREENCHER_NO_2"],
       "activationAttempts": 2
     },
-    "RM": {
+    "sankhya-mota-producao": {
       "enabled": false,
-      "baseUrl": "PREENCHER_URL_EXATA_DO_ERP_RM",
+      "baseUrl": "https://rm.example.invalid/mge/",
       "actionId": null,
       "activatorModuleId": null,
       "masterEntity": "ModuloAdicional",

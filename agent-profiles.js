@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
+import { usePortal, resolveViaPortal } from './core/portal-resolve.js';
 
 export const agentProfiles = JSON.parse(fs.readFileSync(new URL('./agent-profiles.json', import.meta.url)));
 
@@ -36,6 +37,13 @@ export function allowWrite(profile, agent, requested, name) {
   return false;
 }
 
+// Seletor: portal (token de agente) quando configurado; senão, legado (header).
+// Assíncrono porque o caminho do portal faz uma chamada HTTP interna.
+export async function resolveAgentAccess(req) {
+  if (usePortal(req)) return resolveViaPortal(req);
+  return resolveAgentProfile(req);
+}
+
 export function resolveAgentProfile(req) {
   const name = String(req.query.profile || '');
   const profile = agentProfiles[name];
@@ -47,13 +55,19 @@ export function resolveAgentProfile(req) {
   if (!/^[a-f0-9-]{36}$/i.test(agent || '')) throw new Error('Identificação do agente ausente ou inválida.');
   const password = Buffer.from(req.header('X-Sankhya-Password') || '', 'base64').toString('utf8');
   if (!password) throw new Error(`RESULTADO=BLOQUEADO; MCP=${name}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}; senha ausente. Nenhum login executado.`);
+  const writeAllowed = allowWrite(profile, agent, req.header('X-Sankhya-Allow-Write'), name);
   const hash = createHash('sha256').update(agent + '\0' + name + '\0' + password).digest('hex');
   const dir = path.join(os.homedir(), '.cache', 'sankhya-agent-env', hash);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   return {
-    key: `agent:${hash}`, name, profile,
+    // O upstream conserva o ambiente com que nasceu. Separar pela permissão
+    // efetiva impede reutilizar leitura para escrita e escrita para leitura.
+    key: `agent:${hash}:${writeAllowed ? 'write' : 'read'}:${profile.databaseType || 'unknown'}`, name, profile,
     env: {
       SANKHYA_TARGET: 'AGENT_ENV',
+      SANKHYA_PROFILE: name,
+      // Sobrescrever também o valor vazio impede herança do banco de outro cliente.
+      SANKHYA_DB_TYPE: profile.databaseType || '',
       SANKHYA_BASE_URL: profile.url.replace(/\/mge\/?$/, ''),
       SANKHYA_MGE_USER: profile.user,
       SANKHYA_MGE_PASS: password,
@@ -62,7 +76,7 @@ export function resolveAgentProfile(req) {
       SANKHYA_LOG_PATH: path.join(dir, 'audit.log'),
       // Produção é somente leitura, exceto para os agentes de prod-write-agents.json;
       // homologação respeita o pedido do Environment.
-      SANKHYA_ALLOW_WRITE: allowWrite(profile, agent, req.header('X-Sankhya-Allow-Write'), name) ? 'true' : 'false',
+      SANKHYA_ALLOW_WRITE: writeAllowed ? 'true' : 'false',
     },
   };
 }

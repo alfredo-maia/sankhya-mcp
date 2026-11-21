@@ -27,6 +27,7 @@
 | `mge_modulo_upload_jar` | Preparar/gravar um JAR; pode usar ativação gerenciada quando configurada. |
 | `mge_modulo_listar_deploys` | Recuperar IDs de registros locais recentes. |
 | `mge_modulo_status_deploy` | Ler o estado local de um deployment. |
+| `mge_modulo_status_ativador` | Conferir o cadastro local selecionado por perfil/URL, sem chamar o ERP. |
 | `mge_modulo_ativar_jar` | Conferir o BLOB e retomar ativação, sem reenviar o arquivo. |
 | `mge_modulo_reverter_jar` | Restaurar explicitamente o backup anterior e ativá-lo. |
 | `mge_modulo_registrar_ativador` | Registrar o processador no nó que atender a chamada. |
@@ -39,9 +40,9 @@ As ferramentas de estado local não consultam o ERP e não provam que outra impl
 | Operação | Caminho atual |
 |---|---|
 | Upload de JAR | DMEXE → `TSIJAR`. |
-| Edição de botão | DMEXE → `TSIBTA`. |
+| Criação/edição de botão | DMEXE → `TSIBTA`. |
 | Criação/edição/ativação de evento | DMEXE → `TSIEVP`. |
-| Criação/remoção de botão | Serviços nativos existentes. |
+| Remoção de botão | Serviço nativo existente. |
 | Remoção de evento | Serviço nativo existente. |
 
 Isso não converte todo CRUD em SQL. Campos e tabelas adicionais continuam seguindo o Construtor de Telas para manter o Dicionário de Dados coerente.

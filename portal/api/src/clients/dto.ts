@@ -1,0 +1,54 @@
+import {
+  IsBoolean,
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUrl,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+import { ApiType, API_TYPES } from './client.types';
+
+const URL_OPTS = { require_tld: false, require_protocol: true } as const;
+
+export class CreateClientDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  name!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(60)
+  environment!: string;
+
+  @IsUrl(URL_OPTS)
+  @MaxLength(400)
+  baseUrl!: string;
+
+  @IsIn(API_TYPES)
+  apiType!: ApiType;
+
+  // segredos (obrigatoriedade validada no serviço conforme apiType)
+  @IsString() @MaxLength(200) erpUser!: string;
+  @IsString() @MaxLength(400) erpPassword!: string;
+
+  @IsOptional() @IsString() @MaxLength(400) gwClientId?: string;
+  @IsOptional() @IsString() @MaxLength(400) gwClientSecret?: string;
+  @IsOptional() @IsString() @MaxLength(2000) gwToken?: string;
+}
+
+export class UpdateClientDto {
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(120) name?: string;
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(60) environment?: string;
+  @IsOptional() @IsUrl(URL_OPTS) @MaxLength(400) baseUrl?: string;
+  @IsOptional() @IsIn(API_TYPES) apiType?: ApiType;
+  @IsOptional() @IsBoolean() active?: boolean;
+
+  // rotação de segredos (todos opcionais; só os enviados são regravados)
+  @IsOptional() @IsString() @MaxLength(200) erpUser?: string;
+  @IsOptional() @IsString() @MaxLength(400) erpPassword?: string;
+  @IsOptional() @IsString() @MaxLength(400) gwClientId?: string;
+  @IsOptional() @IsString() @MaxLength(400) gwClientSecret?: string;
+  @IsOptional() @IsString() @MaxLength(2000) gwToken?: string;
+}

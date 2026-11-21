@@ -1,5 +1,7 @@
 # Ativador Java 1.0.0
 
+Versão histórica: exige a autorização pela propriedade JVM. Para instalar ou atualizar pelo controle nativo do ERP, use a [versão 1.1.0](../1.1.0/README.md). O binário e o checksum abaixo foram preservados.
+
 [JAR](dm-mcp-module-activator-1.0.0.jar) · [SHA-256](dm-mcp-module-activator-1.0.0.jar.sha256) · [Metadados do build](build-info.json) · [Instalação](../../README.md)
 
 Artefato compilado para Java 8 contra as bibliotecas 4.35b448 identificadas em `build-info.json`. Contém somente as classes do ativador; as bibliotecas licenciadas do ERP não são redistribuídas.

@@ -1,0 +1,165 @@
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import {
+  ForbiddenException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { StoreService } from '../store/store.service';
+import { VaultService } from '../vault/vault.service';
+import { UsersService } from '../users/users.service';
+import { ClientsService } from '../clients/clients.service';
+import { GrantsService } from '../grants/grants.service';
+import { TokensService } from '../tokens/tokens.service';
+import { AuditService } from '../audit/audit.service';
+import { InternalService } from './internal.service';
+
+describe('InternalService.resolve', () => {
+  let dir: string;
+  let store: StoreService;
+  let users: UsersService;
+  let clients: ClientsService;
+  let grants: GrantsService;
+  let tokens: TokensService;
+  let audit: AuditService;
+  let internal: InternalService;
+  let clientId: string;
+
+  async function newToken(userId: string, clientIds: string[] | null = null) {
+    return (await tokens.create({ userId, name: 't', clientIds })).plaintext;
+  }
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'portal-internal-'));
+    process.env.PORTAL_DATA_DIR = dir;
+    process.env.PORTAL_MASTER_KEY = VaultService.generateMasterKey();
+    store = new StoreService();
+    await store.onModuleInit();
+    users = new UsersService(store);
+    clients = new ClientsService(store, new VaultService());
+    grants = new GrantsService(store);
+    tokens = new TokensService(store);
+    audit = new AuditService(store);
+    internal = new InternalService(tokens, users, grants, clients, audit);
+
+    const client = await clients.create({
+      name: 'Perfumista',
+      environment: 'producao',
+      baseUrl: 'https://erp.com/mge',
+      apiType: 'gateway',
+      erpUser: 'mcp',
+      erpPassword: 's3nha',
+      gwClientId: 'cid',
+      gwClientSecret: 'csec',
+      gwToken: 'xtok',
+    } as any);
+    clientId = client.id;
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    delete process.env.PORTAL_DATA_DIR;
+    delete process.env.PORTAL_MASTER_KEY;
+  });
+
+  it('admin resolve qualquer cliente (write) e recebe segredos em claro', async () => {
+    const admin = await users.create({
+      username: 'admin',
+      password: 'admin-forte1',
+      role: 'admin',
+    });
+    const tok = await newToken(admin.id);
+    const res = await internal.resolve(tok, clientId);
+    expect(res.access).toBe('write');
+    expect(res.apiType).toBe('gateway');
+    expect(res.baseUrl).toBe('https://erp.com/mge');
+    expect(res.secrets.erpPassword).toBe('s3nha');
+    expect(res.secrets.gwToken).toBe('xtok');
+  });
+
+  it('operador com concessão read resolve com access read', async () => {
+    const op = await users.create({
+      username: 'maria',
+      password: 'senhaforte1',
+      role: 'operador',
+    });
+    await grants.upsert(op.id, clientId, 'read');
+    const res = await internal.resolve(await newToken(op.id), clientId);
+    expect(res.access).toBe('read');
+    expect(res.secrets.erpUser).toBe('mcp');
+  });
+
+  it('operador SEM concessão é negado (Forbidden)', async () => {
+    const op = await users.create({
+      username: 'joao',
+      password: 'senhaforte1',
+      role: 'operador',
+    });
+    await expect(
+      internal.resolve(await newToken(op.id), clientId),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('token restrito a outro cliente é negado (escopo)', async () => {
+    const op = await users.create({
+      username: 'ana',
+      password: 'senhaforte1',
+      role: 'operador',
+    });
+    await grants.upsert(op.id, clientId, 'read');
+    const scoped = await newToken(op.id, ['00000000-0000-0000-0000-000000000000']);
+    await expect(internal.resolve(scoped, clientId)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it('token inválido -> Unauthorized', async () => {
+    await expect(internal.resolve('smcp_x_y', clientId)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+
+  it('usuário inativo -> Unauthorized', async () => {
+    const op = await users.create({
+      username: 'bob',
+      password: 'senhaforte1',
+      role: 'operador',
+    });
+    await grants.upsert(op.id, clientId, 'read');
+    const tok = await newToken(op.id);
+    await users.setActive(op.id, false);
+    await expect(internal.resolve(tok, clientId)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+
+  it('cliente inativo -> NotFound', async () => {
+    const admin = await users.create({
+      username: 'admin',
+      password: 'admin-forte1',
+      role: 'admin',
+    });
+    await clients.update(clientId, { active: false } as any);
+    await expect(
+      internal.resolve(await newToken(admin.id), clientId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('registra auditoria de ok e de negado (sem segredos)', async () => {
+    const op = await users.create({
+      username: 'cris',
+      password: 'senhaforte1',
+      role: 'operador',
+    });
+    await grants.upsert(op.id, clientId, 'read');
+    await internal.resolve(await newToken(op.id), clientId); // ok
+    await internal.resolve('smcp_x_y', clientId).catch(() => undefined); // denied
+    const recent = await audit.recent(10);
+    expect(recent.some((e) => e.result === 'ok')).toBe(true);
+    expect(recent.some((e) => e.result === 'denied')).toBe(true);
+    const blob = JSON.stringify(recent);
+    expect(blob).not.toContain('s3nha');
+    expect(blob).not.toContain('xtok');
+  });
+});

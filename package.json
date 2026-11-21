@@ -1,13 +1,15 @@
 {
   "name": "sankhya_mcp",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Servidor MCP para atuar na API MGE Model WS do Sankhya ERP (login automático, CRUD, consultas e escrita com guard-rails)",
   "type": "module",
   "bin": {
     "sankhya-mcp": "./index.js"
   },
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node scripts/run-tests.js",
+    "test:activation": "node scripts/run-tests.js --activation"
   },
   "dependencies": {
     "@infisical/sdk": "^5.0.2",

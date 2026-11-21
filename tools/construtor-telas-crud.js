@@ -1,3 +1,4 @@
+import { databaseType } from '../core/database.js';
 import { updateEvent } from "../core/event-write.js";
 import { findButtonEntities, restartEntities, withRestartResult } from "../core/entity-restart.js";
 // Construtor de Telas: funções que a tela grava pelo CRUD do dicionário
@@ -20,7 +21,7 @@ const cd = (v) => `<![CDATA[${String(v).replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
 const tags = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `<${k}>${cd(v)}</${k}>`).join("");
 
 // resourceID: tela de origem da gravação (padrão: Dicionário de Dados, o mesmo que
-// mge_dd_criar_botao e as leituras usam). Sem ele, a camada de autorização das
+// as leituras usam). Sem ele, a camada de autorização das
 // versões novas recusa o saveRecord das entidades do dicionário ("Não autorizado").
 export function saveRecordXml(rootEntity, { fields = {}, key, oldKey, foreignKey, resourceID = DD } = {}) {
     return `<dataSet rootEntity="${xmlEscape(rootEntity)}"${resourceID ? ` resourceID="${xmlEscape(resourceID)}"` : ""} includePresentationFields="S"><entity path=""><fieldset list="*"/></entity><dataRow>`
@@ -176,12 +177,12 @@ export default [
 
     // ───────────── Botões e eventos: edição ─────────────
     writeTool("mge_tela_editar_botao",
-        `Edita um botão de ação da tela por UPDATE TSIBTA via ponte DMEXE (Oracle), numa única transação, sem retry. Exige ponte DMEXE instalada; após gravar chama TelasAdicionais.restartEntity nas entidades associadas ao botão, incluindo origem/destino se NOMEINSTANCIA mudar. Falha de reinício é sucesso parcial; nunca repita a edição por isso. Campos: DESCRICAO, TIPO (LC lançador, RJ rotina Java, SC JavaScript, SP procedure), CONFIG (XML <actionConfig> cru; a ferramenta grava o XML no CLOB, sem base64 no banco: <javaCall codModulo="" className="" refreshType="SEL|ALL|NONE|PARENT|MASTER" txManual="false"/>, <dbCall name="PROC" refreshType="" rootEntity=""/>, <runScript entityName="" refreshType=""><![CDATA[js]]></runScript> ou <laucher resourceID=""/> — grafia do produto — seguido de <params><promptParam label name paramType required/></params>), CONTROLAACESSO (S/N), RESOURCEID (telas onde o botão aparece), TECLAATALHO, ORDEM, CODMODULO. ${ESCRITA("botoes-eventos")}`,
+        `Edita um botão de ação da tela por UPDATE TSIBTA via ponte DMEXE (Oracle/SQL Server, conforme o perfil), numa única transação, sem retry. Exige ponte DMEXE instalada; após gravar chama TelasAdicionais.restartEntity nas entidades associadas ao botão, incluindo origem/destino se NOMEINSTANCIA mudar. Falha de reinício é sucesso parcial; nunca repita a edição por isso. Campos: DESCRICAO, TIPO (LC lançador, RJ rotina Java, SC JavaScript, SP procedure), CONFIG (XML <actionConfig> cru; a ferramenta grava o XML no CLOB, sem base64 no banco: <javaCall codModulo="" className="" refreshType="SEL|ALL|NONE|PARENT|MASTER" txManual="false"/>, <dbCall name="PROC" refreshType="" rootEntity=""/>, <runScript entityName="" refreshType=""><![CDATA[js]]></runScript> ou <laucher resourceID=""/> — grafia do produto — seguido de <params><promptParam label name paramType required/></params>), CONTROLAACESSO (S/N), RESOURCEID (telas onde o botão aparece), TECLAATALHO, ORDEM, CODMODULO. ${ESCRITA("botoes-eventos")}`,
         { idBtnAcao: { type: "number", description: "IDBTNACAO (mge_dd_listar_botoes)." }, campos: { type: "object", description: "Ex.: { \"DESCRICAO\": \"Gerar PIX\", \"CONFIG\": \"<actionConfig>...</actionConfig>\" }" } }, ["idBtnAcao", "campos"],
         (x) => {
             try {
                 const plsql = buildButtonUpdate(x.idBtnAcao, x.campos);
-                return { service: "CRUDServiceProvider.saveRecord", preview: { via: "DMEXE", rootEntity: "DMEXE", tabela: "TSIBTA", idBtnAcao: x.idBtnAcao, campos: x.campos, plsql, reinicioEntidades: { automatico: true, servico: "TelasAdicionais.restartEntity", descoberta: "NOMEINSTANCIA do botão antes da edição + nova NOMEINSTANCIA, sem duplicatas" } },
+                return { service: "CRUDServiceProvider.saveRecord", preview: { banco: databaseType(), via: "DMEXE", rootEntity: "DMEXE", tabela: "TSIBTA", idBtnAcao: x.idBtnAcao, campos: x.campos, plsql, reinicioEntidades: { automatico: true, servico: "TelasAdicionais.restartEntity", descoberta: "NOMEINSTANCIA do botão antes da edição + nova NOMEINSTANCIA, sem duplicatas" } },
                     run: async () => {
                         let entidades, resultado;
                         try { entidades = await findButtonEntities(x.idBtnAcao); }
@@ -198,7 +199,7 @@ export default [
         }),
     {
         definition: def("mge_tela_editar_evento",
-            `Edita somente o NUEVENTO informado por UPDATE TSIEVP via DMEXE/Oracle. Campos: DESCRICAO, TIPO (RJ/SP), CONFIG (XML <eventConfig> cru, sem base64), ATIVO (S/N), RESOURCEID, ORDEM e NOMEINSTANCIA. Não altera JAR nem outros eventos. Após sucesso reinicia a instância anterior/nova e solicita RESET_EVENTS no componente Java em todos os nós. Sem confirmação do cache, retorna gravadoNoBanco=true com sucesso parcial: não repita a escrita nem desative eventos antigos antes da conferência. ${ESCRITA("botoes-eventos")}`,
+            `Edita somente o NUEVENTO informado por UPDATE TSIEVP via DMEXE (Oracle/SQL Server). Campos: DESCRICAO, TIPO (RJ/SP), CONFIG (XML <eventConfig> cru, sem base64), ATIVO (S/N), RESOURCEID, ORDEM e NOMEINSTANCIA. Não altera JAR nem outros eventos. Após sucesso reinicia a instância anterior/nova e solicita RESET_EVENTS no componente Java em todos os nós. Sem confirmação do cache, retorna gravadoNoBanco=true com sucesso parcial: não repita a escrita nem desative eventos antigos antes da conferência. ${ESCRITA("botoes-eventos")}`,
             { nuEvento: { type: "number", description: "NUEVENTO (mge_dd_listar_eventos)." }, campos: { type: "object" } }, ["nuEvento", "campos"], true),
         handler: async (args = {}) => faltando(args, ["nuEvento", "campos"]) || updateEvent(args, args.nuEvento, args.campos)
     },

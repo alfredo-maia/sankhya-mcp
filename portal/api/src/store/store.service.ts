@@ -1,0 +1,53 @@
+import {
+  Injectable,
+  OnModuleInit,
+  OnModuleDestroy,
+  Logger,
+} from '@nestjs/common';
+import { StoreBackend } from './store-backend';
+import { JsonStore } from './json-store';
+import { PgStore } from './pg-store';
+
+/**
+ * Fachada de persistência. Escolhe o backend em tempo de construção:
+ *   - PORTAL_DATABASE_URL definido  -> Postgres (PgStore)
+ *   - caso contrário                -> arquivos JSON (JsonStore)  [default/dev/CI]
+ *
+ * A interface (readAll / mutate) é idêntica à original, então os serviços de
+ * domínio não mudam ao trocar de backend.
+ */
+@Injectable()
+export class StoreService implements OnModuleInit, OnModuleDestroy {
+  private readonly log = new Logger('StoreService');
+  private readonly backend: StoreBackend;
+
+  constructor() {
+    const url = process.env.PORTAL_DATABASE_URL;
+    this.backend = url ? new PgStore(url) : new JsonStore();
+  }
+
+  async onModuleInit(): Promise<void> {
+    await this.backend.init();
+    this.log.log(`store pronto (${this.backend.describe()})`);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.backend.close();
+  }
+
+  readAll<T>(collection: string): Promise<T[]> {
+    return this.backend.readAll<T>(collection);
+  }
+
+  mutate<T, R>(
+    collection: string,
+    fn: (rows: T[]) => { rows: T[]; result: R } | Promise<{ rows: T[]; result: R }>,
+  ): Promise<R> {
+    return this.backend.mutate<T, R>(collection, fn);
+  }
+
+  /** Compat: rótulo do backend (antes era o diretório JSON). */
+  dataDir(): string {
+    return this.backend.describe();
+  }
+}

@@ -26,7 +26,7 @@ import { fileURLToPath } from "url";
 
 import { HTTP_BODY_LIMIT, MAX_MCP_MESSAGE_BYTES, MAX_JAR_BYTES, BODY_LIMIT_ALERT } from "./core/upload-limits.js";
 import { bearerAuth, attachOauthRejection } from "./transports/auth.js";
-import { resolveAgentProfile } from './agent-profiles.js';
+import { resolveAgentAccess } from './agent-profiles.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_JS = path.join(__dirname, "index.js");
@@ -54,7 +54,9 @@ async function getUpstreamClient(target, env, agentAccess) {
     const key = agentAccess?.key || upstreamKey(target, env);
     if (upstreamPool.has(key)) return upstreamPool.get(key);
 
-    const childEnv = { ...process.env, SANKHYA_TARGET: target };
+    const childEnv = { ...process.env, SANKHYA_TARGET: target, SANKHYA_PROFILE: '',
+        // O gateway atende vários bancos: nunca herdar o tipo global de outro target.
+        SANKHYA_DB_TYPE: process.env[`SANKHYA_${target}_${String(env || 'prod').toUpperCase()}_DB_TYPE`] || '' };
     if (target === "AM" || target === "SOCIAL") {
         childEnv.SANKHYA_INFISICAL_ENV = env || "prod";
         childEnv.SANKHYA_ACCESS_MODE = env === "dev" ? "INTERNAL" : "REMOTE";
@@ -166,7 +168,7 @@ app.post("/mcp", auth, async (req, res) => {
             return;
         }
 
-        const agentAccess = req.query.profile ? resolveAgentProfile(req) : null;
+        const agentAccess = req.query.profile ? await resolveAgentAccess(req) : null;
         const target = agentAccess ? 'AGENT_ENV' : String(req.query.target || "SOCIAL").toUpperCase();
         const envName = String(req.query.env || "prod").toLowerCase();
         if (!agentAccess && !VALID_TARGETS.has(target)) {

@@ -1,3 +1,4 @@
+import { planFieldSize } from '../core/field-plan.js';
 // Construtor de Telas (Configurações » Avançado » Construtor de Telas,
 // resource br.com.sankhya.core.cfg.TelasPersonalizadas, serviço TelasAdicionais).
 // Complementa tools/telas.js e tools/dicionario-dados.js com os demais serviços
@@ -52,8 +53,8 @@ const campoSpec = {
         nome: { type: "string", description: "Nome da coluna física, em maiúsculas." },
         descricao: { type: "string", description: "Rótulo do campo na tela." },
         tipo: { type: "string", enum: TIPOS_CAMPO, description: "S texto, I inteiro, F decimal, D data, H data e hora, T hora, B BLOB, C CLOB." },
-        apresentacao: { type: "string", description: "P padrão (default), O lista de opções, C checkbox, A arquivo, H HTML, I imagem." },
-        tamanho: { type: "number", description: "Tamanho (texto)." },
+        apresentacao: { type: "string", description: "P padrão (default, texto de 100), O lista de opções (texto de 10), T caixa de texto (texto de 4000), C checkbox, A arquivo, H HTML, I imagem." },
+        tamanho: { type: "number", description: "Metadado; não amplia a coluna. Para texto de 4000 informe apresentacao=T." },
         permiteNulo: { type: "boolean", description: "false se a coluna é NOT NULL. Colunas da PK são sempre NOT NULL." },
         calculado: { type: "boolean" },
         expressao: { type: "string", description: "Expressão de valor padrão ou do campo calculado." },
@@ -299,14 +300,17 @@ tools.push({
         inputSchema: registrar.definition.inputSchema
     },
     handler: async (args = {}) => {
-        let xml;
-        try { xml = buildMetadataXml(args); } catch (e) { return errorResult(`Definição inválida; nada foi enviado. ${e.message}`); }
-        if (!args.confirm) return importarMetadados(xml, { args, toolName: "mge_tela_criar_tabela" });
+        let xml, colunasPlanejadas;
+        try {
+            xml = buildMetadataXml(args);
+            colunasPlanejadas = args.campos.map(c => ({ nome: c.nome, ...planFieldSize(c) }));
+        } catch (e) { return errorResult(`Definição inválida; nada foi enviado. ${e.message}`); }
+        if (!args.confirm) return importarMetadados(xml, { args, toolName: "mge_tela_criar_tabela", extra: { colunasPlanejadas } });
         const existe = await callJson("DbExplorerSP.executeQuery", { sql: `SELECT COUNT(*) FROM USER_TABLES WHERE TABLE_NAME = '${String(args.nomeTabela).replace(/[^A-Z0-9_]/g, "")}'` });
         const n = existe.data?.responseBody?.rows?.[0]?.[0];
         if (n === undefined) return errorResult(`Não consegui confirmar se ${args.nomeTabela} já existe; nada foi criado. Resposta: ${JSON.stringify(existe.data).slice(0, 300)}`);
         if (Number(n) > 0) return errorResult(`${args.nomeTabela} já existe no banco; nada foi enviado. Para cadastrá-la no dicionário use mge_tela_registrar_tabela_existente (mge_guia tema="tabela-ddl").`);
-        return importarMetadados(xml, { args, toolName: "mge_tela_criar_tabela" });
+        return importarMetadados(xml, { args, toolName: "mge_tela_criar_tabela", extra: { colunasPlanejadas } });
     }
 });
 

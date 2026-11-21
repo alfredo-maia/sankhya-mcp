@@ -1,3 +1,5 @@
+// Banco explícito do ERP simulado; nenhum banco real é acessado.
+process.env.SANKHYA_DB_TYPE = 'oracle';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -7,7 +9,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const env = { ...process.env, INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '',
-    SANKHYA_TARGET: 'SOCIAL', SANKHYA_MGE_PASS: 'test-only',
+    SANKHYA_TARGET: 'SOCIAL', SANKHYA_SOCIAL_PROD_DB_TYPE: 'oracle', SANKHYA_MGE_PASS: 'test-only',
     SANKHYA_HTTP_TOKEN: 'resources-test-only', SANKHYA_HTTP_HOST: '127.0.0.1', SANKHYA_HTTP_PORT: '32187' };
 const uri = 'sankhya://guides/upload-jar';
 async function verify(transport) {

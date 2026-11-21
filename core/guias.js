@@ -57,6 +57,8 @@ T.campos = `# Campos (TDDCAM)
 Entidade Campo (chave NUCAMPO, filho de Tabela por NOMETAB). Liste com mge_dd_listar_campos.
 
 ## Criar: mge_dd_criar_campo
+O dry-run informa colunaPlanejada. Na criação de tabela, colunasPlanejadas descreve cada campo. Tamanho acima da capacidade da apresentação é recusado antes de HTTP (ex.: 4000/P; use T para caixa de texto).
+Se salvar Campo voltar Não autorizado, a ferramenta retorna isError=true sem repetir login/escrita e sem fallback. Isso é autorização do serviço, não cache. Confira banco/dicionário e revise a permissão com o administrador ou conclua pelo Construtor com metadados revisados. Não remova/recrie automaticamente o campo.
 O Sankhya grava TDDCAM e faz ALTER TABLE ADD sozinho (campo calculado não cria coluna).
 - Nome: [A-Z0-9_], não começa com número, até 30 caracteres; não pode ser palavra reservada SQL em tabela AD_;
   em tabela do sistema o Sankhya força o prefixo AD_.
@@ -158,25 +160,27 @@ Ordem certa: tabela e campos no dicionário → Módulo Java com o JAR (mge_modu
 ## Botões
 mge_dd_listar_botoes, mge_dd_criar_botao, mge_tela_editar_botao, mge_dd_remover_botao, ordem: mge_tela_ordenar_registros entidade="BotaoAcao".
 TIPO: LC lançador, RJ rotina Java, SC JavaScript, SP procedure. CONFIG (<actionConfig>):
-- RJ: <javaCall codModulo="42" className="br.com.x.Classe"/> (confira a classe com mge_tela_listar_classes_modulo; interface ActionButtonsCtx);
+- RJ: <javaCall codModulo="42" className="br.com.x.Classe" entityName="Produto" refreshType="NONE" txManual="false"/> (entityName deve corresponder a nomeInstancia; confira a classe com mge_tela_listar_classes_modulo; interface ActionButtonsCtx);
 - SP: <dbCall name="PROC"/> (esqueleto: mge_tela_criar_procedure_padrao; existe? mge_tela_procedure_existe);
 - SC: <runScript><![CDATA[...]]></runScript>; LC: <laucher resourceID="..."/> (grafia do produto).
 Parâmetros pedidos ao usuário: <params><promptParam label="" name="" paramType="S|I|F|D|E" required="true"/></params>.
 CONTROLAACESSO S/N; RESOURCEID limita em quais telas aparece.
-Edição (mge_tela_editar_botao): UPDATE TSIBTA via DMEXE/Oracle, CONFIG XML no CLOB,
+Pré-requisito DMEXE: configurar databaseType=oracle|sqlserver no perfil do gateway ou SANKHYA_DB_TYPE no MCP direto. O dry-run informa banco; sem tipo confirmado, não tente outro dialeto nem outra ferramenta para gravar.
+Criação (mge_dd_criar_botao): INSERT TSIBTA via DMEXE (Oracle/SQL Server), chave nativa STP_KEYGEN_TGFNUM para IDBTNACAO (não MAX+1), CONFIG XML cru na coluna de texto. Descrição única na instância, validação XML/TIPO/módulo e entityName no banco configurado antes do INSERT. Sem retry nem fallback para CRUD direto de BotaoAcao. Após gravar, confere a chave e reinicia a entidade. Se gravadoNoBanco=true ou resultado desconhecido, confira a descrição/instância antes de repetir; nunca recrie para resolver só recarga. O gerador pode consumir números mesmo se a inclusão falhar.
+Edição (mge_tela_editar_botao): UPDATE TSIBTA via DMEXE (Oracle/SQL Server), CONFIG XML na coluna de texto,
 sem base64 persistido, sem retry. Requer DMEXE instalada. Após editar, chama
 TelasAdicionais.restartEntity para a NOMEINSTANCIA do botão; se mudar, reinicia
 a anterior e a nova, sem duplicar. Falha na descoberta prévia impede a edição.
 Se o reinício falhar após gravar, o retorno informa gravadoNoBanco=true e
 naoRepetirGravacao=true: use mge_tela_reiniciar_entidade apenas nos nomes pendentes.
-Reabra a tela e valide. Criação/remoção continuam nas ferramentas nativas.
+Reabra a tela e valide. Remoção continua nativa. Criação/edição não executam a rotina do botão; o clique e a validação funcional são etapas separadas.
 
 ## Eventos
 mge_dd_listar_eventos, mge_dd_criar_evento, mge_tela_editar_evento, mge_dd_ativar_desativar_evento, mge_dd_remover_evento.
-Criação, edição e ativação/desativação agora gravam TSIEVP pela DMEXE/Oracle; remoção continua nativa.
+Criação, edição e ativação/desativação agora gravam TSIEVP pela DMEXE (Oracle/SQL Server); remoção continua nativa.
 NUEVENTO novo vem de STP_KEYGEN_TGFNUM (não MAX+1); a descrição deve ser única na instância para conferir o ID depois da escrita. O gerador é autônomo e pode consumir números mesmo se a inclusão falhar.
-CONFIG é XML cru no CLOB: <eventConfig><javaCall codModulo="" className=""/></eventConfig> (interface EventoProgramavelCtx) ou <eventConfig><dbCall name="STP_X"/></eventConfig>.
-O Oracle valida XML/TIPO e existência do módulo Java antes de gravar. Campos aceitos: DESCRICAO, TIPO, CONFIG, ATIVO, RESOURCEID, ORDEM, NOMEINSTANCIA; NUEVENTO não é alterável e CODMODULO pertence ao XML, não é coluna de TSIEVP.
+CONFIG é XML cru (CLOB Oracle / texto Unicode SQL Server): <eventConfig><javaCall codModulo="" className=""/></eventConfig> (interface EventoProgramavelCtx) ou <eventConfig><dbCall name="STP_X"/></eventConfig>.
+O bloco específico do banco valida XML/TIPO e existência do módulo Java antes de gravar. Campos aceitos: DESCRICAO, TIPO, CONFIG, ATIVO, RESOURCEID, ORDEM, NOMEINSTANCIA; NUEVENTO não é alterável e CODMODULO pertence ao XML, não é coluna de TSIEVP.
 Após gravar, reinicia a entidade e solicita RESET_EVENTS ao componente Java. O fonte 4.14 usa cache próprio EntityListenerDelegator; restartEntity sozinho não confirma a limpeza desse cache.
 Sem componente configurado/confirmado em todos os nós, retorna isError com gravadoNoBanco=true, cacheEventos.confirmado=false e naoRepetirGravacao=true. NÃO recrie o evento e não desative o antigo baseado apenas no ATIVO do banco.
 Use mge_dd_reiniciar_cache_eventos para retomar só a limpeza de cache de uma instância, sem repetir a escrita. Não cria cópias nem desativa outros eventos automaticamente. validacaoFuncionalConfirmada=false exige o teste funcional e o fluxo de QA da demanda.
@@ -242,7 +246,7 @@ bibliotecas em JARs diferentes. O Sankhya recarrega o módulo a cada JAR incluí
 
 1. Ver: mge_modulo_listar (módulos, JARs com tamanho, próximo CODJAR).
 2. Criar módulo: mge_modulo_salvar descricao + resourceId (domínio invertido, único).
-3. Enviar JAR: mge_modulo_upload_jar (no Multica, mge_modulo_upload_jar_local) com codModulo, codJar e SHA-256 revisado. Grava BLOB via DMEXE/Oracle numa chamada, com tamanho validado na transação; não usa DatasetSP.save. Requer DMEXE instalada com PLSQL CLOB e permissão. Os IDs informados são preservados.
+3. Enviar JAR: mge_modulo_upload_jar (no Multica, mge_modulo_upload_jar_local) com codModulo, codJar, SHA-256 revisado e classesEsperadas. No cliente local use o conector v2.0.0; o script upload-jar-client.js também aceita --classes. Grava BLOB via DMEXE (Oracle/SQL Server) numa chamada, com tamanho validado na transação; não usa DatasetSP.save. Requer DMEXE instalada com PLSQL CLOB e permissão. Os IDs informados são preservados.
 Após gravar, descobre as entidades vinculadas por botões (TSIBTA.CODMODULO ou javaCall/CONFIG) e eventos (TSIEVP.javaCall/CONFIG) e chama TelasAdicionais.restartEntity uma vez por NOMEINSTANCIA distinta. Sem vínculos não há chamadas de reinício. Dry-run não consulta/reinicia e DMEXE com falha não dispara recarga.
 reinicioEntidades informa entidadesEncontradas, reiniciadas e falhas. Se a descoberta/recarga falhar depois da gravação: gravadoNoBanco=true, sucessoParcial=true, naoRepetirGravacao=true. NÃO reenvie o JAR: corrija a causa e use mge_tela_reiniciar_entidade nos nomes pendentes.
 A escrita SQL não dispara ArquivoModuloListener nem invalida CustomModuleLoader/caches de ações agendadas. sem ativador gerenciado, ativacaoRuntimeConfirmada=false exige validar a ativação no ERP; reiniciar entidade não comprova recarga do módulo Java.

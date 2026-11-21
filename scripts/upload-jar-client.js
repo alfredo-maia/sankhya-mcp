@@ -12,16 +12,22 @@ async function main() {
         file: { type: 'string' }, profile: { type: 'string' },
         'cod-jar': { type: 'string' }, 'cod-modulo': { type: 'string' },
         sha256: { type: 'string' }, confirm: { type: 'boolean', default: false },
+        classes: { type: 'string', multiple: true },
         help: { type: 'boolean', default: false }
     } });
     if (v.help) {
-        console.log('node scripts/upload-jar-client.js --file <jar> --profile <perfil MCP> --cod-jar <id> --cod-modulo <id> --sha256 <hash revisado de 64 hex> [--confirm]\nSem --confirm: somente dry-run. Usa o Environment SNK_* do agente; não imprime base64 nem credenciais.');
+        console.log('node scripts/upload-jar-client.js --file <jar> --profile <perfil MCP> --cod-jar <id> --cod-modulo <id> --sha256 <hash revisado de 64 hex> [--classes br.exemplo.Botao,br.exemplo.Evento] [--confirm]\n--classes é obrigatório para ativação gerenciada; aceita lista separada por vírgulas ou opções repetidas. Sem --confirm: somente dry-run. Usa o Environment SNK_* do agente; não imprime base64 nem credenciais.');
         return;
     }
     if (!v.file || !v.profile || !/^[a-f0-9]{64}$/i.test(v.sha256 || '')) throw new Error('Informe --file, --profile e --sha256 completo revisado.');
     const codJar = Number(v['cod-jar']);
     const codModulo = Number(v['cod-modulo']);
     if (![codJar, codModulo].every(n => Number.isSafeInteger(n) && n > 0)) throw new Error('Informe IDs inteiros positivos.');
+    const classesEsperadas = v.classes?.flatMap(value => value.split(',').map(name => name.trim()));
+    if (classesEsperadas && (classesEsperadas.length < 1 || classesEsperadas.length > 30
+        || classesEsperadas.some(name => !/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(name)))) {
+        throw new Error('--classes deve conter de 1 a 30 nomes completos de classes Java revisadas. Nenhuma chamada enviada.');
+    }
     const bytes = readFileSync(v.file);
     if (!bytes.length || bytes.length > MAX_JAR_BYTES || !/\.jar$/i.test(v.file)) throw new Error('Esperado arquivo .jar não vazio de até 25 MiB.');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -47,7 +53,8 @@ async function main() {
         await client.connect(transport);
         const result = await client.callTool({ name: 'mge_modulo_upload_jar', arguments: {
             conteudoBase64: bytes.toString('base64'), nomeArquivo: path.basename(v.file),
-            codJar, codModulo, sha256Esperado: v.sha256, confirm: v.confirm
+            codJar, codModulo, sha256Esperado: v.sha256, confirm: v.confirm,
+            ...(classesEsperadas !== undefined ? { classesEsperadas } : {})
         } }, undefined, { timeout: 120000 });
         for (const item of result.content || []) if (item.type === 'text') console.log(item.text);
         if (result.isError) process.exitCode = 1;

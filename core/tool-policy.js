@@ -51,6 +51,7 @@ export const READ_TOOLS = new Set([
     "mge_guia",
     "mge_modulo_listar",
     "mge_modulo_status_deploy",
+    "mge_modulo_status_ativador",
     "mge_modulo_listar_deploys",
     "mge_servidor_log"
 ]);
@@ -59,7 +60,6 @@ export const READ_TOOLS = new Set([
 export const CONFIRM_REQUIRED = new Set([
     "mge_faturar_nota",
     "mge_action_button",
-    "mge_dd_criar_campo",
     "mge_generic_raw_service"
 ]);
 

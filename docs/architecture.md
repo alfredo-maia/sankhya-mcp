@@ -29,7 +29,7 @@ flowchart LR
 
 ## Serviços nativos e ponte DMEXE
 
-As operações nativas chamam serviços de `mge/service.sbr` e módulos relacionados. As escritas especializadas de JAR, edição de botão e criação/edição/ativação de evento usam `CRUDServiceProvider.saveRecord` **da entidade DMEXE**, que executa o bloco PL/SQL preparado pelo conector.
+As operações nativas chamam serviços de `mge/service.sbr` e módulos relacionados. As escritas especializadas de JAR, criação/edição de botão e criação/edição/ativação de evento usam `CRUDServiceProvider.saveRecord` **da entidade DMEXE**, que executa o bloco PL/SQL preparado pelo conector.
 
 Ver `saveRecord` no endpoint, portanto, não basta para identificar o caminho: a entidade raiz distingue a ponte de uma gravação nativa de `ArquivoModulo`, `BotaoAcao` ou `EventoProgramavel`.
 
@@ -39,7 +39,7 @@ SQL direto não dispara os listeners Jape dessas entidades. Por isso a confirma�
 
 No gateway, cada chave de acesso tem um processo upstream e arquivos de sessão próprios. Para perfis de agente, URL e usuário são comparados com o cadastro antes do login. A autorização de escrita considera o perfil e o pedido do agente.
 
-O stdio direto e os acessos legados por target têm seu próprio resolvedor de credenciais. As diferenças de seleção estão em [configuração](configuration.md); o nome de um perfil não é automaticamente o mesmo target do ativador.
+O stdio direto e os acessos legados por target têm seu próprio resolvedor de credenciais. O ativador usa o perfil completo preservado pelo gateway e confere a URL. Conexões diretas sem perfil mantêm a seleção por target. Veja [configuração](configuration.md).
 
 ## Caches distintos
 

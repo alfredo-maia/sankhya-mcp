@@ -12,6 +12,7 @@ const file = path.join(dir, 'fixture.jar');
 const bytes = Buffer.alloc(5119861, 42);
 writeFileSync(file, bytes);
 const sha256 = createHash('sha256').update(bytes).digest('hex');
+const classesEsperadas = ['br.exemplo.Botao', 'br.exemplo.Evento'];
 const calls = [];
 const server = createServer(async (req, res) => {
   const chunks = [];
@@ -26,6 +27,7 @@ const server = createServer(async (req, res) => {
     assert.equal(args.caminhoArquivoCliente, undefined);
     assert.equal(args.caminhoArquivoLocal, undefined);
     assert.equal(args.sha256Esperado, sha256);
+    assert.deepEqual(args.classesEsperadas, classesEsperadas);
     assert.deepEqual(Buffer.from(args.conteudoBase64, 'base64'), bytes);
     result = { content: [{ type: 'text', text: JSON.stringify({ dryRun: !args.confirm, sha256, bytes: bytes.length }) }] };
   }
@@ -51,8 +53,11 @@ async function request(method, params) {
 }
 try {
   const listed = await request('tools/list');
-  assert.ok(listed.result.tools.some(t => t.name === 'mge_modulo_upload_jar_local'));
-  const args = { caminhoArquivoCliente: file, codJar: 1, codModulo: 2, sha256Esperado: sha256 };
+  const localTool = listed.result.tools.find(t => t.name === 'mge_modulo_upload_jar_local');
+  assert.match(localTool.description, /v2\.0\.0/);
+  assert.equal(localTool.inputSchema.properties.classesEsperadas.minItems, 1);
+  assert.equal(localTool.inputSchema.properties.classesEsperadas.maxItems, 30);
+  const args = { caminhoArquivoCliente: file, codJar: 1, codModulo: 2, sha256Esperado: sha256, classesEsperadas };
   const upload = arguments_ => request('tools/call', { name: 'mge_modulo_upload_jar_local', arguments: arguments_ });
   const dry = await upload(args);
   assert.equal(JSON.parse(dry.result.content[0].text).dryRun, true);
@@ -60,11 +65,13 @@ try {
   assert.equal(JSON.parse(confirmed.result.content[0].text).dryRun, false);
   const count = calls.length;
   for (const bad of [ { ...args, sha256Esperado: '0'.repeat(64) }, { ...args, caminhoArquivoCliente: path.join(dir, 'missing.jar') },
-    { ...args, caminhoArquivoCliente: 'relative.jar' }, { ...args, confirm: 'true' }, { ...args, conteudoBase64: 'invented' } ]) {
+    { ...args, caminhoArquivoCliente: 'relative.jar' }, { ...args, confirm: 'true' }, { ...args, conteudoBase64: 'invented' }, { ...args, classesEsperadas: [] },
+    { ...args, classesEsperadas: 'br.exemplo.Botao' }, { ...args, classesEsperadas: ['br.exemplo.Classe;DROP'] },
+    { ...args, classesEsperadas: [null] }, { ...args, classesEsperadas: Array(31).fill('br.exemplo.Botao') } ]) {
     assert.ok((await upload(bad)).error);
     assert.equal(calls.length, count, 'Invalid input must never reach gateway');
   }
-  console.log('OK: bridge advertises local tool; reads 4.88 MiB, forwards dry-run/confirm and exact hash; invalid inputs stay local; no ERP.');
+  console.log('OK: bridge advertises local tool; reads 4.88 MiB, forwards classes, dry-run/confirm and exact hash; invalid inputs stay local; no ERP.');
 } finally {
   child.kill();
   lines.close();

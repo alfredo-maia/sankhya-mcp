@@ -1,6 +1,7 @@
 // Tools: mge_dd_listar_botoes, mge_dd_criar_botao, mge_dd_remover_botao, mge_executar_botao_acao, mge_action_button
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
-import { buildLoadRecordsInner, buildRemoveRecordInner, buildSaveRecordInner, callJson, callXml, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
+import { buildLoadRecordsInner, buildRemoveRecordInner, callJson, callXml, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
+import { createButton } from '../core/button-write.js';
 
 export default [
   {
@@ -28,14 +29,14 @@ export default [
   {
     definition: {
     name: "mge_dd_criar_botao",
-    description: "Cria um novo Botão de Ação (entidade BotaoAcao) via CRUDServiceProvider.saveRecord. O campo CONFIG é o XML <actionConfig> em base64 conforme o padrão do Sankhya. ESCRITA NO ERP: dry-run por padrão.",
+    description: "Cria Botão de Ação por INSERT TSIBTA via DMEXE (Oracle/SQL Server, conforme o perfil), sem saveRecord direto de BotaoAcao nem DatasetSP.save. IDBTNACAO usa STP_KEYGEN_TGFNUM, CONFIG é XML cru em CLOB e a transação valida XML/tipo/módulo/instância e descrição duplicada. Depois confere a chave e reinicia a entidade. Sem retry/fallback de escrita; se gravadoNoBanco=true ou resultado desconhecido, não repita a criação. Não executa a rotina. ESCRITA NO ERP: dry-run por padrão.",
     inputSchema: {
         type: "object",
         properties: {
             nomeInstancia: { type: "string", description: "Nome da instância/tela onde o botão aparece (ex: Produto)" },
             descricao: { type: "string", description: "Rótulo do botão" },
-            tipo: { type: "string", description: "Obrigatório. SC (Script JS), RJ (Rotina Java), SP (Procedure) ou LC (Lançador)." },
-            actionConfigXml: { type: "string", description: "XML da configuração.\\n- Javascript (SC): <actionConfig><runScript><![CDATA[...]]></runScript></actionConfig>.\\n- Java (RJ): <actionConfig><javaCall codModulo=\"42\" className=\"Classe\" refreshType=\"SEL\"/></actionConfig> (codModulo, className e refreshType são exigidos pela tela).\\n- Procedure (SP): <actionConfig><dbCall name=\"PROC\"/></actionConfig> (atributo name, como a tela grava; o esqueleto da procedure pode ser criado com mge_tela_criar_procedure_padrao).\n- Java (RJ) completo: <actionConfig><javaCall codModulo=\"42\" className=\"br.com.x.Classe\"/></actionConfig> (confira a classe com mge_tela_listar_classes_modulo).\n- Lançador (LC): <actionConfig><laucher resourceID=\"...\"/></actionConfig> (grafia do produto).\\n- Parâmetros Visuais: No topo do <actionConfig> coloque <params><promptParam name=\"QTD\" label=\"Quantidade\" paramType=\"I\" required=\"true\"/></params>.\\n- Transação manual: txManual=\"true\" é atributo de javaCall/dbCall/runScript, não de <actionConfig>. A ferramenta envia o CONFIG em base64 (transporte codificado do campo)." },
+            tipo: { type: "string", description: "Padrão SP. Informe explicitamente SC (Script JS), RJ (Rotina Java), SP (Procedure) ou LC (Lançador)." },
+            actionConfigXml: { type: "string", description: "XML cru <actionConfig>, gravado em CLOB via DMEXE, sem base64 persistido. RJ: <actionConfig><javaCall codModulo=\"42\" className=\"br.exemplo.Botao\" entityName=\"Produto\" refreshType=\"NONE\" txManual=\"false\"/></actionConfig>; entityName deve ser a mesma nomeInstancia. SP: <actionConfig><dbCall name=\"PROC\"/></actionConfig>. SC: <actionConfig><runScript><![CDATA[...]]></runScript></actionConfig>. LC: <actionConfig><laucher resourceID=\"...\"/></actionConfig> (grafia nativa). Parâmetros: <params><promptParam name=\"QTD\" label=\"Quantidade\" paramType=\"I\" required=\"true\"/></params>. txManual é atributo da chamada. Confira a classe no JAR antes de criar; o dry-run não executa XMLTYPE no Oracle nem testa a rotina." },
             controlaAcesso: { type: "boolean", description: "Se o botão deve respeitar controle de acesso (default true)" },
             confirm: { type: "boolean", description: "true para executar de fato." }
         },
@@ -43,24 +44,7 @@ export default [
     }
 },
     handler: async (args) => {
-    const configBase64 = Buffer.from(args.actionConfigXml, "utf-8").toString("base64");
-    const fields = {
-        NOMEINSTANCIA: args.nomeInstancia,
-        DESCRICAO: args.descricao,
-        TIPO: args.tipo || "SP",
-        CONFIG: configBase64,
-        CONTROLAACESSO: args.controlaAcesso === false ? "N" : "S"
-    };
-    const requestBody = { rootEntity: "BotaoAcao", fields: { ...fields, CONFIG: "<base64 omitido no preview>" }, actionConfigXmlOriginal: args.actionConfigXml };
-    return runGuardedWrite({
-        args, toolName: "mge_dd_criar_botao", requestBody,
-        execute: async () => {
-            const inner = buildSaveRecordInner("BotaoAcao", fields, null, "br.com.sankhya.core.cfg.DicionarioDados");
-            const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
-            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
-            return jsonResult(result.data);
-        }
-    });
+    return createButton(args);
     }
   },
   {

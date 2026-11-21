@@ -1,0 +1,191 @@
+// Cliente da API do portal. Em dev, o Vite faz proxy de /api -> NestJS.
+const BASE = (import.meta.env.VITE_API_BASE as string) || '/api';
+const TOKEN_KEY = 'smcp_jwt';
+
+export type Role = 'admin' | 'operador' | 'leitor';
+export type ApiType = 'legacy' | 'gateway';
+export type Access = 'read' | 'write';
+
+export interface UserPublic {
+  id: string;
+  username: string;
+  name: string;
+  email?: string;
+  role: Role;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LoginResult {
+  accessToken: string;
+  tokenType: 'Bearer';
+  expiresIn: number;
+  user: UserPublic;
+}
+
+export interface ClientPublic {
+  id: string;
+  name: string;
+  environment: string;
+  baseUrl: string;
+  apiType: ApiType;
+  active: boolean;
+  secretFields: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MyClient extends ClientPublic {
+  access: Access;
+}
+
+export interface TestStep {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface TestResult {
+  ok: boolean;
+  apiType: string;
+  steps: TestStep[];
+}
+
+export interface GrantRecord {
+  id: string;
+  userId: string;
+  clientId: string;
+  access: Access;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentTokenPublic {
+  id: string;
+  userId: string;
+  name: string;
+  clientIds: string[] | null;
+  expiresAt: string | null;
+  active: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface CreatedToken {
+  token: AgentTokenPublic;
+  plaintext: string;
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function getToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+export function setToken(t: string | null): void {
+  try {
+    if (t) localStorage.setItem(TOKEN_KEY, t);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+async function req<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  if (res.status === 401) {
+    setToken(null);
+  }
+  if (res.status === 204) return undefined as T;
+
+  let data: any = null;
+  const text = await res.text();
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  if (!res.ok) {
+    const msg =
+      (data && (data.message || data.error)) ||
+      (typeof data === 'string' ? data : `HTTP ${res.status}`);
+    throw new ApiError(res.status, Array.isArray(msg) ? msg.join('; ') : msg);
+  }
+  return data as T;
+}
+
+export const api = {
+  // auth
+  login: (username: string, password: string) =>
+    req<LoginResult>('POST', '/auth/login', { username, password }),
+  me: () => req<UserPublic>('GET', '/auth/me'),
+
+  // users (admin)
+  listUsers: () => req<UserPublic[]>('GET', '/users'),
+  createUser: (dto: {
+    username: string;
+    password: string;
+    role?: Role;
+    name?: string;
+    email?: string;
+  }) => req<UserPublic>('POST', '/users', dto),
+  setUserActive: (id: string, active: boolean) =>
+    req<UserPublic>('PATCH', `/users/${id}/active`, { active }),
+  setUserPassword: (id: string, password: string) =>
+    req<void>('PATCH', `/users/${id}/password`, { password }),
+  deleteUser: (id: string) => req<void>('DELETE', `/users/${id}`),
+
+  // clients (admin)
+  listClients: () => req<ClientPublic[]>('GET', '/clients'),
+  createClient: (dto: Record<string, unknown>) =>
+    req<ClientPublic>('POST', '/clients', dto),
+  updateClient: (id: string, dto: Record<string, unknown>) =>
+    req<ClientPublic>('PATCH', `/clients/${id}`, dto),
+  deleteClient: (id: string) => req<void>('DELETE', `/clients/${id}`),
+  testClient: (id: string) => req<TestResult>('POST', `/clients/${id}/test`),
+
+  // grants (admin)
+  createGrant: (userId: string, clientId: string, access: Access) =>
+    req<GrantRecord>('POST', '/grants', { userId, clientId, access }),
+  listGrantsByClient: (clientId: string) =>
+    req<GrantRecord[]>('GET', `/grants/client/${clientId}`),
+  listGrantsByUser: (userId: string) =>
+    req<GrantRecord[]>('GET', `/grants/user/${userId}`),
+  deleteGrant: (id: string) => req<void>('DELETE', `/grants/${id}`),
+
+  // me
+  myClients: () => req<MyClient[]>('GET', '/me/clients'),
+  listTokens: () => req<AgentTokenPublic[]>('GET', '/me/tokens'),
+  createTokenForMe: (dto: {
+    name: string;
+    clientIds?: string[];
+    expiresInDays?: number;
+  }) => req<CreatedToken>('POST', '/me/tokens', dto),
+  revokeToken: (id: string) => req<void>('DELETE', `/me/tokens/${id}`),
+};

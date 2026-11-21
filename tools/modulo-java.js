@@ -1,3 +1,4 @@
+import { databaseType } from '../core/database.js';
 import { activationConfig, validateClasses, prepareDeployment, markDeployment, finishDeployment, summary } from "../core/module-activation.js";
 import { restartModuleEntities, withRestartResult } from "../core/entity-restart.js";
 // Tools: mge_modulo_upload_jar
@@ -13,7 +14,7 @@ export default [
   {
     definition: {
     name: "mge_modulo_upload_jar",
-    description: "Guia disponível no resource sankhya://guides/upload-jar (resources/read). ARQUIVO NO CLIENTE WINDOWS/REMOTO: no Multica prefira mge_modulo_upload_jar_local com caminhoArquivoCliente e SHA-256 revisado; o conector lê o disco deste runtime e envia os bytes sem base64 na conversa. Não exige clone nem script manual. Em outros clientes, para JAR grande, execute scripts/upload-jar-client.js do repositório alfredo-maia/sankhya-mcp (branch fix/upload-jar-session) no terminal com Environment SNK_*. O programa transmite o base64 diretamente, sem copiar megabytes para a conversa. Alternativamente, leia os bytes pelo terminal do cliente, converta para base64 puro e envie em conteudoBase64 com nomeArquivo, codJar, codModulo e preferencialmente sha256Esperado completo (64 hex). Omita caminhoArquivoLocal nessa modalidade. Máximo 25 MiB decodificados. Comece sem confirm para validar nome, tamanho e hash em dry-run; só envie confirm=true quando a escrita estiver autorizada. caminhoArquivoLocal refere-se EXCLUSIVAMENTE ao disco do servidor MCP, não ao computador do cliente: não tente variações Windows, WSL ou caminhos cadastrados no projeto após ENOENT. Se não puder ler o arquivo no cliente, informe essa limitação. Nunca invente bytes, hash ou caminhos. Grava o JAR em TSIJAR via ponte DMEXE (Oracle), reconstruindo os bytes em BLOB com HEXTORAW + DBMS_LOB, numa única transação. Não usa sessionUpload nem DatasetSP.save. Preserva os CODMODULO/CODJAR informados na inclusão ou atualização. Exige DMEXE instalada com PLSQL CLOB e permissão de execução. Não repete a escrita automaticamente. Após gravar, descobre entidades de botões (TSIBTA.CODMODULO ou CONFIG/javaCall) e eventos (TSIEVP.CONFIG/javaCall) ligados ao módulo e chama TelasAdicionais.restartEntity uma vez por entidade. Falha de descoberta/reinício retorna sucesso parcial; não reenvie o JAR. Com o ativador gerenciado configurado, exige classesEsperadas e hash revisado; valida ZIP/CRC, salva backup privado, verifica SHA-256 do BLOB, invalida o módulo em todos os nós esperados e verifica o classloader real, antes do reinício de entidades. Retorna deploymentId para mge_modulo_ativar_jar (retomar sem reenviar) e mge_modulo_reverter_jar (rollback explícito). Sem o ativador, reiniciar entidades não comprova invalidação do cache do módulo Java. ESCRITA NO ERP: dry-run por padrão.",
+    description: "Guia disponível no resource sankhya://guides/upload-jar (resources/read). ARQUIVO NO CLIENTE WINDOWS/REMOTO: no Multica prefira mge_modulo_upload_jar_local com caminhoArquivoCliente, SHA-256 revisado e classesEsperadas (conector local v2.0.0); o conector lê o disco deste runtime e envia os bytes sem base64 na conversa. Não exige clone nem script manual. Em outros clientes, para JAR grande, execute scripts/upload-jar-client.js do repositório alfredo-maia/sankhya-mcp (branch fix/gateway-write-cache, revisão com --classes) no terminal com Environment SNK_*. Use --classes com os nomes revisados para ativação gerenciada. O programa transmite o base64 diretamente, sem copiar megabytes para a conversa. Alternativamente, leia os bytes pelo terminal do cliente, converta para base64 puro e envie em conteudoBase64 com nomeArquivo, codJar, codModulo e preferencialmente sha256Esperado completo (64 hex). Omita caminhoArquivoLocal nessa modalidade. Máximo 25 MiB decodificados. Comece sem confirm para validar nome, tamanho e hash em dry-run; só envie confirm=true quando a escrita estiver autorizada. caminhoArquivoLocal refere-se EXCLUSIVAMENTE ao disco do servidor MCP, não ao computador do cliente: não tente variações Windows, WSL ou caminhos cadastrados no projeto após ENOENT. Se não puder ler o arquivo no cliente, informe essa limitação. Nunca invente bytes, hash ou caminhos. Grava o JAR em TSIJAR via ponte DMEXE (Oracle/SQL Server, conforme o perfil), reconstruindo os bytes em BLOB (Oracle) ou varbinary(max) (SQL Server), numa única transação. Não usa sessionUpload nem DatasetSP.save. Preserva os CODMODULO/CODJAR informados na inclusão ou atualização. Exige DMEXE instalada com PLSQL CLOB e permissão de execução. Não repete a escrita automaticamente. Após gravar, descobre entidades de botões (TSIBTA.CODMODULO ou CONFIG/javaCall) e eventos (TSIEVP.CONFIG/javaCall) ligados ao módulo e chama TelasAdicionais.restartEntity uma vez por entidade. Falha de descoberta/reinício retorna sucesso parcial; não reenvie o JAR. Com o ativador gerenciado configurado, exige classesEsperadas e hash revisado; valida ZIP/CRC, salva backup privado, verifica SHA-256 do BLOB, invalida o módulo em todos os nós esperados e verifica o classloader real, antes do reinício de entidades. Retorna deploymentId para mge_modulo_ativar_jar (retomar sem reenviar) e mge_modulo_reverter_jar (rollback explícito). Sem o ativador, reiniciar entidades não comprova invalidação do cache do módulo Java. ESCRITA NO ERP: dry-run por padrão.",
     inputSchema: {
         type: "object",
         properties: {
@@ -76,8 +77,9 @@ export default [
         return errorResult(`ALERTA_UPLOAD_JAR: falha na preparação; nenhum upload realizado. ${e.message}`);
     }
     const sha256 = createHash("sha256").update(fileBuffer).digest("hex");
-    let manager;
+    let manager, dialect;
     try {
+        dialect = databaseType();
         manager = await activationConfig();
         if (manager) {
             validateClasses(args.classesEsperadas);
@@ -86,6 +88,7 @@ export default [
         }
     } catch (e) { return errorResult(`ALERTA_UPLOAD_JAR: ${safeDmexeError(e.message)} Nenhuma gravação enviada.`); }
     const requestBody = {
+        banco: dialect,
         sha256,
         nomeArquivo: fileName,
         bytes: fileBuffer.length,
@@ -96,7 +99,7 @@ export default [
         fields: { CODJAR: args.codJar, CODMODULO: args.codModulo, DESCRICAO: fileName, ARQUIVO: `<${fileBuffer.length} bytes; BLOB via DMEXE>` },
         ativacaoGerenciada: manager ? { backup: true, checksumBlob: true, expectedNodes: manager.expectedNodes, classesEsperadas: args.classesEsperadas } : false,
         reinicioEntidades: { automatico: true, servico: "TelasAdicionais.restartEntity", descoberta: "Entidades vinculadas ao módulo por botões TSIBTA e eventos TSIEVP, sem duplicatas" },
-        _observacao: "Oracle: DMEXE com PLSQL CLOB; reconstrução binária em blocos de até 2000 bytes, escrita atômica sem retry. Não dispara listeners/cache Java. Confira a ativação no ERP."
+        _observacao: "DMEXE com SQL específico do banco configurado; reconstrução binária e escrita sem retry. Não dispara listeners/cache Java. Confira a ativação no ERP."
     };
     try {
     return await runGuardedWrite({

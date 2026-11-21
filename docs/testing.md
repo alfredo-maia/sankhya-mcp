@@ -15,7 +15,7 @@ node tests/resources.test.js
 
 Os testes usam credenciais/sessões fictícias e HTTP/ERP simulado. O teste de recursos também inicia um gateway local de teste para stdio/HTTP e payloads grandes. Não use essas execuções como teste de login ou de gravação em produção.
 
-`module-activation.test.js` tem um pré-requisito adicional: o JAR local com `ArchiveChecks`. Ele testa a validação real do arquivo e simula as chamadas ao ERP.
+`module-activation.test.js` requer Java e o JAR versionado 1.1.1 com `ArchiveChecks`. Ele testa a validação real do arquivo e simula as chamadas ao ERP.
 
 ## Build e testes Java
 
@@ -31,17 +31,32 @@ As bibliotecas do ERP são dependências de compilação e não entram no pacote
 
 ## Suíte completa
 
-Depois do build Java, em um shell POSIX:
+Com Node 24, Java 17 (ou compatível com o JAR Java 8), Python 3 disponível como `python3` e as dependências instaladas:
 
 ```bash
-for test_file in tests/*.test.js; do
-  node "$test_file" || exit 1
-done
-
-TEST_ACTIVATION_TARGET=RM node tests/module-activation.test.js
+npm ci
+npm test
 ```
 
-Não há um script `npm test` configurado atualmente. A última suíte registrada nesta entrega teve **17 execuções Node**: 16 arquivos de teste e uma execução adicional do cenário RM.
+`npm test` executa todos os arquivos `tests/*.test.js` e as três variações adicionais da ativação. São 25 cenários: a ativação roda em Oracle e SQL Server, com cluster e nó único. Cada arquivo roda em um processo separado; uma falha encerra o comando com código diferente de zero. Configurações de ERP, gateway e Infisical herdadas do terminal são removidas do ambiente dos testes.
+
+Para executar somente os quatro cenários do ativador, incluindo a regressão das chaves em texto:
+
+```bash
+npm run test:activation
+```
+
+A regressão aceita `"42"`/`"1"` como equivalentes aos números `42`/`1`, exercita backup, upload, retomada e rollback simulados, e verifica que chaves diferentes ou inválidas parem antes da gravação.
+
+O comando mostra o diretório temporário com os logs individuais e `results.json`. Para escolher outro diretório, defina `SANKHYA_TEST_REPORT_DIR` no ambiente do comando.
+
+## Testes automáticos no GitHub
+
+O workflow [Testes MCP](../.github/workflows/tests.yml) executa `npm ci` e `npm test` em PRs, em pushes para `main` e por acionamento manual. Usa Node 24, Java 17 e Python 3 do runner Ubuntu. Não recebe segredos ou credenciais do ERP, não instala o ativador e não publica nem implanta mudanças.
+
+Se uma regressão falhar, a verificação do PR falha. Os relatórios e logs dos testes simulados ficam disponíveis como artefato do workflow por sete dias. Exigir esse check para permitir merge depende da proteção de branch do repositório; o workflow não altera essa política.
+
+O build Java completo continua separado, pois requer bibliotecas licenciadas do ERP. A suíte Node usa o JAR versionado com `ArchiveChecks` e não precisa dessas bibliotecas privadas.
 
 ## O que é verificado
 
@@ -49,9 +64,10 @@ Não há um script `npm test` configurado atualmente. A última suíte registrad
 |---|---|
 | Escrita | Dry-run, bloqueio de perfis somente leitura e validação de argumentos. |
 | Arquivos | Base64, SHA-256, ZIP/CRC e limites de tamanho. |
-| DMEXE | Geração do payload e reconstrução de bytes/CLOB com HTTP simulado. |
+| DMEXE | Geração Oracle/SQL Server, reconstrução binária/Unicode, bloqueio de banco ausente, isolamento por perfil e HTTP simulado. |
 | Eventos | Chave nativa no bloco preparado, escopo do UPDATE, falhas parciais e retomada do cache. |
-| Cluster | Confirmações esperadas, nó ausente, topologia divergente e erros locais. |
+| Cluster | Confirmações esperadas, nó ausente, topologia divergente e erros locais. Os testes Java também verificam delegações ausentes, adulteradas e expiradas. |
+| Clientes e perfis | Social e RM/Mota no mesmo gateway, conferência de URL, estados separados mesmo em perfis com a mesma URL e compatibilidade de targets diretos. |
 | Recuperação | Resposta perdida após commit simulado, backup e rollback. |
 | Transportes | Recursos/ferramentas em stdio e HTTP, inclusive dry-run de 25 MiB. |
 
@@ -60,3 +76,25 @@ Não há um script `npm test` configurado atualmente. A última suíte registrad
 Os testes não executam o PL/SQL gerado no Oracle do cliente, não instalam a DMEXE nem o componente Java e não exercitam regras funcionais de faturamento/PIX. As APIs privadas do classloader, o XML DB, o gerador de chaves e a propagação no cluster precisam de validação na versão instalada.
 
 Ao registrar evidências em um PR, informe comando, resultado e se houve ERP simulado ou acesso real. Aprovação funcional de QA é uma evidência separada; não a deduza do número de testes locais.
+
+## Conferência Oracle em 18/11/2026
+
+Em um ambiente Oracle autorizado, uma consulta com XML constante confirmou `XMLTABLE`. Os cinco blocos gerados para criação/edição de botão, criação/edição de evento e upload de JAR passaram por `DBMS_SQL.PARSE`, sem `DBMS_SQL.EXECUTE`. Não foram executados INSERT/UPDATE de negócio, gerador de chave ou troca de JAR nesse teste.
+
+A conferência cobre compilação e resolução dos identificadores na versão consultada. Ela não prova sucesso de gravação, recarga de caches, clique do botão ou critérios de negócio. O caminho SQL Server tem geração e fluxo simulados aprovados; ainda falta homologação em SQL Server real.
+
+## Conferência da chave em 19/11/2026
+
+A serialização de `BigDecimal` foi reproduzida com a biblioteca JSON do build. Uma consulta `INSPECT` ao ativador 1.1.0 confirmou os dois IDs como strings decimais, sem upload, ativação ou reinício de cache. O parser corrigido validou a chave e os checksums dos artefatos existentes.
+
+O teste `module-activation.test.js` agora usa IDs em texto como resposta padrão do ERP simulado. Os quatro cenários Oracle/SQL Server, com e sem cluster, passaram para upload, retomada e rollback. Também foram verificados IDs numéricos, tipos mistos e recusa de chave divergente ou inválida antes da escrita. Isso não instala o JAR de negócio nem valida o clique do botão.
+
+## Campos e módulo sem JAR
+
+`fields.test.js` verifica a capacidade prevista no dry-run, a recusa de `4000/P` antes de HTTP, o aceite de `4000/T`, o retorno explícito para recusa de Campo e a ausência de retry, login ou fallback. O registro de uma coluna física existente permanece separado da criação. Essa adição eleva a suíte para 25 cenários.
+
+O teste de ativação também cobre o primeiro upload de um módulo vazio, com `BACKUP exists=false` e IDs em texto. Uma chave realmente divergente continua bloqueada nesse cenário. A inspeção real confirmou o comportamento de backup do módulo vazio; nenhum JAR foi enviado nessa conferência.
+
+## Classes no conector local
+
+`agent-env-bridge.test.js` verifica o schema v2.0.0, o envio exato de `classesEsperadas` e a recusa local de listas inválidas. `upload-jar-client.test.js` cobre `--classes` por vírgulas e por opções repetidas, dry-run, confirmação e rejeições antes do gateway. `gateway-permissions.test.js` atravessa o conector real, o gateway e o dry-run gerenciado: o retorno precisa conter as classes e o tamanho do arquivo recebido. Todos usam arquivos sintéticos e não enviam gravações ao ERP.

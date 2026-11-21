@@ -58,7 +58,7 @@ function fakeReq(profileName, allowWrite, agentId = '00000000-0000-0000-0000-000
 }
 const prodNames = Object.keys(agentProfiles).filter(n => isProduction(agentProfiles[n]));
 const homNames = Object.keys(agentProfiles).filter(n => !isProduction(agentProfiles[n]));
-assert.equal(prodNames.length, 5, 'esperados 5 perfis de produção');
+assert.equal(prodNames.length, 6, 'esperados 6 perfis de produção');
 assert.equal(homNames.length, 4, 'esperados 4 perfis de homologação');
 for (const n of prodNames) assert.equal(resolveAgentProfile(fakeReq(n, 'true')).env.SANKHYA_ALLOW_WRITE, 'false', n);
 for (const n of homNames) {
@@ -73,7 +73,7 @@ const QA_RAPIDO = 'ddf2ef2c-b0c1-49d5-aea5-1f993223d0ed';
 const EXECUTOR_RAPIDO = 'cbe78f81-8f15-4a8c-ac7e-52eb4e14342d';
 assert.deepEqual([...prodWriteAgents], [[LIDER_TURBO, 'todos'], [QA_TURBO, 'sem_homologacao'], [LIDER_RAPIDO, 'todos'], [QA_RAPIDO, 'sem_homologacao']], 'lista de escrita em produção mudou: revise o teste');
 const semHomolog = prodNames.filter(n => !hasHomologation(n));
-assert.deepEqual(semHomolog, ['sankhya-mota-producao'], 'só a MOTA não tem homologação cadastrada');
+assert.deepEqual(semHomolog, ['sankhya-mota-producao', 'sankhya-perfumista-producao'], 'só MOTA e PERFUMISTA não têm homologação cadastrada');
 for (const n of prodNames) {
     assert.equal(resolveAgentProfile(fakeReq(n, 'true', LIDER_TURBO)).env.SANKHYA_ALLOW_WRITE, 'true', n);
     assert.equal(resolveAgentProfile(fakeReq(n, 'true', LIDER_TURBO.toUpperCase())).env.SANKHYA_ALLOW_WRITE, 'true', n);
@@ -86,6 +86,18 @@ for (const n of prodNames) {
     assert.equal(resolveAgentProfile(fakeReq(n, 'true', QA_RAPIDO)).env.SANKHYA_ALLOW_WRITE, semHomolog.includes(n) ? 'true' : 'false', n);
     assert.equal(resolveAgentProfile(fakeReq(n, 'true', EXECUTOR_RAPIDO)).env.SANKHYA_ALLOW_WRITE, 'false', n);
 }
+// Um processo de leitura não pode atender escrita, nem um de escrita atender leitura.
+const socialProfile = 'sankhya-social-producao-interno';
+const readAccess = resolveAgentProfile(fakeReq(socialProfile, 'false', LIDER_TURBO));
+assert.equal(readAccess.env.SANKHYA_PROFILE, socialProfile);
+assert.equal(checkCall('mge_modulo_status_ativador', {}, false), null);
+const writeAccess = resolveAgentProfile(fakeReq(socialProfile, 'true', LIDER_TURBO));
+assert.notEqual(readAccess.key, writeAccess.key, 'o pool deve separar leitura e escrita efetivamente autorizada');
+assert.equal(resolveAgentProfile(fakeReq(socialProfile, 'false', LIDER_TURBO)).key, readAccess.key);
+assert.equal(resolveAgentProfile(fakeReq(socialProfile, 'true', LIDER_TURBO)).key, writeAccess.key);
+assert.equal(resolveAgentProfile(fakeReq(socialProfile, 'true', QA_TURBO)).key,
+    resolveAgentProfile(fakeReq(socialProfile, 'false', QA_TURBO)).key, 'pedido recusado continua no pool de leitura');
+
 // resolveAgentProfile cria ~/.cache/sankhya-agent-env/<hash>; remove os dos agentes de teste.
 for (const n of Object.keys(agentProfiles)) {
     for (const id of [undefined, LIDER_TURBO, LIDER_TURBO.toUpperCase(), QA_TURBO, LIDER_RAPIDO, QA_RAPIDO, EXECUTOR_RAPIDO]) {

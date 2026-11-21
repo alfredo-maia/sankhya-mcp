@@ -25,14 +25,16 @@
     "environment": "produção",
     "url": "http://api.socialdistribuidora.com.br:8180/mge/",
     "user": "SUP",
-    "prefix": "SNK_SOCIAL_PRODUCAO_EXTERNO"
+    "prefix": "SNK_SOCIAL_PRODUCAO_EXTERNO",
+    "databaseType": "oracle"
   },
   "sankhya-social-producao-interno": {
     "company": "SOCIAL",
     "environment": "produção",
     "url": "http://192.168.100.92:8180/mge/",
     "user": "SUP",
-    "prefix": "SNK_SOCIAL_PRODUCAO_INTERNO"
+    "prefix": "SNK_SOCIAL_PRODUCAO_INTERNO",
+    "databaseType": "oracle"
   },
   "sankhya-bmc-producao": {
     "company": "BMC",
@@ -61,5 +63,12 @@
     "url": "http://api.socialdistribuidora.com.br:8380/mge/",
     "user": "SUP",
     "prefix": "SNK_SOCIAL_HOMOLOGACAO_EXTERNO"
+  },
+  "sankhya-perfumista-producao": {
+    "company": "PERFUMISTA",
+    "environment": "produção",
+    "url": "https://perfumistta.sankhyacloud.com.br/mge/",
+    "user": "SUP",
+    "prefix": "SNK_PERFUMISTA_PRODUCAO"
   }
 }

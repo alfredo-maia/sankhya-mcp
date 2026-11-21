@@ -1,6 +1,7 @@
 // Tools: mge_dd_listar_tabelas, mge_dd_listar_campos, mge_dd_criar_tabela_personalizada, mge_dd_remover_tabela_personalizada, mge_dd_criar_campo, mge_dd_editar_campo, mge_dd_remover_campo, mge_dd_criar_vinculo
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
 import { xmlEscape } from "../core/config.js";
+import { planFieldSize, fieldWriteResult } from '../core/field-plan.js';
 import { buildLoadRecordsInner, buildRemoveRecordInner, buildSaveRecordInner, callXml, errorResult, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
 
 // Corpo de TelasAdicionais.createUserTable (CreateTableWizard do Construtor):
@@ -158,7 +159,7 @@ export default [
   {
     definition: {
     name: "mge_dd_criar_campo",
-    description: "Cria um novo Campo/Campo Adicional (entidade Campo, CRUDServiceProvider.saveRecord) em tabela nativa OU personalizada. PADRÃO DE NOME (regra oficial do Sankhya, CampoDynamicListener.beforeInsert): (1) sempre gravado em CAIXA ALTA — o Sankhya faz .toUpperCase() automaticamente, não importa como foi digitado; (2) só letras/números/_ (regex [a-zA-Z0-9_]+), não pode começar com dígito; (3) limite de 32 caracteres (coluna TDDCAM.NOMECAMPO é VARCHAR2(32)) — em tabela nativa esse limite JÁ INCLUI o prefixo AD_ que o sistema adiciona, sobrando ~29 caracteres úteis; (4) em tabela PERSONALIZADA (AD_*, criada pelo Construtor de Telas / mge_dd_criar_tabela_personalizada), o nome é gravado exatamente como informado, SEM prefixo automático (ex: 'PARCEIRO', 'DATA') — a própria tabela já é adicional (ADICIONAL=S); (5) em tabela NATIVA (ex: TGFPRO), o campo é sempre 'campo adicional' e o Sankhya força o prefixo AD_ automaticamente se o nome não começar com AD_ (ex: 'OBSERVACAO' vira 'AD_OBSERVACAO'; informar já com AD_ não duplica); (6) checagem de palavra reservada SQL (ADD, ALTER, TABLE, WHERE, SELECT, etc — mesma lista do Construtor de Telas) só é aplicada em tabela PERSONALIZADA, pois nela o NOMECAMPO vira literalmente o nome da coluna física via ALTER TABLE; em tabela nativa não há esse risco porque o prefixo AD_ evita a colisão. ESCRITA NO ERP: dry-run por padrão.",
+    description: "Este serviço pode ser recusado pelo ERP com Não autorizado, inclusive para SUP; a ferramenta retorna erro sem repetir login/escrita e sem fallback. O dry-run informa colunaPlanejada e recusa tamanho acima da capacidade da apresentação. Cria um novo Campo/Campo Adicional (entidade Campo, CRUDServiceProvider.saveRecord) em tabela nativa OU personalizada. PADRÃO DE NOME (regra oficial do Sankhya, CampoDynamicListener.beforeInsert): (1) sempre gravado em CAIXA ALTA — o Sankhya faz .toUpperCase() automaticamente, não importa como foi digitado; (2) só letras/números/_ (regex [a-zA-Z0-9_]+), não pode começar com dígito; (3) limite de 32 caracteres (coluna TDDCAM.NOMECAMPO é VARCHAR2(32)) — em tabela nativa esse limite JÁ INCLUI o prefixo AD_ que o sistema adiciona, sobrando ~29 caracteres úteis; (4) em tabela PERSONALIZADA (AD_*, criada pelo Construtor de Telas / mge_dd_criar_tabela_personalizada), o nome é gravado exatamente como informado, SEM prefixo automático (ex: 'PARCEIRO', 'DATA') — a própria tabela já é adicional (ADICIONAL=S); (5) em tabela NATIVA (ex: TGFPRO), o campo é sempre 'campo adicional' e o Sankhya força o prefixo AD_ automaticamente se o nome não começar com AD_ (ex: 'OBSERVACAO' vira 'AD_OBSERVACAO'; informar já com AD_ não duplica); (6) checagem de palavra reservada SQL (ADD, ALTER, TABLE, WHERE, SELECT, etc — mesma lista do Construtor de Telas) só é aplicada em tabela PERSONALIZADA, pois nela o NOMECAMPO vira literalmente o nome da coluna física via ALTER TABLE; em tabela nativa não há esse risco porque o prefixo AD_ evita a colisão. ESCRITA NO ERP: dry-run por padrão.",
     inputSchema: {
         type: "object",
         properties: {
@@ -178,6 +179,9 @@ export default [
     }
 },
     handler: async (args) => {
+    let colunaPlanejada;
+    try { colunaPlanejada = planFieldSize({ tipo: args.tipoCampo, apresentacao: args.tipoApresentacao || 'P', tamanho: args.tamanho, calculado: args.calculado }); }
+    catch (e) { return errorResult(e.message); }
     const fields = {
         NOMECAMPO: args.nomeCampo,
         DESCRCAMPO: args.descricao,
@@ -189,15 +193,15 @@ export default [
     if (args.calculado !== undefined) fields.CALCULADO = args.calculado ? "S" : "N";
     if (args.pesquisavel !== undefined) fields.PERMITEPESQUISA = args.pesquisavel ? "S" : "N";
     if (args.visivelNaGradePesquisa !== undefined) fields.VISIVELGRIDPESQUISA = args.visivelNaGradePesquisa ? "S" : "N";
-    const requestBody = { rootEntity: "Campo", fields, foreingKey: { NOMETAB: args.nomeTabela } };
+    const requestBody = { rootEntity: "Campo", fields, foreingKey: { NOMETAB: args.nomeTabela }, colunaPlanejada };
     return runGuardedWrite({
         args, toolName: "mge_dd_criar_campo", requestBody,
         execute: async () => {
             const fieldsXml = Object.entries(fields).filter(([, v]) => v !== undefined).map(([k, v]) => `<${k}><![CDATA[${v}]]></${k}>`).join("");
             const inner = `<dataSet rootEntity="Campo" resourceID="br.com.sankhya.core.cfg.DicionarioDados" includePresentationFields="S"><entity path=""><fieldset list="NOMECAMPO,NOMETAB,DESCRCAMPO,TIPCAMPO,TIPOAPRESENTACAO,ADICIONAL,APRESENTACAO,PERMITEPESQUISA,VISIVELGRIDPESQUISA,CALCULADO,EXPRESSAO,TAMANHO"/></entity><dataRow><localFields>${fieldsXml}</localFields><foreingKey><NOMETAB><![CDATA[${xmlEscape(args.nomeTabela)}]]></NOMETAB></foreingKey></dataRow></dataSet>`;
             const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
-            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
-            return jsonResult(result.data);
+            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados", retrySession: false });
+            return fieldWriteResult(result.data);
         }
     });
     }
@@ -223,8 +227,8 @@ export default [
         execute: async () => {
             const inner = buildSaveRecordInner("Campo", args.campos, { NUCAMPO: args.nuCampo }, "br.com.sankhya.core.cfg.DicionarioDados");
             const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
-            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados" });
-            return jsonResult(result.data);
+            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados", retrySession: false });
+            return fieldWriteResult(result.data);
         }
     });
     }

@@ -1,5 +1,7 @@
 // Ponte Oracle já existente no ERP. Escritas especializadas não repetem a chamada:
 // timeout/resposta perdida não provam rollback. O chamador aplica runGuardedWrite.
+import { databaseType } from './database.js';
+import { sqlServerButtonUpdate, sqlServerJarWrite } from './dmexe-sqlserver.js';
 import { callJson } from './http.js';
 
 export function buildDmexeRequest(plsql, tipo = 'U') {
@@ -69,7 +71,7 @@ function clobAppend(value) {
 
 export { positiveId, textExpression, clobAppend, clobChunks };
 
-export function buildButtonUpdate(idBtnAcao, campos) {
+export function buildButtonUpdate(idBtnAcao, campos, dialect = databaseType()) {
     positiveId(idBtnAcao, 'idBtnAcao');
     if (!campos || typeof campos !== 'object' || Array.isArray(campos) || !Object.keys(campos).length) throw new Error('Informe ao menos um campo do botão.');
     const strings = new Set(['DESCRICAO', 'TIPO', 'CONTROLAACESSO', 'RESOURCEID', 'TECLAATALHO', 'NOMEINSTANCIA']);
@@ -87,6 +89,7 @@ export function buildButtonUpdate(idBtnAcao, campos) {
             assignments.push(`${name} = ${value === null ? 'NULL' : textExpression(value)}`);
         } else throw new Error(`Campo de botão não permitido: ${name}.`);
     }
+    if (databaseType(dialect) === 'sqlserver') return sqlServerButtonUpdate(idBtnAcao, campos);
     const config = Object.hasOwn(campos, 'CONFIG');
     return `DECLARE
   v_config CLOB;
@@ -102,10 +105,11 @@ EXCEPTION WHEN OTHERS THEN
 END;`;
 }
 
-export function buildJarWrite(fileBuffer, { fileName, codJar, codModulo }) {
+export function buildJarWrite(fileBuffer, { fileName, codJar, codModulo }, dialect = databaseType()) {
     positiveId(codJar, 'codJar'); positiveId(codModulo, 'codModulo');
     if (!Buffer.isBuffer(fileBuffer) || !fileBuffer.length) throw new Error('JAR vazio ou inválido.');
     const description = textExpression(fileName);
+    if (databaseType(dialect) === 'sqlserver') return sqlServerJarWrite(fileBuffer, { fileName, codJar, codModulo });
     const chunks = [];
     for (let offset = 0; offset < fileBuffer.length; offset += 2000) {
         const part = fileBuffer.subarray(offset, offset + 2000);

@@ -38,7 +38,7 @@ A operação usa uma trava curta `NOWAIT` em `TSIEVP`: se o recurso estiver ocup
 
 ## Configuração e edição
 
-CONFIG é XML cru em CLOB, sem base64 persistido. Tipos aceitos:
+CONFIG é XML cru em CLOB (Oracle) ou texto Unicode (SQL Server), sem base64 persistido. Tipos aceitos:
 
 - `RJ`: `<eventConfig><javaCall codModulo="42" className="br.exemplo.TravaItem"/></eventConfig>`.
 - `SP`: `<eventConfig><dbCall name="STP_EXEMPLO"/></eventConfig>`.
@@ -73,3 +73,5 @@ Por isso o novo fluxo separa:
 Sem componente instalado/configurado ou com qualquer nó pendente, a ferramenta pode devolver `isError=true` junto com `gravadoNoBanco=true`. Isso não significa que a transação foi desfeita.
 
 Para retomar somente a recarga, use `mge_dd_reiniciar_cache_eventos` com `nomeInstancia` e, quando autorizado, `confirm=true`. Não desative os eventos antigos com base apenas no `ATIVO` do banco ou na listagem de classes de um módulo.
+
+O dry-run informa `banco=oracle` ou `banco=sqlserver`. Sem essa configuração, a preparação falha antes de login ou gravação. Veja [a configuração por ambiente](configuration.md#banco-de-dados-por-ambiente).

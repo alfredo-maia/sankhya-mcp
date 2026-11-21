@@ -1,3 +1,5 @@
+// Banco explícito do ERP simulado; nenhum banco real é acessado.
+process.env.SANKHYA_DB_TYPE = 'oracle';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

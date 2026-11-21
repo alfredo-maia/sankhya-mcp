@@ -4,14 +4,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const localUploadName = 'mge_modulo_upload_jar_local';
+const bridgeVersion = '2.0.0';
+const classPattern = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/;
 const localUploadTool = {
   name: localUploadName,
-  description: 'Envia JAR do disco DESTE runtime (Windows/Linux onde o agente executa) ao MCP. Informe caminho absoluto real, codJar, codModulo e SHA-256 revisado completo. O conector lê e transmite os bytes sem base64 na conversa. Até 25 MiB. Sem confirm: dry-run; confirm=true somente com autorização de upload e rollback definidos. Não use caminhos do servidor remoto. Não invente caminhos ou hash.',
+  description: `Conector local v${bridgeVersion}. Envia JAR do disco DESTE runtime (Windows/Linux onde o agente executa) ao MCP. Informe caminho absoluto real, codJar, codModulo, SHA-256 revisado completo e classesEsperadas para ativação gerenciada. O conector lê e transmite os bytes sem base64 na conversa. Até 25 MiB. Sem confirm: dry-run; confirm=true somente com autorização de upload e rollback definidos. Não use caminhos do servidor remoto. Não invente caminhos, classes ou hash.`,
   inputSchema: { type: 'object', additionalProperties: false,
     properties: {
       caminhoArquivoCliente: { type: 'string', description: 'Caminho absoluto do JAR no runtime deste agente, por exemplo C:\\projeto\\build\\libs\\modulo.jar.' },
       codJar: { type: 'integer', minimum: 1 }, codModulo: { type: 'integer', minimum: 1 },
       sha256Esperado: { type: 'string', pattern: '^[a-fA-F0-9]{64}$' },
+      classesEsperadas: { type: 'array', minItems: 1, maxItems: 30,
+        items: { type: 'string', pattern: '^[A-Za-z_$][\\w$]*(\\.[A-Za-z_$][\\w$]*)*$' },
+        description: 'Obrigatório para ativação gerenciada. Nomes completos de 1 a 30 classes revisadas presentes no JAR; encaminhados ao servidor sem alteração.' },
       confirm: { type: 'boolean', default: false }
     }, required: ['caminhoArquivoCliente', 'codJar', 'codModulo', 'sha256Esperado'] }
 };
@@ -20,6 +25,10 @@ function prepareLocalUpload(args) {
   if (![args.codJar, args.codModulo].every(n => Number.isSafeInteger(n) && n > 0)
     || !/^[a-f0-9]{64}$/i.test(args.sha256Esperado || '')
     || (args.confirm !== undefined && typeof args.confirm !== 'boolean')) throw new Error('Informe IDs positivos, SHA-256 revisado completo e confirm booleano.');
+  if (args.classesEsperadas !== undefined && (!Array.isArray(args.classesEsperadas) || args.classesEsperadas.length < 1
+    || args.classesEsperadas.length > 30 || args.classesEsperadas.some(name => typeof name !== 'string' || !classPattern.test(name)))) {
+    throw new Error('classesEsperadas deve conter de 1 a 30 nomes completos de classes Java revisadas. Nenhum upload enviado.');
+  }
   const file = args.caminhoArquivoCliente;
   if (typeof file !== 'string' || !path.isAbsolute(file) || !/\.jar$/i.test(file)) throw new Error('Informe caminho absoluto de um arquivo .jar neste runtime.');
   let fd;
@@ -36,6 +45,7 @@ function prepareLocalUpload(args) {
   } finally { if (fd !== undefined) fs.closeSync(fd); }
   if (createHash('sha256').update(bytes).digest('hex') !== args.sha256Esperado.toLowerCase()) throw new Error('SHA-256 diverge do artefato revisado. Nenhum upload enviado; não substitua silenciosamente o hash.');
   return { codJar: args.codJar, codModulo: args.codModulo, nomeArquivo: path.basename(file),
+    ...(args.classesEsperadas !== undefined ? { classesEsperadas: args.classesEsperadas } : {}),
     sha256Esperado: args.sha256Esperado, confirm: args.confirm === true, conteudoBase64: bytes.toString('base64') };
 }
 const profile = process.argv[1];

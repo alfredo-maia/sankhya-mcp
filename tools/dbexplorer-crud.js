@@ -2,12 +2,13 @@
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
 import { xmlEscape } from "../core/config.js";
 import { callJson, callXml, jsonResult } from "../core/http.js";
+import { smartQuery } from "../core/relay.js";
 
 export default [
   {
     definition: {
     name: "mge_dbexplorer_query",
-    description: "Executa consultas SQL no banco via DbExplorerSP.executeQuery (JSON). Apenas SELECT.",
+    description: "Executa consultas SQL no banco (apenas SELECT). Roteia entre a acao interna McpRelayAction e o DbExplorerSP.executeQuery direto conforme SANKHYA_QUERY_STRATEGY (auto|relay|direct), com fallback transparente. O retorno indica o caminho usado em __via.",
     inputSchema: {
         type: "object",
         properties: {
@@ -17,8 +18,8 @@ export default [
     }
 },
     handler: async (args) => {
-    const result = await callJson("DbExplorerSP.executeQuery", { sql: args.sql });
-    return jsonResult(result.data);
+    const data = await smartQuery(args.sql);
+    return jsonResult(data);
     }
   },
   {
