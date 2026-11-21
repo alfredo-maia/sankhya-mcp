@@ -89,7 +89,8 @@ jobs:
   deploy:
     name: CD · Deploy no host (snkia)
     needs: [mcp, portal-api, portal-web]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # deploy só na main, por push OU pelo botão "Run workflow" (workflow_dispatch)
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, snkia]
     timeout-minutes: 15
     concurrency:
