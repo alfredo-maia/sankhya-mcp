@@ -1,16 +1,19 @@
 // core/portal-resolve.js
-// Resolução de credencial via PORTAL (incremento 6).
+// Resolução de credencial via PORTAL (incremento 6) + OAuth (ChatGPT/claude.ai).
 //
 // Caminho aditivo e com fallback: quando o portal está configurado
 // (PORTAL_URL + PORTAL_INTERNAL_KEY) e a conexão traz um token de agente
 // (header X-Sankhya-Agent-Token), o http-server resolve o segredo chamando
-// POST {PORTAL_URL}/internal/resolve em vez de exigir a senha no header.
-// Sem portal ou sem token, cai no caminho legado (agent-profiles.js).
+// POST {PORTAL_URL}/internal/resolve. Para conectores OAuth, o Bearer é um
+// access token do portal (prefixo smcpoauth_) e a resolução usa
+// POST {PORTAL_URL}/internal/resolve-oauth. Sem portal/token, usa o legado.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
+
+const OAUTH_PREFIX = 'smcpoauth_';
 
 export function portalConfigured() {
     return Boolean(process.env.PORTAL_URL && process.env.PORTAL_INTERNAL_KEY);
@@ -26,24 +29,36 @@ export function usePortal(req) {
     return portalConfigured() && Boolean(agentTokenOf(req));
 }
 
+/** Bearer que é um access token OAuth do portal (prefixo smcpoauth_). */
+export function oauthTokenOf(req) {
+    const h = req.header('authorization') ?? req.header('Authorization') ?? '';
+    if (!h.startsWith('Bearer ')) return null;
+    const tok = h.slice('Bearer '.length).trim();
+    return tok.startsWith(OAUTH_PREFIX) ? tok : null;
+}
+
+export function usePortalOAuth(req) {
+    return portalConfigured() && Boolean(oauthTokenOf(req));
+}
+
 function stripMge(url) {
     return String(url || '').replace(/\/+$/, '').replace(/\/mge$/i, '');
 }
 
-async function callResolve(agentToken, clientId) {
+async function callPortal(pathname, payload) {
     const base = String(process.env.PORTAL_URL).replace(/\/+$/, '');
     const timeoutMs = Number(process.env.PORTAL_TIMEOUT_MS || 15000);
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
     let res;
     try {
-        res = await fetch(`${base}/internal/resolve`, {
+        res = await fetch(`${base}${pathname}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'X-Internal-Key': String(process.env.PORTAL_INTERNAL_KEY),
             },
-            body: JSON.stringify({ agentToken, clientId }),
+            body: JSON.stringify(payload),
             signal: ctl.signal,
         });
     } catch (e) {
@@ -65,22 +80,20 @@ async function callResolve(agentToken, clientId) {
     return data;
 }
 
-// Monta o mesmo shape de agentAccess que resolveAgentProfile devolve.
-export async function resolveViaPortal(req) {
-    const clientId = String(req.query.profile || '');
-    if (!clientId) throw new Error('Portal: informe ?profile=<clientId> na conexão.');
-    const agentToken = agentTokenOf(req);
-    if (!agentToken) throw new Error('Portal: token de agente ausente (X-Sankhya-Agent-Token).');
+const callResolve = (agentToken, clientId) =>
+    callPortal('/internal/resolve', { agentToken, clientId });
 
-    const r = await callResolve(agentToken, clientId);
+const callResolveOAuth = (oauthToken) =>
+    callPortal('/internal/resolve-oauth', { oauthToken });
+
+// Monta o mesmo shape de agentAccess que resolveAgentProfile devolve, a partir
+// do ResolveResult do portal. `seed` isola o cache por identidade+cliente+acesso.
+function buildAgentAccess(r, seed, clientId) {
     const writeAllowed = r.access === 'write';
     const baseUrl = stripMge(r.baseUrl);
     const s = r.secrets || {};
 
-    // Diretório de cache isolado por (token, cliente, acesso).
-    const hash = createHash('sha256')
-        .update(`${agentToken}\0${clientId}\0${r.access}`)
-        .digest('hex');
+    const hash = createHash('sha256').update(seed).digest('hex');
     const dir = path.join(os.homedir(), '.cache', 'sankhya-agent-env', hash);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
@@ -120,4 +133,23 @@ export async function resolveViaPortal(req) {
         profile,
         env,
     };
+}
+
+// Caminho legado por token de agente + ?profile=<clientId>.
+export async function resolveViaPortal(req) {
+    const clientId = String(req.query.profile || '');
+    if (!clientId) throw new Error('Portal: informe ?profile=<clientId> na conexão.');
+    const agentToken = agentTokenOf(req);
+    if (!agentToken) throw new Error('Portal: token de agente ausente (X-Sankhya-Agent-Token).');
+
+    const r = await callResolve(agentToken, clientId);
+    return buildAgentAccess(r, `${agentToken}\0${clientId}\0${r.access}`, clientId);
+}
+
+// Caminho OAuth: o cliente/ambiente vem embutido no access token (consentimento).
+export async function resolveViaOAuth(req) {
+    const oauthToken = oauthTokenOf(req);
+    if (!oauthToken) throw new Error('Portal OAuth: access token ausente.');
+    const r = await callResolveOAuth(oauthToken);
+    return buildAgentAccess(r, `${oauthToken}\0${r.clientId}\0${r.access}`, r.clientId);
 }

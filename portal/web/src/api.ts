@@ -46,10 +46,65 @@ export interface TestStep {
   detail: string;
 }
 
+export type ToolAccess = 'read' | 'write' | 'local';
+export type ToolStatus = 'ok' | 'fail' | 'skip';
+
+export interface ToolReport {
+  name: string;
+  group: string;
+  access: ToolAccess;
+  status: ToolStatus;
+  detail: string;
+}
+
+export interface TestSummary {
+  total: number;
+  ok: number;
+  fail: number;
+  skip: number;
+  read: number;
+  write: number;
+}
+
 export interface TestResult {
   ok: boolean;
   apiType: string;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
   steps: TestStep[];
+  tools: ToolReport[];
+  summary: TestSummary;
+}
+
+export interface ClientTestRecord {
+  id: string;
+  clientId: string;
+  at: string;
+  ok: boolean;
+  apiType: string;
+  durationMs: number;
+  result: TestResult;
+}
+
+export interface ClientToolSnapshot {
+  clientId: string;
+  updatedAt: string;
+  apiType: string;
+  ok: boolean;
+  summary: TestSummary;
+  tools: ToolReport[];
+}
+
+export interface TestHistory {
+  snapshot: ClientToolSnapshot | null;
+  history: ClientTestRecord[];
+}
+
+export interface OAuthPending {
+  oauthClientId: string;
+  clientName: string;
+  scope: string;
 }
 
 export interface GrantRecord {
@@ -169,6 +224,7 @@ export const api = {
     req<ClientPublic>('PATCH', `/clients/${id}`, dto),
   deleteClient: (id: string) => req<void>('DELETE', `/clients/${id}`),
   testClient: (id: string) => req<TestResult>('POST', `/clients/${id}/test`),
+  clientTests: (id: string) => req<TestHistory>('GET', `/clients/${id}/tests`),
 
   // grants (admin)
   createGrant: (userId: string, clientId: string, access: Access) =>
@@ -178,6 +234,19 @@ export const api = {
   listGrantsByUser: (userId: string) =>
     req<GrantRecord[]>('GET', `/grants/user/${userId}`),
   deleteGrant: (id: string) => req<void>('DELETE', `/grants/${id}`),
+
+  // oauth (consentimento do conector)
+  oauthPending: (requestId: string) =>
+    req<OAuthPending>(
+      'GET',
+      `/oauth/authorize/pending?request_id=${encodeURIComponent(requestId)}`,
+    ),
+  oauthDecision: (requestId: string, clientId: string, approve: boolean) =>
+    req<{ redirectTo: string }>('POST', '/oauth/authorize/decision', {
+      requestId,
+      clientId,
+      approve,
+    }),
 
   // me
   myClients: () => req<MyClient[]>('GET', '/me/clients'),

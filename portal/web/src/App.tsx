@@ -7,6 +7,7 @@ import { Clients } from './pages/Clients';
 import { Users } from './pages/Users';
 import { Tokens } from './pages/Tokens';
 import { Connect } from './pages/Connect';
+import { OAuthConsent } from './pages/OAuthConsent';
 import { Button, Badge, ui } from './ui';
 
 const MOBILE = '@media (max-width: 640px)';
@@ -69,6 +70,12 @@ export function App() {
     );
   }
   if (!user) return <Login />;
+
+  // Fluxo OAuth: o conector redireciona para cá com ?oauth_authorize=<request_id>.
+  const authorizeReq = new URLSearchParams(window.location.search).get(
+    'oauth_authorize',
+  );
+  if (authorizeReq) return <OAuthConsent requestId={authorizeReq} />;
 
   const isAdmin = user.role === 'admin';
   const adminViews: View[] = ['clients', 'users'];

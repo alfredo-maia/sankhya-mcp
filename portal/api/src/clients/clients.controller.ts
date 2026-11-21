@@ -55,6 +55,11 @@ export class ClientsController {
     return this.clients.testConnection(id);
   }
 
+  @Get(':id/tests')
+  tests(@Param('id') id: string) {
+    return this.clients.getTestHistory(id);
+  }
+
   @Delete(':id')
   @HttpCode(204)
   async remove(@Param('id') id: string): Promise<void> {

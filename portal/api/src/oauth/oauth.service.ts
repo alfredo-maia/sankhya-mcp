@@ -1,0 +1,414 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { StoreService } from '../store/store.service';
+import { GrantsService } from '../grants/grants.service';
+import { hashSecret, safeHashEqual } from '../tokens/token.util';
+import {
+  OauthClientRecord,
+  OauthCodeRecord,
+  OauthIdentity,
+  OauthRequestRecord,
+  OauthTokenRecord,
+  TokenResponse,
+} from './oauth.types';
+import {
+  ACCESS_PREFIX,
+  REFRESH_PREFIX,
+  makeAccess,
+  makeRefresh,
+  parsePrefixed,
+  randomId,
+  randomOpaque,
+  verifyPkceS256,
+} from './oauth.util';
+
+const CLIENTS = 'oauth_clients';
+const REQUESTS = 'oauth_requests';
+const CODES = 'oauth_codes';
+const TOKENS = 'oauth_tokens';
+
+const REQUEST_TTL_MS = 10 * 60_000; // 10 min para concluir o consentimento
+const CODE_TTL_MS = 5 * 60_000; // 5 min para trocar o code
+const ACCESS_TTL_S = 60 * 60; // 1 h
+const REFRESH_TTL_MS = 30 * 86_400_000; // 30 dias
+
+@Injectable()
+export class OauthService {
+  constructor(
+    private readonly store: StoreService,
+    private readonly grants: GrantsService,
+  ) {}
+
+  // ───────────────── Discovery ─────────────────
+  metadata(issuer: string): Record<string, unknown> {
+    const base = issuer.replace(/\/+$/, '');
+    return {
+      issuer: base,
+      authorization_endpoint: `${base}/oauth/authorize`,
+      token_endpoint: `${base}/oauth/token`,
+      registration_endpoint: `${base}/oauth/register`,
+      revocation_endpoint: `${base}/oauth/revoke`,
+      scopes_supported: ['mcp'],
+      response_types_supported: ['code'],
+      grant_types_supported: ['authorization_code', 'refresh_token'],
+      code_challenge_methods_supported: ['S256'],
+      token_endpoint_auth_methods_supported: ['none'],
+    };
+  }
+
+  // ───────────────── Dynamic Client Registration (RFC 7591) ─────────────────
+  async register(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const redirectUris = Array.isArray(body.redirect_uris)
+      ? (body.redirect_uris as unknown[]).map(String)
+      : [];
+    if (redirectUris.length === 0) {
+      throw new BadRequestException({
+        error: 'invalid_redirect_uri',
+        error_description: 'redirect_uris é obrigatório.',
+      });
+    }
+    for (const u of redirectUris) {
+      if (!/^https:\/\//i.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(u)) {
+        throw new BadRequestException({
+          error: 'invalid_redirect_uri',
+          error_description: `redirect_uri inválida: ${u}`,
+        });
+      }
+    }
+    const rec: OauthClientRecord = {
+      id: randomOpaque(18),
+      clientName: String(body.client_name || 'MCP connector').slice(0, 120),
+      redirectUris,
+      createdAt: new Date().toISOString(),
+    };
+    await this.store.mutate<OauthClientRecord, true>(CLIENTS, (rows) => ({
+      rows: [...rows, rec],
+      result: true,
+    }));
+    return {
+      client_id: rec.id,
+      client_name: rec.clientName,
+      redirect_uris: rec.redirectUris,
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+    };
+  }
+
+  private async findClient(id: string): Promise<OauthClientRecord | undefined> {
+    const rows = await this.store.readAll<OauthClientRecord>(CLIENTS);
+    return rows.find((c) => c.id === id);
+  }
+
+  // ───────────────── /authorize ─────────────────
+  /** Valida o pedido e cria uma requisição pendente; devolve o request_id. */
+  async createAuthRequest(q: Record<string, unknown>): Promise<string> {
+    const clientId = String(q.client_id || '');
+    const redirectUri = String(q.redirect_uri || '');
+    const responseType = String(q.response_type || '');
+    const challenge = String(q.code_challenge || '');
+    const method = String(q.code_challenge_method || '');
+
+    const client = await this.findClient(clientId);
+    if (!client) {
+      throw new BadRequestException({
+        error: 'invalid_client',
+        error_description: 'client_id desconhecido. Registre o conector primeiro.',
+      });
+    }
+    if (!client.redirectUris.includes(redirectUri)) {
+      throw new BadRequestException({
+        error: 'invalid_redirect_uri',
+        error_description: 'redirect_uri não registrada para este client_id.',
+      });
+    }
+    // A partir daqui erros podem ser redirecionados ao cliente, mas response_type
+    // e PKCE ausentes são erros de configuração do conector — barramos aqui.
+    if (responseType !== 'code') {
+      throw new BadRequestException({
+        error: 'unsupported_response_type',
+        error_description: 'response_type deve ser "code".',
+      });
+    }
+    if (!challenge || method !== 'S256') {
+      throw new BadRequestException({
+        error: 'invalid_request',
+        error_description: 'PKCE com code_challenge_method=S256 é obrigatório.',
+      });
+    }
+
+    const now = Date.now();
+    const req: OauthRequestRecord = {
+      id: randomOpaque(18),
+      oauthClientId: clientId,
+      redirectUri,
+      codeChallenge: challenge,
+      codeChallengeMethod: 'S256',
+      scope: String(q.scope || 'mcp'),
+      state: q.state != null ? String(q.state) : null,
+      createdAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + REQUEST_TTL_MS).toISOString(),
+      status: 'pending',
+    };
+    await this.store.mutate<OauthRequestRecord, true>(REQUESTS, (rows) => ({
+      rows: [...rows.filter((r) => Date.parse(r.expiresAt) > now), req],
+      result: true,
+    }));
+    return req.id;
+  }
+
+  /** Dados do pedido para a tela de consentimento (sem segredos). */
+  async getPending(
+    requestId: string,
+  ): Promise<{ oauthClientId: string; clientName: string; scope: string }> {
+    const req = await this.loadPendingRequest(requestId);
+    const client = await this.findClient(req.oauthClientId);
+    return {
+      oauthClientId: req.oauthClientId,
+      clientName: client?.clientName || 'Conector MCP',
+      scope: req.scope,
+    };
+  }
+
+  private async loadPendingRequest(requestId: string): Promise<OauthRequestRecord> {
+    const rows = await this.store.readAll<OauthRequestRecord>(REQUESTS);
+    const req = rows.find((r) => r.id === requestId);
+    if (!req || req.status !== 'pending' || Date.parse(req.expiresAt) <= Date.now()) {
+      throw new BadRequestException({
+        error: 'invalid_request',
+        error_description: 'pedido de autorização inválido ou expirado.',
+      });
+    }
+    return req;
+  }
+
+  /**
+   * Decisão do usuário no consentimento. Approve=false → redirect com erro.
+   * Approve=true → valida o acesso ao cliente Sankhya e emite o code.
+   * Retorna a URL de redirect de volta ao conector.
+   */
+  async decide(
+    requestId: string,
+    user: { sub: string; role: string },
+    targetClientId: string,
+    approve: boolean,
+  ): Promise<{ redirectTo: string }> {
+    const req = await this.loadPendingRequest(requestId);
+
+    const consume = () =>
+      this.store.mutate<OauthRequestRecord, true>(REQUESTS, (rows) => {
+        const idx = rows.findIndex((r) => r.id === requestId);
+        if (idx >= 0) {
+          const next = [...rows];
+          next[idx] = { ...rows[idx], status: 'used' };
+          return { rows: next, result: true };
+        }
+        return { rows, result: true };
+      });
+
+    const redirect = (params: Record<string, string>) => {
+      const url = new URL(req.redirectUri);
+      for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+      if (req.state) url.searchParams.set('state', req.state);
+      return url.toString();
+    };
+
+    if (!approve) {
+      await consume();
+      return { redirectTo: redirect({ error: 'access_denied' }) };
+    }
+
+    // O usuário precisa ter acesso ao cliente Sankhya escolhido.
+    if (user.role !== 'admin') {
+      const access = await this.grants.accessOf(user.sub, targetClientId);
+      if (!access) {
+        throw new ForbiddenException('sem concessão para o cliente escolhido');
+      }
+    }
+
+    const now = Date.now();
+    const code: OauthCodeRecord = {
+      code: randomOpaque(24),
+      oauthClientId: req.oauthClientId,
+      userId: user.sub,
+      targetClientId,
+      redirectUri: req.redirectUri,
+      codeChallenge: req.codeChallenge,
+      scope: req.scope,
+      createdAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + CODE_TTL_MS).toISOString(),
+      used: false,
+    };
+    await this.store.mutate<OauthCodeRecord, true>(CODES, (rows) => ({
+      rows: [...rows.filter((r) => Date.parse(r.expiresAt) > now), code],
+      result: true,
+    }));
+    await consume();
+    return { redirectTo: redirect({ code: code.code }) };
+  }
+
+  // ───────────────── /token ─────────────────
+  async token(body: Record<string, unknown>): Promise<TokenResponse> {
+    const grantType = String(body.grant_type || '');
+    if (grantType === 'authorization_code') return this.exchangeCode(body);
+    if (grantType === 'refresh_token') return this.refresh(body);
+    throw new BadRequestException({
+      error: 'unsupported_grant_type',
+      error_description: 'grant_type deve ser authorization_code ou refresh_token.',
+    });
+  }
+
+  private async exchangeCode(body: Record<string, unknown>): Promise<TokenResponse> {
+    const codeVal = String(body.code || '');
+    const verifier = String(body.code_verifier || '');
+    const redirectUri = String(body.redirect_uri || '');
+    const clientId = String(body.client_id || '');
+
+    let picked: OauthCodeRecord | undefined;
+    await this.store.mutate<OauthCodeRecord, true>(CODES, (rows) => {
+      const now = Date.now();
+      const idx = rows.findIndex((r) => r.code === codeVal);
+      const r = idx >= 0 ? rows[idx] : undefined;
+      if (r && !r.used && Date.parse(r.expiresAt) > now) {
+        picked = r;
+        const next = [...rows];
+        next[idx] = { ...r, used: true }; // single-use: marca já
+        return { rows: next.filter((x) => Date.parse(x.expiresAt) > now || x.code === codeVal), result: true };
+      }
+      return { rows: rows.filter((x) => Date.parse(x.expiresAt) > now), result: true };
+    });
+
+    if (!picked) {
+      throw new BadRequestException({
+        error: 'invalid_grant',
+        error_description: 'code inválido, expirado ou já utilizado.',
+      });
+    }
+    if (clientId && clientId !== picked.oauthClientId) {
+      throw new BadRequestException({ error: 'invalid_client' });
+    }
+    if (redirectUri && redirectUri !== picked.redirectUri) {
+      throw new BadRequestException({
+        error: 'invalid_grant',
+        error_description: 'redirect_uri não confere.',
+      });
+    }
+    if (!verifyPkceS256(verifier, picked.codeChallenge)) {
+      throw new BadRequestException({
+        error: 'invalid_grant',
+        error_description: 'PKCE inválido (code_verifier não confere).',
+      });
+    }
+
+    return this.issueToken(picked.oauthClientId, picked.userId, picked.targetClientId, picked.scope);
+  }
+
+  private async refresh(body: Record<string, unknown>): Promise<TokenResponse> {
+    const refreshToken = String(body.refresh_token || '');
+    const parsed = parsePrefixed(REFRESH_PREFIX, refreshToken);
+    if (!parsed) throw new BadRequestException({ error: 'invalid_grant' });
+
+    const rows = await this.store.readAll<OauthTokenRecord>(TOKENS);
+    const rec = rows.find((r) => r.id === parsed.id);
+    if (
+      !rec ||
+      !rec.active ||
+      !safeHashEqual(rec.refreshHash, hashSecret(parsed.secret)) ||
+      Date.parse(rec.refreshExpiresAt) <= Date.now()
+    ) {
+      throw new BadRequestException({
+        error: 'invalid_grant',
+        error_description: 'refresh_token inválido ou expirado.',
+      });
+    }
+    // Rotaciona desativando o antigo e emitindo um novo par.
+    await this.deactivate(rec.id);
+    return this.issueToken(rec.oauthClientId, rec.userId, rec.targetClientId, 'mcp');
+  }
+
+  private async issueToken(
+    oauthClientId: string,
+    userId: string,
+    targetClientId: string,
+    scope: string,
+  ): Promise<TokenResponse> {
+    const id = randomId();
+    const accessSecret = randomOpaque(32);
+    const refreshSecret = randomOpaque(32);
+    const now = Date.now();
+    const rec: OauthTokenRecord = {
+      id,
+      oauthClientId,
+      userId,
+      targetClientId,
+      accessHash: hashSecret(accessSecret),
+      refreshHash: hashSecret(refreshSecret),
+      accessExpiresAt: new Date(now + ACCESS_TTL_S * 1000).toISOString(),
+      refreshExpiresAt: new Date(now + REFRESH_TTL_MS).toISOString(),
+      active: true,
+      createdAt: new Date(now).toISOString(),
+      lastUsedAt: null,
+    };
+    await this.store.mutate<OauthTokenRecord, true>(TOKENS, (rows) => ({
+      rows: [...rows, rec],
+      result: true,
+    }));
+    return {
+      access_token: makeAccess(id, accessSecret),
+      token_type: 'Bearer',
+      expires_in: ACCESS_TTL_S,
+      refresh_token: makeRefresh(id, refreshSecret),
+      scope: scope || 'mcp',
+    };
+  }
+
+  private async deactivate(tokenId: string): Promise<void> {
+    await this.store.mutate<OauthTokenRecord, true>(TOKENS, (rows) => {
+      const idx = rows.findIndex((r) => r.id === tokenId);
+      if (idx >= 0) {
+        const next = [...rows];
+        next[idx] = { ...rows[idx], active: false };
+        return { rows: next, result: true };
+      }
+      return { rows, result: true };
+    });
+  }
+
+  // ───────────────── Validação (Resource Server) ─────────────────
+  /** Verifica um access token OAuth e devolve a identidade, ou null. */
+  async verifyAccessToken(plaintext: string): Promise<OauthIdentity | null> {
+    const parsed = parsePrefixed(ACCESS_PREFIX, plaintext);
+    if (!parsed) return null;
+    const rows = await this.store.readAll<OauthTokenRecord>(TOKENS);
+    const rec = rows.find((r) => r.id === parsed.id);
+    if (!rec || !rec.active) return null;
+    if (!safeHashEqual(rec.accessHash, hashSecret(parsed.secret))) return null;
+    if (Date.parse(rec.accessExpiresAt) <= Date.now()) return null;
+
+    this.store
+      .mutate<OauthTokenRecord, true>(TOKENS, (all) => {
+        const idx = all.findIndex((r) => r.id === rec.id);
+        if (idx >= 0) {
+          const next = [...all];
+          next[idx] = { ...all[idx], lastUsedAt: new Date().toISOString() };
+          return { rows: next, result: true };
+        }
+        return { rows: all, result: true };
+      })
+      .catch(() => undefined);
+
+    return { userId: rec.userId, clientId: rec.targetClientId, tokenId: rec.id };
+  }
+
+  /** Revoga por access OU refresh token (RFC 7009, best-effort). */
+  async revoke(token: string): Promise<void> {
+    const acc = parsePrefixed(ACCESS_PREFIX, token);
+    const ref = parsePrefixed(REFRESH_PREFIX, token);
+    const id = acc?.id || ref?.id;
+    if (id) await this.deactivate(id);
+  }
+}

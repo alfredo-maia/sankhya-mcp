@@ -10,3 +10,10 @@ export class ResolveDto {
   @IsUUID()
   clientId!: string;
 }
+
+export class ResolveOAuthDto {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(400)
+  oauthToken!: string;
+}

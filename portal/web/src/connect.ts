@@ -5,39 +5,80 @@ export const MCP_URL =
   (import.meta.env.VITE_MCP_URL as string) ||
   'https://sankhya-mcp.aponta.cloud/mcp';
 
-export type AgentId = 'claude' | 'gemini' | 'cursor' | 'antigravity';
+export type AgentId =
+  | 'claude-desktop'
+  | 'claude-web'
+  | 'gemini'
+  | 'cursor'
+  | 'antigravity'
+  | 'multica'
+  | 'chatgpt';
+
+/**
+ * Como o cliente consome a configuração:
+ *  - json:       cola um arquivo/trecho JSON (Desktop, Cursor, Gemini, Antigravity, Multica)
+ *  - ui-headers: cola URL + headers em campos da interface (Claude Web)
+ *  - oauth:      só a URL; autentica por OAuth no portal (ChatGPT)
+ */
+export type AgentKind = 'json' | 'ui-headers' | 'oauth';
 
 export interface AgentInfo {
   id: AgentId;
   label: string;
-  file: string;
+  kind: AgentKind;
+  file: string; // onde colar (json) ou caminho na interface (ui-headers/oauth)
   note: string;
 }
 
 export const AGENTS: AgentInfo[] = [
   {
-    id: 'claude',
-    label: 'Claude',
+    id: 'claude-desktop',
+    label: 'Claude Desktop',
+    kind: 'json',
     file: 'claude_desktop_config.json',
     note: 'Claude Desktop → Settings → Developer → Edit Config. Reinicie o Claude depois de salvar.',
   },
   {
+    id: 'claude-web',
+    label: 'Claude Web',
+    kind: 'ui-headers',
+    file: 'claude.ai → Settings → Connectors → Add custom connector',
+    note: 'Cole a URL abaixo, escolha "No sign-in" e adicione os dois headers em "Request headers". Funciona sem OAuth.',
+  },
+  {
+    id: 'chatgpt',
+    label: 'ChatGPT',
+    kind: 'oauth',
+    file: 'ChatGPT → Settings → Connectors → Developer mode → Create',
+    note: 'Cole a URL, escolha Authentication = OAuth e autorize no portal. (Requer o servidor OAuth do portal ativo.)',
+  },
+  {
     id: 'cursor',
     label: 'Cursor',
+    kind: 'json',
     file: '.cursor/mcp.json (no projeto) ou ~/.cursor/mcp.json',
     note: 'Cursor → Settings → MCP → Add. Ative o servidor na lista.',
   },
   {
     id: 'gemini',
     label: 'Gemini',
+    kind: 'json',
     file: '~/.gemini/settings.json',
     note: 'Gemini CLI / Code Assist. Rode "gemini mcp list" para conferir.',
   },
   {
     id: 'antigravity',
     label: 'Antigravity',
+    kind: 'json',
     file: 'Settings → MCP Servers → Add custom server',
     note: 'Cole a URL e os headers nos campos do servidor MCP.',
+  },
+  {
+    id: 'multica',
+    label: 'Multica',
+    kind: 'json',
+    file: 'Settings → MCP servers → Add server (ou: multica workspace mcp add)',
+    note: 'Streamable HTTP + headers. Também pode salvar na biblioteca do workspace e reusar por agente.',
   },
 ];
 
@@ -48,7 +89,7 @@ export interface SnippetCtx {
   serverToken: string; // Bearer do endpoint do MCP (SANKHYA_HTTP_TOKEN)
 }
 
-function serverName(env: string): string {
+export function serverName(env: string): string {
   const slug = String(env || 'sankhya')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -56,17 +97,37 @@ function serverName(env: string): string {
   return `sankhya-${slug || 'erp'}`;
 }
 
-function url(clientId: string): string {
+/** URL do endpoint MCP para este cliente (profile = clientId). */
+export function endpointUrl(clientId: string): string {
   return `${MCP_URL}?profile=${encodeURIComponent(clientId)}`;
+}
+
+/** URL "limpa" (OAuth): sem profile — o cliente vem do consentimento. */
+export function oauthUrl(): string {
+  return MCP_URL;
+}
+
+/** Pares de header para os clientes baseados em header. */
+export function headerPairs(c: SnippetCtx): { name: string; value: string }[] {
+  return [
+    {
+      name: 'Authorization',
+      value: `Bearer ${c.serverToken || '<TOKEN_DO_SERVIDOR_MCP>'}`,
+    },
+    {
+      name: 'X-Sankhya-Agent-Token',
+      value: c.agentToken || '<SUA_CHAVE_DO_PORTAL>',
+    },
+  ];
 }
 
 export function buildSnippet(agent: AgentId, c: SnippetCtx): string {
   const name = serverName(c.env);
-  const u = url(c.clientId);
+  const u = endpointUrl(c.clientId);
   const bearer = c.serverToken || '<TOKEN_DO_SERVIDOR_MCP>';
   const tok = c.agentToken || '<SUA_CHAVE_DO_PORTAL>';
 
-  if (agent === 'claude') {
+  if (agent === 'claude-desktop') {
     return JSON.stringify(
       {
         mcpServers: {
@@ -102,7 +163,7 @@ export function buildSnippet(agent: AgentId, c: SnippetCtx): string {
     );
   }
 
-  // cursor e antigravity: url + headers
+  // cursor, antigravity e multica: url + headers
   return JSON.stringify(
     { mcpServers: { [name]: { url: u, headers } } },
     null,

@@ -1,4 +1,5 @@
 import { ClientRecord } from './client.types';
+import { ProbeKey, ToolAccess, TOOL_GROUPS } from './tool-catalog';
 
 export interface TestStep {
   name: string;
@@ -6,10 +7,34 @@ export interface TestStep {
   detail: string;
 }
 
+export type ToolStatus = 'ok' | 'fail' | 'skip';
+
+export interface ToolReport {
+  name: string;
+  group: string;
+  access: ToolAccess;
+  status: ToolStatus;
+  detail: string;
+}
+
+export interface TestSummary {
+  total: number;
+  ok: number;
+  fail: number;
+  skip: number;
+  read: number;
+  write: number;
+}
+
 export interface TestResult {
   ok: boolean;
   apiType: string;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
   steps: TestStep[];
+  tools: ToolReport[];
+  summary: TestSummary;
 }
 
 const TIMEOUT_MS = 20000;
@@ -19,35 +44,44 @@ function mgeBase(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, '').replace(/\/mge$/i, '');
 }
 
-async function postJson(
+async function postRaw(
   url: string,
-  body: unknown,
-  headers: Record<string, string> = {},
-): Promise<{ status: number; data: any; text: string }> {
+  body: string,
+  headers: Record<string, string>,
+): Promise<{ status: number; text: string }> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json;charset=UTF-8',
-        Accept: 'application/json',
-        ...headers,
-      },
-      body: typeof body === 'string' ? body : JSON.stringify(body),
+      headers: { Accept: 'application/json', ...headers },
+      body,
       signal: ctrl.signal,
     });
     const text = await res.text();
-    let data: any = null;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      /* resposta não-JSON (ex.: HTML de erro) */
-    }
-    return { status: res.status, data, text };
+    return { status: res.status, text };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function postJson(
+  url: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; data: any; text: string }> {
+  const { status, text } = await postRaw(
+    url,
+    typeof body === 'string' ? body : JSON.stringify(body),
+    { 'Content-Type': 'application/json;charset=UTF-8', ...headers },
+  );
+  let data: any = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    /* resposta não-JSON (ex.: HTML de erro) */
+  }
+  return { status, data, text };
 }
 
 function errMsg(e: unknown): string {
@@ -63,7 +97,6 @@ function statusMessage(data: any): string {
   const m = data?.statusMessage?.['$'] ?? data?.statusMessage;
   if (typeof m !== 'string') return '';
   const t = m.trim();
-  // mensagens vêm às vezes em base64
   if (t && /^[A-Za-z0-9+/=\s]+$/.test(t) && t.length % 4 === 0) {
     try {
       const d = Buffer.from(t, 'base64').toString('utf8');
@@ -75,16 +108,74 @@ function statusMessage(data: any): string {
   return t;
 }
 
-async function testLegacy(
-  rec: ClientRecord,
-  secrets: Record<string, string>,
-): Promise<TestResult> {
-  const steps: TestStep[] = [];
-  const base = mgeBase(rec.baseUrl);
-  const user = secrets.erpUser;
-  const pass = secrets.erpPassword;
+/** Resultado de cada sonda de leitura: define o status das tools do grupo. */
+type ProbeOutcome = { ok: boolean; detail: string };
 
-  // Passo 1: login
+/**
+ * Monta a seção de tools a partir do catálogo e do resultado das sondas.
+ * Nenhuma tool de escrita é executada — ela só não altera a base do cliente.
+ */
+function buildTools(probes: Record<ProbeKey, ProbeOutcome>): {
+  tools: ToolReport[];
+  summary: TestSummary;
+} {
+  const tools: ToolReport[] = [];
+  for (const g of TOOL_GROUPS) {
+    const probe = probes[g.probe];
+    for (const name of g.read) {
+      const localOk = g.probe === 'local';
+      tools.push({
+        name,
+        group: g.label,
+        access: localOk ? 'local' : 'read',
+        status: localOk ? 'ok' : probe.ok ? 'ok' : 'fail',
+        detail: localOk
+          ? 'ferramenta local do MCP (independe do ERP)'
+          : probe.ok
+            ? `leitura validada — ${probe.detail}`
+            : `canal de leitura indisponível — ${probe.detail}`,
+      });
+    }
+    for (const name of g.write) {
+      tools.push({
+        name,
+        group: g.label,
+        access: 'write',
+        status: 'skip',
+        detail: 'escrita/execução — não exercida para não alterar a base do cliente',
+      });
+    }
+  }
+  const summary: TestSummary = {
+    total: tools.length,
+    ok: tools.filter((t) => t.status === 'ok').length,
+    fail: tools.filter((t) => t.status === 'fail').length,
+    skip: tools.filter((t) => t.status === 'skip').length,
+    read: tools.filter((t) => t.access === 'read' || t.access === 'local').length,
+    write: tools.filter((t) => t.access === 'write').length,
+  };
+  return { tools, summary };
+}
+
+/**
+ * Executa as sondas de LEITURA contra a sessão MGE e devolve o resultado por
+ * canal (auth/sql/dataset). Usa sempre critérios que retornam 0 linhas e
+ * nenhuma instrução de escrita, portanto não deixa rastro na base do cliente.
+ */
+async function runMgeProbes(
+  base: string,
+  user: string,
+  pass: string,
+): Promise<{ steps: TestStep[]; probes: Record<ProbeKey, ProbeOutcome> }> {
+  const steps: TestStep[] = [];
+  const probes: Record<ProbeKey, ProbeOutcome> = {
+    local: { ok: true, detail: 'local' },
+    auth: { ok: false, detail: 'não executado' },
+    sql: { ok: false, detail: 'não executado' },
+    dataset: { ok: false, detail: 'não executado' },
+  };
+
+  // Sonda 1 — Autenticação (MobileLoginSP.login)
   const loginUrl = `${base}/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login`;
   let jsess: string | null = null;
   try {
@@ -98,65 +189,100 @@ async function testLegacy(
     });
     jsess = data?.responseBody?.jsessionid?.['$'] ?? null;
     const ok = String(data?.status) === '1' && !!jsess;
-    steps.push({
-      name: 'Autenticação (MobileLoginSP.login)',
-      ok,
-      detail: ok
-        ? `login OK como "${user}"`
-        : `falhou (HTTP ${status}): ${statusMessage(data) || 'credenciais inválidas ou ERP inacessível'}`,
-    });
-    if (!ok) return { ok: false, apiType: rec.apiType, steps };
+    const detail = ok
+      ? `login OK como "${user}"`
+      : `falhou (HTTP ${status}): ${statusMessage(data) || 'credenciais inválidas ou ERP inacessível'}`;
+    probes.auth = { ok, detail };
+    steps.push({ name: 'Autenticação (MobileLoginSP.login)', ok, detail });
   } catch (e) {
+    probes.auth = { ok: false, detail: `erro de conexão: ${errMsg(e)}` };
     steps.push({
       name: 'Autenticação (MobileLoginSP.login)',
       ok: false,
-      detail: `erro de conexão: ${errMsg(e)}`,
+      detail: probes.auth.detail,
     });
-    return { ok: false, apiType: rec.apiType, steps };
   }
 
-  // Passo 2: tool de consulta (DbExplorerSP.executeQuery, somente leitura).
-  // TSIEMP existe em todo Sankhya e CODEMP = -1 garante 0 linhas; a query
-  // é válida em Oracle e SQL Server (sem FROM DUAL / sem dialeto específico).
-  const probeSql = 'SELECT COUNT(*) FROM TSIEMP WHERE CODEMP = -1';
-  const queryUrl = `${base}/mge/service.sbr?serviceName=DbExplorerSP.executeQuery&outputType=json&mgeSession=${encodeURIComponent(jsess!)}`;
+  if (!jsess) {
+    probes.sql.detail = 'sem sessão (login falhou)';
+    probes.dataset.detail = 'sem sessão (login falhou)';
+    return { steps, probes };
+  }
+
+  const cookie = { Cookie: `JSESSIONID=${jsess}` };
+
+  // Sonda 2 — Consulta SQL somente leitura (DbExplorerSP.executeQuery).
+  // TSIEMP existe em todo Sankhya; CODEMP = -1 garante 0 linhas e a query é
+  // válida em Oracle e SQL Server (sem FROM DUAL / dialeto específico).
+  const sqlUrl = `${base}/mge/service.sbr?serviceName=DbExplorerSP.executeQuery&outputType=json&mgeSession=${encodeURIComponent(jsess)}`;
   try {
     const { status, data } = await postJson(
-      queryUrl,
+      sqlUrl,
       {
         serviceName: 'DbExplorerSP.executeQuery',
-        requestBody: { sql: probeSql },
+        requestBody: { sql: 'SELECT COUNT(*) FROM TSIEMP WHERE CODEMP = -1' },
       },
-      { Cookie: `JSESSIONID=${jsess}` },
+      cookie,
     );
     const ok = String(data?.status) === '1';
+    const detail = ok
+      ? 'SELECT somente-leitura respondeu com sucesso'
+      : `falhou (HTTP ${status}): ${statusMessage(data) || 'serviço de consulta indisponível'}`;
+    probes.sql = { ok, detail };
     steps.push({
-      name: 'Tool de consulta (DbExplorerSP.executeQuery, somente leitura)',
+      name: 'Consulta somente-leitura (DbExplorerSP.executeQuery)',
       ok,
-      detail: ok
-        ? 'consulta somente-leitura respondeu com sucesso'
-        : `falhou (HTTP ${status}): ${statusMessage(data) || 'serviço de consulta indisponível'}`,
+      detail,
     });
   } catch (e) {
+    probes.sql = { ok: false, detail: `erro de conexão: ${errMsg(e)}` };
     steps.push({
-      name: 'Tool de consulta (DbExplorerSP.executeQuery · SELECT 1)',
+      name: 'Consulta somente-leitura (DbExplorerSP.executeQuery)',
       ok: false,
-      detail: `erro de conexão: ${errMsg(e)}`,
+      detail: probes.sql.detail,
     });
   }
 
-  return {
-    ok: steps.every((s) => s.ok),
-    apiType: rec.apiType,
-    steps,
-  };
+  // Sonda 3 — Leitura via dataSet (CRUDServiceProvider.loadRecords, XML).
+  // Mesmo serviço das tools de CRUD; CODEMP = -1 => 0 registros, nada gravado.
+  const dsUrl = `${base}/mge/service.sbr?serviceName=CRUDServiceProvider.loadRecords&mgeSession=${encodeURIComponent(jsess)}`;
+  const dsXml =
+    '<serviceRequest serviceName="CRUDServiceProvider.loadRecords"><requestBody>' +
+    '<dataSet rootEntity="Empresa"><entity><fieldset list="CODEMP"/></entity>' +
+    '<criteria><expression>this.CODEMP = -1</expression></criteria></dataSet>' +
+    '<clientEventList/></requestBody></serviceRequest>';
+  try {
+    const { status, text } = await postRaw(dsUrl, dsXml, {
+      ...cookie,
+      'Content-Type': 'text/xml;charset=UTF-8',
+    });
+    const ok = /status="1"/.test(text);
+    const detail = ok
+      ? 'dataSet somente-leitura respondeu com sucesso'
+      : `falhou (HTTP ${status}): ${
+          (text.match(/statusMessage="([^"]*)"/)?.[1] || '').slice(0, 160) ||
+          'serviço de CRUD/dataSet indisponível'
+        }`;
+    probes.dataset = { ok, detail };
+    steps.push({
+      name: 'Leitura via dataSet (CRUDServiceProvider.loadRecords)',
+      ok,
+      detail,
+    });
+  } catch (e) {
+    probes.dataset = { ok: false, detail: `erro de conexão: ${errMsg(e)}` };
+    steps.push({
+      name: 'Leitura via dataSet (CRUDServiceProvider.loadRecords)',
+      ok: false,
+      detail: probes.dataset.detail,
+    });
+  }
+
+  return { steps, probes };
 }
 
-async function testGateway(
-  rec: ClientRecord,
-  secrets: Record<string, string>,
-): Promise<TestResult> {
-  const steps: TestStep[] = [];
+/** Passo extra para clientes Gateway: OAuth client_credentials. */
+async function gatewayStep(secrets: Record<string, string>): Promise<TestStep> {
   const authUrl =
     (secrets as any).gwAuthUrl || 'https://api.sankhya.com.br/authenticate';
   const body = new URLSearchParams({
@@ -164,7 +290,6 @@ async function testGateway(
     client_secret: secrets.gwClientSecret,
     grant_type: 'client_credentials',
   }).toString();
-
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -193,28 +318,53 @@ async function testGateway(
     }
     const token = data?.access_token;
     const ok = !!token && typeof token === 'string';
-    steps.push({
+    return {
       name: 'Autenticação Gateway (OAuth client_credentials)',
       ok,
       detail: ok
         ? `access_token obtido (expira em ${data?.expires_in ?? '?'}s)`
         : `falhou (HTTP ${res.status}): ${text.slice(0, 200) || 'client_id/secret/X-Token inválidos'}`,
-    });
+    };
   } catch (e) {
-    steps.push({
+    return {
       name: 'Autenticação Gateway (OAuth client_credentials)',
       ok: false,
       detail: `erro de conexão: ${errMsg(e)}`,
-    });
+    };
   }
-
-  return { ok: steps.every((s) => s.ok), apiType: rec.apiType, steps };
 }
 
 export async function testClientConnection(
   rec: ClientRecord,
   secrets: Record<string, string>,
 ): Promise<TestResult> {
-  if (rec.apiType === 'gateway') return testGateway(rec, secrets);
-  return testLegacy(rec, secrets);
+  const startedAt = new Date();
+  const base = mgeBase(rec.baseUrl);
+
+  // As tools mge_* usam a sessão MGE (login legado), tanto em clientes legados
+  // quanto gateway — por isso as sondas de leitura rodam sempre que houver
+  // usuário/senha. O passo OAuth é adicional para clientes gateway.
+  const { steps, probes } = await runMgeProbes(
+    base,
+    secrets.erpUser,
+    secrets.erpPassword,
+  );
+
+  if (rec.apiType === 'gateway') {
+    steps.push(await gatewayStep(secrets));
+  }
+
+  const { tools, summary } = buildTools(probes);
+  const finishedAt = new Date();
+
+  return {
+    ok: steps.every((s) => s.ok),
+    apiType: rec.apiType,
+    startedAt: startedAt.toISOString(),
+    finishedAt: finishedAt.toISOString(),
+    durationMs: finishedAt.getTime() - startedAt.getTime(),
+    steps,
+    tools,
+    summary,
+  };
 }

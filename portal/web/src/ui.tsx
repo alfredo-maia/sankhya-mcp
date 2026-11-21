@@ -1,5 +1,5 @@
 import * as stylex from '@stylexjs/stylex';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { colors, space } from './tokens.stylex';
 import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes } from 'react';
 
@@ -229,6 +229,168 @@ export function CodeBlock({ text }: { text: string }) {
         {copied ? '✓ copiado' : 'copiar'}
       </button>
       <pre {...stylex.props(s2.pre)}>{text}</pre>
+    </div>
+  );
+}
+
+// ───────────────────────── Modal "tech" ─────────────────────────
+const fadeIn = stylex.keyframes({
+  from: { opacity: 0 },
+  to: { opacity: 1 },
+});
+const popIn = stylex.keyframes({
+  from: { opacity: 0, transform: 'translateY(8px) scale(.985)' },
+  to: { opacity: 1, transform: 'translateY(0) scale(1)' },
+});
+const scan = stylex.keyframes({
+  '0%': { transform: 'translateY(0)', opacity: 0.0 },
+  '10%': { opacity: 0.9 },
+  '90%': { opacity: 0.9 },
+  '100%': { transform: 'translateY(64px)', opacity: 0.0 },
+});
+const pulse = stylex.keyframes({
+  '0%,100%': { opacity: 1, boxShadow: `0 0 0 0 ${colors.primary}` },
+  '50%': { opacity: 0.55, boxShadow: `0 0 10px 2px ${colors.primary}` },
+});
+
+const m = stylex.create({
+  overlay: {
+    position: 'fixed',
+    inset: 0,
+    zIndex: 100,
+    display: 'flex',
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    padding: space.md,
+    overflowY: 'auto',
+    backgroundColor: 'rgba(8,11,18,.62)',
+    backdropFilter: 'blur(4px)',
+    animationName: fadeIn,
+    animationDuration: '140ms',
+  },
+  panel: {
+    position: 'relative',
+    width: '100%',
+    maxWidth: 820,
+    marginTop: space.xl,
+    marginBottom: space.xl,
+    backgroundColor: colors.surface,
+    color: colors.text,
+    border: `1px solid ${colors.border}`,
+    borderRadius: 14,
+    boxShadow: '0 24px 70px rgba(0,0,0,.45)',
+    overflow: 'hidden',
+    animationName: popIn,
+    animationDuration: '180ms',
+  },
+  topline: {
+    height: 3,
+    width: '100%',
+    background: `linear-gradient(90deg, transparent, ${colors.primary}, ${colors.success}, transparent)`,
+  },
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: `${space.md} ${space.lg}`,
+    borderBottom: `1px solid ${colors.border}`,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  scanline: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: 2,
+    background: `linear-gradient(90deg, transparent, ${colors.primary}, transparent)`,
+    animationName: scan,
+    animationDuration: '2.4s',
+    animationIterationCount: 'infinite',
+    pointerEvents: 'none',
+  },
+  dot: {
+    width: 9,
+    height: 9,
+    borderRadius: 999,
+    backgroundColor: colors.primary,
+    flexShrink: 0,
+    animationName: pulse,
+    animationDuration: '1.8s',
+    animationIterationCount: 'infinite',
+  },
+  title: {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontSize: 14,
+    fontWeight: 700,
+    letterSpacing: '.02em',
+    flex: 1,
+    minWidth: 0,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  close: {
+    appearance: 'none',
+    border: `1px solid ${colors.border}`,
+    backgroundColor: colors.surfaceAlt,
+    color: colors.text,
+    borderRadius: 8,
+    width: 30,
+    height: 30,
+    cursor: 'pointer',
+    fontSize: 16,
+    lineHeight: 1,
+  },
+  body: { padding: space.lg, display: 'flex', flexDirection: 'column', gap: space.lg },
+});
+
+export function Modal({
+  open,
+  title,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return (
+    <div {...stylex.props(m.overlay)} onClick={onClose} role="presentation">
+      <div
+        {...stylex.props(m.panel)}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
+        <div {...stylex.props(m.topline)} />
+        <div {...stylex.props(m.header)}>
+          <span {...stylex.props(m.scanline)} />
+          <span {...stylex.props(m.dot)} />
+          <span {...stylex.props(m.title)}>{title}</span>
+          <button type="button" onClick={onClose} {...stylex.props(m.close)} aria-label="Fechar">
+            ✕
+          </button>
+        </div>
+        <div {...stylex.props(m.body)}>{children}</div>
+      </div>
     </div>
   );
 }

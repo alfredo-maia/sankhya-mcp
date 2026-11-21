@@ -9,6 +9,7 @@ import { UsersService } from '../users/users.service';
 import { GrantsService } from '../grants/grants.service';
 import { ClientsService } from '../clients/clients.service';
 import { AuditService } from '../audit/audit.service';
+import { OauthService } from '../oauth/oauth.service';
 import { Access } from '../grants/grant.types';
 import { ApiType } from '../clients/client.types';
 
@@ -35,8 +36,10 @@ export class InternalService {
     private readonly grants: GrantsService,
     private readonly clients: ClientsService,
     private readonly audit: AuditService,
+    private readonly oauth: OauthService,
   ) {}
 
+  /** Caminho legado: (token de agente, clientId) → segredos. */
   async resolve(agentToken: string, clientId: string): Promise<ResolveResult> {
     const token = await this.tokens.verifyAndTouch(agentToken);
     if (!token) {
@@ -51,23 +54,10 @@ export class InternalService {
       throw new UnauthorizedException('token de agente inválido ou expirado');
     }
 
-    const user = await this.users.findById(token.userId);
-    if (!user || !user.active) {
-      await this.audit.log({
-        actorUserId: token.userId,
-        tokenId: token.id,
-        clientId,
-        action: 'resolve',
-        result: 'denied',
-        detail: 'usuário inexistente/inativo',
-      });
-      throw new UnauthorizedException('usuário inexistente ou inativo');
-    }
-
     // escopo do token (se restrito a clientes)
     if (token.clientIds && !token.clientIds.includes(clientId)) {
       await this.audit.log({
-        actorUserId: user.id,
+        actorUserId: token.userId,
         tokenId: token.id,
         clientId,
         action: 'resolve',
@@ -77,6 +67,50 @@ export class InternalService {
       throw new ForbiddenException('cliente fora do escopo do token');
     }
 
+    return this.resolveForUser(token.userId, clientId, token.id, 'agent-token');
+  }
+
+  /**
+   * Caminho OAuth (ChatGPT/claude.ai): o access token já está vinculado a
+   * (userId, clientId) no consentimento; a permissão de leitura/escrita é
+   * re-derivada agora a partir das concessões vigentes.
+   */
+  async resolveByOAuth(oauthToken: string): Promise<ResolveResult> {
+    const id = await this.oauth.verifyAccessToken(oauthToken);
+    if (!id) {
+      await this.audit.log({
+        actorUserId: null,
+        tokenId: null,
+        clientId: null,
+        action: 'resolve',
+        result: 'denied',
+        detail: 'token OAuth inválido/expirado',
+      });
+      throw new UnauthorizedException('token OAuth inválido ou expirado');
+    }
+    return this.resolveForUser(id.userId, id.clientId, id.tokenId, 'oauth');
+  }
+
+  /** Núcleo compartilhado: valida usuário + concessão + cliente e devolve segredos. */
+  private async resolveForUser(
+    userId: string,
+    clientId: string,
+    tokenId: string,
+    via: 'agent-token' | 'oauth',
+  ): Promise<ResolveResult> {
+    const user = await this.users.findById(userId);
+    if (!user || !user.active) {
+      await this.audit.log({
+        actorUserId: userId,
+        tokenId,
+        clientId,
+        action: 'resolve',
+        result: 'denied',
+        detail: `usuário inexistente/inativo (${via})`,
+      });
+      throw new UnauthorizedException('usuário inexistente ou inativo');
+    }
+
     // acesso: admin tem write; demais dependem da concessão
     let access: Access | null;
     if (user.role === 'admin') access = 'write';
@@ -84,7 +118,7 @@ export class InternalService {
     if (!access) {
       await this.audit.log({
         actorUserId: user.id,
-        tokenId: token.id,
+        tokenId,
         clientId,
         action: 'resolve',
         result: 'denied',
@@ -97,7 +131,7 @@ export class InternalService {
     if (!client || !client.active) {
       await this.audit.log({
         actorUserId: user.id,
-        tokenId: token.id,
+        tokenId,
         clientId,
         action: 'resolve',
         result: 'denied',
@@ -110,11 +144,11 @@ export class InternalService {
 
     await this.audit.log({
       actorUserId: user.id,
-      tokenId: token.id,
+      tokenId,
       clientId,
       action: 'resolve',
       result: 'ok',
-      detail: `apiType=${client.apiType} access=${access}`,
+      detail: `apiType=${client.apiType} access=${access} via=${via}`,
     });
 
     return {

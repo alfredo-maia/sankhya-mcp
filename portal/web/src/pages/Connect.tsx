@@ -7,8 +7,17 @@ import {
   type AgentTokenPublic,
   type MyClient,
 } from '../api';
-import { AGENTS, buildSnippet, MCP_URL, type AgentId } from '../connect';
+import {
+  AGENTS,
+  buildSnippet,
+  endpointUrl,
+  headerPairs,
+  MCP_URL,
+  oauthUrl,
+  type AgentId,
+} from '../connect';
 import { Button, Card, Alert, Badge, CodeBlock, Input, Field, ui } from '../ui';
+import { ConnectIllustration } from './connect-illustrations';
 
 const MOBILE = '@media (max-width: 640px)';
 
@@ -69,7 +78,39 @@ const s = stylex.create({
     alignItems: 'end',
     [MOBILE]: { gridTemplateColumns: '1fr' },
   },
+  copyField: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.sm,
+    border: `1px solid ${colors.border}`,
+    borderRadius: 8,
+    padding: `${space.xs} ${space.sm}`,
+    backgroundColor: colors.surfaceAlt,
+  },
+  copyLabel: {
+    fontSize: 11,
+    fontWeight: 700,
+    textTransform: 'uppercase',
+    letterSpacing: '.03em',
+    color: colors.textMuted,
+    flexShrink: 0,
+    minWidth: 92,
+  },
+  copyVal: { flex: 1, minWidth: 0, overflowX: 'auto', whiteSpace: 'nowrap' },
+  olSteps: { margin: 0, paddingLeft: space.lg, display: 'flex', flexDirection: 'column', gap: space.xs, fontSize: 14 },
 });
+
+function CopyField({ label, value }: { label: string; value: string }) {
+  return (
+    <div {...stylex.props(s.copyField)}>
+      <span {...stylex.props(s.copyLabel)}>{label}</span>
+      <code {...stylex.props(ui.mono, s.copyVal)}>{value}</code>
+      <Button variant="ghost" onClick={() => navigator.clipboard?.writeText(value)}>
+        copiar
+      </Button>
+    </div>
+  );
+}
 
 const SERVER_TOKEN_KEY = 'smcp_server_token';
 
@@ -77,7 +118,7 @@ export function Connect() {
   const [clients, setClients] = useState<MyClient[]>([]);
   const [tokens, setTokens] = useState<AgentTokenPublic[]>([]);
   const [selected, setSelected] = useState<string>('');
-  const [agent, setAgent] = useState<AgentId>('claude');
+  const [agent, setAgent] = useState<AgentId>('claude-desktop');
   const [plaintext, setPlaintext] = useState<string>(''); // chave recém-gerada (1x)
   const [serverToken, setServerToken] = useState<string>('');
   const [err, setErr] = useState<string | null>(null);
@@ -255,15 +296,17 @@ export function Connect() {
             <div {...stylex.props(s.stepBody)}>
               <span {...stylex.props(s.stepTitle)}>Configure seu agente</span>
 
-              <div {...stylex.props(s.serverRow)}>
-                <Field label="Token do servidor MCP (Authorization). Peça ao admin; fica salvo neste navegador.">
-                  <Input
-                    value={serverToken}
-                    onChange={(e) => saveServerToken(e.target.value)}
-                    placeholder="SANKHYA_HTTP_TOKEN do servidor"
-                  />
-                </Field>
-              </div>
+              {agentInfo.kind !== 'oauth' && (
+                <div {...stylex.props(s.serverRow)}>
+                  <Field label="Token do servidor MCP (Authorization). Peça ao admin; fica salvo neste navegador.">
+                    <Input
+                      value={serverToken}
+                      onChange={(e) => saveServerToken(e.target.value)}
+                      placeholder="SANKHYA_HTTP_TOKEN do servidor"
+                    />
+                  </Field>
+                </div>
+              )}
 
               <div {...stylex.props(s.tabs)}>
                 {AGENTS.map((a) => (
@@ -281,11 +324,50 @@ export function Connect() {
                 Onde colar: <strong>{agentInfo.file}</strong>. {agentInfo.note}
               </span>
 
-              <CodeBlock text={snippet} />
+              <ConnectIllustration agent={agent} kind={agentInfo.kind} />
+
+              {agentInfo.kind === 'json' && <CodeBlock text={snippet} />}
+
+              {agentInfo.kind === 'ui-headers' && (
+                <div {...stylex.props(ui.stack)}>
+                  <CopyField label="URL" value={endpointUrl(client.id)} />
+                  {headerPairs({
+                    clientId: client.id,
+                    env: client.environment,
+                    agentToken: plaintext,
+                    serverToken,
+                  }).map((h) => (
+                    <CopyField key={h.name} label={h.name} value={h.value} />
+                  ))}
+                </div>
+              )}
+
+              {agentInfo.kind === 'oauth' && (
+                <div {...stylex.props(ui.stack)}>
+                  <CopyField label="Server URL" value={oauthUrl()} />
+                  <ol {...stylex.props(s.olSteps)}>
+                    <li>No ChatGPT: Settings → Connectors → Developer mode → Create.</li>
+                    <li>Cole a <strong>Server URL</strong> acima.</li>
+                    <li>Authentication: <strong>OAuth</strong>.</li>
+                    <li>Ao criar, o ChatGPT abre o login do portal — entre e escolha o cliente/ambiente a liberar.</li>
+                  </ol>
+                  <Alert kind="ok">
+                    OAuth não usa headers nem chave do passo 2: a autorização é feita no
+                    portal. Requer o servidor OAuth do portal ativo.
+                  </Alert>
+                </div>
+              )}
 
               <span {...stylex.props(ui.muted)}>
-                Endpoint: <span {...stylex.props(ui.mono)}>{MCP_URL}?profile={client.id}</span>
-                {!plaintext && ' — gere a chave no passo 2 para preencher a configuração.'}
+                Endpoint:{' '}
+                <span {...stylex.props(ui.mono)}>
+                  {agentInfo.kind === 'oauth'
+                    ? MCP_URL
+                    : `${MCP_URL}?profile=${client.id}`}
+                </span>
+                {agentInfo.kind !== 'oauth' &&
+                  !plaintext &&
+                  ' — gere a chave no passo 2 para preencher a configuração.'}
               </span>
             </div>
           </div>

@@ -13,6 +13,7 @@ import { ClientsService } from '../clients/clients.service';
 import { GrantsService } from '../grants/grants.service';
 import { TokensService } from '../tokens/tokens.service';
 import { AuditService } from '../audit/audit.service';
+import { OauthService } from '../oauth/oauth.service';
 import { InternalService } from './internal.service';
 
 describe('InternalService.resolve', () => {
@@ -41,7 +42,8 @@ describe('InternalService.resolve', () => {
     grants = new GrantsService(store);
     tokens = new TokensService(store);
     audit = new AuditService(store);
-    internal = new InternalService(tokens, users, grants, clients, audit);
+    const oauth = new OauthService(store, grants);
+    internal = new InternalService(tokens, users, grants, clients, audit, oauth);
 
     const client = await clients.create({
       name: 'Perfumista',

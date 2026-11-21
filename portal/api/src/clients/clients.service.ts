@@ -15,10 +15,34 @@ import {
   SECRET_FIELDS,
   toClientPublic,
 } from './client.types';
-import { testClientConnection, TestResult } from './connection-test';
+import { testClientConnection, TestResult, ToolReport } from './connection-test';
 
 const CLIENTS = 'clients';
 const SECRETS = 'client_secrets';
+const TESTS = 'client_tests';
+const SNAPSHOTS = 'client_tool_snapshots';
+const HISTORY_LIMIT = 20;
+
+/** Registro de uma execução do teste de conexão (histórico por cliente). */
+export interface ClientTestRecord {
+  id: string;
+  clientId: string;
+  at: string;
+  ok: boolean;
+  apiType: string;
+  durationMs: number;
+  result: TestResult;
+}
+
+/** Último retrato das ferramentas disponíveis do cliente. */
+export interface ClientToolSnapshot {
+  clientId: string;
+  updatedAt: string;
+  apiType: string;
+  ok: boolean;
+  summary: TestResult['summary'];
+  tools: ToolReport[];
+}
 
 @Injectable()
 export class ClientsService {
@@ -176,6 +200,14 @@ export class ClientsService {
       rows: rows.filter((r) => r.clientId !== id),
       result: true,
     }));
+    await this.store.mutate<ClientTestRecord, true>(TESTS, (rows) => ({
+      rows: rows.filter((r) => r.clientId !== id),
+      result: true,
+    }));
+    await this.store.mutate<ClientToolSnapshot, true>(SNAPSHOTS, (rows) => ({
+      rows: rows.filter((r) => r.clientId !== id),
+      result: true,
+    }));
   }
 
   /**
@@ -202,6 +234,58 @@ export class ClientsService {
     const rec = await this.findRecord(id);
     if (!rec) throw new NotFoundException('cliente não encontrado');
     const secrets = await this.resolveSecrets(id);
-    return testClientConnection(rec, secrets);
+    const result = await testClientConnection(rec, secrets);
+    await this.persistTest(id, result);
+    return result;
+  }
+
+  /** Grava o teste no histórico (limitado) e atualiza o retrato de ferramentas. */
+  private async persistTest(clientId: string, result: TestResult): Promise<void> {
+    const record: ClientTestRecord = {
+      id: randomUUID(),
+      clientId,
+      at: result.finishedAt,
+      ok: result.ok,
+      apiType: result.apiType,
+      durationMs: result.durationMs,
+      result,
+    };
+    await this.store.mutate<ClientTestRecord, true>(TESTS, (rows) => {
+      const mine = rows
+        .filter((r) => r.clientId === clientId)
+        .concat(record)
+        .sort((a, b) => b.at.localeCompare(a.at))
+        .slice(0, HISTORY_LIMIT);
+      const others = rows.filter((r) => r.clientId !== clientId);
+      return { rows: [...others, ...mine], result: true };
+    });
+
+    const snapshot: ClientToolSnapshot = {
+      clientId,
+      updatedAt: result.finishedAt,
+      apiType: result.apiType,
+      ok: result.ok,
+      summary: result.summary,
+      tools: result.tools,
+    };
+    await this.store.mutate<ClientToolSnapshot, true>(SNAPSHOTS, (rows) => {
+      const others = rows.filter((r) => r.clientId !== clientId);
+      return { rows: [...others, snapshot], result: true };
+    });
+  }
+
+  /** Histórico de testes + último retrato de ferramentas do cliente. */
+  async getTestHistory(
+    id: string,
+  ): Promise<{ snapshot: ClientToolSnapshot | null; history: ClientTestRecord[] }> {
+    const rec = await this.findRecord(id);
+    if (!rec) throw new NotFoundException('cliente não encontrado');
+    const tests = await this.store.readAll<ClientTestRecord>(TESTS);
+    const snaps = await this.store.readAll<ClientToolSnapshot>(SNAPSHOTS);
+    const history = tests
+      .filter((r) => r.clientId === id)
+      .sort((a, b) => b.at.localeCompare(a.at));
+    const snapshot = snaps.find((s) => s.clientId === id) ?? null;
+    return { snapshot, history };
   }
 }

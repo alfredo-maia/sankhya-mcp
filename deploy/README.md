@@ -80,3 +80,45 @@ Os dados persistem no volume `snkia_pg_data` (independem do rollback de código)
 ## Observação
 `deploy/setup-host.sh` é do modelo **systemd** (anterior ao Docker). Com o stack em
 Docker ele não é mais necessário.
+
+---
+
+## OAuth para ChatGPT / claude.ai (conectores)
+
+O portal é o **Authorization Server** e o MCP é o **Resource Server**. Conectores
+que não aceitam headers (ChatGPT Developer Mode) conectam por OAuth; claude.ai
+também pode. Claude Desktop/Web, Cursor, Gemini e Multica seguem por header (sem OAuth).
+
+### 1) Variáveis (deploy/compose.env)
+```
+PORTAL_PUBLIC_URL=https://snkia.aponta.cloud        # issuer (Authorization Server)
+MCP_PUBLIC_URL=https://sankhya-mcp.aponta.cloud/mcp  # resource (Resource Server)
+```
+O `docker-compose.yml` injeta essas URLs no `portal-api` e no `mcp`.
+
+### 2) Caddy — domínio do portal (snkia.aponta.cloud)
+Use `deploy/caddy-snkia-docker.conf` (já inclui as rotas novas, sem strip de path):
+```
+handle /.well-known/oauth-authorization-server { reverse_proxy 127.0.0.1:3400 }
+handle /.well-known/openid-configuration        { reverse_proxy 127.0.0.1:3400 }
+handle /oauth/*                                  { reverse_proxy 127.0.0.1:3400 }
+```
+Depois: `sudo systemctl reload caddy`.
+
+### 3) Caddy — domínio do MCP (sankhya-mcp.aponta.cloud)
+O MCP serve `/.well-known/oauth-protected-resource` na raiz. Se o bloco desse
+domínio for um `reverse_proxy` simples para `127.0.0.1:3107`, nada a fazer. Se
+houver filtro de path, garanta que `/.well-known/*` chegue ao container.
+
+### 4) Conferir a descoberta
+```bash
+curl -s https://snkia.aponta.cloud/.well-known/oauth-authorization-server | jq .
+curl -s https://sankhya-mcp.aponta.cloud/.well-known/oauth-protected-resource | jq .
+```
+
+### 5) Fluxo (ChatGPT)
+Settings -> Connectors -> Developer mode -> Create -> URL = `https://sankhya-mcp.aponta.cloud/mcp` ->
+Authentication: OAuth. O ChatGPT registra (DCR), abre o login do portal, o usuário
+escolhe o cliente/ambiente e autoriza. O access token (opaco, `smcpoauth_...`) é
+resolvido no MCP via `POST /internal/resolve-oauth`. Leitura/escrita seguem a
+concessão vigente do usuário.

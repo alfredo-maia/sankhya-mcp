@@ -7,10 +7,12 @@ import {
   type ApiType,
   type ClientPublic,
   type GrantRecord,
+  type TestHistory,
   type TestResult,
   type UserPublic,
 } from '../api';
 import { Button, Input, Field, Card, Alert, Badge, ui } from '../ui';
+import { ToolTestModal } from './ToolTestModal';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg },
@@ -200,7 +202,9 @@ function ClientCard({
   const [access, setAccess] = useState<'read' | 'write'>('read');
   const [err, setErr] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
-  const [test, setTest] = useState<TestResult | null>(null);
+  const [live, setLive] = useState<TestResult | null>(null);
+  const [hist, setHist] = useState<TestHistory | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
 
   async function loadGrants() {
     try {
@@ -237,13 +241,29 @@ function ClientCard({
     }
   }
 
+  async function loadHist() {
+    try {
+      setHist(await api.clientTests(client.id));
+    } catch {
+      /* histórico é opcional; ignora falha de leitura */
+    }
+  }
+
+  async function openTools() {
+    setModalOpen(true);
+    await loadHist();
+  }
+
   async function runTest() {
     setErr(null);
-    setTest(null);
+    setModalOpen(true);
     setTesting(true);
     try {
-      setTest(await api.testClient(client.id));
+      const r = await api.testClient(client.id);
+      setLive(r);
+      await loadHist();
     } catch (e) {
+      setModalOpen(false);
       setErr(e instanceof ApiError ? e.message : 'Falha ao testar conexão');
     } finally {
       setTesting(false);
@@ -262,6 +282,9 @@ function ClientCard({
           <Button onClick={runTest} disabled={testing}>
             {testing ? 'Testando…' : 'Testar conexão'}
           </Button>
+          <Button variant="ghost" onClick={openTools}>
+            Ferramentas
+          </Button>
           <Button variant="danger" onClick={onRemove}>
             Excluir
           </Button>
@@ -273,20 +296,15 @@ function ClientCard({
 
         {err && <Alert kind="err">{err}</Alert>}
 
-        {test && (
-          <Alert kind={test.ok ? 'ok' : 'err'}>
-            <div {...stylex.props(ui.stack)}>
-              <strong>
-                {test.ok ? '✓ Conexão validada' : '✗ Falha na validação'}
-              </strong>
-              {test.steps.map((st, i) => (
-                <span key={i}>
-                  {st.ok ? '✓' : '✗'} <strong>{st.name}</strong> — {st.detail}
-                </span>
-              ))}
-            </div>
-          </Alert>
-        )}
+        <ToolTestModal
+          open={modalOpen}
+          onClose={() => setModalOpen(false)}
+          clientName={`${client.name} · ${client.environment}`}
+          testing={testing}
+          live={live}
+          history={hist}
+          onRetest={runTest}
+        />
 
         <div {...stylex.props(ui.rowWrap)}>
           <select
