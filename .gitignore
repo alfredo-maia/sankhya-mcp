@@ -16,3 +16,7 @@ gateway.config.json
 .env.*
 !.env.example
 index.js.bak-*
+
+# compose secrets (coordenadas do Postgres)
+deploy/compose.env
+compose.env

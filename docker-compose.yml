@@ -1,0 +1,77 @@
+# Portal (API + Web) + MCP + Postgres, com o Caddy do HOST como borda (TLS/domínio).
+# Portas publicadas só em 127.0.0.1 — o Caddy do host faz o proxy.
+#
+# Interpolação (${...}) vem de deploy/compose.env  (use: --env-file deploy/compose.env).
+# Segredos do app ficam nos env_file próprios (portal/api/.env e ./.env), não aqui.
+
+name: snkia
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-portal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD em deploy/compose.env}
+      POSTGRES_DB: ${POSTGRES_DB:-portal}
+    volumes:
+      - snkia_pg_data:/var/lib/postgresql/data
+    # exposição só local, para debug/migração (opcional)
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-15433}:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-portal} -d ${POSTGRES_DB:-portal}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  portal-api:
+    build:
+      context: ./portal/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./portal/api/.env          # segredos: PORTAL_MASTER_KEY, JWT, INTERNAL_KEY, admin
+    environment:
+      NODE_ENV: production
+      PORTAL_HOST: 0.0.0.0         # necessário para o Docker mapear a porta
+      PORTAL_PORT: '3400'
+      PORTAL_DATABASE_URL: postgres://${POSTGRES_USER:-portal}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-portal}
+    ports:
+      - '127.0.0.1:${PORTAL_API_PORT:-3400}:3400'
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  portal-web:
+    build:
+      context: ./portal/web
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE: /api
+        VITE_MCP_URL: ${VITE_MCP_URL:-https://sankhya-mcp.aponta.cloud/mcp}
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${PORTAL_WEB_PORT:-3480}:80'
+    depends_on:
+      - portal-api
+
+  mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./.env                     # segredos do MCP (gateway, tokens, infisical)
+    environment:
+      NODE_ENV: production
+      SANKHYA_HTTP_HOST: 0.0.0.0
+      SANKHYA_HTTP_PORT: '3107'
+      PORTAL_URL: http://portal-api:3400   # resolve credenciais no portal via rede interna
+    ports:
+      - '127.0.0.1:${MCP_PORT:-3107}:3107'
+    depends_on:
+      - portal-api
+
+volumes:
+  snkia_pg_data:
