@@ -1,49 +1,45 @@
 #!/usr/bin/env bash
-# Deploy do portal snkia a partir do runner self-hosted (usuário hermes).
-# Espelha a main no diretório de produção, builda API+front, reinicia a API
-# e publica o front. Projetado para precisar de UM só comando sudo
-# (systemctl restart snkia-portal) — ver deploy/setup-host.sh.
+# Deploy do stack snkia (Docker) a partir do runner self-hosted (usuário hermes).
+# Espelha a main, builda as imagens e sobe o compose. NÃO migra dados aqui:
+# a migração JSON->Postgres é um passo ÚNICO de cutover (deploy/cutover-to-docker.sh).
 set -euo pipefail
 
 REPO="${SNKIA_REPO:-/home/hermes/sankhya_mcp}"
-STATIC="${SNKIA_STATIC:-/usr/share/caddy/snkia}"
-SERVICE="${SNKIA_SERVICE:-snkia-portal}"
-HEALTH="${SNKIA_HEALTH:-http://127.0.0.1:3400/health}"
 BRANCH="${SNKIA_BRANCH:-main}"
+ENVFILE="${SNKIA_COMPOSE_ENV:-$REPO/deploy/compose.env}"
+HEALTH="${SNKIA_HEALTH:-http://127.0.0.1:3400/health}"
 
 log() { echo "[$(date +%H:%M:%S)] $*"; }
+
+if [ ! -f "$ENVFILE" ]; then
+  echo "ERRO: $ENVFILE não existe. Copie de deploy/compose.env.example e defina a senha do Postgres."
+  exit 1
+fi
 
 log "== sincronizando $REPO com origin/$BRANCH =="
 git -C "$REPO" fetch --prune origin
 git -C "$REPO" checkout "$BRANCH"
 git -C "$REPO" reset --hard "origin/$BRANCH"
-log "HEAD agora: $(git -C "$REPO" rev-parse --short HEAD)"
+log "HEAD: $(git -C "$REPO" rev-parse --short HEAD)"
 
-log "== build da API =="
-( cd "$REPO/portal/api" && npm ci --no-audit --no-fund && npm run build )
+cd "$REPO"
+log "== build das imagens =="
+docker compose --env-file "$ENVFILE" build
 
-log "== build do front =="
-( cd "$REPO/portal/web" && npm ci --no-audit --no-fund && npm run build )
-
-log "== reiniciando serviço $SERVICE =="
-sudo -n systemctl restart "$SERVICE"
+log "== subindo o stack =="
+docker compose --env-file "$ENVFILE" up -d --remove-orphans
 
 log "== health check da API =="
 ok=0
-for i in $(seq 1 30); do
+for i in $(seq 1 40); do
   if curl -sf "$HEALTH" >/dev/null 2>&1; then ok=1; break; fi
   sleep 1
 done
 if [ "$ok" != "1" ]; then
-  log "ERRO: API não respondeu em $HEALTH após restart. Veja: journalctl -u $SERVICE -n 50"
+  log "ERRO: API não respondeu em $HEALTH. Veja: docker compose logs portal-api"
   exit 1
 fi
-log "API saudável."
 
-log "== publicando front em $STATIC =="
-mkdir -p "$STATIC"
-# STATIC pertence ao hermes (ver setup-host.sh), então não precisa de sudo.
-rsync -a --delete "$REPO/portal/web/dist/" "$STATIC/"
-log "front publicado ($(ls -1 "$STATIC" | wc -l) itens na raiz)."
-
+log "== estado dos serviços =="
+docker compose --env-file "$ENVFILE" ps
 log "OK -> https://snkia.aponta.cloud"
