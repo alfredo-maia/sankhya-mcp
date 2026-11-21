@@ -49,6 +49,12 @@ export class ClientsController {
     return this.clients.update(id, dto);
   }
 
+  @Post(':id/test')
+  @HttpCode(200)
+  test(@Param('id') id: string) {
+    return this.clients.testConnection(id);
+  }
+
   @Delete(':id')
   @HttpCode(204)
   async remove(@Param('id') id: string): Promise<void> {

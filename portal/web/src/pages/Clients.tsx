@@ -7,6 +7,7 @@ import {
   type ApiType,
   type ClientPublic,
   type GrantRecord,
+  type TestResult,
   type UserPublic,
 } from '../api';
 import { Button, Input, Field, Card, Alert, Badge, ui } from '../ui';
@@ -198,6 +199,8 @@ function ClientCard({
   const [userId, setUserId] = useState('');
   const [access, setAccess] = useState<'read' | 'write'>('read');
   const [err, setErr] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState<TestResult | null>(null);
 
   async function loadGrants() {
     try {
@@ -234,6 +237,19 @@ function ClientCard({
     }
   }
 
+  async function runTest() {
+    setErr(null);
+    setTest(null);
+    setTesting(true);
+    try {
+      setTest(await api.testClient(client.id));
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Falha ao testar conexão');
+    } finally {
+      setTesting(false);
+    }
+  }
+
   return (
     <Card>
       <div {...stylex.props(ui.stack)}>
@@ -243,6 +259,9 @@ function ClientCard({
           </strong>
           <Badge>{client.apiType}</Badge>
           {client.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="warn">inativo</Badge>}
+          <Button onClick={runTest} disabled={testing}>
+            {testing ? 'Testando…' : 'Testar conexão'}
+          </Button>
           <Button variant="danger" onClick={onRemove}>
             Excluir
           </Button>
@@ -253,6 +272,21 @@ function ClientCard({
         </span>
 
         {err && <Alert kind="err">{err}</Alert>}
+
+        {test && (
+          <Alert kind={test.ok ? 'ok' : 'err'}>
+            <div {...stylex.props(ui.stack)}>
+              <strong>
+                {test.ok ? '✓ Conexão validada' : '✗ Falha na validação'}
+              </strong>
+              {test.steps.map((st, i) => (
+                <span key={i}>
+                  {st.ok ? '✓' : '✗'} <strong>{st.name}</strong> — {st.detail}
+                </span>
+              ))}
+            </div>
+          </Alert>
+        )}
 
         <div {...stylex.props(ui.rowWrap)}>
           <select

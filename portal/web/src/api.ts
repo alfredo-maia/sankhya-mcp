@@ -40,6 +40,18 @@ export interface MyClient extends ClientPublic {
   access: Access;
 }
 
+export interface TestStep {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface TestResult {
+  ok: boolean;
+  apiType: string;
+  steps: TestStep[];
+}
+
 export interface GrantRecord {
   id: string;
   userId: string;
@@ -156,6 +168,7 @@ export const api = {
   updateClient: (id: string, dto: Record<string, unknown>) =>
     req<ClientPublic>('PATCH', `/clients/${id}`, dto),
   deleteClient: (id: string) => req<void>('DELETE', `/clients/${id}`),
+  testClient: (id: string) => req<TestResult>('POST', `/clients/${id}/test`),
 
   // grants (admin)
   createGrant: (userId: string, clientId: string, access: Access) =>

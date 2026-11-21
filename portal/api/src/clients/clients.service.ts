@@ -15,6 +15,7 @@ import {
   SECRET_FIELDS,
   toClientPublic,
 } from './client.types';
+import { testClientConnection, TestResult } from './connection-test';
 
 const CLIENTS = 'clients';
 const SECRETS = 'client_secrets';
@@ -189,5 +190,18 @@ export class ClientsService {
       out[k] = this.vault.decrypt(blob);
     }
     return out;
+  }
+
+  /**
+   * Testa a conexão real com o ERP do cliente usando os segredos do cofre,
+   * pelo mesmo serviço que o MCP usa (login legado ou OAuth do Gateway) e,
+   * no legado, uma consulta somente-leitura para provar a tool. Admin apenas.
+   * Nunca retorna segredos em claro — só o resultado passo a passo.
+   */
+  async testConnection(id: string): Promise<TestResult> {
+    const rec = await this.findRecord(id);
+    if (!rec) throw new NotFoundException('cliente não encontrado');
+    const secrets = await this.resolveSecrets(id);
+    return testClientConnection(rec, secrets);
   }
 }
