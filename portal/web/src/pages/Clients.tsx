@@ -4,7 +4,7 @@ import { space } from '../tokens.stylex';
 import {
   api,
   ApiError,
-  ACTIVATOR,
+  ACTIVATOR_CLASSES,
   type ApiType,
   type ClientPublic,
   type GrantRecord,
@@ -60,6 +60,14 @@ export function Clients() {
   const [locating, setLocating] = useState<LocatableClass | null>(null);
   const [locateMsg, setLocateMsg] = useState<string | null>(null);
   const [notFound, setNotFound] = useState<{ className: LocatableClass; detail: string } | null>(null);
+  const [activatorVer, setActivatorVer] = useState<string>('');
+
+  useEffect(() => {
+    api
+      .activatorInfo()
+      .then((i) => setActivatorVer(i.version))
+      .catch(() => setActivatorVer(''));
+  }, []);
 
   // Localiza um Botão de Ação no ERP com as credenciais do cadastro.
   async function locate(className: LocatableClass) {
@@ -521,8 +529,8 @@ export function Clients() {
             </span>
             <ol {...stylex.props(s.steps)}>
               <li>
-                Baixe o JAR do ativador (versão {ACTIVATOR.version}) e confira o
-                checksum.
+                Baixe o JAR do ativador{activatorVer ? ` (versão ${activatorVer})` : ''}{' '}
+                aqui pelo portal.
               </li>
               <li>
                 Instale pela tela <strong>Módulos Adicionais</strong> do ERP — em
@@ -532,7 +540,7 @@ export function Clients() {
                 No Construtor de Telas, crie um <strong>Botão de Ação</strong> do tipo
                 Rotina Java apontando para a classe{' '}
                 <code {...stylex.props(ui.mono)}>
-                  {ACTIVATOR.classes[notFound.className]}
+                  {ACTIVATOR_CLASSES[notFound.className]}
                 </code>{' '}
                 (Controla Acesso = Sim).
               </li>
@@ -541,19 +549,22 @@ export function Clients() {
                 IDBTNACAO manualmente.
               </li>
             </ol>
+            <span {...stylex.props(ui.muted)}>
+              Passo a passo completo e checksum na aba <strong>Ativador</strong>.
+            </span>
             <div {...stylex.props(s.modalActions)}>
               <Button
                 variant="primary"
                 type="button"
-                onClick={() => window.open(ACTIVATOR.jarUrl, '_blank', 'noopener')}
+                onClick={() => {
+                  api
+                    .downloadActivatorJar()
+                    .catch((e) =>
+                      setErr(e instanceof ApiError ? e.message : 'Falha ao baixar o JAR'),
+                    );
+                }}
               >
-                Baixar JAR {ACTIVATOR.version}
-              </Button>
-              <Button
-                type="button"
-                onClick={() => window.open(ACTIVATOR.guideUrl, '_blank', 'noopener')}
-              >
-                Ver guia completo
+                Baixar JAR{activatorVer ? ` ${activatorVer}` : ''}
               </Button>
               <Button
                 type="button"

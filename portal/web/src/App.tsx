@@ -9,6 +9,7 @@ import { Tokens } from './pages/Tokens';
 import { Connect } from './pages/Connect';
 import { Security } from './pages/Security';
 import { VpnNetworks } from './pages/VpnNetworks';
+import { Activator } from './pages/Activator';
 import { Trainings } from './pages/Trainings';
 import { OAuthConsent } from './pages/OAuthConsent';
 import { Button, Badge, ui } from './ui';
@@ -126,6 +127,7 @@ type View =
   | 'clients'
   | 'users'
   | 'vpn'
+  | 'activator'
   | 'security';
 
 export function App() {
@@ -149,7 +151,7 @@ export function App() {
   if (authorizeReq) return <OAuthConsent requestId={authorizeReq} />;
 
   const isAdmin = user.role === 'admin';
-  const adminViews: View[] = ['clients', 'users', 'vpn', 'security'];
+  const adminViews: View[] = ['clients', 'users', 'vpn', 'activator', 'security'];
   const current: View = !isAdmin && adminViews.includes(view) ? 'connect' : view;
 
   const nav: { id: View; label: string }[] = [
@@ -161,6 +163,7 @@ export function App() {
           { id: 'clients', label: 'Clientes' },
           { id: 'users', label: 'Usuários' },
           { id: 'vpn', label: 'Redes VPN' },
+          { id: 'activator', label: 'Ativador' },
           { id: 'security', label: 'Segurança' },
         ] as { id: View; label: string }[])
       : []),
@@ -219,6 +222,7 @@ export function App() {
           {current === 'clients' && isAdmin && <Clients />}
           {current === 'users' && isAdmin && <Users meId={user.id} />}
           {current === 'vpn' && isAdmin && <VpnNetworks />}
+          {current === 'activator' && isAdmin && <Activator />}
           {current === 'security' && isAdmin && <Security />}
         </main>
       </div>
