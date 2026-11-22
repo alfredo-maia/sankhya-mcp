@@ -7,6 +7,7 @@ import { Clients } from './pages/Clients';
 import { Users } from './pages/Users';
 import { Tokens } from './pages/Tokens';
 import { Connect } from './pages/Connect';
+import { Security } from './pages/Security';
 import { OAuthConsent } from './pages/OAuthConsent';
 import { Button, Badge, ui } from './ui';
 
@@ -56,7 +57,7 @@ const s = stylex.create({
   center: { minHeight: '100vh', display: 'grid', placeItems: 'center' },
 });
 
-type View = 'connect' | 'tokens' | 'clients' | 'users';
+type View = 'connect' | 'tokens' | 'clients' | 'users' | 'security';
 
 export function App() {
   const { user, loading, logout } = useAuth();
@@ -78,7 +79,7 @@ export function App() {
   if (authorizeReq) return <OAuthConsent requestId={authorizeReq} />;
 
   const isAdmin = user.role === 'admin';
-  const adminViews: View[] = ['clients', 'users'];
+  const adminViews: View[] = ['clients', 'users', 'security'];
   const current: View = !isAdmin && adminViews.includes(view) ? 'connect' : view;
 
   const nav: { id: View; label: string }[] = [
@@ -88,6 +89,7 @@ export function App() {
       ? ([
           { id: 'clients', label: 'Clientes' },
           { id: 'users', label: 'Usuários' },
+          { id: 'security', label: 'Segurança' },
         ] as { id: View; label: string }[])
       : []),
   ];
@@ -119,6 +121,7 @@ export function App() {
         {current === 'tokens' && <Tokens />}
         {current === 'clients' && isAdmin && <Clients />}
         {current === 'users' && isAdmin && <Users meId={user.id} />}
+        {current === 'security' && isAdmin && <Security />}
       </main>
     </div>
   );

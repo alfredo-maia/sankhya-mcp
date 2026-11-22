@@ -107,6 +107,49 @@ export interface OAuthPending {
   scope: string;
 }
 
+export interface ApiLogEntry {
+  id: string;
+  at: string;
+  method: string;
+  path: string;
+  status: number;
+  durationMs: number;
+  userId: string | null;
+  role: string | null;
+  ip: string | null;
+}
+
+export interface AuditEvent {
+  id: string;
+  at: string;
+  actorUserId: string | null;
+  tokenId: string | null;
+  clientId: string | null;
+  action: string;
+  result: 'ok' | 'denied' | 'error';
+  detail?: string;
+}
+
+export interface AllTests {
+  history: ClientTestRecord[];
+  snapshots: ClientToolSnapshot[];
+}
+
+export interface RetentionInfo {
+  days: number;
+  cutoff: string;
+  counts: { apiLog: number; audit: number; tests: number };
+}
+
+export interface ApiLogFilter {
+  limit?: number;
+  method?: string;
+  status?: number;
+  statusClass?: number;
+  userId?: string;
+  q?: string;
+}
+
 export interface GrantRecord {
   id: string;
   userId: string;
@@ -257,4 +300,22 @@ export const api = {
     expiresInDays?: number;
   }) => req<CreatedToken>('POST', '/me/tokens', dto),
   revokeToken: (id: string) => req<void>('DELETE', `/me/tokens/${id}`),
+
+  // segurança / auditoria (admin)
+  apiLog: (f: ApiLogFilter = {}) => {
+    const qs = new URLSearchParams();
+    if (f.limit) qs.set('limit', String(f.limit));
+    if (f.method) qs.set('method', f.method);
+    if (f.status) qs.set('status', String(f.status));
+    if (f.statusClass) qs.set('statusClass', String(f.statusClass));
+    if (f.userId) qs.set('userId', f.userId);
+    if (f.q) qs.set('q', f.q);
+    const s = qs.toString();
+    return req<ApiLogEntry[]>('GET', `/audit/api-log${s ? `?${s}` : ''}`);
+  },
+  auditEvents: (limit = 200) =>
+    req<AuditEvent[]>('GET', `/audit/events?limit=${limit}`),
+  allTests: (limit = 300) =>
+    req<AllTests>('GET', `/audit/tests?limit=${limit}`),
+  retentionInfo: () => req<RetentionInfo>('GET', '/audit/retention'),
 };
