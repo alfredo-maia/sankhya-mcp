@@ -106,6 +106,63 @@ const s = stylex.create({
     fontSize: 13,
     wordBreak: 'break-all',
   },
+
+  // Seções de formulário
+  section: { display: 'flex', flexDirection: 'column', gap: space.sm },
+  sectionHead: { display: 'flex', flexDirection: 'column', gap: space.xs },
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: 700,
+    color: colors.text,
+    textTransform: 'uppercase',
+    letterSpacing: '.04em',
+  },
+  sectionDesc: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.45 },
+  sectionDivider: { borderTop: `1px solid ${colors.border}`, paddingTop: space.md },
+  sectionGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+    gap: space.md,
+  },
+
+  // Rótulo + dica (?)
+  labelRow: { display: 'inline-flex', alignItems: 'center', gap: 6 },
+  hintWrap: { position: 'relative', display: 'inline-flex', cursor: 'help' },
+  hintMark: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 15,
+    height: 15,
+    borderRadius: 999,
+    border: `1px solid ${colors.border}`,
+    backgroundColor: colors.surfaceAlt,
+    color: colors.textMuted,
+    fontSize: 10,
+    fontWeight: 700,
+    lineHeight: 1,
+    userSelect: 'none',
+  },
+  hintBubble: {
+    position: 'absolute',
+    bottom: 'calc(100% + 8px)',
+    left: 0,
+    zIndex: 20,
+    width: 260,
+    maxWidth: '70vw',
+    padding: `${space.sm} ${space.md}`,
+    borderRadius: 8,
+    border: `1px solid ${colors.border}`,
+    backgroundColor: colors.surface,
+    color: colors.text,
+    boxShadow: colors.shadow,
+    fontSize: 12.5,
+    fontWeight: 400,
+    lineHeight: 1.5,
+    whiteSpace: 'normal',
+    textTransform: 'none',
+    letterSpacing: 'normal',
+  },
 });
 
 type Variant = 'default' | 'primary' | 'danger' | 'ghost';
@@ -133,18 +190,69 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} {...stylex.props(s.input)} />;
 }
 
+/** Dica contextual: um "?" pequeno que abre uma nota ao passar o mouse/focar. */
+export function Hint({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span
+      {...stylex.props(s.hintWrap)}
+      tabIndex={0}
+      role="note"
+      aria-label={text}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+      onClick={(e) => e.preventDefault()}
+    >
+      <span {...stylex.props(s.hintMark)} aria-hidden="true">
+        ?
+      </span>
+      {open && <span {...stylex.props(s.hintBubble)}>{text}</span>}
+    </span>
+  );
+}
+
 export function Field({
   label,
+  hint,
   children,
 }: {
   label: string;
+  hint?: string;
   children: ReactNode;
 }) {
   return (
     <label {...stylex.props(s.field)}>
-      <span {...stylex.props(s.label)}>{label}</span>
+      <span {...stylex.props(s.labelRow)}>
+        <span {...stylex.props(s.label)}>{label}</span>
+        {hint && <Hint text={hint} />}
+      </span>
       {children}
     </label>
+  );
+}
+
+/** Grupo de campos com título e descrição curta. */
+export function Section({
+  title,
+  desc,
+  divider,
+  children,
+}: {
+  title: string;
+  desc?: string;
+  divider?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div {...stylex.props(s.section, divider && s.sectionDivider)}>
+      <div {...stylex.props(s.sectionHead)}>
+        <span {...stylex.props(s.sectionTitle)}>{title}</span>
+        {desc && <span {...stylex.props(s.sectionDesc)}>{desc}</span>}
+      </div>
+      <div {...stylex.props(s.sectionGrid)}>{children}</div>
+    </div>
   );
 }
 

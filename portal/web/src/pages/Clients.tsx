@@ -12,16 +12,11 @@ import {
   type UserPublic,
   type VpnNetwork,
 } from '../api';
-import { Button, Input, Field, Card, Alert, Badge, ui } from '../ui';
+import { Button, Input, Field, Section, Card, Alert, Badge, ui } from '../ui';
 import { ToolTestModal } from './ToolTestModal';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg },
-  form2: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-    gap: space.md,
-  },
 });
 
 const EMPTY = {
@@ -134,34 +129,44 @@ export function Clients() {
       <Card>
         <div {...stylex.props(ui.stack)}>
           <strong>Novo cliente</strong>
-          <div {...stylex.props(s.form2)}>
-            <Field label="Nome / empresa">
-              <Input value={form.name} onChange={(e) => set('name', e.target.value)} />
+          <Section
+            title="Identificação e conexão"
+            desc="Como o portal identifica o cliente e por onde o MCP alcança o ERP."
+          >
+            <Field
+              label="Nome / empresa"
+              hint="Nome do cliente ou empresa. Serve só para identificar este cadastro no portal."
+            >
+              <Input
+                value={form.name}
+                onChange={(e) => set('name', e.target.value)}
+                placeholder="ex.: Zapi"
+              />
             </Field>
-            <Field label="Ambiente (ex.: producao)">
+            <Field
+              label="Ambiente"
+              hint="Qual ambiente deste ERP (produção, homologação, teste…). Aparece junto do nome na lista."
+            >
               <Input
                 value={form.environment}
                 onChange={(e) => set('environment', e.target.value)}
+                placeholder="ex.: producao"
               />
             </Field>
-            <Field label="URL base do ERP">
+            <Field
+              label="URL base do ERP"
+              hint="Endereço do ERP terminando em /mge (ex.: https://erp.cliente.com.br/mge). É validado contra a credencial e a rede."
+            >
               <Input
                 value={form.baseUrl}
                 onChange={(e) => set('baseUrl', e.target.value)}
                 placeholder="https://erp.cliente.com.br/mge"
               />
             </Field>
-            <Field label="Tipo de API">
-              <select
-                value={form.apiType}
-                onChange={(e) => set('apiType', e.target.value as ApiType)}
-                {...stylex.props(ui.input)}
-              >
-                <option value="legacy">Legada (usuário/senha)</option>
-                <option value="gateway">Nova / Gateway (Bearer)</option>
-              </select>
-            </Field>
-            <Field label="Rede VPN (se baseUrl é LAN)">
+            <Field
+              label="Rede VPN"
+              hint="Se o ERP fica numa rede interna (LAN), escolha a VPN que o alcança. Se é acessível direto pela internet, deixe em “nenhuma”."
+            >
               <select
                 value={form.vpnNetworkId}
                 onChange={(e) => set('vpnNetworkId', e.target.value)}
@@ -175,72 +180,33 @@ export function Clients() {
                 ))}
               </select>
             </Field>
-            <Field label="Relay de escrita — IDBTNACAO (McpRelayAction)">
-              <Input
-                value={form.relayActionId}
-                onChange={(e) => set('relayActionId', e.target.value)}
-                placeholder="vazio = sem relay (ex.: 1042)"
-              />
-            </Field>
-            <Field label="Estratégia de escrita de dicionário">
+          </Section>
+
+          <Section
+            title="Acesso ao ERP"
+            desc="Tipo de autenticação e credenciais que o MCP usa para conectar. Os segredos são guardados cifrados no cofre e nunca exibidos de volta."
+            divider
+          >
+            <Field
+              label="Tipo de API"
+              hint="Legada: login por usuário e senha. Nova / Gateway: autenticação por Bearer Token do Autenticador Sankhya (exige client_id, client_secret e X-Token)."
+            >
               <select
-                value={form.writeStrategy}
-                onChange={(e) =>
-                  set('writeStrategy', e.target.value as typeof form.writeStrategy)
-                }
+                value={form.apiType}
+                onChange={(e) => set('apiType', e.target.value as ApiType)}
                 {...stylex.props(ui.input)}
               >
-                <option value="">— auto (default) —</option>
-                <option value="auto">auto</option>
-                <option value="relay">relay</option>
-                <option value="direct">direct</option>
+                <option value="legacy">Legada (usuário/senha)</option>
+                <option value="gateway">Nova / Gateway (Bearer)</option>
               </select>
             </Field>
-            <Field label="Ativador de cache — botão IDBTNACAO (vazio = sem ativador)">
-              <Input
-                value={form.actActionId}
-                onChange={(e) => set('actActionId', e.target.value)}
-                placeholder="ex.: 1109"
-              />
-            </Field>
-            <Field label="Ativador de cache — módulo (CODMODULO)">
-              <Input
-                value={form.actModuleId}
-                onChange={(e) => set('actModuleId', e.target.value)}
-                placeholder="ex.: 264"
-              />
-            </Field>
-            <Field label="Ativador de cache — entidade mestre">
-              <Input
-                value={form.actMasterEntity}
-                onChange={(e) => set('actMasterEntity', e.target.value)}
-                placeholder="DMEXE"
-              />
-            </Field>
-            <Field label="Ativador de cache — cluster">
-              <select
-                value={form.actCluster ? 'sim' : 'nao'}
-                onChange={(e) => set('actCluster', e.target.value === 'sim')}
-                {...stylex.props(ui.input)}
-              >
-                <option value="nao">Não (nó único)</option>
-                <option value="sim">Sim (cluster)</option>
-              </select>
-            </Field>
-            <Field label="Ativador de cache — habilitado (ACTIVATE/RESET_EVENTS)">
-              <select
-                value={form.actEnabled ? 'sim' : 'nao'}
-                onChange={(e) => set('actEnabled', e.target.value === 'sim')}
-                {...stylex.props(ui.input)}
-              >
-                <option value="nao">Não (só REGISTER / descoberta de nós)</option>
-                <option value="sim">Sim</option>
-              </select>
-            </Field>
-            <Field label="Usuário do ERP">
+            <Field label="Usuário do ERP" hint="Usuário com que o MCP entra no ERP (ex.: SUP).">
               <Input value={form.erpUser} onChange={(e) => set('erpUser', e.target.value)} />
             </Field>
-            <Field label="Senha do ERP">
+            <Field
+              label="Senha do ERP"
+              hint="Senha desse usuário. Guardada cifrada no cofre; a tela nunca mostra o valor de volta."
+            >
               <Input
                 type="password"
                 value={form.erpPassword}
@@ -249,20 +215,29 @@ export function Clients() {
             </Field>
             {form.apiType === 'gateway' && (
               <>
-                <Field label="Gateway client_id">
+                <Field
+                  label="Gateway — client_id"
+                  hint="client_id do Autenticador (API Gateway) do ERP."
+                >
                   <Input
                     value={form.gwClientId}
                     onChange={(e) => set('gwClientId', e.target.value)}
                   />
                 </Field>
-                <Field label="Gateway client_secret">
+                <Field
+                  label="Gateway — client_secret"
+                  hint="client_secret do Autenticador. Guardado cifrado no cofre."
+                >
                   <Input
                     type="password"
                     value={form.gwClientSecret}
                     onChange={(e) => set('gwClientSecret', e.target.value)}
                   />
                 </Field>
-                <Field label="Gateway X-Token (Bearer)">
+                <Field
+                  label="Gateway — X-Token (Bearer)"
+                  hint="Token Bearer emitido pelo Autenticador, enviado no header das chamadas. Guardado cifrado."
+                >
                   <Input
                     type="password"
                     value={form.gwToken}
@@ -271,7 +246,104 @@ export function Clients() {
                 </Field>
               </>
             )}
-          </div>
+          </Section>
+
+          <Section
+            title="Escrita de dicionário — opcional"
+            desc="Como o MCP grava campos, botões e eventos. Deixe em branco para o padrão (gravação direta). Preencha o relay para contornar a trava da versão 4.36 do Sankhya."
+            divider
+          >
+            <Field
+              label="Botão do relay (IDBTNACAO)"
+              hint="ID do Botão de Ação (IDBTNACAO) que aponta para o McpRelayAction no ERP. Com ele, a gravação de dicionário roda por dentro do ERP e passa pela trava da 4.36. Vazio = sem relay."
+            >
+              <Input
+                value={form.relayActionId}
+                onChange={(e) => set('relayActionId', e.target.value)}
+                placeholder="vazio = sem relay (ex.: 1042)"
+              />
+            </Field>
+            <Field
+              label="Estratégia de escrita"
+              hint="auto (recomendado): usa o relay só para as entidades travadas, quando houver botão cadastrado. relay: sempre por dentro. direct: sempre direto (bate na trava da 4.36 ao criar campos)."
+            >
+              <select
+                value={form.writeStrategy}
+                onChange={(e) =>
+                  set('writeStrategy', e.target.value as typeof form.writeStrategy)
+                }
+                {...stylex.props(ui.input)}
+              >
+                <option value="">— auto (recomendado) —</option>
+                <option value="auto">auto — relay só quando preciso</option>
+                <option value="relay">relay — sempre por dentro</option>
+                <option value="direct">direct — sempre direto</option>
+              </select>
+            </Field>
+          </Section>
+
+          <Section
+            title="Ativador de cache de eventos — opcional"
+            desc="Componente Java que confere a carga de módulos e limpa o cache de eventos (REGISTER / ACTIVATE / RESET_EVENTS). Os nós do cluster são descobertos automaticamente pelo REGISTER — você não precisa digitá-los."
+            divider
+          >
+            <Field
+              label="Botão do ativador (IDBTNACAO)"
+              hint="ID do Botão de Ação do ModuleActivationAction no ERP. Vazio = cliente sem ativador cadastrado."
+            >
+              <Input
+                value={form.actActionId}
+                onChange={(e) => set('actActionId', e.target.value)}
+                placeholder="ex.: 1109"
+              />
+            </Field>
+            <Field
+              label="Módulo do ativador (CODMODULO)"
+              hint="Código do módulo (CODMODULO) que hospeda o JAR do ativador no ERP."
+            >
+              <Input
+                value={form.actModuleId}
+                onChange={(e) => set('actModuleId', e.target.value)}
+                placeholder="ex.: 264"
+              />
+            </Field>
+            <Field
+              label="Entidade mestre do botão"
+              hint="Entidade mestre do botão do ativador. Normalmente DMEXE."
+            >
+              <Input
+                value={form.actMasterEntity}
+                onChange={(e) => set('actMasterEntity', e.target.value)}
+                placeholder="DMEXE"
+              />
+            </Field>
+            <Field
+              label="É cluster?"
+              hint="O ambiente tem vários nós (cluster) ou é nó único? Define quantos nós o ativador precisa confirmar."
+            >
+              <select
+                value={form.actCluster ? 'sim' : 'nao'}
+                onChange={(e) => set('actCluster', e.target.value === 'sim')}
+                {...stylex.props(ui.input)}
+              >
+                <option value="nao">Não — nó único</option>
+                <option value="sim">Sim — cluster (vários nós)</option>
+              </select>
+            </Field>
+            <Field
+              label="Ativação habilitada?"
+              hint="Não: só REGISTER (descobre os nós, sem efeito). Sim: libera ACTIVATE e RESET_EVENTS. Recomendado começar em Não, rodar o REGISTER e depois ligar."
+            >
+              <select
+                value={form.actEnabled ? 'sim' : 'nao'}
+                onChange={(e) => set('actEnabled', e.target.value === 'sim')}
+                {...stylex.props(ui.input)}
+              >
+                <option value="nao">Não — só REGISTER (descobrir nós)</option>
+                <option value="sim">Sim — ativação e limpeza de cache</option>
+              </select>
+            </Field>
+          </Section>
           <div>
             <Button variant="primary" onClick={create} disabled={busy}>
               {busy ? 'Salvando…' : 'Cadastrar cliente'}
