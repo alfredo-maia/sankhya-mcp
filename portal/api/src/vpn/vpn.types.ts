@@ -75,3 +75,25 @@ export function hostOf(hostOrUrl: string): string {
 export function networkCoversHost(net: VpnNetworkRecord, host: string): boolean {
   return (net.subnets || []).some((c) => ipInCidr(host, c));
 }
+
+/** Intervalo [início, fim] de endereços de um CIDR IPv4, ou null se inválido. */
+export function cidrRange(cidr: string): [number, number] | null {
+  const [netStr, bitsRaw] = cidr.trim().split('/');
+  const bits = Number(bitsRaw);
+  const netInt = ipv4ToInt(netStr);
+  if (netInt === null || !Number.isInteger(bits) || bits < 0 || bits > 32) {
+    return null;
+  }
+  const size = bits === 0 ? 0x100000000 : 2 ** (32 - bits);
+  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+  const start = (netInt & mask) >>> 0;
+  return [start, start + size - 1];
+}
+
+/** True se dois CIDRs IPv4 compartilham ao menos um endereço (se sobrepõem). */
+export function cidrsOverlap(a: string, b: string): boolean {
+  const ra = cidrRange(a);
+  const rb = cidrRange(b);
+  if (!ra || !rb) return false;
+  return ra[0] <= rb[1] && rb[0] <= ra[1];
+}

@@ -11,6 +11,7 @@ import {
   VpnNetworkPublic,
   VpnNetworkRecord,
   VpnType,
+  cidrsOverlap,
   hostOf,
   isVpnType,
   networkCoversHost,
@@ -90,9 +91,34 @@ export class VpnService {
     }
   }
 
+  /**
+   * Garante que as subnets não colidem com as de OUTRA rede já cadastrada: o
+   * host tem uma só tabela de rotas, então faixas iguais não são distinguíveis
+   * (o tráfego iria para um único túnel). Isto bloqueia o erro no cadastro.
+   */
+  private async assertNoOverlap(
+    subnets: string[],
+    excludeId?: string,
+  ): Promise<void> {
+    const others = (await this.list()).filter((n) => n.id !== excludeId);
+    for (const s of subnets) {
+      for (const o of others) {
+        for (const os of o.subnets || []) {
+          if (cidrsOverlap(s, os)) {
+            throw new BadRequestException(
+              `subnet ${s} sobrepõe a rede "${o.label}" (${os}). ` +
+                'O roteamento do host não distingue faixas iguais — use CIDRs distintos.',
+            );
+          }
+        }
+      }
+    }
+  }
+
   async create(input: CreateVpnNetworkInput): Promise<VpnNetworkRecord> {
     this.validate(input);
     if (!input.label?.trim()) throw new BadRequestException('label obrigatório');
+    await this.assertNoOverlap(input.subnets.map((s) => s.trim()));
     const now = new Date().toISOString();
     const rec: VpnNetworkRecord = {
       id: randomUUID(),
@@ -126,12 +152,14 @@ export class VpnService {
     this.validate(input);
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('rede VPN não encontrada');
+    const nextSubnets = input.subnets?.map((s) => s.trim()) ?? existing.subnets;
+    await this.assertNoOverlap(nextSubnets, id);
     const updated: VpnNetworkRecord = {
       ...existing,
       label: input.label?.trim() ?? existing.label,
       type: input.type ?? existing.type,
       gateway: input.gateway?.trim() ?? existing.gateway,
-      subnets: input.subnets?.map((s) => s.trim()) ?? existing.subnets,
+      subnets: nextSubnets,
       probeTarget:
         input.probeTarget === undefined
           ? existing.probeTarget

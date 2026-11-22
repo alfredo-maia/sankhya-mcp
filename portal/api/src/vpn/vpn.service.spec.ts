@@ -68,6 +68,41 @@ describe('VpnService', () => {
     expect(none).toBeUndefined();
   });
 
+  it('bloqueia subnets que sobrepõem outra rede (roteamento do host)', async () => {
+    await vpn.create({
+      label: 'social-lan',
+      type: 'fortinet-ssl',
+      gateway: 'vpn.exemplo.com.br:443',
+      subnets: ['192.168.100.0/24'],
+    });
+    // faixa idêntica → colisão
+    await expect(
+      vpn.create({
+        label: 'outro',
+        type: 'fortinet-ssl',
+        gateway: 'vpn2.exemplo.com.br:443',
+        subnets: ['192.168.100.0/24'],
+      }),
+    ).rejects.toThrow(BadRequestException);
+    // faixa contida (mais específica) também colide
+    await expect(
+      vpn.create({
+        label: 'outro2',
+        type: 'fortinet-ssl',
+        gateway: 'vpn3.exemplo.com.br:443',
+        subnets: ['192.168.100.128/25'],
+      }),
+    ).rejects.toThrow(BadRequestException);
+    // faixa distinta → permitido
+    const ok = await vpn.create({
+      label: 'cliente-x',
+      type: 'fortinet-ssl',
+      gateway: 'vpnx.exemplo.com.br:443',
+      subnets: ['10.20.0.0/24'],
+    });
+    expect(ok.id).toBeTruthy();
+  });
+
   it('rejeita gateway, subnet e probeTarget inválidos', async () => {
     const base = {
       label: 'x',
