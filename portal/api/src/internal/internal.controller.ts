@@ -46,6 +46,6 @@ export class InternalController {
     @Param('clientId', new ParseUUIDPipe()) clientId: string,
     @Body() dto: ActivatorNodesDto,
   ): Promise<{ clientId: string; expectedNodes: string[] }> {
-    return this.internal.recordActivatorNodes(clientId, dto.nodes);
+    return this.internal.recordActivatorNodes(clientId, dto.nodes, dto.cluster);
   }
 }

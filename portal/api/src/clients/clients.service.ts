@@ -173,7 +173,11 @@ export class ClientsService {
    * Write-back dos nós descobertos pelo REGISTER do ativador (chamado pela API
    * interna do MCP). Exige ativador já cadastrado; grava expectedNodes.
    */
-  async setActivatorNodes(id: string, nodes: string[]): Promise<string[]> {
+  async setActivatorNodes(
+    id: string,
+    nodes: string[],
+    cluster?: boolean,
+  ): Promise<string[]> {
     const clean = [
       ...new Set((nodes ?? []).map((n) => String(n).trim()).filter(Boolean)),
     ];
@@ -189,7 +193,12 @@ export class ClientsService {
       const next = [...rows];
       next[idx] = {
         ...rec,
-        activator: { ...rec.activator, expectedNodes: clean },
+        activator: {
+          ...rec.activator,
+          expectedNodes: clean,
+          // "É cluster?" preenchido sozinho pelo REGISTER.
+          ...(typeof cluster === 'boolean' ? { cluster } : {}),
+        },
         updatedAt: new Date().toISOString(),
       };
       return { rows: next, result: undefined };

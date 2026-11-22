@@ -91,7 +91,7 @@ describe('InternalService.resolve', () => {
     await clients.update(clientId, {
       relayActionId: '1042',
       writeStrategy: 'relay',
-      activator: { actionId: '1109', moduleId: '264', cluster: true, enabled: false },
+      activator: { actionId: '1109', moduleId: '264', cluster: false, enabled: false },
     } as any);
     const res = await internal.resolve(await newToken(admin.id), clientId);
     expect(res.relayActionId).toBe('1042');
@@ -99,10 +99,15 @@ describe('InternalService.resolve', () => {
     expect(res.activator?.actionId).toBe('1109');
     expect(res.activator?.expectedNodes).toEqual([]);
 
-    const back = await internal.recordActivatorNodes(clientId, ['10.0.0.1', '10.0.0.2']);
+    const back = await internal.recordActivatorNodes(
+      clientId,
+      ['10.0.0.1', '10.0.0.2'],
+      true, // cluster descoberto pelo REGISTER
+    );
     expect(back.expectedNodes).toEqual(['10.0.0.1', '10.0.0.2']);
     const res2 = await internal.resolve(await newToken(admin.id), clientId);
     expect(res2.activator?.expectedNodes).toEqual(['10.0.0.1', '10.0.0.2']);
+    expect(res2.activator?.cluster).toBe(true);
   });
 
   it('operador com concessão read resolve com access read', async () => {

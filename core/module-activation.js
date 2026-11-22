@@ -96,16 +96,18 @@ export function validateActivatorJarKey(out, expected) {
 
 // Grava os nós descobertos pelo REGISTER no cadastro do cliente (portal), quando
 // a sessão veio do portal. Best-effort: nunca derruba o REGISTER.
-async function persistDiscoveredNodes(config, nodes) {
+async function persistDiscoveredNodes(config, nodes, cluster) {
     const clientId = config.profile || process.env.SANKHYA_PROFILE;
     if (!clientId || !process.env.PORTAL_URL || !process.env.PORTAL_INTERNAL_KEY) {
         return { ok: false, motivo: 'portal não configurado para write-back' };
     }
     try {
+        const body = { nodes };
+        if (typeof cluster === 'boolean') body.cluster = cluster;
         const res = await callPortalInternal(
-            `/internal/clients/${encodeURIComponent(clientId)}/activator-nodes`, { nodes });
+            `/internal/clients/${encodeURIComponent(clientId)}/activator-nodes`, body);
         if (!res.ok) return { ok: false, motivo: `portal respondeu HTTP ${res.status}` };
-        return { ok: true, nos: nodes.length };
+        return { ok: true, nos: nodes.length, cluster: body.cluster };
     } catch (e) {
         return { ok: false, motivo: e.message };
     }
@@ -134,7 +136,7 @@ export async function invokeActivator(config, operation, args = {}) {
         }
         // Write-back: persiste os nós descobertos no cadastro do cliente (portal),
         // para que ACTIVATE/RESET_EVENTS validem contra eles sem digitação. Best-effort.
-        out.nodesPersistidos = await persistDiscoveredNodes(config, nodes);
+        out.nodesPersistidos = await persistDiscoveredNodes(config, nodes, out.cluster);
     } else if (out.cluster !== config.cluster || !config.expectedNodes.includes(out.node)) throw new Error('O ativador respondeu por nó ou topologia diferente da configuração.');
     return args.codModulo ? validateActivatorJarKey(out, args) : out;
 }

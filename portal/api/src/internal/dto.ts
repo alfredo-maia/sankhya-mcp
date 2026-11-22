@@ -1,6 +1,8 @@
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
+  IsOptional,
   IsString,
   IsUUID,
   MaxLength,
@@ -32,4 +34,7 @@ export class ActivatorNodesDto {
   @IsString({ each: true })
   @MaxLength(64, { each: true })
   nodes!: string[];
+
+  // cluster descoberto pelo REGISTER (preenche "É cluster?" no cadastro).
+  @IsOptional() @IsBoolean() cluster?: boolean;
 }

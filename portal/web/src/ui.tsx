@@ -123,6 +123,9 @@ const s = stylex.create({
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
     gap: space.md,
+    // alinha os campos pela base: rótulos de 1 ou 2 linhas deixam os inputs
+    // na mesma altura dentro da linha.
+    alignItems: 'end',
   },
 
   // Rótulo + dica (?)
