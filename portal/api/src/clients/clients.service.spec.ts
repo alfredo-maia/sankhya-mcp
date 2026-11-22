@@ -212,4 +212,14 @@ describe('ClientsService', () => {
       NotFoundException,
     );
   });
+
+  it('locateButton recusa classe fora da whitelist e exige credenciais', async () => {
+    await expect(
+      clients.locateButton({ className: 'ClasseInventada' } as any),
+    ).rejects.toThrow();
+    // classe válida mas sem clientId nem credenciais inline -> erro de credenciais
+    await expect(
+      clients.locateButton({ className: 'McpRelayAction' } as any),
+    ).rejects.toThrow();
+  });
 });

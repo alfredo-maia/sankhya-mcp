@@ -4,6 +4,7 @@ import { space } from '../tokens.stylex';
 import {
   api,
   ApiError,
+  ACTIVATOR,
   type ApiType,
   type ClientPublic,
   type GrantRecord,
@@ -12,11 +13,18 @@ import {
   type UserPublic,
   type VpnNetwork,
 } from '../api';
-import { Button, Input, Field, Section, Card, Alert, Badge, ui } from '../ui';
+import { Button, Input, Field, Section, Card, Alert, Badge, Modal, ui } from '../ui';
 import { ToolTestModal } from './ToolTestModal';
+
+type LocatableClass = 'McpRelayAction' | 'ModuleActivationAction';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg },
+  locateRow: { display: 'flex', gap: space.sm, alignItems: 'stretch' },
+  grow: { flex: 1, minWidth: 0 },
+  nowrap: { whiteSpace: 'nowrap' },
+  steps: { display: 'flex', flexDirection: 'column', gap: space.sm, margin: 0, paddingLeft: '1.1rem' },
+  modalActions: { display: 'flex', gap: space.sm, flexWrap: 'wrap', marginTop: space.md },
 });
 
 const EMPTY = {
@@ -49,6 +57,45 @@ export function Clients() {
   const [editing, setEditing] = useState<ClientPublic | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [locating, setLocating] = useState<LocatableClass | null>(null);
+  const [locateMsg, setLocateMsg] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState<{ className: LocatableClass; detail: string } | null>(null);
+
+  // Localiza um Botão de Ação no ERP com as credenciais do cadastro.
+  async function locate(className: LocatableClass) {
+    setLocating(className);
+    setLocateMsg(null);
+    setErr(null);
+    try {
+      const body: Parameters<typeof api.locateButton>[0] = { className };
+      if (editing) body.clientId = editing.id;
+      else {
+        body.baseUrl = form.baseUrl.trim();
+        body.erpUser = form.erpUser;
+        body.erpPassword = form.erpPassword;
+      }
+      const r = await api.locateButton(body);
+      if (r.found && r.actionId) {
+        if (className === 'McpRelayAction') {
+          set('relayActionId', r.actionId);
+          if (!form.writeStrategy) set('writeStrategy', 'auto');
+        } else {
+          set('actActionId', r.actionId);
+          if (r.moduleId) set('actModuleId', r.moduleId);
+        }
+        setLocateMsg(`✓ ${r.detail}`);
+      } else {
+        setNotFound({ className, detail: r.detail });
+      }
+    } catch (e) {
+      setNotFound({
+        className,
+        detail: e instanceof ApiError ? e.message : 'Falha ao localizar no ERP.',
+      });
+    } finally {
+      setLocating(null);
+    }
+  }
 
   async function load() {
     try {
@@ -181,6 +228,7 @@ export function Clients() {
               não são exibidos de volta).
             </span>
           )}
+          {locateMsg && <Alert kind="ok">{locateMsg}</Alert>}
           <Section
             title="Identificação e conexão"
             desc="Como o portal identifica o cliente e por onde o MCP alcança o ERP."
@@ -302,34 +350,45 @@ export function Clients() {
 
           <Section
             title="Escrita de dicionário — opcional"
-            desc="Como o MCP grava campos, botões e eventos. Deixe em branco para o padrão (gravação direta). Preencha o relay para contornar a trava da versão 4.36 do Sankhya."
+            desc="Como o MCP grava campos, botões e eventos. Para criar campos na versão 4.36 do Sankhya é preciso gravar por dentro do ERP, usando o Botão de Ação. Clique em “Localizar no ERP” para preencher automaticamente."
             divider
           >
             <Field
-              label="Botão do relay (IDBTNACAO)"
-              hint="ID do Botão de Ação (IDBTNACAO) que aponta para o McpRelayAction no ERP. Com ele, a gravação de dicionário roda por dentro do ERP e passa pela trava da 4.36. Vazio = sem relay."
+              label="Botão de Ação Ativador (IDBTNACAO)"
+              hint="ID do Botão de Ação (IDBTNACAO) que aponta para a classe McpRelayAction no ERP. É por ele que a gravação de dicionário roda por dentro do ERP (necessário na 4.36). Use “Localizar no ERP” para achar com as credenciais informadas. Vazio = não usar."
             >
-              <Input
-                value={form.relayActionId}
-                onChange={(e) => set('relayActionId', e.target.value)}
-                placeholder="vazio = sem relay (ex.: 1042)"
-              />
+              <div {...stylex.props(s.locateRow)}>
+                <span {...stylex.props(s.grow)}>
+                  <Input
+                    value={form.relayActionId}
+                    onChange={(e) => set('relayActionId', e.target.value)}
+                    placeholder="ex.: 1042 (ou use Localizar)"
+                  />
+                </span>
+                <Button
+                  type="button"
+                  onClick={() => locate('McpRelayAction')}
+                  disabled={locating !== null}
+                  xstyle={s.nowrap}
+                >
+                  {locating === 'McpRelayAction' ? 'Localizando…' : 'Localizar no ERP'}
+                </Button>
+              </div>
             </Field>
             <Field
-              label="Estratégia de escrita"
-              hint="auto (recomendado): usa o relay só para as entidades travadas, quando houver botão cadastrado. relay: sempre por dentro. direct: sempre direto (bate na trava da 4.36 ao criar campos)."
+              label="Usar Botão de Ação para gravar?"
+              hint="Define como o MCP grava campos/botões/eventos. “Quando necessário” usa o Botão de Ação só nas gravações que a 4.36 trava (recomendado). “Sempre” usa em tudo. “Não” grava direto — pode falhar ao criar campos na 4.36."
             >
               <select
-                value={form.writeStrategy}
+                value={form.writeStrategy || 'auto'}
                 onChange={(e) =>
                   set('writeStrategy', e.target.value as typeof form.writeStrategy)
                 }
                 {...stylex.props(ui.input)}
               >
-                <option value="">— auto (recomendado) —</option>
-                <option value="auto">auto — relay só quando preciso</option>
-                <option value="relay">relay — sempre por dentro</option>
-                <option value="direct">direct — sempre direto</option>
+                <option value="auto">Sim, quando necessário (recomendado)</option>
+                <option value="relay">Sim, sempre</option>
+                <option value="direct">Não (gravação direta)</option>
               </select>
             </Field>
           </Section>
@@ -341,13 +400,27 @@ export function Clients() {
           >
             <Field
               label="Botão do ativador (IDBTNACAO)"
-              hint="ID do Botão de Ação do ModuleActivationAction no ERP. Vazio = cliente sem ativador cadastrado."
+              hint="ID do Botão de Ação do ModuleActivationAction no ERP. Use “Localizar no ERP” para achar com as credenciais informadas (preenche também o módulo). Vazio = cliente sem ativador."
             >
-              <Input
-                value={form.actActionId}
-                onChange={(e) => set('actActionId', e.target.value)}
-                placeholder="ex.: 1109"
-              />
+              <div {...stylex.props(s.locateRow)}>
+                <span {...stylex.props(s.grow)}>
+                  <Input
+                    value={form.actActionId}
+                    onChange={(e) => set('actActionId', e.target.value)}
+                    placeholder="ex.: 1109 (ou use Localizar)"
+                  />
+                </span>
+                <Button
+                  type="button"
+                  onClick={() => locate('ModuleActivationAction')}
+                  disabled={locating !== null}
+                  xstyle={s.nowrap}
+                >
+                  {locating === 'ModuleActivationAction'
+                    ? 'Localizando…'
+                    : 'Localizar no ERP'}
+                </Button>
+              </div>
             </Field>
             <Field
               label="Módulo do ativador (CODMODULO)"
@@ -383,16 +456,16 @@ export function Clients() {
               </select>
             </Field>
             <Field
-              label="Ativação habilitada?"
-              hint="Não: só REGISTER (descobre os nós, sem efeito). Sim: libera ACTIVATE e RESET_EVENTS. Recomendado começar em Não, rodar o REGISTER e depois ligar."
+              label="Já pode limpar o cache / ativar JAR?"
+              hint="Controla o que o ativador tem permissão de fazer neste cliente. “Ainda não” = só descobrir os nós do cluster (passo REGISTER), sem nenhum efeito no ERP. “Sim” = autoriza limpar o cache de eventos e ativar JARs (ACTIVATE/RESET_EVENTS). Recomendado: deixe em “Ainda não”, rode o REGISTER uma vez (descobre os nós) e depois mude para “Sim”."
             >
               <select
                 value={form.actEnabled ? 'sim' : 'nao'}
                 onChange={(e) => set('actEnabled', e.target.value === 'sim')}
                 {...stylex.props(ui.input)}
               >
-                <option value="nao">Não — só REGISTER (descobrir nós)</option>
-                <option value="sim">Sim — ativação e limpeza de cache</option>
+                <option value="nao">Ainda não — só descobrir os nós (REGISTER)</option>
+                <option value="sim">Sim — limpar cache e ativar JAR</option>
               </select>
             </Field>
           </Section>
@@ -430,6 +503,73 @@ export function Clients() {
           <span {...stylex.props(ui.muted)}>Nenhum cliente cadastrado.</span>
         </Card>
       )}
+
+      <Modal
+        open={notFound !== null}
+        title="Botão de Ação não encontrado no ERP"
+        onClose={() => setNotFound(null)}
+      >
+        {notFound && (
+          <div {...stylex.props(ui.stack)}>
+            <span {...stylex.props(ui.muted)}>{notFound.detail}</span>
+            <span>
+              Para usar{' '}
+              {notFound.className === 'McpRelayAction'
+                ? 'a gravação de dicionário por dentro do ERP'
+                : 'o ativador de cache de eventos'}
+              , instale o componente e crie o Botão de Ação:
+            </span>
+            <ol {...stylex.props(s.steps)}>
+              <li>
+                Baixe o JAR do ativador (versão {ACTIVATOR.version}) e confira o
+                checksum.
+              </li>
+              <li>
+                Instale pela tela <strong>Módulos Adicionais</strong> do ERP — em
+                cada nó do cluster.
+              </li>
+              <li>
+                No Construtor de Telas, crie um <strong>Botão de Ação</strong> do tipo
+                Rotina Java apontando para a classe{' '}
+                <code {...stylex.props(ui.mono)}>
+                  {ACTIVATOR.classes[notFound.className]}
+                </code>{' '}
+                (Controla Acesso = Sim).
+              </li>
+              <li>
+                Volte aqui e clique em <strong>Localizar de novo</strong> — ou digite o
+                IDBTNACAO manualmente.
+              </li>
+            </ol>
+            <div {...stylex.props(s.modalActions)}>
+              <Button
+                variant="primary"
+                type="button"
+                onClick={() => window.open(ACTIVATOR.jarUrl, '_blank', 'noopener')}
+              >
+                Baixar JAR {ACTIVATOR.version}
+              </Button>
+              <Button
+                type="button"
+                onClick={() => window.open(ACTIVATOR.guideUrl, '_blank', 'noopener')}
+              >
+                Ver guia completo
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  const cls = notFound.className;
+                  setNotFound(null);
+                  locate(cls);
+                }}
+                disabled={locating !== null}
+              >
+                Localizar de novo
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -18,7 +18,14 @@ import {
   toClientPublic,
 } from './client.types';
 import { ActivatorDto } from './dto';
-import { testClientConnection, TestResult, ToolReport } from './connection-test';
+import {
+  testClientConnection,
+  locateActionButton,
+  LOCATABLE_CLASSES,
+  LocateButtonResult,
+  TestResult,
+  ToolReport,
+} from './connection-test';
 
 const CLIENTS = 'clients';
 const SECRETS = 'client_secrets';
@@ -293,6 +300,40 @@ export class ClientsService {
       out[k] = this.vault.decrypt(blob);
     }
     return out;
+  }
+
+  /**
+   * Localiza um Botão de Ação do projeto no ERP do cliente. Usa as credenciais
+   * salvas (quando vem `clientId`, p/ edição) ou as informadas no formulário
+   * (criação). `className` é restrito às classes conhecidas.
+   */
+  async locateButton(input: {
+    clientId?: string;
+    baseUrl?: string;
+    erpUser?: string;
+    erpPassword?: string;
+    className: string;
+  }): Promise<LocateButtonResult> {
+    if (!LOCATABLE_CLASSES[input.className]) {
+      throw new BadRequestException(`classe não suportada: ${input.className}`);
+    }
+    let baseUrl = input.baseUrl?.trim();
+    let user = input.erpUser?.trim();
+    let pass = input.erpPassword;
+    if (input.clientId) {
+      const rec = await this.findRecord(input.clientId);
+      if (!rec) throw new NotFoundException('cliente não encontrado');
+      baseUrl = rec.baseUrl;
+      const secrets = await this.resolveSecrets(input.clientId);
+      user = secrets.erpUser;
+      pass = secrets.erpPassword;
+    }
+    if (!baseUrl || !user || !pass) {
+      throw new BadRequestException(
+        'informe URL base, usuário e senha do ERP (ou salve o cliente antes de localizar).',
+      );
+    }
+    return locateActionButton(baseUrl, user, pass, input.className);
   }
 
   /**

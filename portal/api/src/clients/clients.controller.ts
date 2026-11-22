@@ -10,7 +10,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ClientsService } from './clients.service';
-import { CreateClientDto, UpdateClientDto } from './dto';
+import { CreateClientDto, LocateButtonDto, UpdateClientDto } from './dto';
+import { LocateButtonResult } from './connection-test';
 import { ClientPublic } from './client.types';
 import { GrantsService } from '../grants/grants.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -39,6 +40,12 @@ export class ClientsController {
   @Post()
   create(@Body() dto: CreateClientDto): Promise<ClientPublic> {
     return this.clients.create(dto);
+  }
+
+  @Post('locate-button')
+  @HttpCode(200)
+  locateButton(@Body() dto: LocateButtonDto): Promise<LocateButtonResult> {
+    return this.clients.locateButton(dto);
   }
 
   @Patch(':id')
