@@ -38,6 +38,10 @@ services:
       PORTAL_PORT: '3400'
       PORTAL_DATABASE_URL: postgres://${POSTGRES_USER:-portal}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-portal}
       PORTAL_PUBLIC_URL: ${PORTAL_PUBLIC_URL:-https://snkia.aponta.cloud}  # issuer OAuth
+      PORTAL_MEDIA_DIR: /app/media   # treinamentos (mp4 + manifest.json), servidos autenticados
+    volumes:
+      # pasta de mídia no host (read-only); atualizar = copiar mp4 + editar manifest, sem rebuild
+      - ${PORTAL_MEDIA_DIR_HOST:-/home/hermes/snkia-media}:/app/media:ro
     ports:
       - '127.0.0.1:${PORTAL_API_PORT:-3400}:3400'
     depends_on:

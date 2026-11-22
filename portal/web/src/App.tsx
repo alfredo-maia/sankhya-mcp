@@ -9,7 +9,7 @@ import { Tokens } from './pages/Tokens';
 import { Connect } from './pages/Connect';
 import { Security } from './pages/Security';
 import { VpnNetworks } from './pages/VpnNetworks';
-import { Guide } from './pages/Guide';
+import { Trainings } from './pages/Trainings';
 import { OAuthConsent } from './pages/OAuthConsent';
 import { Button, Badge, ui } from './ui';
 
@@ -121,7 +121,7 @@ const s = stylex.create({
 
 type View =
   | 'connect'
-  | 'guide'
+  | 'trainings'
   | 'tokens'
   | 'clients'
   | 'users'
@@ -154,7 +154,7 @@ export function App() {
 
   const nav: { id: View; label: string }[] = [
     { id: 'connect', label: 'Conectar' },
-    { id: 'guide', label: 'Documentação' },
+    { id: 'trainings', label: 'Documentação' },
     { id: 'tokens', label: 'Meus tokens' },
     ...(isAdmin
       ? ([
@@ -214,7 +214,7 @@ export function App() {
 
         <main {...stylex.props(s.main)}>
           {current === 'connect' && <Connect />}
-          {current === 'guide' && <Guide />}
+          {current === 'trainings' && <Trainings />}
           {current === 'tokens' && <Tokens />}
           {current === 'clients' && isAdmin && <Clients />}
           {current === 'users' && isAdmin && <Users meId={user.id} />}

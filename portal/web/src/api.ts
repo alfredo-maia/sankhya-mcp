@@ -37,6 +37,25 @@ export interface ClientPublic {
   updatedAt: string;
 }
 
+export interface TrainingEpisode {
+  id: string;
+  title: string;
+  desc?: string;
+  video?: string | null;
+  durationSec?: number;
+  status?: 'pronto' | 'planejado';
+  kind?: 'video' | 'overview';
+}
+export interface TrainingCategory {
+  id: string;
+  title: string;
+  episodes: TrainingEpisode[];
+}
+export interface TrainingManifest {
+  categories: TrainingCategory[];
+  updatedAt?: string;
+}
+
 export type VpnType = 'fortinet-ssl' | 'ipsec';
 export type TunnelStatus = 'up' | 'down' | 'unknown';
 
@@ -336,6 +355,19 @@ export const api = {
   allTests: (limit = 300) =>
     req<AllTests>('GET', `/audit/tests?limit=${limit}`),
   retentionInfo: () => req<RetentionInfo>('GET', '/audit/retention'),
+
+  // treinamentos
+  trainingManifest: () => req<TrainingManifest>('GET', '/trainings/manifest'),
+  // baixa o vídeo autenticado (com Bearer) e devolve uma object URL p/ o <video>.
+  trainingMediaUrl: async (file: string): Promise<string> => {
+    const headers: Record<string, string> = {};
+    const token = getToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(`${BASE}/trainings/media/${encodeURIComponent(file)}`, { headers });
+    if (!res.ok) throw new ApiError(res.status, 'falha ao carregar o vídeo');
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
 
   // redes VPN (admin)
   listVpn: () => req<VpnNetwork[]>('GET', '/vpn-networks'),

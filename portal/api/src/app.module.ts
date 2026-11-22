@@ -9,6 +9,7 @@ import { VpnModule } from './vpn/vpn.module';
 import { TokensModule } from './tokens/tokens.module';
 import { InternalModule } from './internal/internal.module';
 import { OauthModule } from './oauth/oauth.module';
+import { TrainingsModule } from './trainings/trainings.module';
 import { HealthController } from './health/health.controller';
 
 @Module({
@@ -22,6 +23,7 @@ import { HealthController } from './health/health.controller';
     VpnModule,
     TokensModule,
     OauthModule,
+    TrainingsModule,
     InternalModule,
   ],
   controllers: [HealthController],
