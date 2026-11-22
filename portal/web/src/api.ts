@@ -31,7 +31,25 @@ export interface ClientPublic {
   baseUrl: string;
   apiType: ApiType;
   active: boolean;
+  vpnNetworkId?: string | null;
   secretFields: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type VpnType = 'fortinet-ssl' | 'ipsec';
+export type TunnelStatus = 'up' | 'down' | 'unknown';
+
+export interface VpnNetwork {
+  id: string;
+  label: string;
+  type: VpnType;
+  gateway: string;
+  subnets: string[];
+  probeTarget?: string | null;
+  active: boolean;
+  notes?: string | null;
+  status?: TunnelStatus;
   createdAt: string;
   updatedAt: string;
 }
@@ -318,4 +336,14 @@ export const api = {
   allTests: (limit = 300) =>
     req<AllTests>('GET', `/audit/tests?limit=${limit}`),
   retentionInfo: () => req<RetentionInfo>('GET', '/audit/retention'),
+
+  // redes VPN (admin)
+  listVpn: () => req<VpnNetwork[]>('GET', '/vpn-networks'),
+  createVpn: (dto: Record<string, unknown>) =>
+    req<VpnNetwork>('POST', '/vpn-networks', dto),
+  updateVpn: (id: string, dto: Record<string, unknown>) =>
+    req<VpnNetwork>('PATCH', `/vpn-networks/${id}`, dto),
+  deleteVpn: (id: string) => req<void>('DELETE', `/vpn-networks/${id}`),
+  vpnStatus: (id: string) =>
+    req<{ status: TunnelStatus }>('GET', `/vpn-networks/${id}/status`),
 };

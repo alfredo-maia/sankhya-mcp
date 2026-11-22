@@ -1,0 +1,77 @@
+// Modelo de "rede VPN" — entidade própria (não por cliente), porque vários
+// clientes/ambientes de um mesmo site (ex.: SOCIAL interno prod + homolog)
+// compartilham o MESMO túnel FortiGate. Aqui guardamos só METADADO: a
+// credencial da VPN vive no env_file do sidecar openfortivpn (Fase 2), nunca
+// no portal/cofre, para não duplicar segredo nem acoplar deploy ao banco.
+
+export type VpnType = 'fortinet-ssl' | 'ipsec';
+export const VPN_TYPES: VpnType[] = ['fortinet-ssl', 'ipsec'];
+
+export function isVpnType(v: unknown): v is VpnType {
+  return typeof v === 'string' && (VPN_TYPES as string[]).includes(v);
+}
+
+/** Metadado persistido de uma rede VPN (coleção `vpn_networks`). */
+export interface VpnNetworkRecord {
+  id: string;
+  label: string; // identificador curto ex.: "social-lan"
+  type: VpnType;
+  gateway: string; // host:porta público do FortiGate (ex.: vpn.cliente.com:443)
+  subnets: string[]; // faixas LAN cobertas (CIDR IPv4), ex.: ["192.168.100.0/24"]
+  probeTarget?: string | null; // host:porta DENTRO da LAN p/ aferir se o túnel está up
+  active: boolean;
+  notes?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TunnelStatus = 'up' | 'down' | 'unknown';
+
+/** Visão pública (idêntica ao registro; não há segredo a ocultar). */
+export interface VpnNetworkPublic extends VpnNetworkRecord {
+  status?: TunnelStatus; // preenchido sob demanda pelo controller de status
+}
+
+// ---- utilitários de CIDR IPv4 (sem dependência externa) ----
+
+function ipv4ToInt(ip: string): number | null {
+  const m = ip.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return null;
+  const parts = m.slice(1, 5).map((n) => Number(n));
+  if (parts.some((n) => n < 0 || n > 255)) return null;
+  return ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
+}
+
+/** True se `ip` (host sem porta) cai em `cidr` (ex.: "192.168.100.0/24"). */
+export function ipInCidr(ip: string, cidr: string): boolean {
+  const [net, bitsRaw] = cidr.trim().split('/');
+  const bits = Number(bitsRaw);
+  if (!Number.isInteger(bits) || bits < 0 || bits > 32) return false;
+  const ipInt = ipv4ToInt(ip);
+  const netInt = ipv4ToInt(net);
+  if (ipInt === null || netInt === null) return false;
+  if (bits === 0) return true;
+  const mask = (0xffffffff << (32 - bits)) >>> 0;
+  return (ipInt & mask) === (netInt & mask);
+}
+
+/** Extrai só o host (sem porta) de um host[:porta] ou de uma URL. */
+export function hostOf(hostOrUrl: string): string {
+  let h = String(hostOrUrl || '').trim();
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(h)) {
+    try {
+      h = new URL(h).hostname;
+    } catch {
+      /* cai no split abaixo */
+    }
+  }
+  // remove porta de "host:porta" (não mexe em IPv6 porque só tratamos IPv4/LAN)
+  const colon = h.lastIndexOf(':');
+  if (colon > 0 && /^\d+$/.test(h.slice(colon + 1))) h = h.slice(0, colon);
+  return h;
+}
+
+/** Decide se um host (IP literal) pertence a alguma subnet da rede. */
+export function networkCoversHost(net: VpnNetworkRecord, host: string): boolean {
+  return (net.subnets || []).some((c) => ipInCidr(host, c));
+}

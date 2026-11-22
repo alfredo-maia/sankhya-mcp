@@ -6,6 +6,7 @@ import {
 import { randomUUID } from 'crypto';
 import { StoreService } from '../store/store.service';
 import { VaultService } from '../vault/vault.service';
+import { VpnService } from '../vpn/vpn.service';
 import { CreateClientDto, UpdateClientDto } from './dto';
 import {
   ApiType,
@@ -49,6 +50,7 @@ export class ClientsService {
   constructor(
     private readonly store: StoreService,
     private readonly vault: VaultService,
+    private readonly vpn: VpnService,
   ) {}
 
   private pickSecrets(
@@ -92,6 +94,7 @@ export class ClientsService {
       baseUrl: dto.baseUrl.trim().replace(/\/+$/, ''),
       apiType: dto.apiType,
       active: true,
+      vpnNetworkId: dto.vpnNetworkId?.trim() || null,
       createdAt: now,
       updatedAt: now,
     };
@@ -146,6 +149,10 @@ export class ClientsService {
         : existing.baseUrl,
       apiType,
       active: dto.active ?? existing.active,
+      vpnNetworkId:
+        dto.vpnNetworkId === undefined
+          ? existing.vpnNetworkId ?? null
+          : dto.vpnNetworkId.trim() || null,
       updatedAt: new Date().toISOString(),
     };
 
@@ -234,9 +241,26 @@ export class ClientsService {
     const rec = await this.findRecord(id);
     if (!rec) throw new NotFoundException('cliente não encontrado');
     const secrets = await this.resolveSecrets(id);
-    const result = await testClientConnection(rec, secrets);
+    const vpn = await this.vpnHintFor(rec);
+    const result = await testClientConnection(rec, secrets, vpn);
     await this.persistTest(id, result);
     return result;
+  }
+
+  /**
+   * Resolve a rede VPN associada ao cliente (FK explícita ou por subnet do
+   * baseUrl) e seu status de túnel, para o teste decidir o preflight de rede.
+   */
+  private async vpnHintFor(
+    rec: ClientRecord,
+  ): Promise<{ label: string; status: string } | undefined> {
+    let net = rec.vpnNetworkId
+      ? await this.vpn.findRecord(rec.vpnNetworkId)
+      : undefined;
+    if (!net) net = await this.vpn.requiredForBaseUrl(rec.baseUrl);
+    if (!net) return undefined;
+    const status = await this.vpn.statusOf(net);
+    return { label: net.label, status };
   }
 
   /** Grava o teste no histórico (limitado) e atualiza o retrato de ferramentas. */

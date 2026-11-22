@@ -23,6 +23,8 @@ export interface ClientRecord {
   baseUrl: string;
   apiType: ApiType;
   active: boolean;
+  /** Rede VPN (FK em vpn_networks) necessária p/ alcançar um baseUrl LAN. */
+  vpnNetworkId?: string | null;
   createdAt: string;
   updatedAt: string;
 }

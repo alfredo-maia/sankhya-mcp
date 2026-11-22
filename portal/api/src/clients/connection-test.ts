@@ -1,5 +1,12 @@
+import net from 'node:net';
 import { ClientRecord } from './client.types';
 import { ProbeKey, ToolAccess, TOOL_GROUPS } from './tool-catalog';
+
+/** Dica de VPN resolvida pelo serviço: rótulo da rede + status do túnel. */
+export interface VpnHint {
+  label: string;
+  status: string; // 'up' | 'down' | 'unknown'
+}
 
 export interface TestStep {
   name: string;
@@ -42,6 +49,80 @@ const TIMEOUT_MS = 20000;
 /** Normaliza a base: remove barra final e um sufixo /mge, para re-anexar /mge. */
 function mgeBase(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, '').replace(/\/mge$/i, '');
+}
+
+/** host + porta efetiva do baseUrl (porta default pelo esquema). */
+function hostPortOf(baseUrl: string): { host: string; port: number } {
+  const u = new URL(baseUrl);
+  const port = u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80;
+  return { host: u.hostname, port };
+}
+
+/** connect TCP curto só para provar alcance de rede (não fala protocolo). */
+function tcpReachable(
+  host: string,
+  port: number,
+  timeoutMs = 4000,
+): Promise<{ ok: boolean; detail: string }> {
+  return new Promise((resolve) => {
+    const sock = new net.Socket();
+    let done = false;
+    const finish = (ok: boolean, detail: string) => {
+      if (done) return;
+      done = true;
+      sock.destroy();
+      resolve({ ok, detail });
+    };
+    sock.setTimeout(timeoutMs);
+    sock.once('connect', () => finish(true, 'socket aberto'));
+    sock.once('timeout', () => finish(false, `timeout após ${timeoutMs / 1000}s`));
+    sock.once('error', (e: NodeJS.ErrnoException) =>
+      finish(false, e.code || e.message || 'erro de conexão'),
+    );
+    try {
+      sock.connect(port, host);
+    } catch (e) {
+      finish(false, e instanceof Error ? e.message : 'erro ao abrir socket');
+    }
+  });
+}
+
+/** Monta a seção de tools toda como 'skip' (usada quando a rede é inalcançável). */
+function buildToolsSkipped(reason: string): {
+  tools: ToolReport[];
+  summary: TestSummary;
+} {
+  const tools: ToolReport[] = [];
+  for (const g of TOOL_GROUPS) {
+    const localOk = g.probe === 'local';
+    for (const name of g.read) {
+      tools.push({
+        name,
+        group: g.label,
+        access: localOk ? 'local' : 'read',
+        status: localOk ? 'ok' : 'skip',
+        detail: localOk ? 'ferramenta local do MCP (independe do ERP)' : reason,
+      });
+    }
+    for (const name of g.write) {
+      tools.push({
+        name,
+        group: g.label,
+        access: 'write',
+        status: 'skip',
+        detail: reason,
+      });
+    }
+  }
+  const summary: TestSummary = {
+    total: tools.length,
+    ok: tools.filter((t) => t.status === 'ok').length,
+    fail: tools.filter((t) => t.status === 'fail').length,
+    skip: tools.filter((t) => t.status === 'skip').length,
+    read: tools.filter((t) => t.access === 'read' || t.access === 'local').length,
+    write: tools.filter((t) => t.access === 'write').length,
+  };
+  return { tools, summary };
 }
 
 async function postRaw(
@@ -337,9 +418,41 @@ async function gatewayStep(secrets: Record<string, string>): Promise<TestStep> {
 export async function testClientConnection(
   rec: ClientRecord,
   secrets: Record<string, string>,
+  vpn?: VpnHint,
 ): Promise<TestResult> {
   const startedAt = new Date();
   const base = mgeBase(rec.baseUrl);
+
+  // PREFLIGHT de rede: antes de qualquer login, prova alcance TCP ao host do
+  // ERP. Se não abrir o socket, NÃO tentamos MobileLoginSP.login — isto evita
+  // esgotar tentativas e BLOQUEAR a conta (ex.: SUP) por timeouts/retry, e dá
+  // diagnóstico claro quando o alvo é LAN e o túnel VPN está fora do ar.
+  const { host, port } = hostPortOf(rec.baseUrl);
+  const reach = await tcpReachable(host, port);
+  if (!reach.ok) {
+    const viaVpn =
+      vpn && vpn.status !== 'up'
+        ? ` Requer VPN (rede "${vpn.label}", túnel ${vpn.status}).`
+        : vpn
+          ? ` Rede VPN "${vpn.label}" reportada up, mas o alvo não respondeu.`
+          : '';
+    const detail = `${host}:${port} inalcançável (${reach.detail}).${viaVpn} Login NÃO tentado (protege a conta de bloqueio).`;
+    const step: TestStep = { name: 'Alcance de rede (TCP)', ok: false, detail };
+    const { tools, summary } = buildToolsSkipped(
+      'não exercida — alvo de rede inalcançável no preflight',
+    );
+    const finishedAt = new Date();
+    return {
+      ok: false,
+      apiType: rec.apiType,
+      startedAt: startedAt.toISOString(),
+      finishedAt: finishedAt.toISOString(),
+      durationMs: finishedAt.getTime() - startedAt.getTime(),
+      steps: [step],
+      tools,
+      summary,
+    };
+  }
 
   // As tools mge_* usam a sessão MGE (login legado), tanto em clientes legados
   // quanto gateway — por isso as sondas de leitura rodam sempre que houver
@@ -349,6 +462,12 @@ export async function testClientConnection(
     secrets.erpUser,
     secrets.erpPassword,
   );
+  // registra o preflight bem-sucedido como primeiro passo (contexto no histórico)
+  steps.unshift({
+    name: 'Alcance de rede (TCP)',
+    ok: true,
+    detail: `${host}:${port} acessível${vpn ? ` (via VPN "${vpn.label}", túnel ${vpn.status})` : ''}`,
+  });
 
   if (rec.apiType === 'gateway') {
     steps.push(await gatewayStep(secrets));

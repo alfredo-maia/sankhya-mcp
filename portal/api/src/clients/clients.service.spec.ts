@@ -4,6 +4,7 @@ import { join } from 'path';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { StoreService } from '../store/store.service';
 import { VaultService } from '../vault/vault.service';
+import { VpnService } from '../vpn/vpn.service';
 import { ClientsService } from './clients.service';
 
 describe('ClientsService', () => {
@@ -17,7 +18,7 @@ describe('ClientsService', () => {
     process.env.PORTAL_MASTER_KEY = VaultService.generateMasterKey();
     store = new StoreService();
     await store.onModuleInit();
-    clients = new ClientsService(store, new VaultService());
+    clients = new ClientsService(store, new VaultService(), new VpnService(store));
   });
 
   afterEach(() => {

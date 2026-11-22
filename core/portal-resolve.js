@@ -116,6 +116,9 @@ function buildAgentAccess(r, seed, clientId) {
         SANKHYA_GATEWAY_CLIENT_SECRET: isGateway ? (s.gwClientSecret || '') : '',
         SANKHYA_GATEWAY_X_TOKEN: isGateway ? (s.gwToken || '') : '',
         SANKHYA_GATEWAY_ATTACH: isGateway ? (process.env.SANKHYA_GATEWAY_ATTACH || 'reactive') : '',
+        // Rótulo da rede VPN exigida pelo baseUrl (metadado; a rota do túnel é
+        // de infra/host, não muda a credencial). Útil para diagnóstico/log.
+        SANKHYA_VPN_NETWORK: r.vpnNetwork || '',
     };
 
     const profile = {
@@ -125,6 +128,7 @@ function buildAgentAccess(r, seed, clientId) {
         user: s.erpUser || '',
         databaseType: '',
         apiType: r.apiType,
+        vpnNetwork: r.vpnNetwork || null,
     };
 
     return {

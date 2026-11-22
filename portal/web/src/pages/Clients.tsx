@@ -10,6 +10,7 @@ import {
   type TestHistory,
   type TestResult,
   type UserPublic,
+  type VpnNetwork,
 } from '../api';
 import { Button, Input, Field, Card, Alert, Badge, ui } from '../ui';
 import { ToolTestModal } from './ToolTestModal';
@@ -28,6 +29,7 @@ const EMPTY = {
   environment: '',
   baseUrl: '',
   apiType: 'legacy' as ApiType,
+  vpnNetworkId: '',
   erpUser: '',
   erpPassword: '',
   gwClientId: '',
@@ -38,15 +40,21 @@ const EMPTY = {
 export function Clients() {
   const [clients, setClients] = useState<ClientPublic[]>([]);
   const [users, setUsers] = useState<UserPublic[]>([]);
+  const [vpns, setVpns] = useState<VpnNetwork[]>([]);
   const [form, setForm] = useState({ ...EMPTY });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function load() {
     try {
-      const [c, u] = await Promise.all([api.listClients(), api.listUsers()]);
+      const [c, u, v] = await Promise.all([
+        api.listClients(),
+        api.listUsers(),
+        api.listVpn().catch(() => [] as VpnNetwork[]),
+      ]);
       setClients(c);
       setUsers(u);
+      setVpns(v);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Falha ao carregar');
     }
@@ -71,6 +79,7 @@ export function Clients() {
         erpUser: form.erpUser,
         erpPassword: form.erpPassword,
       };
+      if (form.vpnNetworkId) dto.vpnNetworkId = form.vpnNetworkId;
       if (form.apiType === 'gateway') {
         dto.gwClientId = form.gwClientId;
         dto.gwClientSecret = form.gwClientSecret;
@@ -131,6 +140,20 @@ export function Clients() {
                 <option value="gateway">Nova / Gateway (Bearer)</option>
               </select>
             </Field>
+            <Field label="Rede VPN (se baseUrl é LAN)">
+              <select
+                value={form.vpnNetworkId}
+                onChange={(e) => set('vpnNetworkId', e.target.value)}
+                {...stylex.props(ui.input)}
+              >
+                <option value="">— nenhuma (acesso direto) —</option>
+                {vpns.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label} ({v.subnets.join(', ')})
+                  </option>
+                ))}
+              </select>
+            </Field>
             <Field label="Usuário do ERP">
               <Input value={form.erpUser} onChange={(e) => set('erpUser', e.target.value)} />
             </Field>
@@ -175,7 +198,7 @@ export function Clients() {
       </Card>
 
       {clients.map((c) => (
-        <ClientCard key={c.id} client={c} users={users} onChanged={load} onRemove={() => remove(c.id)} />
+        <ClientCard key={c.id} client={c} users={users} vpns={vpns} onChanged={load} onRemove={() => remove(c.id)} />
       ))}
       {clients.length === 0 && (
         <Card>
@@ -189,14 +212,21 @@ export function Clients() {
 function ClientCard({
   client,
   users,
+  vpns,
   onChanged,
   onRemove,
 }: {
   client: ClientPublic;
   users: UserPublic[];
+  vpns: VpnNetwork[];
   onChanged: () => void;
   onRemove: () => void;
 }) {
+  const vpn = client.vpnNetworkId
+    ? vpns.find((v) => v.id === client.vpnNetworkId)
+    : undefined;
+  const vpnTone =
+    vpn?.status === 'up' ? 'ok' : vpn?.status === 'down' ? 'warn' : undefined;
   const [grants, setGrants] = useState<GrantRecord[]>([]);
   const [userId, setUserId] = useState('');
   const [access, setAccess] = useState<'read' | 'write'>('read');
@@ -278,6 +308,12 @@ function ClientCard({
             {client.name} <span {...stylex.props(ui.muted)}>· {client.environment}</span>
           </strong>
           <Badge>{client.apiType}</Badge>
+          {vpn && (
+            <Badge tone={vpnTone}>
+              VPN {vpn.label}
+              {vpn.status ? ` · ${vpn.status}` : ''}
+            </Badge>
+          )}
           {client.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="warn">inativo</Badge>}
           <Button onClick={runTest} disabled={testing}>
             {testing ? 'Testando…' : 'Testar conexão'}

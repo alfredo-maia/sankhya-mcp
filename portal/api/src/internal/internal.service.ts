@@ -8,6 +8,7 @@ import { TokensService } from '../tokens/tokens.service';
 import { UsersService } from '../users/users.service';
 import { GrantsService } from '../grants/grants.service';
 import { ClientsService } from '../clients/clients.service';
+import { VpnService } from '../vpn/vpn.service';
 import { AuditService } from '../audit/audit.service';
 import { OauthService } from '../oauth/oauth.service';
 import { Access } from '../grants/grant.types';
@@ -21,6 +22,8 @@ export interface ResolveResult {
   apiType: ApiType;
   access: Access;
   secrets: Record<string, string>;
+  /** Rótulo da rede VPN exigida pelo baseUrl (metadado; null se não houver). */
+  vpnNetwork?: string | null;
 }
 
 /**
@@ -35,6 +38,7 @@ export class InternalService {
     private readonly users: UsersService,
     private readonly grants: GrantsService,
     private readonly clients: ClientsService,
+    private readonly vpn: VpnService,
     private readonly audit: AuditService,
     private readonly oauth: OauthService,
   ) {}
@@ -142,13 +146,24 @@ export class InternalService {
 
     const secrets = await this.clients.resolveSecrets(clientId);
 
+    // rótulo da rede VPN (FK explícita, senão por subnet do baseUrl) — metadado
+    let vpnNetwork: string | null = null;
+    try {
+      const net = client.vpnNetworkId
+        ? await this.vpn.findRecord(client.vpnNetworkId)
+        : await this.vpn.requiredForBaseUrl(client.baseUrl);
+      vpnNetwork = net?.label ?? null;
+    } catch {
+      vpnNetwork = null;
+    }
+
     await this.audit.log({
       actorUserId: user.id,
       tokenId,
       clientId,
       action: 'resolve',
       result: 'ok',
-      detail: `apiType=${client.apiType} access=${access} via=${via}`,
+      detail: `apiType=${client.apiType} access=${access} via=${via}${vpnNetwork ? ` vpn=${vpnNetwork}` : ''}`,
     });
 
     return {
@@ -159,6 +174,7 @@ export class InternalService {
       apiType: client.apiType,
       access,
       secrets,
+      vpnNetwork,
     };
   }
 }

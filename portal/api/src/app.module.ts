@@ -5,6 +5,7 @@ import { AuditModule } from './audit/audit.module';
 import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
 import { ClientsModule } from './clients/clients.module';
+import { VpnModule } from './vpn/vpn.module';
 import { TokensModule } from './tokens/tokens.module';
 import { InternalModule } from './internal/internal.module';
 import { OauthModule } from './oauth/oauth.module';
@@ -18,6 +19,7 @@ import { HealthController } from './health/health.controller';
     UsersModule,
     AuthModule,
     ClientsModule,
+    VpnModule,
     TokensModule,
     OauthModule,
     InternalModule,

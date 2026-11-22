@@ -29,6 +29,9 @@ export class CreateClientDto {
   @IsIn(API_TYPES)
   apiType!: ApiType;
 
+  // rede VPN opcional (FK em vpn_networks) p/ baseUrl em LAN
+  @IsOptional() @IsString() @MaxLength(64) vpnNetworkId?: string;
+
   // segredos (obrigatoriedade validada no serviço conforme apiType)
   @IsString() @MaxLength(200) erpUser!: string;
   @IsString() @MaxLength(400) erpPassword!: string;
@@ -44,6 +47,8 @@ export class UpdateClientDto {
   @IsOptional() @IsUrl(URL_OPTS) @MaxLength(400) baseUrl?: string;
   @IsOptional() @IsIn(API_TYPES) apiType?: ApiType;
   @IsOptional() @IsBoolean() active?: boolean;
+  // rede VPN: string vazia desvincula; ausente mantém
+  @IsOptional() @IsString() @MaxLength(64) vpnNetworkId?: string;
 
   // rotação de segredos (todos opcionais; só os enviados são regravados)
   @IsOptional() @IsString() @MaxLength(200) erpUser?: string;

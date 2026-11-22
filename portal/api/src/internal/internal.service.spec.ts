@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { StoreService } from '../store/store.service';
 import { VaultService } from '../vault/vault.service';
+import { VpnService } from '../vpn/vpn.service';
 import { UsersService } from '../users/users.service';
 import { ClientsService } from '../clients/clients.service';
 import { GrantsService } from '../grants/grants.service';
@@ -38,12 +39,13 @@ describe('InternalService.resolve', () => {
     store = new StoreService();
     await store.onModuleInit();
     users = new UsersService(store);
-    clients = new ClientsService(store, new VaultService());
+    clients = new ClientsService(store, new VaultService(), new VpnService(store));
     grants = new GrantsService(store);
     tokens = new TokensService(store);
     audit = new AuditService(store);
     const oauth = new OauthService(store, grants);
-    internal = new InternalService(tokens, users, grants, clients, audit, oauth);
+    const vpn = new VpnService(store);
+    internal = new InternalService(tokens, users, grants, clients, vpn, audit, oauth);
 
     const client = await clients.create({
       name: 'Perfumista',
