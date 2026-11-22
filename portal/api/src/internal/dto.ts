@@ -1,4 +1,11 @@
-import { IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsString,
+  IsUUID,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 
 export class ResolveDto {
   @IsString()
@@ -16,4 +23,13 @@ export class ResolveOAuthDto {
   @MinLength(8)
   @MaxLength(400)
   oauthToken!: string;
+}
+
+/** Write-back dos nós do ativador descobertos pelo REGISTER (MCP → portal). */
+export class ActivatorNodesDto {
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  nodes!: string[];
 }

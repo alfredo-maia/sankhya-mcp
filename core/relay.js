@@ -11,21 +11,38 @@
 //   auto   -> tenta relay se configurado; em falha, cai para o direto.
 //   relay  -> somente relay (erro se nao configurado/falhar).
 //   direct -> somente DbExplorer direto.
-import { callJson } from './http.js';
+import { callJson, callXml, wrapServiceRequest } from './http.js';
 import { log } from './config.js';
 
 const RELAY_PREFIX = 'DM_MCP_RELAY_V1:';
 const RELAY_CLASS = 'br.com.dm.sankhya.mcp.McpRelayAction';
 
+// Dicionário de Dados: resourceID padrão das gravações de dicionário.
+const DD_RESOURCE = 'br.com.sankhya.core.cfg.DicionarioDados';
+// Entidades que a trava snk.block.create.btn.action.api (4.36) recusa por API mobile.
+// Para elas, em "auto", roteamos o saveRecord pelo relay interno (ServiceCaller).
+const PROTECTED_SAVE_ENTITIES = new Set(['Campo', 'BotaoAcao', 'EventoProgramavel']);
+
 // Config do relay a partir do ambiente. actionId = id do Botao de Acao que aponta
 // para McpRelayAction no ERP (diferente do botao do ativador de modulos).
+//
+// O gateway é multi-target (um process.env atende vários ERPs), e o botão do relay
+// (IDBTNACAO) é específico de cada ERP. Por isso cada chave aceita um override por
+// target — SANKHYA_<TARGET>_RELAY_ACTION_ID — com fallback para a chave global.
+// O <TARGET> é o SANKHYA_TARGET do processo filho (ex.: SOCIAL).
+function envForTarget(suffix) {
+    const target = String(process.env.SANKHYA_TARGET || '').trim().toUpperCase();
+    const scoped = target ? process.env[`SANKHYA_${target}_${suffix}`] : undefined;
+    return scoped != null && scoped !== '' ? scoped : process.env[`SANKHYA_${suffix}`];
+}
+
 export function relayConfig() {
-    const actionId = process.env.SANKHYA_RELAY_ACTION_ID;
+    const actionId = envForTarget('RELAY_ACTION_ID');
     if (!actionId || !/^[1-9][0-9]*$/.test(String(actionId))) return null;
     return {
         actionId: String(actionId),
-        masterEntity: process.env.SANKHYA_RELAY_MASTER_ENTITY || 'DMEXE',
-        resourceId: process.env.SANKHYA_RELAY_RESOURCE_ID || null,
+        masterEntity: envForTarget('RELAY_MASTER_ENTITY') || 'DMEXE',
+        resourceId: envForTarget('RELAY_RESOURCE_ID') || null,
         className: RELAY_CLASS,
     };
 }
@@ -35,8 +52,22 @@ export function isRelayConfigured() {
 }
 
 export function queryStrategy() {
-    const s = (process.env.SANKHYA_QUERY_STRATEGY || 'auto').toLowerCase();
+    const s = (envForTarget('QUERY_STRATEGY') || 'auto').toLowerCase();
     return ['auto', 'relay', 'direct'].includes(s) ? s : 'auto';
+}
+
+// Estratégia de ESCRITA de dicionário (independente da de consulta).
+//   auto   -> relay só para as entidades travadas (quando configurado); senão direto.
+//   relay  -> sempre relay (erro se não configurado/falhar).
+//   direct -> sempre saveRecord direto (comportamento antigo; bate na trava 4.36).
+export function writeStrategy() {
+    const s = (envForTarget('WRITE_STRATEGY') || 'auto').toLowerCase();
+    return ['auto', 'relay', 'direct'].includes(s) ? s : 'auto';
+}
+
+function rootEntityOf(innerXml) {
+    const m = /rootEntity\s*=\s*["']([^"']+)["']/.exec(String(innerXml || ''));
+    return m ? m[1] : null;
 }
 
 function parseRelayResponse(data, operation) {
@@ -122,4 +153,62 @@ export async function smartQuery(sql, { strategy } = {}) {
             throw new Error(`Ambos os caminhos falharam. Relay: ${relayErr.message} | Direto: ${directErr.message}`);
         }
     }
+}
+
+// ───────────── Escrita de dicionário por dentro do ERP (alternativa A) ─────────────
+
+// Executa um CRUDServiceProvider.saveRecord DENTRO do ERP, via McpRelayAction
+// (OPERACAO=SAVE_RECORD). A ação roda o save por ServiceCaller (sessão interna,
+// mobileLogin=false), passando limpo pela trava snk.block.create.btn.action.api (4.36).
+//
+// `innerXml` é o <dataSet rootEntity="..."> já montado (o mesmo das gravações diretas).
+// Retorna `data` no shape que fieldWriteResult/jsonResult esperam:
+//   sucesso  -> { status: '1', responseBody, __via:'relay' }
+//   recusado -> { status, statusMessage }  (a trava ou outra validação do serviço)
+export async function relaySaveRecord(entity, innerXml) {
+    const cfg = relayConfig();
+    if (!cfg) throw new Error('Relay não configurado (defina SANKHYA_RELAY_ACTION_ID).');
+    const params = [
+        { paramName: 'OPERACAO', type: 'S', $: 'SAVE_RECORD' },
+        { paramName: 'ENTITY', type: 'S', $: String(entity) },
+        { paramName: 'DATASET', type: 'S', $: String(innerXml) },
+    ];
+    const result = await callJson('ActionButtonsSP.executeJava', {
+        javaCall: {
+            actionID: cfg.actionId,
+            masterEntityName: cfg.masterEntity,
+            rows: { row: [] },
+            params: { param: params },
+        },
+    }, { retrySession: false, resourceID: cfg.resourceId });
+
+    const out = parseRelayResponse(result.data, 'SAVE_RECORD');
+    if (out.saved === false) {
+        return { status: out.serviceStatus || '0', statusMessage: out.serviceMessage || 'saveRecord recusado pelo serviço interno.', __via: 'relay' };
+    }
+    return { status: '1', responseBody: out.responseBody ?? null, __via: 'relay' };
+}
+
+// Decide relay × direto para um saveRecord de dicionário e retorna sempre `data`
+// no shape do ERP. `innerXml` é o <dataSet>; não vem embrulhado em serviceRequest.
+export async function saveRecordRouted({ innerXml, resourceID = DD_RESOURCE, clientEvents = true } = {}) {
+    const entity = rootEntityOf(innerXml);
+    const mode = writeStrategy();
+    const isProtected = entity != null && PROTECTED_SAVE_ENTITIES.has(entity);
+    // O relay só atende as entidades travadas (a allowlist do ERP recusa as demais).
+    // Entidade não-protegida grava sempre direto, qualquer que seja a estratégia.
+    const useRelay = isProtected && mode !== 'direct' && (mode === 'relay' || isRelayConfigured());
+
+    if (useRelay) {
+        try {
+            return await relaySaveRecord(entity, innerXml);
+        } catch (relayErr) {
+            if (mode === 'relay') throw relayErr;
+            log({ level: 'warn', tool: 'saveRecordRouted', msg: 'relay falhou; fallback para saveRecord direto', entity, error: relayErr.message });
+            // cai para o direto (que provavelmente baterá na trava, com erro informativo)
+        }
+    }
+    const xml = wrapServiceRequest('CRUDServiceProvider.saveRecord', innerXml, { withClientEventList: clientEvents });
+    const r = await callXml('CRUDServiceProvider.saveRecord', xml, { module: 'mge', resourceID, retrySession: false });
+    return r.data;
 }

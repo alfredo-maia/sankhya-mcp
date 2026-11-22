@@ -3,6 +3,7 @@
 import { xmlEscape } from "../core/config.js";
 import { planFieldSize, fieldWriteResult } from '../core/field-plan.js';
 import { buildLoadRecordsInner, buildRemoveRecordInner, buildSaveRecordInner, callXml, errorResult, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
+import { saveRecordRouted } from "../core/relay.js";
 
 // Corpo de TelasAdicionais.createUserTable (CreateTableWizard do Construtor):
 // tela simples, detalhe (parentEntity) ou hierárquica (mask/presField).
@@ -199,9 +200,10 @@ export default [
         execute: async () => {
             const fieldsXml = Object.entries(fields).filter(([, v]) => v !== undefined).map(([k, v]) => `<${k}><![CDATA[${v}]]></${k}>`).join("");
             const inner = `<dataSet rootEntity="Campo" resourceID="br.com.sankhya.core.cfg.DicionarioDados" includePresentationFields="S"><entity path=""><fieldset list="NOMECAMPO,NOMETAB,DESCRCAMPO,TIPCAMPO,TIPOAPRESENTACAO,ADICIONAL,APRESENTACAO,PERMITEPESQUISA,VISIVELGRIDPESQUISA,CALCULADO,EXPRESSAO,TAMANHO"/></entity><dataRow><localFields>${fieldsXml}</localFields><foreingKey><NOMETAB><![CDATA[${xmlEscape(args.nomeTabela)}]]></NOMETAB></foreingKey></dataRow></dataSet>`;
-            const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
-            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados", retrySession: false });
-            return fieldWriteResult(result.data);
+            // Entidade Campo é travada por snk.block.create.btn.action.api (4.36) em sessão
+            // mobile; saveRecordRouted usa o relay interno (ServiceCaller) quando aplicável.
+            const data = await saveRecordRouted({ innerXml: inner });
+            return fieldWriteResult(data);
         }
     });
     }
@@ -226,9 +228,8 @@ export default [
         args, toolName: "mge_dd_editar_campo", requestBody,
         execute: async () => {
             const inner = buildSaveRecordInner("Campo", args.campos, { NUCAMPO: args.nuCampo }, "br.com.sankhya.core.cfg.DicionarioDados");
-            const xml = wrapServiceRequest("CRUDServiceProvider.saveRecord", inner);
-            const result = await callXml("CRUDServiceProvider.saveRecord", xml, { module: "mge", resourceID: "br.com.sankhya.core.cfg.DicionarioDados", retrySession: false });
-            return fieldWriteResult(result.data);
+            const data = await saveRecordRouted({ innerXml: inner });
+            return fieldWriteResult(data);
         }
     });
     }

@@ -45,14 +45,16 @@ function stripMge(url) {
     return String(url || '').replace(/\/+$/, '').replace(/\/mge$/i, '');
 }
 
-async function callPortal(pathname, payload) {
+// POST autenticado por X-Internal-Key ao portal; devolve o Response cru.
+// Reusado pelo resolve (segredos) e por outros caminhos internos (ex.: write-back
+// dos nós do ativador em core/module-activation.js).
+export async function callPortalInternal(pathname, payload) {
     const base = String(process.env.PORTAL_URL).replace(/\/+$/, '');
     const timeoutMs = Number(process.env.PORTAL_TIMEOUT_MS || 15000);
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
-    let res;
     try {
-        res = await fetch(`${base}${pathname}`, {
+        return await fetch(`${base}${pathname}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -61,10 +63,17 @@ async function callPortal(pathname, payload) {
             body: JSON.stringify(payload),
             signal: ctl.signal,
         });
-    } catch (e) {
-        throw new Error(`Portal indisponível ao resolver credencial: ${e.message}`);
     } finally {
         clearTimeout(timer);
+    }
+}
+
+async function callPortal(pathname, payload) {
+    let res;
+    try {
+        res = await callPortalInternal(pathname, payload);
+    } catch (e) {
+        throw new Error(`Portal indisponível ao resolver credencial: ${e.message}`);
     }
     const text = await res.text();
     let data = null;
@@ -85,6 +94,26 @@ const callResolve = (agentToken, clientId) =>
 
 const callResolveOAuth = (oauthToken) =>
     callPortal('/internal/resolve-oauth', { oauthToken });
+
+// Monta o documento (um perfil só) do ativador a partir do cadastro do cliente,
+// no shape que core/activation-config.js espera em profiles[clientId]. Vazio
+// quando o cliente não tem ativador cadastrado.
+function activatorInline(r, clientId, baseUrl) {
+    const a = r.activator;
+    if (!a || !a.actionId || !a.moduleId) return '';
+    const profile = {
+        enabled: a.enabled === true,
+        baseUrl,
+        actionId: Number(a.actionId),
+        activatorModuleId: Number(a.moduleId),
+        masterEntity: a.masterEntity || 'DMEXE',
+        cluster: a.cluster === true,
+        expectedNodes: Array.isArray(a.expectedNodes) ? a.expectedNodes : [],
+        activationAttempts: a.attempts === 1 ? 1 : 2,
+    };
+    if (a.resourceId) profile.resourceId = a.resourceId;
+    return JSON.stringify({ profiles: { [clientId]: profile } });
+}
 
 // Monta o mesmo shape de agentAccess que resolveAgentProfile devolve, a partir
 // do ResolveResult do portal. `seed` isola o cache por identidade+cliente+acesso.
@@ -119,6 +148,14 @@ function buildAgentAccess(r, seed, clientId) {
         // Rótulo da rede VPN exigida pelo baseUrl (metadado; a rota do túnel é
         // de infra/host, não muda a credencial). Útil para diagnóstico/log.
         SANKHYA_VPN_NETWORK: r.vpnNetwork || '',
+        // Relay de escrita de dicionário (cadastro do cliente no portal). O
+        // core/relay.js lê estas duas da env do processo. Vazio = sem relay/default.
+        SANKHYA_RELAY_ACTION_ID: r.relayActionId || '',
+        SANKHYA_WRITE_STRATEGY: r.writeStrategy || '',
+        // Ativador de eventos (cache) cadastrado no cliente. Montado como um
+        // documento de um perfil só (profiles[clientId]); core/module-activation.js
+        // lê daqui em vez do module-activation.config.json. Vazio = sem ativador.
+        SANKHYA_MODULE_ACTIVATION_INLINE: activatorInline(r, clientId, baseUrl),
     };
 
     const profile = {

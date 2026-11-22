@@ -1,6 +1,14 @@
-import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { InternalService, ResolveResult } from './internal.service';
-import { ResolveDto, ResolveOAuthDto } from './dto';
+import { ActivatorNodesDto, ResolveDto, ResolveOAuthDto } from './dto';
 import { InternalGuard } from './internal.guard';
 
 @Controller('internal')
@@ -26,5 +34,18 @@ export class InternalController {
   @HttpCode(200)
   resolveOAuth(@Body() dto: ResolveOAuthDto): Promise<ResolveResult> {
     return this.internal.resolveByOAuth(dto.oauthToken);
+  }
+
+  /**
+   * Write-back dos nós do ativador descobertos pelo REGISTER (MCP → portal).
+   * Exige X-Internal-Key; grava expectedNodes no cadastro do cliente.
+   */
+  @Post('clients/:clientId/activator-nodes')
+  @HttpCode(200)
+  activatorNodes(
+    @Param('clientId', new ParseUUIDPipe()) clientId: string,
+    @Body() dto: ActivatorNodesDto,
+  ): Promise<{ clientId: string; expectedNodes: string[] }> {
+    return this.internal.recordActivatorNodes(clientId, dto.nodes);
   }
 }

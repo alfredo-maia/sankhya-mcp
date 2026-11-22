@@ -30,6 +30,15 @@ const EMPTY = {
   baseUrl: '',
   apiType: 'legacy' as ApiType,
   vpnNetworkId: '',
+  relayActionId: '',
+  writeStrategy: '' as '' | 'auto' | 'relay' | 'direct',
+  // ativador de eventos (cache)
+  actActionId: '',
+  actModuleId: '',
+  actMasterEntity: 'DMEXE',
+  actCluster: false,
+  actEnabled: false,
+  actAttempts: '2' as '1' | '2',
   erpUser: '',
   erpPassword: '',
   gwClientId: '',
@@ -80,6 +89,18 @@ export function Clients() {
         erpPassword: form.erpPassword,
       };
       if (form.vpnNetworkId) dto.vpnNetworkId = form.vpnNetworkId;
+      if (form.relayActionId) dto.relayActionId = form.relayActionId.trim();
+      if (form.writeStrategy) dto.writeStrategy = form.writeStrategy;
+      if (form.actActionId.trim() && form.actModuleId.trim()) {
+        dto.activator = {
+          actionId: form.actActionId.trim(),
+          moduleId: form.actModuleId.trim(),
+          masterEntity: form.actMasterEntity.trim() || 'DMEXE',
+          cluster: form.actCluster,
+          enabled: form.actEnabled,
+          attempts: Number(form.actAttempts) === 1 ? 1 : 2,
+        };
+      }
       if (form.apiType === 'gateway') {
         dto.gwClientId = form.gwClientId;
         dto.gwClientSecret = form.gwClientSecret;
@@ -152,6 +173,68 @@ export function Clients() {
                     {v.label} ({v.subnets.join(', ')})
                   </option>
                 ))}
+              </select>
+            </Field>
+            <Field label="Relay de escrita — IDBTNACAO (McpRelayAction)">
+              <Input
+                value={form.relayActionId}
+                onChange={(e) => set('relayActionId', e.target.value)}
+                placeholder="vazio = sem relay (ex.: 1042)"
+              />
+            </Field>
+            <Field label="Estratégia de escrita de dicionário">
+              <select
+                value={form.writeStrategy}
+                onChange={(e) =>
+                  set('writeStrategy', e.target.value as typeof form.writeStrategy)
+                }
+                {...stylex.props(ui.input)}
+              >
+                <option value="">— auto (default) —</option>
+                <option value="auto">auto</option>
+                <option value="relay">relay</option>
+                <option value="direct">direct</option>
+              </select>
+            </Field>
+            <Field label="Ativador de cache — botão IDBTNACAO (vazio = sem ativador)">
+              <Input
+                value={form.actActionId}
+                onChange={(e) => set('actActionId', e.target.value)}
+                placeholder="ex.: 1109"
+              />
+            </Field>
+            <Field label="Ativador de cache — módulo (CODMODULO)">
+              <Input
+                value={form.actModuleId}
+                onChange={(e) => set('actModuleId', e.target.value)}
+                placeholder="ex.: 264"
+              />
+            </Field>
+            <Field label="Ativador de cache — entidade mestre">
+              <Input
+                value={form.actMasterEntity}
+                onChange={(e) => set('actMasterEntity', e.target.value)}
+                placeholder="DMEXE"
+              />
+            </Field>
+            <Field label="Ativador de cache — cluster">
+              <select
+                value={form.actCluster ? 'sim' : 'nao'}
+                onChange={(e) => set('actCluster', e.target.value === 'sim')}
+                {...stylex.props(ui.input)}
+              >
+                <option value="nao">Não (nó único)</option>
+                <option value="sim">Sim (cluster)</option>
+              </select>
+            </Field>
+            <Field label="Ativador de cache — habilitado (ACTIVATE/RESET_EVENTS)">
+              <select
+                value={form.actEnabled ? 'sim' : 'nao'}
+                onChange={(e) => set('actEnabled', e.target.value === 'sim')}
+                {...stylex.props(ui.input)}
+              >
+                <option value="nao">Não (só REGISTER / descoberta de nós)</option>
+                <option value="sim">Sim</option>
               </select>
             </Field>
             <Field label="Usuário do ERP">

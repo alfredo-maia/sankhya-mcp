@@ -8,21 +8,21 @@ Você vai trabalhar em dois lugares: no ERP, para instalar o JAR e criar o botã
 
 ## 1. Baixe e confira o arquivo
 
-Baixe o [JAR 1.1.1](artifacts/1.1.1/dm-mcp-module-activator-1.1.1.jar) e o [checksum SHA-256](artifacts/1.1.1/dm-mcp-module-activator-1.1.1.jar.sha256). No GitHub, abra cada arquivo e use **Download raw file**. Salve os dois na mesma pasta.
+Baixe o [JAR 1.3.0](artifacts/1.3.0/dm-mcp-module-activator-1.3.0.jar) e o [checksum SHA-256](artifacts/1.3.0/dm-mcp-module-activator-1.3.0.jar.sha256). No GitHub, abra cada arquivo e use **Download raw file**. Salve os dois na mesma pasta.
 
 No Linux, confira nessa pasta:
 
 ```bash
-sha256sum -c dm-mcp-module-activator-1.1.1.jar.sha256
+sha256sum -c dm-mcp-module-activator-1.3.0.jar.sha256
 ```
 
 No PowerShell, calcule o hash e compare com o conteúdo do arquivo `.sha256`:
 
 ```powershell
-Get-FileHash .\dm-mcp-module-activator-1.1.1.jar -Algorithm SHA256
+Get-FileHash .\dm-mcp-module-activator-1.3.0.jar -Algorithm SHA256
 ```
 
-O pacote foi compilado para Java 8 com bibliotecas 4.35b448 e contém somente nossas classes. Os [metadados do build](artifacts/1.1.1/build-info.json) identificam as dependências. A compatibilidade real será conferida no registro do componente; os testes locais não validam a versão do seu ERP.
+O pacote foi compilado para Java 8 com bibliotecas 4.35b448 e contém somente nossas classes. Os [metadados do build](artifacts/1.3.0/build-info.json) identificam as dependências. A compatibilidade real será conferida no registro do componente; os testes locais não validam a versão do seu ERP.
 
 ## 2. Defina o acesso pelo ERP
 

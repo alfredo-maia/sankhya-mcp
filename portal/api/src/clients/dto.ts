@@ -1,13 +1,43 @@
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   IsUrl,
+  Matches,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
-import { ApiType, API_TYPES } from './client.types';
+import {
+  ApiType,
+  API_TYPES,
+  WriteStrategy,
+  WRITE_STRATEGIES,
+} from './client.types';
+
+// IDBTNACAO do botão do relay: inteiro positivo, ou vazio (desliga o relay).
+const RELAY_ACTION_ID = /^([1-9][0-9]*)?$/;
+// IDs do ativador: inteiro positivo em texto.
+const POSITIVE_INT = /^[1-9][0-9]*$/;
+
+export class ActivatorDto {
+  @IsString() @Matches(POSITIVE_INT) actionId!: string;
+  @IsString() @Matches(POSITIVE_INT) moduleId!: string;
+  @IsOptional() @IsString() @MaxLength(60) masterEntity?: string;
+  @IsOptional() @IsString() @MaxLength(300) resourceId?: string;
+  @IsBoolean() cluster!: boolean;
+  @IsBoolean() enabled!: boolean;
+  @IsOptional() @IsInt() @IsIn([1, 2]) attempts?: 1 | 2;
+  // Normalmente preenchido via REGISTER (write-back); aceito aqui para edição.
+  @IsOptional() @IsArray() @ArrayMaxSize(64)
+  @IsString({ each: true }) @MaxLength(64, { each: true })
+  expectedNodes?: string[];
+}
 
 const URL_OPTS = { require_tld: false, require_protocol: true } as const;
 
@@ -32,6 +62,15 @@ export class CreateClientDto {
   // rede VPN opcional (FK em vpn_networks) p/ baseUrl em LAN
   @IsOptional() @IsString() @MaxLength(64) vpnNetworkId?: string;
 
+  // relay de escrita de dicionário (McpRelayAction); ambos opcionais
+  @IsOptional() @IsString() @MaxLength(18) @Matches(RELAY_ACTION_ID)
+  relayActionId?: string;
+  @IsOptional() @IsIn(WRITE_STRATEGIES) writeStrategy?: WriteStrategy;
+
+  // ativador de eventos (cache); nulo/ausente = sem ativador
+  @IsOptional() @ValidateNested() @Type(() => ActivatorDto)
+  activator?: ActivatorDto;
+
   // segredos (obrigatoriedade validada no serviço conforme apiType)
   @IsString() @MaxLength(200) erpUser!: string;
   @IsString() @MaxLength(400) erpPassword!: string;
@@ -49,6 +88,15 @@ export class UpdateClientDto {
   @IsOptional() @IsBoolean() active?: boolean;
   // rede VPN: string vazia desvincula; ausente mantém
   @IsOptional() @IsString() @MaxLength(64) vpnNetworkId?: string;
+
+  // relay: string vazia desliga; ausente mantém
+  @IsOptional() @IsString() @MaxLength(18) @Matches(RELAY_ACTION_ID)
+  relayActionId?: string;
+  @IsOptional() @IsIn(WRITE_STRATEGIES) writeStrategy?: WriteStrategy;
+
+  // ativador de eventos (cache); ausente mantém, null desliga
+  @IsOptional() @ValidateNested() @Type(() => ActivatorDto)
+  activator?: ActivatorDto | null;
 
   // rotação de segredos (todos opcionais; só os enviados são regravados)
   @IsOptional() @IsString() @MaxLength(200) erpUser?: string;

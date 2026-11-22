@@ -10,6 +10,7 @@ import { callJson } from './http.js';
 import { buildJarWrite, executeDmexe, safeDmexeError } from './dmexe.js';
 import { restartModuleEntities } from './entity-restart.js';
 import { resolveActivationConfig, resolveRegistrationConfig, activationStatus } from './activation-config.js';
+import { callPortalInternal } from './portal-resolve.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const runFile = promisify(execFile);
@@ -19,6 +20,13 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
 const PREFIX = 'DM_MCP_ACTIVATION_V1:';
 
 async function activationDocument() {
+    // Portal (incremento): o ativador vem do cadastro do cliente, injetado como
+    // um documento de um perfil só. Tem precedência sobre o arquivo estático.
+    const inline = process.env.SANKHYA_MODULE_ACTIVATION_INLINE;
+    if (inline && inline.trim()) {
+        try { return JSON.parse(inline); }
+        catch { throw new Error('Configuração do ativador (inline do portal) inválida.'); }
+    }
     const file = process.env.SANKHYA_MODULE_ACTIVATION_CONFIG || path.join(root, 'module-activation.config.json');
     try { return JSON.parse(await fs.readFile(file, 'utf8')); }
     catch (e) { if (e.code === 'ENOENT') return null; throw new Error('Configuração do ativador ausente ou inválida.'); }
@@ -86,6 +94,23 @@ export function validateActivatorJarKey(out, expected) {
     return { ...out, codModulo, codJar };
 }
 
+// Grava os nós descobertos pelo REGISTER no cadastro do cliente (portal), quando
+// a sessão veio do portal. Best-effort: nunca derruba o REGISTER.
+async function persistDiscoveredNodes(config, nodes) {
+    const clientId = config.profile || process.env.SANKHYA_PROFILE;
+    if (!clientId || !process.env.PORTAL_URL || !process.env.PORTAL_INTERNAL_KEY) {
+        return { ok: false, motivo: 'portal não configurado para write-back' };
+    }
+    try {
+        const res = await callPortalInternal(
+            `/internal/clients/${encodeURIComponent(clientId)}/activator-nodes`, { nodes });
+        if (!res.ok) return { ok: false, motivo: `portal respondeu HTTP ${res.status}` };
+        return { ok: true, nos: nodes.length };
+    } catch (e) {
+        return { ok: false, motivo: e.message };
+    }
+}
+
 export async function invokeActivator(config, operation, args = {}) {
     if (config.registrationOnly && operation !== 'REGISTER') throw new Error('Cadastro de descoberta permite somente REGISTER; ativação e cache exigem configuração habilitada e todos os nós esperados.');
     const params = { OPERACAO: operation, ...(args.codModulo ? { CODMODULO: args.codModulo, CODJAR: args.codJar } : {}),
@@ -107,6 +132,9 @@ export async function invokeActivator(config, operation, args = {}) {
             || config.expectedNodes.length && (nodes.length !== config.expectedNodes.length || !config.expectedNodes.every(node => nodes.includes(node)))) {
             throw new Error('REGISTER retornou topologia diferente da configuração esperada.');
         }
+        // Write-back: persiste os nós descobertos no cadastro do cliente (portal),
+        // para que ACTIVATE/RESET_EVENTS validem contra eles sem digitação. Best-effort.
+        out.nodesPersistidos = await persistDiscoveredNodes(config, nodes);
     } else if (out.cluster !== config.cluster || !config.expectedNodes.includes(out.node)) throw new Error('O ativador respondeu por nó ou topologia diferente da configuração.');
     return args.codModulo ? validateActivatorJarKey(out, args) : out;
 }

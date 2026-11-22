@@ -45,6 +45,12 @@ const server = http.createServer((req, res) => {
             baseUrl: 'https://erp.cliente.com.br/mge/',
             apiType: received.body.clientId === 'cli-gw' ? 'gateway' : 'legacy',
             access: 'read',
+            // relay + ativador só no cliente legacy, para checar mapeamento e ausência
+            ...(received.body.clientId === 'cli-legacy'
+                ? { relayActionId: '1042', writeStrategy: 'relay',
+                    activator: { actionId: '1109', moduleId: '264', masterEntity: 'DMEXE',
+                        cluster: true, enabled: false, attempts: 2, expectedNodes: ['10.0.0.1', '10.0.0.2'] } }
+                : {}),
             secrets: {
                 erpUser: 'mcp',
                 erpPassword: 's3nha',
@@ -82,6 +88,19 @@ try {
     assert.equal(legacy.env.SANKHYA_PROFILE, 'cli-legacy');
     assert.ok(legacy.key.startsWith('portal:cli-legacy:read:legacy'));
     assert.equal(legacy.profile.apiType, 'legacy');
+    // relay do cadastro do cliente -> env do MCP
+    assert.equal(legacy.env.SANKHYA_RELAY_ACTION_ID, '1042');
+    assert.equal(legacy.env.SANKHYA_WRITE_STRATEGY, 'relay');
+    // ativador (cache) do cadastro -> documento inline de um perfil só
+    const inline = JSON.parse(legacy.env.SANKHYA_MODULE_ACTIVATION_INLINE);
+    const prof = inline.profiles['cli-legacy'];
+    assert.equal(prof.actionId, 1109);
+    assert.equal(prof.activatorModuleId, 264);
+    assert.equal(prof.masterEntity, 'DMEXE');
+    assert.equal(prof.cluster, true);
+    assert.equal(prof.enabled, false);
+    assert.equal(prof.baseUrl, 'https://erp.cliente.com.br'); // strip /mge, bate com o ambiente
+    assert.deepEqual(prof.expectedNodes, ['10.0.0.1', '10.0.0.2']);
 
     // gateway client mapping
     const gw = await resolveViaPortal(fakeReq({ profile: 'cli-gw', token: 'smcp_tok_2' }));
@@ -90,6 +109,10 @@ try {
     assert.equal(gw.env.SANKHYA_GATEWAY_X_TOKEN, 'xtok');
     assert.equal(gw.env.SANKHYA_GATEWAY_ATTACH, 'reactive');
     assert.ok(gw.key.endsWith(':gw'));
+    // sem relay/ativador no cadastro -> env vazia
+    assert.equal(gw.env.SANKHYA_RELAY_ACTION_ID, '');
+    assert.equal(gw.env.SANKHYA_WRITE_STRATEGY, '');
+    assert.equal(gw.env.SANKHYA_MODULE_ACTIVATION_INLINE, '');
 
     // erro do portal (403) vira erro bloqueado, sem vazar nada
     await assert.rejects(

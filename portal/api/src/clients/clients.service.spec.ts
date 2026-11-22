@@ -46,6 +46,79 @@ describe('ClientsService', () => {
     expect(raw).toContain('v1:');
   });
 
+  it('persiste relay (IDBTNACAO) e writeStrategy; update altera e limpa', async () => {
+    const c = await clients.create({
+      name: 'Social',
+      environment: 'producao',
+      baseUrl: 'https://erp.social.com.br/mge/',
+      apiType: 'legacy',
+      erpUser: 'sup',
+      erpPassword: 'x',
+      relayActionId: '1042',
+      writeStrategy: 'relay',
+    } as any);
+    const rec = await clients.findRecord(c.id);
+    expect(rec?.relayActionId).toBe('1042');
+    expect(rec?.writeStrategy).toBe('relay');
+
+    // update: troca estratégia e desliga o relay (string vazia)
+    await clients.update(c.id, { writeStrategy: 'auto', relayActionId: '' } as any);
+    const rec2 = await clients.findRecord(c.id);
+    expect(rec2?.writeStrategy).toBe('auto');
+    expect(rec2?.relayActionId).toBeNull();
+
+    // update sem os campos mantém os existentes
+    await clients.update(c.id, { name: 'Social 2' } as any);
+    const rec3 = await clients.findRecord(c.id);
+    expect(rec3?.writeStrategy).toBe('auto');
+  });
+
+  it('persiste ativador (cache) e grava nós via write-back', async () => {
+    const c = await clients.create({
+      name: 'Social',
+      environment: 'producao',
+      baseUrl: 'https://erp.social.com.br/mge/',
+      apiType: 'legacy',
+      erpUser: 'sup',
+      erpPassword: 'x',
+      activator: {
+        actionId: '1109',
+        moduleId: '264',
+        cluster: true,
+        enabled: false,
+      },
+    } as any);
+    const rec = await clients.findRecord(c.id);
+    expect(rec?.activator?.actionId).toBe('1109');
+    expect(rec?.activator?.moduleId).toBe('264');
+    expect(rec?.activator?.masterEntity).toBe('DMEXE'); // default
+    expect(rec?.activator?.attempts).toBe(2); // default
+    expect(rec?.activator?.expectedNodes).toEqual([]);
+
+    // write-back dos nós descobertos pelo REGISTER
+    const saved = await clients.setActivatorNodes(c.id, ['10.0.0.1', '10.0.0.2', '10.0.0.1']);
+    expect(saved).toEqual(['10.0.0.1', '10.0.0.2']); // dedup
+    const rec2 = await clients.findRecord(c.id);
+    expect(rec2?.activator?.expectedNodes).toEqual(['10.0.0.1', '10.0.0.2']);
+    // mantém nós ao editar sem lista
+    await clients.update(c.id, { activator: { actionId: '1109', moduleId: '264', cluster: true, enabled: true } } as any);
+    const rec3 = await clients.findRecord(c.id);
+    expect(rec3?.activator?.enabled).toBe(true);
+    expect(rec3?.activator?.expectedNodes).toEqual(['10.0.0.1', '10.0.0.2']);
+  });
+
+  it('write-back exige ativador cadastrado', async () => {
+    const c = await clients.create({
+      name: 'SemAtivador',
+      environment: 'producao',
+      baseUrl: 'https://erp.x.com.br/mge/',
+      apiType: 'legacy',
+      erpUser: 'u',
+      erpPassword: 'p',
+    } as any);
+    await expect(clients.setActivatorNodes(c.id, ['10.0.0.1'])).rejects.toThrow();
+  });
+
   it('exige chaves do gateway quando apiType=gateway', async () => {
     await expect(
       clients.create({
