@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  IsUUID,
   Matches,
   MaxLength,
   MinLength,
@@ -104,4 +105,14 @@ export class UpdateClientDto {
   @IsOptional() @IsString() @MaxLength(400) gwClientId?: string;
   @IsOptional() @IsString() @MaxLength(400) gwClientSecret?: string;
   @IsOptional() @IsString() @MaxLength(2000) gwToken?: string;
+}
+
+// Localizar um Botão de Ação do projeto no ERP (McpRelayAction / ModuleActivationAction).
+// Usa clientId (credenciais salvas) OU baseUrl+usuário+senha informados no formulário.
+export class LocateButtonDto {
+  @IsIn(['McpRelayAction', 'ModuleActivationAction']) className!: string;
+  @IsOptional() @IsUUID() clientId?: string;
+  @IsOptional() @IsUrl({ require_tld: false, require_protocol: true }) @MaxLength(400) baseUrl?: string;
+  @IsOptional() @IsString() @MaxLength(200) erpUser?: string;
+  @IsOptional() @IsString() @MaxLength(400) erpPassword?: string;
 }

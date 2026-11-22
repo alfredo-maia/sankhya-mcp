@@ -125,6 +125,113 @@ function buildToolsSkipped(reason: string): {
   return { tools, summary };
 }
 
+// ───────────────────── Localizar Botão de Ação no ERP ─────────────────────
+
+/** Classes de Botão de Ação do projeto que o cadastro sabe localizar. */
+export const LOCATABLE_CLASSES: Record<string, string> = {
+  McpRelayAction: 'br.com.dm.sankhya.mcp.McpRelayAction',
+  ModuleActivationAction: 'br.com.dm.sankhya.mcp.ModuleActivationAction',
+};
+
+export interface LocateButtonResult {
+  found: boolean;
+  actionId?: string;
+  moduleId?: string;
+  nomeInstancia?: string;
+  matches: number;
+  detail: string;
+}
+
+/**
+ * Procura, no ERP, o Botão de Ação (TSIBTA) cujo CONFIG referencia a classe Java
+ * informada, e devolve o IDBTNACAO (e o CODMODULO do javaCall, quando houver).
+ * Reusa o login/consulta do teste de conexão. `classKey` é whitelistado.
+ */
+export async function locateActionButton(
+  baseUrl: string,
+  user: string,
+  pass: string,
+  classKey: string,
+): Promise<LocateButtonResult> {
+  const fqcn = LOCATABLE_CLASSES[classKey];
+  if (!fqcn) throw new Error(`classe de botão não suportada: ${classKey}`);
+  const base = mgeBase(baseUrl);
+
+  // Preflight de rede: não tentar login se o host não abre (protege a conta).
+  const { host, port } = hostPortOf(baseUrl);
+  const reach = await tcpReachable(host, port);
+  if (!reach.ok) {
+    return { found: false, matches: 0, detail: `ERP inalcançável (${reach.detail}).` };
+  }
+
+  // Login.
+  const loginUrl = `${base}/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login`;
+  let jsess: string | null = null;
+  try {
+    const { data } = await postJson(loginUrl, {
+      serviceName: 'MobileLoginSP.login',
+      requestBody: {
+        NOMUSU: { $: user },
+        INTERNO: { $: pass },
+        KEEPCONNECTED: { $: 'S' },
+      },
+    });
+    jsess = data?.responseBody?.jsessionid?.['$'] ?? null;
+    if (String(data?.status) !== '1' || !jsess) {
+      return {
+        found: false,
+        matches: 0,
+        detail: `login no ERP falhou: ${statusMessage(data) || 'credenciais inválidas ou ERP inacessível'}`,
+      };
+    }
+  } catch (e) {
+    return { found: false, matches: 0, detail: `erro de conexão: ${errMsg(e)}` };
+  }
+  const cookie = { Cookie: `JSESSIONID=${jsess}` };
+
+  // Consulta o botão por classe. LIKE funciona em CLOB (Oracle) e varchar(max)
+  // (SQL Server). fqcn é constante do projeto (não vem do usuário) → sem injeção.
+  const sqlUrl = `${base}/mge/service.sbr?serviceName=DbExplorerSP.executeQuery&outputType=json&mgeSession=${encodeURIComponent(jsess)}`;
+  const sql =
+    `SELECT IDBTNACAO, NOMEINSTANCIA, CONFIG FROM TSIBTA WHERE CONFIG LIKE '%${fqcn}%' ORDER BY IDBTNACAO`;
+  try {
+    const { data } = await postJson(
+      sqlUrl,
+      { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql } },
+      cookie,
+    );
+    if (String(data?.status) !== '1') {
+      return {
+        found: false,
+        matches: 0,
+        detail: `consulta ao ERP falhou: ${statusMessage(data) || 'serviço de consulta indisponível'}`,
+      };
+    }
+    const rows: unknown[] = data?.responseBody?.rows ?? [];
+    if (!rows.length) {
+      return { found: false, matches: 0, detail: 'nenhum Botão de Ação com essa classe no ERP.' };
+    }
+    const first = rows[0] as [unknown, unknown, unknown];
+    const actionId = String(first[0]);
+    const nomeInstancia = first[1] != null ? String(first[1]) : undefined;
+    const config = typeof first[2] === 'string' ? first[2] : '';
+    const mod = /codModulo\s*=\s*"(\d+)"/.exec(config);
+    return {
+      found: true,
+      actionId,
+      moduleId: mod ? mod[1] : undefined,
+      nomeInstancia,
+      matches: rows.length,
+      detail:
+        rows.length > 1
+          ? `${rows.length} botões encontrados; usando o primeiro (IDBTNACAO ${actionId}).`
+          : `encontrado: IDBTNACAO ${actionId}${nomeInstancia ? ` na instância ${nomeInstancia}` : ''}.`,
+    };
+  } catch (e) {
+    return { found: false, matches: 0, detail: `erro de conexão: ${errMsg(e)}` };
+  }
+}
+
 async function postRaw(
   url: string,
   body: string,

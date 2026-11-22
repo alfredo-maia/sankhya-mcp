@@ -49,6 +49,28 @@ export interface ClientPublic {
   updatedAt: string;
 }
 
+export interface LocateButtonResult {
+  found: boolean;
+  actionId?: string;
+  moduleId?: string;
+  nomeInstancia?: string;
+  matches: number;
+  detail: string;
+}
+
+/** Ativador (JAR + guia) para o modal de instalação. Atualizar ao lançar versão nova. */
+export const ACTIVATOR = {
+  version: '1.3.0',
+  jarUrl:
+    'https://github.com/alfredo-maia/sankhya-mcp/blob/main/erp-activator/artifacts/1.3.0/dm-mcp-module-activator-1.3.0.jar',
+  guideUrl:
+    'https://github.com/alfredo-maia/sankhya-mcp/blob/main/erp-activator/README.md',
+  classes: {
+    McpRelayAction: 'br.com.dm.sankhya.mcp.McpRelayAction',
+    ModuleActivationAction: 'br.com.dm.sankhya.mcp.ModuleActivationAction',
+  },
+} as const;
+
 export interface TrainingEpisode {
   id: string;
   title: string;
@@ -315,6 +337,13 @@ export const api = {
   updateClient: (id: string, dto: Record<string, unknown>) =>
     req<ClientPublic>('PATCH', `/clients/${id}`, dto),
   deleteClient: (id: string) => req<void>('DELETE', `/clients/${id}`),
+  locateButton: (body: {
+    className: 'McpRelayAction' | 'ModuleActivationAction';
+    clientId?: string;
+    baseUrl?: string;
+    erpUser?: string;
+    erpPassword?: string;
+  }) => req<LocateButtonResult>('POST', '/clients/locate-button', body),
   testClient: (id: string) => req<TestResult>('POST', `/clients/${id}/test`),
   clientTests: (id: string) => req<TestHistory>('GET', `/clients/${id}/tests`),
 
