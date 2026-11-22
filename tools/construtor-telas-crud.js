@@ -11,6 +11,7 @@ import { findButtonEntities, restartEntities, withRestartResult } from "../core/
 import { buildButtonUpdate, executeDmexe, safeDmexeError } from "../core/dmexe.js";
 import { xmlEscape } from "../core/config.js";
 import { buildLoadRecordsInner, buildRemoveRecordInner, callJson, callXml, errorResult, jsonResult, runGuardedWrite, textResult, wrapServiceRequest } from "../core/http.js";
+import { saveRecordRouted } from "../core/relay.js";
 
 const DD = "br.com.sankhya.core.cfg.DicionarioDados";
 const CONFIRM = { type: "boolean", description: "true para executar de fato. Sem ele, só mostra o que seria enviado (dry-run)." };
@@ -34,7 +35,14 @@ function faltando(args, req) {
     const f = req.filter(k => args?.[k] === undefined || args?.[k] === null);
     return f.length ? errorResult(`Parâmetros obrigatórios ausentes: ${f.join(", ")}. Nenhuma chamada enviada ao ERP.`) : null;
 }
-const xmlCall = async (service, inner, events = true) => jsonResult((await callXml(service, wrapServiceRequest(service, inner, { withClientEventList: events }), { module: "mge", resourceID: DD })).data);
+const xmlCall = async (service, inner, events = true) => {
+    // saveRecord de entidade travada (Campo/BotaoAcao/EventoProgramavel) é roteado
+    // pelo relay interno (ServiceCaller) quando aplicável; as demais vão direto.
+    if (service === "CRUDServiceProvider.saveRecord") {
+        return jsonResult(await saveRecordRouted({ innerXml: inner, resourceID: DD, clientEvents: events }));
+    }
+    return jsonResult((await callXml(service, wrapServiceRequest(service, inner, { withClientEventList: events }), { module: "mge", resourceID: DD })).data);
+};
 const load = (entity, expr, params, limit = 500) => xmlCall("CRUDServiceProvider.loadRecords", buildLoadRecordsInner(entity, { criteriaExpression: expr, parameters: params, resourceID: DD, limit }));
 
 function def(name, description, properties, required = [], write = false) {
