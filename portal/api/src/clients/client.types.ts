@@ -7,6 +7,18 @@ export function isApiType(v: unknown): v is ApiType {
 }
 
 /**
+ * Estratégia de escrita de dicionário do MCP (ddl via relay interno vs direto).
+ * Espelha SANKHYA_WRITE_STRATEGY lido por core/relay.js.
+ */
+export type WriteStrategy = 'auto' | 'relay' | 'direct';
+
+export const WRITE_STRATEGIES: WriteStrategy[] = ['auto', 'relay', 'direct'];
+
+export function isWriteStrategy(v: unknown): v is WriteStrategy {
+  return typeof v === 'string' && (WRITE_STRATEGIES as string[]).includes(v);
+}
+
+/**
  * Campos de segredo por tipo de API. Guardados cifrados (cofre) na coleção
  * `client_secrets`, nunca no metadado e nunca devolvidos em claro pela API.
  */
@@ -25,6 +37,13 @@ export interface ClientRecord {
   active: boolean;
   /** Rede VPN (FK em vpn_networks) necessária p/ alcançar um baseUrl LAN. */
   vpnNetworkId?: string | null;
+  /**
+   * Relay de escrita de dicionário (McpRelayAction): IDBTNACAO do botão do relay
+   * neste ERP. Vira SANKHYA_RELAY_ACTION_ID na env do MCP. null = sem relay.
+   */
+  relayActionId?: string | null;
+  /** Estratégia de escrita: vira SANKHYA_WRITE_STRATEGY. null = default (auto). */
+  writeStrategy?: WriteStrategy | null;
   createdAt: string;
   updatedAt: string;
 }

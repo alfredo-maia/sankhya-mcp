@@ -12,7 +12,7 @@ import { VpnService } from '../vpn/vpn.service';
 import { AuditService } from '../audit/audit.service';
 import { OauthService } from '../oauth/oauth.service';
 import { Access } from '../grants/grant.types';
-import { ApiType } from '../clients/client.types';
+import { ApiType, WriteStrategy } from '../clients/client.types';
 
 export interface ResolveResult {
   clientId: string;
@@ -24,6 +24,10 @@ export interface ResolveResult {
   secrets: Record<string, string>;
   /** Rótulo da rede VPN exigida pelo baseUrl (metadado; null se não houver). */
   vpnNetwork?: string | null;
+  /** Relay de escrita (McpRelayAction): IDBTNACAO; null = sem relay. */
+  relayActionId?: string | null;
+  /** Estratégia de escrita do MCP; null = default (auto). */
+  writeStrategy?: WriteStrategy | null;
 }
 
 /**
@@ -175,6 +179,8 @@ export class InternalService {
       access,
       secrets,
       vpnNetwork,
+      relayActionId: client.relayActionId ?? null,
+      writeStrategy: client.writeStrategy ?? null,
     };
   }
 }

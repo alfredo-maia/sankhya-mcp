@@ -82,6 +82,21 @@ describe('InternalService.resolve', () => {
     expect(res.secrets.gwToken).toBe('xtok');
   });
 
+  it('resolve devolve relay/writeStrategy do cadastro', async () => {
+    const admin = await users.create({
+      username: 'admin2',
+      password: 'admin-forte1',
+      role: 'admin',
+    });
+    await clients.update(clientId, {
+      relayActionId: '1042',
+      writeStrategy: 'relay',
+    } as any);
+    const res = await internal.resolve(await newToken(admin.id), clientId);
+    expect(res.relayActionId).toBe('1042');
+    expect(res.writeStrategy).toBe('relay');
+  });
+
   it('operador com concessão read resolve com access read', async () => {
     const op = await users.create({
       username: 'maria',

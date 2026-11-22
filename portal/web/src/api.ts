@@ -32,6 +32,8 @@ export interface ClientPublic {
   apiType: ApiType;
   active: boolean;
   vpnNetworkId?: string | null;
+  relayActionId?: string | null;
+  writeStrategy?: 'auto' | 'relay' | 'direct' | null;
   secretFields: string[];
   createdAt: string;
   updatedAt: string;

@@ -46,6 +46,33 @@ describe('ClientsService', () => {
     expect(raw).toContain('v1:');
   });
 
+  it('persiste relay (IDBTNACAO) e writeStrategy; update altera e limpa', async () => {
+    const c = await clients.create({
+      name: 'Social',
+      environment: 'producao',
+      baseUrl: 'https://erp.social.com.br/mge/',
+      apiType: 'legacy',
+      erpUser: 'sup',
+      erpPassword: 'x',
+      relayActionId: '1042',
+      writeStrategy: 'relay',
+    } as any);
+    const rec = await clients.findRecord(c.id);
+    expect(rec?.relayActionId).toBe('1042');
+    expect(rec?.writeStrategy).toBe('relay');
+
+    // update: troca estratégia e desliga o relay (string vazia)
+    await clients.update(c.id, { writeStrategy: 'auto', relayActionId: '' } as any);
+    const rec2 = await clients.findRecord(c.id);
+    expect(rec2?.writeStrategy).toBe('auto');
+    expect(rec2?.relayActionId).toBeNull();
+
+    // update sem os campos mantém os existentes
+    await clients.update(c.id, { name: 'Social 2' } as any);
+    const rec3 = await clients.findRecord(c.id);
+    expect(rec3?.writeStrategy).toBe('auto');
+  });
+
   it('exige chaves do gateway quando apiType=gateway', async () => {
     await expect(
       clients.create({

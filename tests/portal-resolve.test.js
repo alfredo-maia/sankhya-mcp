@@ -45,6 +45,10 @@ const server = http.createServer((req, res) => {
             baseUrl: 'https://erp.cliente.com.br/mge/',
             apiType: received.body.clientId === 'cli-gw' ? 'gateway' : 'legacy',
             access: 'read',
+            // relay só no cliente legacy, para checar mapeamento e ausência
+            ...(received.body.clientId === 'cli-legacy'
+                ? { relayActionId: '1042', writeStrategy: 'relay' }
+                : {}),
             secrets: {
                 erpUser: 'mcp',
                 erpPassword: 's3nha',
@@ -82,6 +86,9 @@ try {
     assert.equal(legacy.env.SANKHYA_PROFILE, 'cli-legacy');
     assert.ok(legacy.key.startsWith('portal:cli-legacy:read:legacy'));
     assert.equal(legacy.profile.apiType, 'legacy');
+    // relay do cadastro do cliente -> env do MCP
+    assert.equal(legacy.env.SANKHYA_RELAY_ACTION_ID, '1042');
+    assert.equal(legacy.env.SANKHYA_WRITE_STRATEGY, 'relay');
 
     // gateway client mapping
     const gw = await resolveViaPortal(fakeReq({ profile: 'cli-gw', token: 'smcp_tok_2' }));
@@ -90,6 +97,9 @@ try {
     assert.equal(gw.env.SANKHYA_GATEWAY_X_TOKEN, 'xtok');
     assert.equal(gw.env.SANKHYA_GATEWAY_ATTACH, 'reactive');
     assert.ok(gw.key.endsWith(':gw'));
+    // sem relay no cadastro -> env vazia (sem relay)
+    assert.equal(gw.env.SANKHYA_RELAY_ACTION_ID, '');
+    assert.equal(gw.env.SANKHYA_WRITE_STRATEGY, '');
 
     // erro do portal (403) vira erro bloqueado, sem vazar nada
     await assert.rejects(

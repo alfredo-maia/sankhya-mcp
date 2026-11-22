@@ -119,6 +119,10 @@ function buildAgentAccess(r, seed, clientId) {
         // Rótulo da rede VPN exigida pelo baseUrl (metadado; a rota do túnel é
         // de infra/host, não muda a credencial). Útil para diagnóstico/log.
         SANKHYA_VPN_NETWORK: r.vpnNetwork || '',
+        // Relay de escrita de dicionário (cadastro do cliente no portal). O
+        // core/relay.js lê estas duas da env do processo. Vazio = sem relay/default.
+        SANKHYA_RELAY_ACTION_ID: r.relayActionId || '',
+        SANKHYA_WRITE_STRATEGY: r.writeStrategy || '',
     };
 
     const profile = {

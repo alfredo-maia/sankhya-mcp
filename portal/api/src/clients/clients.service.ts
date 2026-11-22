@@ -95,6 +95,8 @@ export class ClientsService {
       apiType: dto.apiType,
       active: true,
       vpnNetworkId: dto.vpnNetworkId?.trim() || null,
+      relayActionId: dto.relayActionId?.trim() || null,
+      writeStrategy: dto.writeStrategy ?? null,
       createdAt: now,
       updatedAt: now,
     };
@@ -153,6 +155,14 @@ export class ClientsService {
         dto.vpnNetworkId === undefined
           ? existing.vpnNetworkId ?? null
           : dto.vpnNetworkId.trim() || null,
+      relayActionId:
+        dto.relayActionId === undefined
+          ? existing.relayActionId ?? null
+          : dto.relayActionId.trim() || null,
+      writeStrategy:
+        dto.writeStrategy === undefined
+          ? existing.writeStrategy ?? null
+          : dto.writeStrategy,
       updatedAt: new Date().toISOString(),
     };
 
