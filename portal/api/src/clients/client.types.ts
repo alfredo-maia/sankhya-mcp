@@ -19,6 +19,28 @@ export function isWriteStrategy(v: unknown): v is WriteStrategy {
 }
 
 /**
+ * Config do ativador de eventos (ModuleActivationAction): confere carga de
+ * módulos Java e limpa o cache de eventos (REGISTER/ACTIVATE/RESET_EVENTS).
+ * É montado como profiles[clientId] no documento lido por core/activation-config.js.
+ * `expectedNodes` é preenchido pelo retorno do REGISTER (write-back), não digitado.
+ */
+export interface ActivatorConfig {
+  /** IDBTNACAO do botão do ModuleActivationAction neste ERP. */
+  actionId: string;
+  /** CODMODULO do módulo que hospeda o ativador. */
+  moduleId: string;
+  /** Entidade mestre do botão (ex.: DMEXE ou ModuloAdicional). */
+  masterEntity: string;
+  resourceId?: string | null;
+  cluster: boolean;
+  enabled: boolean;
+  /** Tentativas de ativação (1 ou 2; default 2). */
+  attempts?: 1 | 2;
+  /** Nós do cluster descobertos pelo REGISTER. */
+  expectedNodes: string[];
+}
+
+/**
  * Campos de segredo por tipo de API. Guardados cifrados (cofre) na coleção
  * `client_secrets`, nunca no metadado e nunca devolvidos em claro pela API.
  */
@@ -44,6 +66,8 @@ export interface ClientRecord {
   relayActionId?: string | null;
   /** Estratégia de escrita: vira SANKHYA_WRITE_STRATEGY. null = default (auto). */
   writeStrategy?: WriteStrategy | null;
+  /** Ativador de eventos (cache). null = não cadastrado. */
+  activator?: ActivatorConfig | null;
   createdAt: string;
   updatedAt: string;
 }

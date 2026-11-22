@@ -34,6 +34,16 @@ export interface ClientPublic {
   vpnNetworkId?: string | null;
   relayActionId?: string | null;
   writeStrategy?: 'auto' | 'relay' | 'direct' | null;
+  activator?: {
+    actionId: string;
+    moduleId: string;
+    masterEntity: string;
+    resourceId?: string | null;
+    cluster: boolean;
+    enabled: boolean;
+    attempts?: 1 | 2;
+    expectedNodes: string[];
+  } | null;
   secretFields: string[];
   createdAt: string;
   updatedAt: string;

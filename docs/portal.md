@@ -49,6 +49,10 @@ Fluxo em uma frase: **o usuário cadastra o cliente no portal → o portal guard
 **Cliente/Ambiente** (metadado não-secreto → registro de perfis):
 `id` (ex.: `sankhya-amsouza-producao`), `company`, `environment` (produção/homologação), `url`, `user`, `databaseType` (oracle/sqlserver), `apiType` (`legacy` | `gateway`).
 
+Config operacional do MCP, também no cadastro (metadado, não-segredo), injetada na env do processo do cliente:
+- **Relay de escrita de dicionário:** `relayActionId` (IDBTNACAO do `McpRelayAction`) + `writeStrategy` (`auto`|`relay`|`direct`) → `SANKHYA_RELAY_ACTION_ID`/`SANKHYA_WRITE_STRATEGY` (ver [Campos](fields.md)).
+- **Ativador de eventos (cache):** `activator` = `{actionId, moduleId, masterEntity, cluster, enabled, attempts}` → documento de um perfil só em `SANKHYA_MODULE_ACTIVATION_INLINE` (lido por `core/activation-config.js`). Os nós do cluster (`expectedNodes`) **não são digitados**: o `REGISTER` os descobre e o MCP grava de volta via `POST /internal/clients/:id/activator-nodes`.
+
 **Segredos do cliente** (cofre):
 - Sempre: `password`.
 - Se `apiType = gateway`: `gateway.clientId`, `gateway.clientSecret`, `gateway.xToken` (+ opcional `authUrl`, `attach`).

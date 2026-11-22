@@ -12,7 +12,11 @@ import { VpnService } from '../vpn/vpn.service';
 import { AuditService } from '../audit/audit.service';
 import { OauthService } from '../oauth/oauth.service';
 import { Access } from '../grants/grant.types';
-import { ApiType, WriteStrategy } from '../clients/client.types';
+import {
+  ActivatorConfig,
+  ApiType,
+  WriteStrategy,
+} from '../clients/client.types';
 
 export interface ResolveResult {
   clientId: string;
@@ -28,6 +32,8 @@ export interface ResolveResult {
   relayActionId?: string | null;
   /** Estratégia de escrita do MCP; null = default (auto). */
   writeStrategy?: WriteStrategy | null;
+  /** Ativador de eventos (cache); null = não cadastrado. */
+  activator?: ActivatorConfig | null;
 }
 
 /**
@@ -181,6 +187,27 @@ export class InternalService {
       vpnNetwork,
       relayActionId: client.relayActionId ?? null,
       writeStrategy: client.writeStrategy ?? null,
+      activator: client.activator ?? null,
     };
+  }
+
+  /**
+   * Write-back dos nós do ativador descobertos pelo REGISTER (chamado pelo MCP
+   * via X-Internal-Key). Não depende de token de agente; auditado.
+   */
+  async recordActivatorNodes(
+    clientId: string,
+    nodes: string[],
+  ): Promise<{ clientId: string; expectedNodes: string[] }> {
+    const saved = await this.clients.setActivatorNodes(clientId, nodes);
+    await this.audit.log({
+      actorUserId: null,
+      tokenId: null,
+      clientId,
+      action: 'activator-nodes',
+      result: 'ok',
+      detail: `nós=${saved.length}`,
+    });
+    return { clientId, expectedNodes: saved };
   }
 }

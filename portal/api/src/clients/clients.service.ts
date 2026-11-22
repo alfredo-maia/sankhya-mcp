@@ -9,6 +9,7 @@ import { VaultService } from '../vault/vault.service';
 import { VpnService } from '../vpn/vpn.service';
 import { CreateClientDto, UpdateClientDto } from './dto';
 import {
+  ActivatorConfig,
   ApiType,
   ClientPublic,
   ClientRecord,
@@ -16,6 +17,7 @@ import {
   SECRET_FIELDS,
   toClientPublic,
 } from './client.types';
+import { ActivatorDto } from './dto';
 import { testClientConnection, TestResult, ToolReport } from './connection-test';
 
 const CLIENTS = 'clients';
@@ -52,6 +54,28 @@ export class ClientsService {
     private readonly vault: VaultService,
     private readonly vpn: VpnService,
   ) {}
+
+  /** Normaliza o DTO do ativador para o metadado persistido (com defaults). */
+  private normalizeActivator(
+    dto: ActivatorDto | null | undefined,
+    prev?: ActivatorConfig | null,
+  ): ActivatorConfig | null {
+    if (dto === null) return null; // null explícito desliga
+    if (dto === undefined) return prev ?? null; // ausente mantém
+    return {
+      actionId: dto.actionId.trim(),
+      moduleId: dto.moduleId.trim(),
+      masterEntity: dto.masterEntity?.trim() || 'DMEXE',
+      resourceId: dto.resourceId?.trim() || null,
+      cluster: dto.cluster,
+      enabled: dto.enabled,
+      attempts: dto.attempts === 1 ? 1 : 2,
+      // mantém nós já descobertos (write-back) se o DTO não trouxe lista
+      expectedNodes: dto.expectedNodes
+        ? [...new Set(dto.expectedNodes.map((n) => n.trim()).filter(Boolean))]
+        : prev?.expectedNodes ?? [],
+    };
+  }
 
   private pickSecrets(
     apiType: ApiType,
@@ -97,6 +121,7 @@ export class ClientsService {
       vpnNetworkId: dto.vpnNetworkId?.trim() || null,
       relayActionId: dto.relayActionId?.trim() || null,
       writeStrategy: dto.writeStrategy ?? null,
+      activator: this.normalizeActivator(dto.activator),
       createdAt: now,
       updatedAt: now,
     };
@@ -137,6 +162,34 @@ export class ClientsService {
     return rows.find((r) => r.id === id);
   }
 
+  /**
+   * Write-back dos nós descobertos pelo REGISTER do ativador (chamado pela API
+   * interna do MCP). Exige ativador já cadastrado; grava expectedNodes.
+   */
+  async setActivatorNodes(id: string, nodes: string[]): Promise<string[]> {
+    const clean = [
+      ...new Set((nodes ?? []).map((n) => String(n).trim()).filter(Boolean)),
+    ];
+    await this.store.mutate<ClientRecord, void>(CLIENTS, (rows) => {
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx < 0) throw new NotFoundException('cliente não encontrado');
+      const rec = rows[idx];
+      if (!rec.activator) {
+        throw new BadRequestException(
+          'cliente sem ativador cadastrado; informe actionId/moduleId antes de descobrir os nós',
+        );
+      }
+      const next = [...rows];
+      next[idx] = {
+        ...rec,
+        activator: { ...rec.activator, expectedNodes: clean },
+        updatedAt: new Date().toISOString(),
+      };
+      return { rows: next, result: undefined };
+    });
+    return clean;
+  }
+
   async update(id: string, dto: UpdateClientDto): Promise<ClientPublic> {
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('cliente não encontrado');
@@ -163,6 +216,7 @@ export class ClientsService {
         dto.writeStrategy === undefined
           ? existing.writeStrategy ?? null
           : dto.writeStrategy,
+      activator: this.normalizeActivator(dto.activator, existing.activator),
       updatedAt: new Date().toISOString(),
     };
 
