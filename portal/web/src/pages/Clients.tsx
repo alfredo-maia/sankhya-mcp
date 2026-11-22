@@ -46,6 +46,7 @@ export function Clients() {
   const [users, setUsers] = useState<UserPublic[]>([]);
   const [vpns, setVpns] = useState<VpnNetwork[]>([]);
   const [form, setForm] = useState({ ...EMPTY });
+  const [editing, setEditing] = useState<ClientPublic | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -71,7 +72,36 @@ export function Clients() {
     setForm((f) => ({ ...f, [k]: v }));
   }
 
-  async function create() {
+  function startEdit(c: ClientPublic) {
+    setErr(null);
+    setEditing(c);
+    setForm({
+      ...EMPTY,
+      name: c.name,
+      environment: c.environment,
+      baseUrl: c.baseUrl,
+      apiType: c.apiType,
+      vpnNetworkId: c.vpnNetworkId ?? '',
+      relayActionId: c.relayActionId ?? '',
+      writeStrategy: c.writeStrategy ?? '',
+      actActionId: c.activator?.actionId ?? '',
+      actModuleId: c.activator?.moduleId ?? '',
+      actMasterEntity: c.activator?.masterEntity ?? 'DMEXE',
+      actCluster: c.activator?.cluster ?? false,
+      actEnabled: c.activator?.enabled ?? false,
+      actAttempts: c.activator?.attempts === 1 ? '1' : '2',
+      // segredos ficam em branco: não voltam da API; vazio = manter os atuais
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function cancelEdit() {
+    setEditing(null);
+    setForm({ ...EMPTY });
+    setErr(null);
+  }
+
+  async function save() {
     setErr(null);
     setBusy(true);
     try {
@@ -80,11 +110,13 @@ export function Clients() {
         environment: form.environment.trim(),
         baseUrl: form.baseUrl.trim(),
         apiType: form.apiType,
-        erpUser: form.erpUser,
-        erpPassword: form.erpPassword,
       };
-      if (form.vpnNetworkId) dto.vpnNetworkId = form.vpnNetworkId;
-      if (form.relayActionId) dto.relayActionId = form.relayActionId.trim();
+      // Segredos: no cadastro são obrigatórios; na edição só se preenchidos
+      // (em branco = manter os atuais, que não voltam da API).
+      if (!editing || form.erpUser) dto.erpUser = form.erpUser;
+      if (!editing || form.erpPassword) dto.erpPassword = form.erpPassword;
+      dto.vpnNetworkId = form.vpnNetworkId; // '' = sem rede / desvincula
+      dto.relayActionId = form.relayActionId.trim(); // '' = sem relay
       if (form.writeStrategy) dto.writeStrategy = form.writeStrategy;
       if (form.actActionId.trim() && form.actModuleId.trim()) {
         dto.activator = {
@@ -95,17 +127,27 @@ export function Clients() {
           enabled: form.actEnabled,
           attempts: Number(form.actAttempts) === 1 ? 1 : 2,
         };
+      } else if (editing) {
+        dto.activator = null; // na edição, limpar o ativador
       }
       if (form.apiType === 'gateway') {
-        dto.gwClientId = form.gwClientId;
-        dto.gwClientSecret = form.gwClientSecret;
-        dto.gwToken = form.gwToken;
+        if (!editing || form.gwClientId) dto.gwClientId = form.gwClientId;
+        if (!editing || form.gwClientSecret) dto.gwClientSecret = form.gwClientSecret;
+        if (!editing || form.gwToken) dto.gwToken = form.gwToken;
       }
-      await api.createClient(dto);
+      if (editing) await api.updateClient(editing.id, dto);
+      else await api.createClient(dto);
       setForm({ ...EMPTY });
+      setEditing(null);
       await load();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Falha ao criar cliente');
+      setErr(
+        e instanceof ApiError
+          ? e.message
+          : editing
+            ? 'Falha ao salvar alterações'
+            : 'Falha ao criar cliente',
+      );
     } finally {
       setBusy(false);
     }
@@ -128,7 +170,17 @@ export function Clients() {
 
       <Card>
         <div {...stylex.props(ui.stack)}>
-          <strong>Novo cliente</strong>
+          <strong>
+            {editing
+              ? `Editar cliente: ${editing.name} · ${editing.environment}`
+              : 'Novo cliente'}
+          </strong>
+          {editing && (
+            <span {...stylex.props(ui.muted)}>
+              Deixe os campos de senha/segredo em branco para manter os atuais (eles
+              não são exibidos de volta).
+            </span>
+          )}
           <Section
             title="Identificação e conexão"
             desc="Como o portal identifica o cliente e por onde o MCP alcança o ERP."
@@ -344,16 +396,34 @@ export function Clients() {
               </select>
             </Field>
           </Section>
-          <div>
-            <Button variant="primary" onClick={create} disabled={busy}>
-              {busy ? 'Salvando…' : 'Cadastrar cliente'}
+          <div {...stylex.props(ui.row)}>
+            <Button variant="primary" onClick={save} disabled={busy}>
+              {busy
+                ? 'Salvando…'
+                : editing
+                  ? 'Salvar alterações'
+                  : 'Cadastrar cliente'}
             </Button>
+            {editing && (
+              <Button variant="ghost" onClick={cancelEdit} disabled={busy}>
+                Cancelar
+              </Button>
+            )}
           </div>
         </div>
       </Card>
 
       {clients.map((c) => (
-        <ClientCard key={c.id} client={c} users={users} vpns={vpns} onChanged={load} onRemove={() => remove(c.id)} />
+        <ClientCard
+          key={c.id}
+          client={c}
+          users={users}
+          vpns={vpns}
+          editing={editing?.id === c.id}
+          onEdit={() => startEdit(c)}
+          onChanged={load}
+          onRemove={() => remove(c.id)}
+        />
       ))}
       {clients.length === 0 && (
         <Card>
@@ -368,12 +438,16 @@ function ClientCard({
   client,
   users,
   vpns,
+  editing,
+  onEdit,
   onChanged,
   onRemove,
 }: {
   client: ClientPublic;
   users: UserPublic[];
   vpns: VpnNetwork[];
+  editing: boolean;
+  onEdit: () => void;
   onChanged: () => void;
   onRemove: () => void;
 }) {
@@ -476,6 +550,7 @@ function ClientCard({
           <Button variant="ghost" onClick={openTools}>
             Ferramentas
           </Button>
+          <Button onClick={onEdit}>{editing ? 'Editando…' : 'Editar'}</Button>
           <Button variant="danger" onClick={onRemove}>
             Excluir
           </Button>
@@ -483,6 +558,18 @@ function ClientCard({
         <span {...stylex.props(ui.mono)}>{client.baseUrl}</span>
         <span {...stylex.props(ui.muted)}>
           Segredos no cofre: {client.secretFields.join(', ')}
+        </span>
+        <span {...stylex.props(ui.muted)}>
+          Relay: {client.relayActionId ? `botão ${client.relayActionId}` : '—'}
+          {' · '}Escrita: {client.writeStrategy ?? 'auto'}
+          {' · '}Ativador:{' '}
+          {client.activator
+            ? `botão ${client.activator.actionId} / módulo ${client.activator.moduleId}` +
+              (client.activator.enabled ? ' · habilitado' : ' · só REGISTER') +
+              (client.activator.expectedNodes?.length
+                ? ` · ${client.activator.expectedNodes.length} nó(s)`
+                : '')
+            : '—'}
         </span>
 
         {err && <Alert kind="err">{err}</Alert>}
