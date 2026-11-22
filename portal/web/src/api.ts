@@ -58,18 +58,18 @@ export interface LocateButtonResult {
   detail: string;
 }
 
-/** Ativador (JAR + guia) para o modal de instalação. Atualizar ao lançar versão nova. */
-export const ACTIVATOR = {
-  version: '1.3.0',
-  jarUrl:
-    'https://github.com/alfredo-maia/sankhya-mcp/blob/main/erp-activator/artifacts/1.3.0/dm-mcp-module-activator-1.3.0.jar',
-  guideUrl:
-    'https://github.com/alfredo-maia/sankhya-mcp/blob/main/erp-activator/README.md',
-  classes: {
-    McpRelayAction: 'br.com.dm.sankhya.mcp.McpRelayAction',
-    ModuleActivationAction: 'br.com.dm.sankhya.mcp.ModuleActivationAction',
-  },
+/** Classes dos Botões de Ação do projeto (para o guia de instalação). */
+export const ACTIVATOR_CLASSES = {
+  McpRelayAction: 'br.com.dm.sankhya.mcp.McpRelayAction',
+  ModuleActivationAction: 'br.com.dm.sankhya.mcp.ModuleActivationAction',
 } as const;
+
+export interface ActivatorInfo {
+  version: string;
+  fileName: string;
+  sha256: string | null;
+  bytes: number;
+}
 
 export interface TrainingEpisode {
   id: string;
@@ -396,6 +396,29 @@ export const api = {
   allTests: (limit = 300) =>
     req<AllTests>('GET', `/audit/tests?limit=${limit}`),
   retentionInfo: () => req<RetentionInfo>('GET', '/audit/retention'),
+
+  // ativador (JAR servido pelo próprio portal, sem GitHub)
+  activatorInfo: () => req<ActivatorInfo>('GET', '/activator/info'),
+  // baixa o JAR autenticado (Bearer) e dispara o download no navegador.
+  downloadActivatorJar: async (): Promise<void> => {
+    const headers: Record<string, string> = {};
+    const token = getToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(`${BASE}/activator/download`, { headers });
+    if (!res.ok) throw new ApiError(res.status, 'falha ao baixar o JAR do ativador');
+    const blob = await res.blob();
+    const cd = res.headers.get('Content-Disposition') || '';
+    const m = /filename="?([^"]+)"?/.exec(cd);
+    const name = m ? m[1] : 'dm-mcp-module-activator.jar';
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
 
   // treinamentos
   trainingManifest: () => req<TrainingManifest>('GET', '/trainings/manifest'),

@@ -10,6 +10,7 @@ import { TokensModule } from './tokens/tokens.module';
 import { InternalModule } from './internal/internal.module';
 import { OauthModule } from './oauth/oauth.module';
 import { TrainingsModule } from './trainings/trainings.module';
+import { ActivatorModule } from './activator/activator.module';
 import { HealthController } from './health/health.controller';
 
 @Module({
@@ -24,6 +25,7 @@ import { HealthController } from './health/health.controller';
     TokensModule,
     OauthModule,
     TrainingsModule,
+    ActivatorModule,
     InternalModule,
   ],
   controllers: [HealthController],
