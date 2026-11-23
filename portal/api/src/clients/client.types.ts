@@ -8,11 +8,23 @@ export function isApiType(v: unknown): v is ApiType {
 
 /**
  * Heurística de "ambiente de produção" a partir do rótulo livre `environment`.
- * Espelha isProduction() do MCP (agent-profiles.js) para marcar escritas com
- * aviso de produção na mesma régua.
+ * Mesma régua de produção usada pelo MCP para marcar escritas com aviso de
+ * produção.
  */
 export function isProductionEnv(environment: string | null | undefined): boolean {
   return /produ[cç][aã]o|production|prod\b/i.test(String(environment || ''));
+}
+
+/**
+ * Banco do ERP do cliente. Vira SANKHYA_DB_TYPE no MCP: as escritas DMEXE
+ * (botão, evento, JAR) montam SQL no dialeto certo e recusam sem ele.
+ */
+export type DatabaseType = 'oracle' | 'sqlserver';
+
+export const DATABASE_TYPES: DatabaseType[] = ['oracle', 'sqlserver'];
+
+export function isDatabaseType(v: unknown): v is DatabaseType {
+  return typeof v === 'string' && (DATABASE_TYPES as string[]).includes(v);
 }
 
 /**
@@ -65,6 +77,8 @@ export interface ClientRecord {
   environment: string;
   baseUrl: string;
   apiType: ApiType;
+  /** Banco do ERP (oracle/sqlserver). null = não informado (escrita DMEXE recusa). */
+  databaseType?: DatabaseType | null;
   active: boolean;
   /** Rede VPN (FK em vpn_networks) necessária p/ alcançar um baseUrl LAN. */
   vpnNetworkId?: string | null;

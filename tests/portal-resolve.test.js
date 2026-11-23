@@ -7,20 +7,30 @@ import { once } from 'node:events';
 
 const {
     portalConfigured,
-    usePortal,
-    agentTokenOf,
-    resolveViaPortal,
+    resolveViaPortalClient,
+    PortalError,
 } = await import('../core/portal-resolve.js');
+const { identityOf } = await import('../transports/auth.js');
 
-function fakeReq({ profile, token }) {
-    const headers = {};
-    if (token) headers['x-sankhya-agent-token'] = token;
-    return {
-        query: { profile },
-        header(name) {
-            return headers[String(name).toLowerCase()];
-        },
-    };
+function fakeReq(headers) {
+    const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+    return { header: (name) => lower[String(name).toLowerCase()] };
+}
+
+// identidade: só token do portal; Bearer primeiro, header antigo na transição
+{
+    const agent = identityOf(fakeReq({ Authorization: 'Bearer smcp_a_b' }));
+    assert.equal(agent.kind, 'agent');
+    assert.equal(agent.token, 'smcp_a_b');
+    assert.match(agent.hash, /^[a-f0-9]{64}$/);
+    assert.equal(identityOf(fakeReq({ Authorization: 'Bearer smcpoauth_x' })).kind, 'oauth');
+    const viaHeader = identityOf(fakeReq({ Authorization: 'Bearer token-fixo-antigo', 'X-Sankhya-Agent-Token': 'smcp_c_d' }));
+    assert.equal(viaHeader.token, 'smcp_c_d', 'config antiga: token do portal no header');
+    assert.equal(identityOf(fakeReq({ Authorization: 'Bearer smcp_a_b', 'X-Sankhya-Agent-Token': 'smcp_a_b' })).token, 'smcp_a_b', 'mesmo token nos dois: ok');
+    assert.ok(identityOf(fakeReq({ Authorization: 'Bearer smcp_a_b', 'X-Sankhya-Agent-Token': 'smcp_c_d' })).error, 'divergentes: recusa');
+    assert.ok(identityOf(fakeReq({})).error, 'sem token');
+    assert.ok(identityOf(fakeReq({ Authorization: 'Bearer token-fixo-antigo' })).error, 'token fixo do servidor descontinuado');
+    assert.ok(identityOf(fakeReq({ Authorization: 'smcp_a_b' })).error, 'sem o prefixo Bearer');
 }
 
 let received = null;
@@ -44,6 +54,7 @@ const server = http.createServer((req, res) => {
             environment: 'producao',
             baseUrl: 'https://erp.cliente.com.br/mge/',
             apiType: received.body.clientId === 'cli-gw' ? 'gateway' : 'legacy',
+            ...(received.body.clientId === 'cli-legacy' ? { databaseType: 'oracle' } : {}),
             access: 'read',
             // relay + ativador só no cliente legacy, para checar mapeamento e ausência
             ...(received.body.clientId === 'cli-legacy'
@@ -72,12 +83,9 @@ process.env.PORTAL_INTERNAL_KEY = 'chave-interna-de-teste-123456';
 try {
     // gating
     assert.equal(portalConfigured(), true, 'portalConfigured com env setado');
-    assert.equal(usePortal(fakeReq({ profile: 'x' })), false, 'sem token -> não usa portal');
-    assert.equal(usePortal(fakeReq({ profile: 'x', token: 'smcp_a_b' })), true, 'com token -> usa portal');
-    assert.equal(agentTokenOf(fakeReq({ token: 'smcp_a_b' })), 'smcp_a_b');
 
     // legacy client mapping
-    const legacy = await resolveViaPortal(fakeReq({ profile: 'cli-legacy', token: 'smcp_tok_1' }));
+    const legacy = await resolveViaPortalClient('smcp_tok_1', 'cli-legacy');
     assert.equal(received.body.clientId, 'cli-legacy');
     assert.equal(legacy.env.SANKHYA_BASE_URL, 'https://erp.cliente.com.br', 'strip /mge e barra');
     assert.equal(legacy.env.SANKHYA_MGE_USER, 'mcp');
@@ -87,6 +95,10 @@ try {
     assert.equal(legacy.env.SANKHYA_GATEWAY_X_TOKEN, '');
     assert.equal(legacy.env.SANKHYA_PROFILE, 'cli-legacy');
     assert.ok(legacy.key.startsWith('portal:cli-legacy:read:legacy'));
+    // banco do cadastro -> dialeto das escritas DMEXE (e chave do pool)
+    assert.equal(legacy.env.SANKHYA_DB_TYPE, 'oracle');
+    assert.equal(legacy.profile.databaseType, 'oracle');
+    assert.ok(legacy.key.endsWith(':oracle'));
     assert.equal(legacy.profile.apiType, 'legacy');
     // relay do cadastro do cliente -> env do MCP
     assert.equal(legacy.env.SANKHYA_RELAY_ACTION_ID, '1042');
@@ -103,12 +115,14 @@ try {
     assert.deepEqual(prof.expectedNodes, ['10.0.0.1', '10.0.0.2']);
 
     // gateway client mapping
-    const gw = await resolveViaPortal(fakeReq({ profile: 'cli-gw', token: 'smcp_tok_2' }));
+    const gw = await resolveViaPortalClient('smcp_tok_2', 'cli-gw');
     assert.equal(gw.env.SANKHYA_GATEWAY_CLIENT_ID, 'cid');
     assert.equal(gw.env.SANKHYA_GATEWAY_CLIENT_SECRET, 'csec');
     assert.equal(gw.env.SANKHYA_GATEWAY_X_TOKEN, 'xtok');
     assert.equal(gw.env.SANKHYA_GATEWAY_ATTACH, 'reactive');
-    assert.ok(gw.key.endsWith(':gw'));
+    assert.ok(gw.key.includes(':gw:'));
+    // sem banco no cadastro -> vazio (não herda o do processo)
+    assert.equal(gw.env.SANKHYA_DB_TYPE, '');
     // sem relay/ativador no cadastro -> env vazia
     assert.equal(gw.env.SANKHYA_RELAY_ACTION_ID, '');
     assert.equal(gw.env.SANKHYA_WRITE_STRATEGY, '');
@@ -116,8 +130,8 @@ try {
 
     // erro do portal (403) vira erro bloqueado, sem vazar nada
     await assert.rejects(
-        () => resolveViaPortal(fakeReq({ profile: 'sem-concessao', token: 'smcp_tok_3' })),
-        /RESULTADO=BLOQUEADO; origem=portal; status=403/,
+        () => resolveViaPortalClient('smcp_tok_3', 'sem-concessao'),
+        (e) => e instanceof PortalError && e.status === 403 && /RESULTADO=BLOQUEADO; origem=portal; status=403/.test(e.message),
     );
 
     // chave interna enviada corretamente (nunca vem do agente)

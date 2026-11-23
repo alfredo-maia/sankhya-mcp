@@ -29,14 +29,14 @@ const STEPS: Record<AgentKind, [string, string, string]> = {
   'ui-headers': [
     'Settings → Connectors',
     'Add custom connector',
-    'Colar URL + 2 headers',
+    'Colar URL + header',
   ],
   oauth: [
     'Settings → Connectors',
     'Developer mode → Create',
     'Colar URL → OAuth → Autorizar',
   ],
-  toml: ['Abrir config.toml', 'Colar o bloco abaixo', 'Exportar o token do servidor'],
+  toml: ['Abrir config.toml', 'Colar o bloco abaixo', 'Exportar o token'],
   cli: ['Abrir o terminal', 'Rodar o comando abaixo', 'Conferir: claude mcp list'],
 };
 

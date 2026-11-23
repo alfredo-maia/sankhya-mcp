@@ -1,5 +1,7 @@
 // Geração dos snippets de configuração por agente de IA.
 // A URL do MCP é fixa por ambiente (VITE_MCP_URL); o profile é o clientId.
+// Autenticação: um único token, o token de agente do portal, no header
+// Authorization (Bearer). Não existe mais token do servidor.
 
 export const MCP_URL =
   (import.meta.env.VITE_MCP_URL as string) ||
@@ -19,15 +21,15 @@ export type AgentId =
 /**
  * Como o cliente consome a configuração:
  *  - json:       cola um arquivo/trecho JSON (Desktop, Cursor, Gemini, Antigravity, Multica)
- *  - ui-headers: cola URL + headers em campos da interface (Claude Web)
+ *  - ui-headers: cola URL + header em campos da interface (Claude Web)
  *  - oauth:      só a URL; autentica por OAuth no portal (ChatGPT)
  *  - toml:       bloco TOML no config do agente (Codex)
  *  - cli:        comando de terminal que registra o servidor (Claude Code)
  */
 export type AgentKind = 'json' | 'ui-headers' | 'oauth' | 'toml' | 'cli';
 
-/** Variável de ambiente que o Codex lê para o token do servidor (Authorization). */
-export const CODEX_SERVER_TOKEN_ENV = 'SANKHYA_MCP_SERVER_TOKEN';
+/** Variável de ambiente de onde o Codex lê o token de agente (Authorization). */
+export const CODEX_TOKEN_ENV = 'SANKHYA_MCP_TOKEN';
 
 export interface AgentInfo {
   id: AgentId;
@@ -50,7 +52,7 @@ export const AGENTS: AgentInfo[] = [
     label: 'Codex',
     kind: 'toml',
     file: '~/.codex/config.toml',
-    note: `O Codex só lê o token do servidor de uma variável de ambiente: defina ${CODEX_SERVER_TOKEN_ENV} antes de abrir o Codex. Confira com "codex mcp list".`,
+    note: `O Codex lê o token de uma variável de ambiente: defina ${CODEX_TOKEN_ENV} antes de abrir o Codex. Confira com "codex mcp list".`,
   },
   {
     id: 'claude-desktop',
@@ -64,7 +66,7 @@ export const AGENTS: AgentInfo[] = [
     label: 'Claude Web',
     kind: 'ui-headers',
     file: 'claude.ai → Settings → Connectors → Add custom connector',
-    note: 'Cole a URL abaixo, escolha "No sign-in" e adicione os dois headers em "Request headers". Funciona sem OAuth.',
+    note: 'Cole a URL abaixo, escolha "No sign-in" e adicione o header Authorization em "Request headers". Funciona sem OAuth.',
   },
   {
     id: 'chatgpt',
@@ -98,8 +100,8 @@ export const AGENTS: AgentInfo[] = [
     id: 'multica',
     label: 'Multica',
     kind: 'json',
-    file: 'Settings → MCP servers → Add server (ou: multica workspace mcp add)',
-    note: 'Streamable HTTP + headers. Também pode salvar na biblioteca do workspace e reusar por agente.',
+    file: 'Settings → MCP servers → Add MCP Server → aba JSON',
+    note: 'Dê um nome ao servidor (letras, números, - e _) e cole na aba JSON só o objeto abaixo, sem "mcpServers". Também pode salvar na biblioteca do workspace e reusar por agente.',
   },
 ];
 
@@ -107,13 +109,16 @@ export interface SnippetCtx {
   /** null = token de todos os clientes: sem ?profile, o agente escolhe na sessão */
   clientId: string | null;
   env: string; // environment do cliente, para nomear o servidor
-  agentToken: string; // token do portal (X-Sankhya-Agent-Token)
-  serverToken: string; // Bearer do endpoint do MCP (SANKHYA_HTTP_TOKEN)
+  agentToken: string; // token de agente do portal (vai no Authorization: Bearer)
 }
+
+const TOKEN_PLACEHOLDER = '<SEU_TOKEN_DE_AGENTE>';
 
 export function serverName(env: string | null): string {
   if (env === null) return 'sankhya';
   const slug = String(env || 'sankhya')
+    .normalize('NFD') // "Produção" -> "producao", não "produ-o"
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
@@ -133,25 +138,15 @@ export function oauthUrl(): string {
   return MCP_URL;
 }
 
-/** Pares de header para os clientes baseados em header. */
+/** Header para os clientes baseados em header (um só: Authorization). */
 export function headerPairs(c: SnippetCtx): { name: string; value: string }[] {
-  return [
-    {
-      name: 'Authorization',
-      value: `Bearer ${c.serverToken || '<TOKEN_DO_SERVIDOR_MCP>'}`,
-    },
-    {
-      name: 'X-Sankhya-Agent-Token',
-      value: c.agentToken || '<SEU_TOKEN_DE_AGENTE>',
-    },
-  ];
+  return [{ name: 'Authorization', value: `Bearer ${c.agentToken || TOKEN_PLACEHOLDER}` }];
 }
 
 export function buildSnippet(agent: AgentId, c: SnippetCtx): string {
   const name = serverName(c.clientId ? c.env : null);
   const u = endpointUrl(c.clientId);
-  const bearer = c.serverToken || '<TOKEN_DO_SERVIDOR_MCP>';
-  const tok = c.agentToken || '<SEU_TOKEN_DE_AGENTE>';
+  const tok = c.agentToken || TOKEN_PLACEHOLDER;
 
   if (agent === 'claude-desktop') {
     return JSON.stringify(
@@ -164,9 +159,7 @@ export function buildSnippet(agent: AgentId, c: SnippetCtx): string {
               'mcp-remote',
               u,
               '--header',
-              `Authorization: Bearer ${bearer}`,
-              '--header',
-              `X-Sankhya-Agent-Token: ${tok}`,
+              `Authorization: Bearer ${tok}`,
             ],
           },
         },
@@ -176,28 +169,24 @@ export function buildSnippet(agent: AgentId, c: SnippetCtx): string {
     );
   }
 
-  const headers = {
-    Authorization: `Bearer ${bearer}`,
-    'X-Sankhya-Agent-Token': tok,
-  };
+  const headers = { Authorization: `Bearer ${tok}` };
 
   if (agent === 'codex') {
-    // Codex: Authorization só via bearer_token_env_var; demais headers fixos
-    // em http_headers (docs: learn.chatgpt.com/docs/extend/mcp).
+    // Codex: Authorization só via bearer_token_env_var
+    // (docs: learn.chatgpt.com/docs/extend/mcp).
     return [
       '# ~/.codex/config.toml',
       `[mcp_servers.${name}]`,
       `url = "${u}"`,
-      `bearer_token_env_var = "${CODEX_SERVER_TOKEN_ENV}"`,
-      `http_headers = { "X-Sankhya-Agent-Token" = "${tok}" }`,
+      `bearer_token_env_var = "${CODEX_TOKEN_ENV}"`,
       '',
       '# No terminal (ou no perfil do shell), antes de abrir o Codex:',
-      `# export ${CODEX_SERVER_TOKEN_ENV}="${bearer}"`,
+      `# export ${CODEX_TOKEN_ENV}="${tok}"`,
     ].join('\n');
   }
 
   if (agent === 'claude-code') {
-    // Claude Code: add-json aceita o objeto HTTP completo com vários headers
+    // Claude Code: add-json aceita o objeto HTTP completo com headers
     // (docs: code.claude.com/docs/en/mcp).
     const cfg = JSON.stringify({ type: 'http', url: u, headers });
     return `claude mcp add-json ${name} '${cfg}'`;
@@ -220,7 +209,14 @@ export function buildSnippet(agent: AgentId, c: SnippetCtx): string {
     );
   }
 
-  // cursor e multica: url + headers
+  if (agent === 'multica') {
+    // Multica: a aba JSON do "Add MCP Server" recebe só a config de UM servidor
+    // (o nome vai no campo "Server name"); com "mcpServers" ela recusa com
+    // "must include a command or URL".
+    return JSON.stringify({ type: 'http', url: u, headers }, null, 2);
+  }
+
+  // cursor: url + headers
   return JSON.stringify(
     { mcpServers: { [name]: { url: u, headers } } },
     null,

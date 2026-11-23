@@ -70,7 +70,7 @@ Disponibilize `SANKHYA_MGE_PASS` pelo gerenciador de segredos/ambiente do client
 
 ### HTTP: o cliente se conecta ao gateway
 
-Preencha `SANKHYA_HTTP_TOKEN` no ambiente e inicie:
+Defina `PORTAL_URL` e `PORTAL_INTERNAL_KEY` (o gateway autentica só pelo portal) e inicie:
 
 ```bash
 node http-server.js
@@ -80,7 +80,7 @@ Este processo carrega o `.env` automaticamente. Endereços locais padrão:
 
 | Endpoint | Uso |
 |---|---|
-| `http://127.0.0.1:3107/mcp` | Transporte MCP Streamable HTTP, com Bearer token. |
+| `http://127.0.0.1:3107/mcp` | Transporte MCP Streamable HTTP; `Authorization: Bearer <token do portal>`. |
 | `http://127.0.0.1:3107/health` | Saúde do gateway; não chama o ERP. |
 
 ```bash

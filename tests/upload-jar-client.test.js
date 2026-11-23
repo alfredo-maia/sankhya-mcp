@@ -31,6 +31,10 @@ const handleCall = async request => {
     return { content: [{ type: 'text', text: JSON.stringify({ dryRun: !args.confirm, sha256: hash, bytes: bytes.length }) }] };
 };
 app.post('/mcp', async (req, res) => {
+    // Só o token do portal; nenhuma credencial do ERP sai do runtime do agente.
+    assert.equal(req.headers.authorization, 'Bearer smcp_upload-test-only');
+    assert.equal(req.headers['x-sankhya-password'], undefined);
+    assert.equal(req.query.profile, 'cli-test');
     let transport = transports.get(req.headers['mcp-session-id']);
     if (!transport) {
         const server = new Server({ name: 'test', version: '1' }, { capabilities: { tools: {} } });
@@ -50,11 +54,10 @@ const listener = app.listen(0, '127.0.0.1');
 await new Promise(resolve => listener.once('listening', resolve));
 try {
     const run = (expected, extra = ['--classes', classesEsperadas.join(',')]) => new Promise(resolve => {
-        const child = spawn(process.execPath, ['scripts/upload-jar-client.js', '--file', file, '--profile', 'sankhya-test', '--cod-jar', '1', '--cod-modulo', '2', '--sha256', expected, ...extra], {
+        const child = spawn(process.execPath, ['scripts/upload-jar-client.js', '--file', file, '--profile', 'cli-test', '--cod-jar', '1', '--cod-modulo', '2', '--sha256', expected, ...extra], {
             cwd: new URL('..', import.meta.url), env: { ...process.env,
                 SNK_GATEWAY_URL: `http://127.0.0.1:${listener.address().port}/mcp`,
-                SNK_GATEWAY_TOKEN: 'test', SNK_AGENT_ID: randomUUID(), SNK_ALLOW_WRITE: 'true',
-                SNK_TEST_URL: 'http://test.invalid/mge', SNK_TEST_USER: 'test', SNK_TEST_PASS: 'test'
+                SNK_AGENT_TOKEN: 'smcp_upload-test-only'
             }, stdio: ['ignore', 'pipe', 'pipe']
         });
         let out = '';

@@ -1,16 +1,18 @@
 // ───────────────────────── MCP HTTP Gateway (Caminho B) ─────────────────────────
-// Expõe o sankhya_mcp via HTTPS (Streamable HTTP, Bearer token) para daemons
-// remotos do Multica que não têm acesso ao filesystem/VPN local da VPS.
+// Expõe o sankhya_mcp via HTTPS (Streamable HTTP) para agentes remotos.
+// Autenticação só pelo portal: Bearer com token de agente (smcp_) ou access
+// token OAuth (smcpoauth_). Sem ?profile a sessão é multi-cliente
+// (sankhya_selecionar_cliente); com ?profile=<clientId> fica presa ao cliente.
 //
 // Arquitetura: este processo NÃO reimplementa a lógica de negócio nem toca
 // em core/config.js diretamente (que resolve credenciais via binding de
-// módulo fixada na inicialização do processo — um processo = um target).
+// módulo fixada na inicialização do processo — um processo = um cliente).
 // Em vez disso, cada sessão HTTP spawna/reusa um processo filho
 // `node index.js` com SANKHYA_TARGET correto como variável de ambiente, e
 // conversa com ele via StdioClientTransport do próprio MCP SDK, repassando
 // (proxy transparente) as chamadas JSON-RPC para o StreamableHTTPServerTransport
 // do lado do cliente remoto. Zero duplicação de lógica, zero risco de misturar
-// credenciais entre clientes — cada target roda isolado no seu processo.
+// credenciais entre clientes — cada cliente roda isolado no seu processo.
 import "dotenv/config";
 import express from "express";
 import { randomUUID } from "node:crypto";
@@ -25,14 +27,12 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 import { HTTP_BODY_LIMIT, MAX_MCP_MESSAGE_BYTES, MAX_JAR_BYTES, BODY_LIMIT_ALERT } from "./core/upload-limits.js";
-import { bearerAuth, attachProtectedResourceMetadata } from "./transports/auth.js";
-import { resolveAgentAccess } from './agent-profiles.js';
+import { portalAuth, attachProtectedResourceMetadata, rejectUnauthorized } from "./transports/auth.js";
 import {
+    portalConfigured,
     resolveViaOAuth,
+    resolveViaPortalClient,
     myClientsVia,
-    oauthTokenOf,
-    agentTokenOf,
-    usePortal,
 } from './core/portal-resolve.js';
 import {
     createClientRouter,
@@ -48,37 +48,24 @@ const INDEX_JS = path.join(__dirname, "index.js");
 
 const PORT = Number(process.env.SANKHYA_HTTP_PORT || 3107);
 const HOST = process.env.SANKHYA_HTTP_HOST || "127.0.0.1";
-const AUTH_TOKEN = process.env.SANKHYA_HTTP_TOKEN;
-const VALID_TARGETS = new Set(["SOCIAL", "RM", "AM"]);
 const SESSION_IDLE_TIMEOUT_MS = Number(process.env.SANKHYA_HTTP_SESSION_IDLE_MS || 30 * 60 * 1000);
 
-if (!AUTH_TOKEN) {
-    console.error("[FATAL] SANKHYA_HTTP_TOKEN não definido. Defina no .env antes de iniciar o gateway HTTP.");
+if (!portalConfigured()) {
+    console.error("[FATAL] PORTAL_URL e PORTAL_INTERNAL_KEY são obrigatórios: o gateway HTTP autentica só pelo portal.");
     process.exit(1);
 }
 
-// Pool de clientes MCP "upstream" (1 processo filho index.js por target+env,
-// reaproveitado entre sessões HTTP concorrentes do mesmo target).
-const upstreamPool = new Map(); // key: `${target}:${env}` -> { client, transport }
+// Pool de clientes MCP "upstream": 1 processo filho index.js por agentAccess.key
+// (cliente + leitura/escrita + tipo de API + banco), reaproveitado entre sessões.
+const upstreamPool = new Map(); // key: agentAccess.key -> { client, transport }
 
-function upstreamKey(target, env) {
-    return `${target}:${env || "prod"}`;
-}
-
-async function getUpstreamClient(target, env, agentAccess) {
-    const key = agentAccess?.key || upstreamKey(target, env);
+async function getUpstreamClient(agentAccess) {
+    const key = agentAccess.key;
     if (upstreamPool.has(key)) return upstreamPool.get(key);
 
-    const childEnv = { ...process.env, SANKHYA_TARGET: target, SANKHYA_PROFILE: '',
-        // O gateway atende vários bancos: nunca herdar o tipo global de outro target.
-        SANKHYA_DB_TYPE: process.env[`SANKHYA_${target}_${String(env || 'prod').toUpperCase()}_DB_TYPE`] || '' };
-    if (target === "AM" || target === "SOCIAL") {
-        childEnv.SANKHYA_INFISICAL_ENV = env || "prod";
-        childEnv.SANKHYA_ACCESS_MODE = env === "dev" ? "INTERNAL" : "REMOTE";
-    }
-    if (agentAccess) Object.assign(childEnv, agentAccess.env);
-    // Full access combinado com SANKHYA_ALLOW_WRITE herdado do ambiente do
-    // gateway (decisão do usuário: exposição externa com leitura+escrita).
+    // agentAccess.env sobrescreve tudo que identifica o cliente (URL, usuário,
+    // senha, banco, escrita); nada de credencial do processo do gateway vaza.
+    const childEnv = { ...process.env, SANKHYA_PROFILE: '', ...agentAccess.env };
 
     const transport = new StdioClientTransport({
         command: "node",
@@ -96,7 +83,7 @@ async function getUpstreamClient(target, env, agentAccess) {
 
     const entry = { client, transport };
     upstreamPool.set(key, entry);
-    console.error(`[gateway] upstream iniciado para target=${target} env=${env || "prod"}`);
+    console.error(`[gateway] upstream iniciado: ${agentAccess.name}`);
     return entry;
 }
 
@@ -116,16 +103,31 @@ app.get("/health", (_req, res) => {
         status: "ok",
         service: "sankhya-mcp-http-gateway",
         upstreams: [...upstreamPool.keys()],
-        validTargets: [...VALID_TARGETS]
     });
 });
 
 attachProtectedResourceMetadata(app);
 
-const auth = bearerAuth(AUTH_TOKEN);
+const auth = portalAuth();
 
-// Map<sessionId, { server, transport, target, env, lastActivityAt }>
+// Map<sessionId, { server, transport, identityHash, lastActivityAt }>
+// A sessão fica presa ao token que a abriu: outro token não a reutiliza.
 const sessions = new Map();
+
+function sessionFor(req, res) {
+    const sessionId = req.header("mcp-session-id");
+    if (!sessionId) {
+        res.status(400).type("application/json").json({ error: "bad_request", message: "Header Mcp-Session-Id ausente." });
+        return null;
+    }
+    const entry = sessions.get(sessionId);
+    if (!entry || entry.identityHash !== req.identity.hash) {
+        res.status(404).type("application/json").json({ error: "session_not_found", message: "Sessão expirada ou desconhecida." });
+        return null;
+    }
+    entry.lastActivityAt = Date.now();
+    return { sessionId, entry };
+}
 
 function textResult(text, isError = false) {
     return isError
@@ -133,7 +135,7 @@ function textResult(text, isError = false) {
         : { content: [{ type: 'text', text }] };
 }
 
-// ctx: { mode:'single', target, env, agentAccess } | { mode:'multi', router }
+// ctx: { mode:'single', agentAccess } | { mode:'multi', router }
 async function buildMcpServerFor(ctx) {
     let instructions;
     if (ctx.mode === 'multi') {
@@ -147,12 +149,12 @@ async function buildMcpServerFor(ctx) {
             'Confirme o ambiente (PRODUÇÃO x homologação) antes de gravar.\n\n' +
             base;
     } else {
-        const { client } = await getUpstreamClient(ctx.target, ctx.env, ctx.agentAccess);
+        const { client } = await getUpstreamClient(ctx.agentAccess);
         ctx._upstream = client;
         instructions = client.getInstructions?.();
     }
 
-    const label = ctx.mode === 'multi' ? 'multi' : String(ctx.target || 'agent').toLowerCase();
+    const label = ctx.mode === 'multi' ? 'multi' : 'single';
     const server = new Server(
         { name: `sankhya_mcp_http_${label}`, version: "1.0.0" },
         // Repassa as instructions do servidor stdio: é o texto que o cliente põe no prompt do agente.
@@ -212,15 +214,14 @@ async function buildMcpServerFor(ctx) {
             return result;
         }
 
-        // ── single (comportamento atual) ──
+        // ── single (cliente fixo: ?profile ou OAuth de 1 cliente) ──
         const agentAccess = ctx.agentAccess;
         const upstream = ctx._upstream;
-        if (agentAccess && loginBlocked) return { isError: true, content: [{ type: 'text', text: loginBlocked }] };
-        if (agentAccess && name === 'mge_mobile_login' && Object.keys(args).length) {
-            return { isError: true, content: [{ type: 'text', text: 'Use somente as credenciais configuradas no Environment do agente; não informar usuário ou senha nos argumentos.' }] };
+        if (loginBlocked) return { isError: true, content: [{ type: 'text', text: loginBlocked }] };
+        if (name === 'mge_mobile_login' && Object.keys(args).length) {
+            return { isError: true, content: [{ type: 'text', text: 'Use somente as credenciais já configuradas no portal; não informe usuário ou senha nos argumentos.' }] };
         }
         const result = await upstream.callTool({ name, arguments: args });
-        if (!agentAccess) return result;
         const { name: accName, profile } = agentAccess;
         const detail = JSON.stringify(result);
         const context = `MCP=${accName}; empresa=${profile.company}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}`;
@@ -232,18 +233,41 @@ async function buildMcpServerFor(ctx) {
     return server;
 }
 
+// Abre a sessão conforme a identidade do token do portal. O roteamento é o
+// mesmo definido no multi-cliente:
+//  - OAuth com cliente fixo no token          → single (sem fricção);
+//  - ?profile=<clientId> (token de agente)     → single, preso ao cliente;
+//  - token de agente sem ?profile / OAuth amplo → multi (selecionar_cliente).
+async function openContext(req) {
+    const ensureChild = async (aa) => (await getUpstreamClient(aa)).client;
+    const { kind, token } = req.identity;
+
+    if (kind === 'oauth') {
+        const who = await myClientsVia({ oauthToken: token });
+        if (who.mode === 'single' && who.pinnedClientId) {
+            return { mode: 'single', agentAccess: await resolveViaOAuth(token) };
+        }
+        const router = createClientRouter({ identity: { oauthToken: token }, who, ensureChild });
+        await router.init();
+        return { mode: 'multi', router };
+    }
+
+    const profile = String(req.query.profile || '').trim();
+    if (profile) {
+        return { mode: 'single', agentAccess: await resolveViaPortalClient(token, profile) };
+    }
+    const who = await myClientsVia({ agentToken: token });
+    const router = createClientRouter({ identity: { agentToken: token }, who, ensureChild });
+    await router.init();
+    return { mode: 'multi', router };
+}
+
 app.post("/mcp", auth, async (req, res) => {
     try {
-        const sessionId = req.header("mcp-session-id");
-
-        if (sessionId) {
-            const entry = sessions.get(sessionId);
-            if (!entry) {
-                res.status(404).type("application/json").json({ error: "session_not_found", message: "Sessão expirada ou desconhecida." });
-                return;
-            }
-            entry.lastActivityAt = Date.now();
-            await entry.transport.handleRequest(req, res, req.body);
+        if (req.header("mcp-session-id")) {
+            const found = sessionFor(req, res);
+            if (!found) return;
+            await found.entry.transport.handleRequest(req, res, req.body);
             return;
         }
 
@@ -252,50 +276,15 @@ app.post("/mcp", auth, async (req, res) => {
             return;
         }
 
-        // ensureChild usado pelo roteador multi-cliente: spawna/reusa o filho
-        // keyed por agentAccess.key (um filho por cliente).
-        const ensureChild = async (aa) => (await getUpstreamClient('AGENT_ENV', 'prod', aa)).client;
-
-        let ctx;
-        if (req.authMode === 'oauth') {
-            const oauthToken = oauthTokenOf(req);
-            const who = await myClientsVia({ oauthToken });
-            if (who.mode === 'single' && who.pinnedClientId) {
-                // OAuth legado: cliente fixo no token → sessão single (sem fricção).
-                ctx = { mode: 'single', target: 'AGENT_ENV', env: 'prod', agentAccess: await resolveViaOAuth(req) };
-            } else {
-                const router = createClientRouter({ identity: { oauthToken }, who, ensureChild });
-                await router.init();
-                ctx = { mode: 'multi', router };
-            }
-        } else if (usePortal(req) && !req.query.profile) {
-            // Token de agente sem ?profile → roteamento multi-cliente.
-            const agentToken = agentTokenOf(req);
-            const who = await myClientsVia({ agentToken });
-            const router = createClientRouter({ identity: { agentToken }, who, ensureChild });
-            await router.init();
-            ctx = { mode: 'multi', router };
-        } else if (req.query.profile) {
-            // ?profile=<clientId> (portal) ou perfil estático → single, como hoje.
-            ctx = { mode: 'single', target: 'AGENT_ENV', env: 'prod', agentAccess: await resolveAgentAccess(req) };
-        } else {
-            const target = String(req.query.target || "SOCIAL").toUpperCase();
-            if (!VALID_TARGETS.has(target)) {
-                res.status(400).type("application/json").json({ error: "bad_request", message: `target inválido: ${target}. Use um de ${[...VALID_TARGETS].join(", ")}.` });
-                return;
-            }
-            ctx = { mode: 'single', target, env: String(req.query.env || "prod").toLowerCase(), agentAccess: null };
-        }
-
-        const target = ctx.mode === 'multi' ? 'AGENT_ENV' : ctx.target;
-        const envName = ctx.mode === 'multi' ? 'prod' : ctx.env;
+        const ctx = await openContext(req);
         const mcpServer = await buildMcpServerFor(ctx);
         const newId = randomUUID();
+        const identityHash = req.identity.hash;
         const transport = new StreamableHTTPServerTransport({
             sessionIdGenerator: () => newId,
             onsessioninitialized: (sid) => {
                 if (!sessions.has(sid)) {
-                    sessions.set(sid, { server: mcpServer, transport, target, env: envName, lastActivityAt: Date.now() });
+                    sessions.set(sid, { server: mcpServer, transport, identityHash, lastActivityAt: Date.now() });
                 }
             }
         });
@@ -304,47 +293,38 @@ app.post("/mcp", auth, async (req, res) => {
             if (transport.sessionId) sessions.delete(transport.sessionId);
         };
 
-        sessions.set(newId, { server: mcpServer, transport, target, env: envName, lastActivityAt: Date.now() });
+        sessions.set(newId, { server: mcpServer, transport, identityHash, lastActivityAt: Date.now() });
         await mcpServer.connect(transport);
         res.setHeader("Mcp-Session-Id", newId);
         await transport.handleRequest(req, res, req.body);
     } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`[gateway] erro em POST /mcp: ${msg}`);
-        if (!res.headersSent) {
-            res.status(500).type("application/json").json({ error: "internal_error", message: msg });
+        if (res.headersSent) return;
+        // Token recusado pelo portal (inválido, expirado, revogado) → 401.
+        if (err?.status === 401) {
+            rejectUnauthorized(res, `Token do portal recusado: ${msg}`);
+            return;
         }
+        if (err?.status === 403) {
+            res.status(403).type("application/json").json({ error: "forbidden", message: msg });
+            return;
+        }
+        res.status(500).type("application/json").json({ error: "internal_error", message: msg });
     }
 });
 
 app.get("/mcp", auth, async (req, res) => {
-    const sessionId = req.header("mcp-session-id");
-    if (!sessionId) {
-        res.status(400).type("application/json").json({ error: "bad_request", message: "Header Mcp-Session-Id ausente." });
-        return;
-    }
-    const entry = sessions.get(sessionId);
-    if (!entry) {
-        res.status(404).type("application/json").json({ error: "session_not_found", message: "Sessão expirada ou desconhecida." });
-        return;
-    }
-    entry.lastActivityAt = Date.now();
-    await entry.transport.handleRequest(req, res);
+    const found = sessionFor(req, res);
+    if (!found) return;
+    await found.entry.transport.handleRequest(req, res);
 });
 
 app.delete("/mcp", auth, async (req, res) => {
-    const sessionId = req.header("mcp-session-id");
-    if (!sessionId) {
-        res.status(400).type("application/json").json({ error: "bad_request", message: "Header Mcp-Session-Id ausente." });
-        return;
-    }
-    const entry = sessions.get(sessionId);
-    if (!entry) {
-        res.status(404).type("application/json").json({ error: "session_not_found", message: "Sessão desconhecida." });
-        return;
-    }
-    try { await entry.transport.close(); } catch (e) { /* best-effort */ }
-    sessions.delete(sessionId);
+    const found = sessionFor(req, res);
+    if (!found) return;
+    try { await found.entry.transport.close(); } catch (e) { /* best-effort */ }
+    sessions.delete(found.sessionId);
     res.status(204).end();
 });
 
@@ -362,7 +342,7 @@ setInterval(() => {
 }, 5 * 60 * 1000).unref();
 
 const httpServer = app.listen(PORT, HOST, () => {
-    console.error(`[gateway] sankhya-mcp HTTP gateway rodando em http://${HOST}:${PORT} (targets: ${[...VALID_TARGETS].join(", ")})`);
+    console.error(`[gateway] sankhya-mcp HTTP gateway rodando em http://${HOST}:${PORT} (autenticação: portal)`);
 });
 
 async function shutdown() {

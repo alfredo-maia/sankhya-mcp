@@ -23,8 +23,7 @@ const server = createServer(async (req, res) => {
 server.listen(0, '127.0.0.1');
 await new Promise(resolve => server.once('listening', resolve));
 const child = spawn(process.execPath, ['-e', readFileSync(new URL('../agent-env-bridge.cjs', import.meta.url), 'utf8'), 'sankhya-test'], {
-  env: { ...process.env, SNK_GATEWAY_URL: `http://127.0.0.1:${server.address().port}/mcp`, SNK_GATEWAY_TOKEN: 'synthetic-token',
-    SNK_TEST_URL: 'http://erp.invalid/mge', SNK_TEST_USER: 'test', SNK_TEST_PASS: 'synthetic-password', SNK_AGENT_ID: 'test-agent' },
+  env: { ...process.env, SNK_GATEWAY_URL: `http://127.0.0.1:${server.address().port}/mcp`, SNK_AGENT_TOKEN: 'smcp_synthetic-token' },
   stdio: ['pipe', 'pipe', 'pipe'],
 });
 const lines = createInterface({ input: child.stdout });

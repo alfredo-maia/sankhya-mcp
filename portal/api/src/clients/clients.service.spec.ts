@@ -73,6 +73,25 @@ describe('ClientsService', () => {
     expect(rec3?.writeStrategy).toBe('auto');
   });
 
+  it('persiste databaseType; update troca, mantém quando ausente e limpa com null', async () => {
+    const c = await clients.create({
+      name: 'Mota',
+      environment: 'producao',
+      baseUrl: 'https://erp.mota.com.br/mge',
+      apiType: 'legacy',
+      erpUser: 'sup',
+      erpPassword: 'x',
+      databaseType: 'sqlserver',
+    } as any);
+    expect((await clients.findRecord(c.id))?.databaseType).toBe('sqlserver');
+    await clients.update(c.id, { databaseType: 'oracle' } as any);
+    expect((await clients.findRecord(c.id))?.databaseType).toBe('oracle');
+    await clients.update(c.id, { name: 'Mota 2' } as any);
+    expect((await clients.findRecord(c.id))?.databaseType).toBe('oracle');
+    await clients.update(c.id, { databaseType: null } as any);
+    expect((await clients.findRecord(c.id))?.databaseType).toBeNull();
+  });
+
   it('persiste ativador (cache) e grava nós via write-back', async () => {
     const c = await clients.create({
       name: 'Social',

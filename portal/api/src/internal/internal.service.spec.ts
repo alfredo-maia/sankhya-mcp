@@ -92,9 +92,11 @@ describe('InternalService.resolve', () => {
     await clients.update(clientId, {
       relayActionId: '1042',
       writeStrategy: 'relay',
+      databaseType: 'oracle',
       activator: { actionId: '1109', moduleId: '264', cluster: false, enabled: false },
     } as any);
     const res = await internal.resolve(await newToken(admin.id), clientId);
+    expect(res.databaseType).toBe('oracle');
     expect(res.relayActionId).toBe('1042');
     expect(res.writeStrategy).toBe('relay');
     expect(res.activator?.actionId).toBe('1109');

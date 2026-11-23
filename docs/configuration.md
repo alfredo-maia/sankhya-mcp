@@ -39,28 +39,30 @@ Variáveis adicionais do resolvedor Infisical: `INFISICAL_SITE_URL`, `SANKHYA_IN
 |---|---|
 | `SANKHYA_HTTP_HOST` | `127.0.0.1`. |
 | `SANKHYA_HTTP_PORT` | `3107`. |
-| `SANKHYA_HTTP_TOKEN` | Obrigatória; autenticação Bearer do gateway. |
+| `PORTAL_URL` / `PORTAL_INTERNAL_KEY` | Obrigatórias; o gateway autentica e resolve credenciais só pelo portal. Sem elas, não inicia. |
 | `SANKHYA_HTTP_SESSION_IDLE_MS` | `1800000` ms de ociosidade para sessões HTTP. |
 
-O token do gateway não substitui a credencial do ERP. O gateway mantém processos upstream separados por target/ambiente ou chave de agente/perfil/credencial.
+O gateway mantém um processo upstream por cliente + permissão efetiva (leitura/escrita) + tipo de API + banco. Uma sessão de leitura nunca reutiliza um processo de escrita, e vice-versa. A sessão já aberta conserva o modo inicial: depois de mudar a concessão no portal, reconecte o cliente MCP.
 
-Nos acessos por perfil de agente, o pool também separa a permissão efetiva de leitura/escrita. Uma nova sessão que solicita escrita autorizada não reutiliza o processo criado em modo somente leitura; uma sessão de leitura também não herda um processo de escrita. A sessão já aberta conserva o modo inicial: após mudar `SNK_ALLOW_WRITE`, reconecte o cliente MCP.
+## Autenticação e roteamento
 
-## Perfis de agente
+O agente envia **um único token**, emitido pelo portal:
 
-O acesso `?profile=<nome>` usa [agent-profiles.json](../agent-profiles.json) e verifica os dados recebidos contra o cadastro. A escrita depende do pedido do cliente e, em produção, da política em [prod-write-agents.json](../prod-write-agents.json).
+```
+Authorization: Bearer smcp_<id>_<secret>     # token de agente (portal → Tokens)
+Authorization: Bearer smcpoauth_...           # access token OAuth (ChatGPT/claude.ai)
+```
 
-| Dado enviado | Finalidade |
+| URL | Sessão |
 |---|---|
-| `Authorization: Bearer …` | Autenticação no gateway. |
-| `X-Sankhya-Agent` | Identificação do agente. |
-| `X-Sankhya-Url` e `X-Sankhya-User` | Devem corresponder ao perfil aprovado. |
-| `X-Sankhya-Password` | Credencial de transporte em base64; base64 não é criptografia. |
-| `X-Sankhya-Allow-Write` | Solicitação de escrita; não dispensa a autorização do perfil. |
+| `/mcp` | Multi-cliente: `sankhya_listar_clientes` / `sankhya_selecionar_cliente`; toda escrita exige `cliente` igual ao selecionado. |
+| `/mcp?profile=<clientId>` | Presa ao cliente informado (precisa de concessão para ele). |
 
-A ponte [agent-env-bridge.cjs](../agent-env-bridge.cjs) usa `SNK_GATEWAY_URL`, `SNK_GATEWAY_TOKEN`, `SNK_AGENT_ID`, `SNK_ALLOW_WRITE` e as variáveis de perfil `SNK_<PERFIL>_URL`, `_USER`, `_PASS`. O prefixo remove `sankhya-`, converte para maiúsculas e troca hífens por sublinhados.
+As credenciais do ERP, o banco (`databaseType`) e a permissão de escrita vêm do cadastro do cliente e da concessão (`read`/`write`) no portal. A sessão fica presa ao token que a abriu.
 
-O cadastro do cliente é específico de cada integração. O arquivo da ponte recebe o perfil em `process.argv[1]` e é usado pelo cadastro existente via `node -e`; não presuma que `node agent-env-bridge.cjs <perfil>` seja equivalente.
+Descontinuados: o token fixo do servidor (`SANKHYA_HTTP_TOKEN`), os perfis estáticos (`agent-profiles.json`, `prod-write-agents.json`), os headers `X-Sankhya-Url/User/Password/Agent/Allow-Write` e o modo `?target=`. Por transição, uma configuração antiga com o token do portal em `X-Sankhya-Agent-Token` ainda é aceita (o Bearer é ignorado nesse caso); se o Bearer e esse header trouxerem tokens diferentes, a conexão é recusada.
+
+A ponte [agent-env-bridge.cjs](../agent-env-bridge.cjs) usa `SNK_GATEWAY_URL` e `SNK_AGENT_TOKEN` (token do portal). O `process.argv[1]` opcional é o `clientId` do portal; sem ele, a sessão é multi-cliente. A ponte é usada pelo cadastro existente via `node -e`; não presuma que `node agent-env-bridge.cjs <clientId>` seja equivalente.
 
 ## Ativador Java
 
@@ -103,24 +105,7 @@ Outro limite: a ponte de upload local e o script ainda não encaminham `classesE
 
 Os caminhos DMEXE de JAR, criação/edição de botão e criação/edição/ativação de evento geram SQL específico do banco. O tipo de banco é independente de cluster e de permissão de escrita.
 
-No gateway, configure `databaseType` em cada entrada de `agent-profiles.json`:
-
-```json
-{
-  "sankhya-exemplo-producao": {
-    "company": "EXEMPLO",
-    "environment": "produção",
-    "url": "https://erp.example.invalid/mge/",
-    "user": "USUARIO",
-    "prefix": "SNK_EXEMPLO_PRODUCAO",
-    "databaseType": "sqlserver"
-  }
-}
-```
-
-Valores aceitos: `oracle` e `sqlserver`. Confirme o banco com o administrador antes de preencher. Esse metadado não contém senha e não habilita escrita. Depois de mudar o cadastro, reinicie o gateway e reconecte o cliente. O gateway sobrescreve a variável do processo para impedir que um perfil herde o banco de outro.
-
-No gateway legado com `?target=...&env=...`, informe a variável específica `SANKHYA_<TARGET>_<ENV>_DB_TYPE` no processo do gateway (por exemplo `SANKHYA_SOCIAL_PROD_DB_TYPE=oracle`). O valor global não é herdado entre targets. Prefira o acesso por perfil para distinguir clientes e ambientes.
+No gateway, o banco é o campo `databaseType` do cadastro do cliente no portal (`oracle` ou `sqlserver`; ex.: `PATCH /clients/<id>` com `{"databaseType":"sqlserver"}`). Confirme o banco com o administrador antes de preencher. Esse metadado não contém senha e não habilita escrita. Depois de mudar o cadastro, reconecte o cliente MCP. O gateway sobrescreve a variável do processo para impedir que um cliente herde o banco de outro.
 
 No MCP direto por stdio, defina `SANKHYA_DB_TYPE=oracle` ou `SANKHYA_DB_TYPE=sqlserver` no ambiente desse processo. A variável não seleciona outro cliente nem muda credenciais. Perfis sem banco cadastrado continuam acessíveis para consultas e serviços nativos, mas os caminhos DMEXE citados param antes de enviar uma gravação. O dry-run mostra o campo `banco`.
 

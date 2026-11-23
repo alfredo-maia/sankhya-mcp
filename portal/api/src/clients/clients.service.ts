@@ -124,6 +124,7 @@ export class ClientsService {
       environment: dto.environment.trim(),
       baseUrl: dto.baseUrl.trim().replace(/\/+$/, ''),
       apiType: dto.apiType,
+      databaseType: dto.databaseType ?? null,
       active: true,
       vpnNetworkId: dto.vpnNetworkId?.trim() || null,
       relayActionId: dto.relayActionId?.trim() || null,
@@ -219,6 +220,10 @@ export class ClientsService {
         ? dto.baseUrl.trim().replace(/\/+$/, '')
         : existing.baseUrl,
       apiType,
+      databaseType:
+        dto.databaseType === undefined
+          ? existing.databaseType ?? null
+          : dto.databaseType,
       active: dto.active ?? existing.active,
       vpnNetworkId:
         dto.vpnNetworkId === undefined

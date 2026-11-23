@@ -17,6 +17,8 @@ import {
 import {
   ApiType,
   API_TYPES,
+  DatabaseType,
+  DATABASE_TYPES,
   WriteStrategy,
   WRITE_STRATEGIES,
 } from './client.types';
@@ -60,6 +62,9 @@ export class CreateClientDto {
   @IsIn(API_TYPES)
   apiType!: ApiType;
 
+  // banco do ERP (dialeto das escritas DMEXE); opcional
+  @IsOptional() @IsIn(DATABASE_TYPES) databaseType?: DatabaseType;
+
   // rede VPN opcional (FK em vpn_networks) p/ baseUrl em LAN
   @IsOptional() @IsString() @MaxLength(64) vpnNetworkId?: string;
 
@@ -86,6 +91,8 @@ export class UpdateClientDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(60) environment?: string;
   @IsOptional() @IsUrl(URL_OPTS) @MaxLength(400) baseUrl?: string;
   @IsOptional() @IsIn(API_TYPES) apiType?: ApiType;
+  // banco do ERP: ausente mantém, null limpa
+  @IsOptional() @IsIn(DATABASE_TYPES) databaseType?: DatabaseType | null;
   @IsOptional() @IsBoolean() active?: boolean;
   // rede VPN: string vazia desvincula; ausente mantém
   @IsOptional() @IsString() @MaxLength(64) vpnNetworkId?: string;
