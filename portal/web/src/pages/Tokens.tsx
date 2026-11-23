@@ -56,13 +56,15 @@ export function Tokens() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [loaded, setLoaded] = useState(false);
   async function load() {
     try {
       const [t, c] = await Promise.all([api.listTokens(), api.myClients()]);
       setTokens(t);
       setClients(c);
+      setLoaded(true);
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Falha ao carregar');
+      setErr(e instanceof ApiError ? e.message : 'Não foi possível carregar seus tokens.');
     }
   }
   useEffect(() => {
@@ -248,7 +250,11 @@ export function Tokens() {
             {tokens.length === 0 && (
               <tr>
                 <td {...stylex.props(ui.td)} colSpan={6}>
-                  <span {...stylex.props(ui.muted)}>Nenhum token ainda.</span>
+                  <span {...stylex.props(ui.muted)}>
+                    {loaded
+                      ? 'Nenhum token ainda. Gere um acima ou pela tela Conectar.'
+                      : 'Carregando seus tokens…'}
+                  </span>
                 </td>
               </tr>
             )}

@@ -162,6 +162,16 @@ const s = stylex.create({
   },
   sectionDesc: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.45 },
   sectionDivider: { borderTop: `1px solid ${colors.border}`, paddingTop: space.md },
+  details: { display: 'block' },
+  summary: {
+    cursor: 'pointer',
+    listStylePosition: 'outside',
+    marginLeft: 16,
+    borderRadius: 6,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 4,
+  },
+  detailsBody: { marginTop: space.md },
   sectionGrid: {
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
@@ -285,13 +295,34 @@ export function Section({
   title,
   desc,
   divider,
+  collapsible,
+  defaultOpen,
   children,
 }: {
   title: string;
   desc?: string;
   divider?: boolean;
+  /** recolhível (seções opcionais); abre sozinha se `defaultOpen` */
+  collapsible?: boolean;
+  defaultOpen?: boolean;
   children: ReactNode;
 }) {
+  if (collapsible) {
+    return (
+      <details
+        open={defaultOpen}
+        {...stylex.props(s.section, divider && s.sectionDivider, s.details)}
+      >
+        <summary {...stylex.props(s.summary)}>
+          <span {...stylex.props(s.sectionHead)}>
+            <span {...stylex.props(s.sectionTitle)}>{title}</span>
+            {desc && <span {...stylex.props(s.sectionDesc)}>{desc}</span>}
+          </span>
+        </summary>
+        <div {...stylex.props(s.sectionGrid, s.detailsBody)}>{children}</div>
+      </details>
+    );
+  }
   return (
     <div {...stylex.props(s.section, divider && s.sectionDivider)}>
       <div {...stylex.props(s.sectionHead)}>
@@ -589,25 +620,86 @@ export function CodeBlock({ text, onCopied }: { text: string; onCopied?: () => v
   );
 }
 
-// ───────────────────────── Modal "tech" ─────────────────────────
-const fadeIn = stylex.keyframes({
-  from: { opacity: 0 },
-  to: { opacity: 1 },
+// ───────────────────────── Diálogos ─────────────────────────
+// Um só comportamento para modal, painel lateral e confirmação: foco inicial,
+// Tab preso dentro, Esc fecha, foco volta para quem abriu, rolagem da página
+// travada. Animações respeitam prefers-reduced-motion.
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const fadeIn = stylex.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
+const rise = stylex.keyframes({
+  from: { opacity: 0, transform: 'translateY(6px)' },
+  to: { opacity: 1, transform: 'translateY(0)' },
 });
-const popIn = stylex.keyframes({
-  from: { opacity: 0, transform: 'translateY(8px) scale(.985)' },
-  to: { opacity: 1, transform: 'translateY(0) scale(1)' },
+const slideIn = stylex.keyframes({
+  from: { transform: 'translateX(24px)', opacity: 0 },
+  to: { transform: 'translateX(0)', opacity: 1 },
 });
-const scan = stylex.keyframes({
-  '0%': { transform: 'translateY(0)', opacity: 0.0 },
-  '10%': { opacity: 0.9 },
-  '90%': { opacity: 0.9 },
-  '100%': { transform: 'translateY(64px)', opacity: 0.0 },
-});
-const pulse = stylex.keyframes({
-  '0%,100%': { opacity: 1, boxShadow: `0 0 0 0 ${colors.primary}` },
-  '50%': { opacity: 0.55, boxShadow: `0 0 10px 2px ${colors.primary}` },
-});
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+// Pilha de diálogos abertos: só o do topo reage a Esc e prende o Tab
+// (ex.: confirmação aberta por cima do painel lateral).
+const dialogStack: object[] = [];
+
+function useDialog(
+  open: boolean,
+  panelRef: React.RefObject<HTMLElement>,
+  onEscape: () => void,
+  initialRef?: React.RefObject<HTMLElement>,
+  /** seletor do foco inicial dentro do painel (ex.: primeiro campo) */
+  initialSelector?: string,
+) {
+  const escFn = useRef(onEscape);
+  escFn.current = onEscape;
+  useEffect(() => {
+    if (!open) return;
+    const me = {};
+    dialogStack.push(me);
+    const isTop = () => dialogStack[dialogStack.length - 1] === me;
+    const opener = document.activeElement as HTMLElement | null;
+    const first =
+      initialRef?.current ??
+      (initialSelector ? panelRef.current?.querySelector<HTMLElement>(initialSelector) : null) ??
+      panelRef.current?.querySelector<HTMLElement>(FOCUSABLE) ??
+      null;
+    first?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (!isTop()) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        escFn.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const els = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => el.offsetParent !== null,
+      );
+      if (els.length === 0) return;
+      const a = els[0];
+      const z = els[els.length - 1];
+      if (e.shiftKey && document.activeElement === a) {
+        e.preventDefault();
+        z.focus();
+      } else if (!e.shiftKey && document.activeElement === z) {
+        e.preventDefault();
+        a.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      const i = dialogStack.indexOf(me);
+      if (i >= 0) dialogStack.splice(i, 1);
+      document.body.style.overflow = prevOverflow;
+      opener?.focus?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+}
 
 const m = stylex.create({
   overlay: {
@@ -619,10 +711,9 @@ const m = stylex.create({
     justifyContent: 'center',
     padding: space.md,
     overflowY: 'auto',
-    backgroundColor: 'rgba(8,11,18,.62)',
-    backdropFilter: 'blur(4px)',
+    backgroundColor: 'rgba(8,11,18,.55)',
     animationName: fadeIn,
-    animationDuration: '140ms',
+    animationDuration: { default: '140ms', [REDUCED]: '0s' },
   },
   panel: {
     position: 'relative',
@@ -633,16 +724,11 @@ const m = stylex.create({
     backgroundColor: colors.surface,
     color: colors.text,
     border: `1px solid ${colors.border}`,
-    borderRadius: 14,
-    boxShadow: '0 24px 70px rgba(0,0,0,.45)',
-    overflow: 'hidden',
-    animationName: popIn,
-    animationDuration: '180ms',
-  },
-  topline: {
-    height: 3,
-    width: '100%',
-    background: `linear-gradient(90deg, transparent, ${colors.primary}, ${colors.success}, transparent)`,
+    borderRadius: 12,
+    boxShadow: '0 18px 48px rgba(0,0,0,.35)',
+    animationName: rise,
+    animationDuration: { default: '180ms', [REDUCED]: '0s' },
+    animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
   },
   header: {
     display: 'flex',
@@ -650,56 +736,90 @@ const m = stylex.create({
     gap: space.sm,
     padding: `${space.md} ${space.lg}`,
     borderBottom: `1px solid ${colors.border}`,
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  scanline: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    height: 2,
-    background: `linear-gradient(90deg, transparent, ${colors.primary}, transparent)`,
-    animationName: scan,
-    animationDuration: '2.4s',
-    animationIterationCount: 'infinite',
-    pointerEvents: 'none',
-  },
-  dot: {
-    width: 9,
-    height: 9,
-    borderRadius: 999,
-    backgroundColor: colors.primary,
-    flexShrink: 0,
-    animationName: pulse,
-    animationDuration: '1.8s',
-    animationIterationCount: 'infinite',
   },
   title: {
-    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-    fontSize: 14,
+    margin: 0,
+    fontSize: 16,
     fontWeight: 700,
-    letterSpacing: '.02em',
     flex: 1,
     minWidth: 0,
-    whiteSpace: 'nowrap',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
   },
   close: {
     appearance: 'none',
-    border: `1px solid ${colors.border}`,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    border: `1px solid ${colors.borderStrong}`,
     backgroundColor: colors.surfaceAlt,
     color: colors.text,
     borderRadius: 8,
-    width: 30,
-    height: 30,
+    width: 36,
+    height: 36,
+    flexShrink: 0,
     cursor: 'pointer',
-    fontSize: 16,
-    lineHeight: 1,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
   },
+  closeIcon: { width: 14, height: 14 },
   body: { padding: space.lg, display: 'flex', flexDirection: 'column', gap: space.lg },
+
+  drawerOverlay: {
+    position: 'fixed',
+    inset: 0,
+    zIndex: 90,
+    backgroundColor: 'rgba(8,11,18,.45)',
+    animationName: fadeIn,
+    animationDuration: { default: '140ms', [REDUCED]: '0s' },
+  },
+  drawer: {
+    position: 'fixed',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 91,
+    width: 'min(720px, 100vw)',
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexDirection: 'column',
+    backgroundColor: colors.surface,
+    color: colors.text,
+    borderLeft: `1px solid ${colors.border}`,
+    boxShadow: '-12px 0 40px rgba(0,0,0,.25)',
+    animationName: slideIn,
+    animationDuration: { default: '200ms', [REDUCED]: '0s' },
+    animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
+  },
+  drawerBody: {
+    flex: 1,
+    overflowY: 'auto',
+    padding: space.lg,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.lg,
+  },
+  drawerFooter: {
+    display: 'flex',
+    gap: space.sm,
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    padding: `${space.md} ${space.lg}`,
+    borderTop: `1px solid ${colors.border}`,
+    backgroundColor: colors.surface,
+  },
 });
+
+function CloseButton({ onClick, label }: { onClick: () => void; label: string }) {
+  return (
+    <button type="button" onClick={onClick} {...stylex.props(m.close)} aria-label={label}>
+      <svg viewBox="0 0 14 14" aria-hidden="true" {...stylex.props(m.closeIcon)}>
+        <path d="M2 2l10 10M12 2 2 12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+    </button>
+  );
+}
 
 export function Modal({
   open,
@@ -712,38 +832,24 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [open, onClose]);
-
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialog(open, panelRef, onClose);
   if (!open) return null;
   return (
     <div {...stylex.props(m.overlay)} onClick={onClose} role="presentation">
       <div
+        ref={panelRef}
         {...stylex.props(m.panel)}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby="modal-title"
       >
-        <div {...stylex.props(m.topline)} />
         <div {...stylex.props(m.header)}>
-          <span {...stylex.props(m.scanline)} />
-          <span {...stylex.props(m.dot)} />
-          <span {...stylex.props(m.title)}>{title}</span>
-          <button type="button" onClick={onClose} {...stylex.props(m.close)} aria-label="Fechar">
-            ✕
-          </button>
+          <h3 id="modal-title" {...stylex.props(m.title)}>
+            {title}
+          </h3>
+          <CloseButton onClick={onClose} label="Fechar" />
         </div>
         <div {...stylex.props(m.body)}>{children}</div>
       </div>
@@ -751,10 +857,52 @@ export function Modal({
   );
 }
 
+/** Painel lateral para formulários longos: a lista continua visível atrás. */
+export function Drawer({
+  open,
+  title,
+  onClose,
+  footer,
+  children,
+}: {
+  open: boolean;
+  title: ReactNode;
+  onClose: () => void;
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  // formulário: o foco começa no primeiro campo, não no botão fechar
+  useDialog(open, panelRef, onClose, undefined, '[data-drawer-body] input, [data-drawer-body] select');
+  if (!open) return null;
+  return (
+    <>
+      <div {...stylex.props(m.drawerOverlay)} onClick={onClose} role="presentation" />
+      <div
+        ref={panelRef}
+        {...stylex.props(m.drawer)}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="drawer-title"
+      >
+        <div {...stylex.props(m.header)}>
+          <h3 id="drawer-title" {...stylex.props(m.title)}>
+            {title}
+          </h3>
+          <CloseButton onClick={onClose} label="Fechar painel" />
+        </div>
+        <div {...stylex.props(m.drawerBody)} data-drawer-body="">
+          {children}
+        </div>
+        {footer && <div {...stylex.props(m.drawerFooter)}>{footer}</div>}
+      </div>
+    </>
+  );
+}
+
 // ───────────────────────── Confirmação ─────────────────────────
 // Diálogo sóbrio para ações de risco (escrita em produção, ativador,
-// exclusões). Foco inicial em "Cancelar", Esc cancela, Tab fica preso no
-// diálogo e o foco volta para quem o abriu.
+// exclusões). Foco inicial em "Cancelar".
 const d = stylex.create({
   overlay: {
     position: 'fixed',
@@ -765,6 +913,8 @@ const d = stylex.create({
     justifyContent: 'center',
     padding: space.md,
     backgroundColor: 'rgba(8,11,18,.55)',
+    animationName: fadeIn,
+    animationDuration: { default: '120ms', [REDUCED]: '0s' },
   },
   panel: {
     width: '100%',
@@ -779,6 +929,9 @@ const d = stylex.create({
     display: 'flex',
     flexDirection: 'column',
     gap: space.md,
+    animationName: rise,
+    animationDuration: { default: '160ms', [REDUCED]: '0s' },
+    animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
   },
   panelProd: { borderColor: colors.prod, borderWidth: 2 },
   title: { margin: 0, fontSize: 17, fontWeight: 700, lineHeight: 1.35 },
@@ -815,45 +968,16 @@ export function ConfirmDialog({
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const cancelFn = useRef(onCancel);
-  cancelFn.current = onCancel;
   const busyRef = useRef(busy);
   busyRef.current = busy;
-
-  useEffect(() => {
-    if (!open) return;
-    const opener = document.activeElement as HTMLElement | null;
-    cancelRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        if (!busyRef.current) cancelFn.current();
-        return;
-      }
-      if (e.key !== 'Tab' || !panelRef.current) return;
-      const els = panelRef.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      if (els.length === 0) return;
-      const first = els[0];
-      const last = els[els.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prevOverflow;
-      opener?.focus?.();
-    };
-  }, [open]);
+  useDialog(
+    open,
+    panelRef,
+    () => {
+      if (!busyRef.current) onCancel();
+    },
+    cancelRef,
+  );
 
   if (!open) return null;
   return (

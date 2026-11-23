@@ -9,8 +9,10 @@ import {
   type ClientPublic,
   type ClientTestRecord,
   type RetentionInfo,
+  type UserPublic,
 } from '../api';
 import { Button, Card, Scroll, ui } from '../ui';
+import { envLabel } from '../env';
 
 type Tab = 'api' | 'tests' | 'audit';
 
@@ -127,16 +129,27 @@ export function Security() {
   const [statusClass, setStatusClass] = useState('');
   const [q, setQ] = useState('');
 
+  const [users, setUsers] = useState<UserPublic[]>([]);
   const clientName = useMemo(() => {
-    const m = new Map(clients.map((c) => [c.id, `${c.name} · ${c.environment}`]));
-    return (id: string | null) => (id ? m.get(id) ?? id : '—');
+    const m = new Map(clients.map((c) => [c.id, `${c.name} · ${envLabel(c.environment)}`]));
+    return (id: string | null) => (id ? m.get(id) ?? 'cliente excluído' : '—');
   }, [clients]);
+  // quem fez: nome do usuário (o log guarda o id; o papel sozinho não identifica)
+  const userName = useMemo(() => {
+    const m = new Map(users.map((u) => [u.id, u.username]));
+    return (id: string | null) => (id ? m.get(id) ?? 'usuário excluído' : null);
+  }, [users]);
 
   async function loadMeta() {
     try {
-      const [r, cs] = await Promise.all([api.retentionInfo(), api.listClients()]);
+      const [r, cs, us] = await Promise.all([
+        api.retentionInfo(),
+        api.listClients(),
+        api.listUsers().catch(() => [] as UserPublic[]),
+      ]);
       setRetention(r);
       setClients(cs);
+      setUsers(us);
     } catch {
       /* não bloqueia as abas */
     }
@@ -254,7 +267,16 @@ export function Security() {
                     <td {...stylex.props(s.td)} title={r.path}><div {...stylex.props(s.path)}>{r.path}</div></td>
                     <td {...stylex.props(s.td)}><StatusChip status={r.status} /></td>
                     <td {...stylex.props(s.td, s.mono)}>{r.durationMs}ms</td>
-                    <td {...stylex.props(s.td)}>{r.role ? `${r.role}` : <span {...stylex.props(s.muted)}>anônimo</span>}</td>
+                    <td {...stylex.props(s.td)}>
+                      {r.userId ? (
+                        <>
+                          {userName(r.userId)}
+                          {r.role && <span {...stylex.props(s.muted)}> · {r.role}</span>}
+                        </>
+                      ) : (
+                        <span {...stylex.props(s.muted)}>anônimo</span>
+                      )}
+                    </td>
                     <td {...stylex.props(s.td, s.mono)}>{r.ip ?? '—'}</td>
                   </tr>
                 ))}
@@ -312,9 +334,11 @@ export function Security() {
               <thead>
                 <tr>
                   <th {...stylex.props(s.th)}>Hora</th>
+                  <th {...stylex.props(s.th)}>Quem</th>
                   <th {...stylex.props(s.th)}>Ação</th>
                   <th {...stylex.props(s.th)}>Resultado</th>
                   <th {...stylex.props(s.th)}>Cliente</th>
+                  <th {...stylex.props(s.th)}>Token</th>
                   <th {...stylex.props(s.th)}>Detalhe</th>
                 </tr>
               </thead>
@@ -322,6 +346,9 @@ export function Security() {
                 {events.map((e) => (
                   <tr key={e.id}>
                     <td {...stylex.props(s.td, s.mono)}>{fmt(e.at)}</td>
+                    <td {...stylex.props(s.td)}>
+                      {userName(e.actorUserId) ?? <span {...stylex.props(s.muted)}>—</span>}
+                    </td>
                     <td {...stylex.props(s.td, s.mono)}>{e.action}</td>
                     <td {...stylex.props(s.td)}>
                       <span {...stylex.props(s.chip, e.result === 'ok' ? s.c2 : e.result === 'denied' ? s.c4 : s.c5)}>
@@ -329,6 +356,9 @@ export function Security() {
                       </span>
                     </td>
                     <td {...stylex.props(s.td)}>{clientName(e.clientId)}</td>
+                    <td {...stylex.props(s.td, s.mono)}>
+                      {e.tokenId ?? <span {...stylex.props(s.muted)}>—</span>}
+                    </td>
                     <td {...stylex.props(s.td)}><span {...stylex.props(s.muted)}>{e.detail ?? '—'}</span></td>
                   </tr>
                 ))}

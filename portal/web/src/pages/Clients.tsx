@@ -24,6 +24,7 @@ import {
   Badge,
   Modal,
   ConfirmDialog,
+  Drawer,
   EnvBadge,
   AccessBadge,
   ui,
@@ -38,6 +39,9 @@ const s = stylex.create({
   grow: { flex: 1, minWidth: 0 },
   nowrap: { whiteSpace: 'nowrap' },
   steps: { display: 'flex', flexDirection: 'column', gap: space.sm, margin: 0, paddingLeft: '1.1rem' },
+  head: { display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  headTitle: { flex: '1 1 auto', marginRight: space.sm },
+  search: { flex: '0 1 320px', minWidth: 200 },
   modalActions: { display: 'flex', gap: space.sm, flexWrap: 'wrap', marginTop: space.md },
   envNote: {
     gridColumn: '1 / -1',
@@ -96,9 +100,23 @@ export function Clients() {
   const [confirmActivator, setConfirmActivator] = useState(false);
   const [deleting, setDeleting] = useState<ClientPublic | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [query, setQuery] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  // retrato do formulário ao abrir: fechar com mudanças pede confirmação
+  const snapshot = useRef('');
 
   const envIsProd = isProductionEnv(form.environment);
   const envMissing = triedSave && !form.environment.trim();
+  const norm = (v: string) =>
+    v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const q = norm(query.trim());
+  const visible = q
+    ? clients.filter((c) =>
+        norm(`${c.name} ${c.environment} ${envLabel(c.environment)} ${c.baseUrl}`).includes(q),
+      )
+    : clients;
   const clientTitle = `${form.name.trim() || 'este cliente'} · ${envLabel(form.environment)}`;
   // Ligar o ativador (ACTIVATE/RESET_EVENTS em todos os nós) é a escrita de
   // maior alcance do cadastro: confirma quando passa de desligado para ligado.
@@ -161,6 +179,7 @@ export function Clients() {
       setClients(c);
       setUsers(u);
       setVpns(v);
+      setLoaded(true);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Falha ao carregar');
     }
@@ -195,10 +214,35 @@ export function Clients() {
       actAttempts: c.activator?.attempts === 1 ? '1' : '2',
       // segredos ficam em branco: não voltam da API; vazio = manter os atuais
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setLocateMsg(null);
+    setFormOpen(true);
+  }
+
+  function openNew() {
+    setErr(null);
+    setEditing(null);
+    setForm({ ...EMPTY });
+    setEnvCustom(false);
+    setTriedSave(false);
+    setLocateMsg(null);
+    setFormOpen(true);
+  }
+
+  // tira o retrato quando o painel abre (depois de o form ser preenchido)
+  useEffect(() => {
+    if (formOpen) snapshot.current = JSON.stringify(form);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formOpen, editing?.id]);
+
+  function requestClose() {
+    if (busy) return;
+    if (JSON.stringify(form) !== snapshot.current) setConfirmDiscard(true);
+    else cancelEdit();
   }
 
   function cancelEdit() {
+    setFormOpen(false);
+    setConfirmDiscard(false);
     setEditing(null);
     setForm({ ...EMPTY });
     setEnvCustom(false);
@@ -262,6 +306,7 @@ export function Clients() {
       setEditing(null);
       setEnvCustom(false);
       setTriedSave(false);
+      setFormOpen(false);
       await load();
     } catch (e) {
       setErr(
@@ -294,20 +339,56 @@ export function Clients() {
 
   return (
     <div {...stylex.props(s.grid)}>
-      <h2 {...stylex.props(ui.h2)}>Clientes / ambientes</h2>
-      {err && <Alert kind="err">{err}</Alert>}
+      <div {...stylex.props(s.head)}>
+        <h2 {...stylex.props(ui.h2, s.headTitle)}>Clientes / ambientes</h2>
+        <div {...stylex.props(s.search)}>
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar por nome, ambiente ou URL"
+            aria-label="Buscar clientes"
+          />
+        </div>
+        <Button variant="primary" onClick={openNew}>
+          Novo cliente
+        </Button>
+      </div>
+      {err && !formOpen && <Alert kind="err">{err}</Alert>}
 
-      <Card>
-        <div {...stylex.props(ui.stack)}>
-          <strong {...stylex.props(ui.rowWrap)}>
-            {editing ? (
+      <Drawer
+        open={formOpen}
+        onClose={requestClose}
+        title={
+          editing ? (
+            <span {...stylex.props(ui.rowWrap)}>
+              Editar {editing.name} <EnvBadge environment={editing.environment} />
+            </span>
+          ) : (
+            'Novo cliente'
+          )
+        }
+        footer={
+          <>
+            <Button variant="primary" onClick={requestSave} disabled={busy}>
+              {busy ? 'Salvando…' : editing ? 'Salvar alterações' : 'Cadastrar cliente'}
+            </Button>
+            <Button variant="ghost" onClick={requestClose} disabled={busy}>
+              Cancelar
+            </Button>
+            {editing && (
               <>
-                Editar cliente: {editing.name} <EnvBadge environment={editing.environment} />
+                <span {...stylex.props(ui.grow)} />
+                <Button variant="danger" onClick={() => setDeleting(editing)} disabled={busy}>
+                  Excluir cliente
+                </Button>
               </>
-            ) : (
-              'Novo cliente'
             )}
-          </strong>
+          </>
+        }
+      >
+        <div {...stylex.props(ui.stack)}>
+          {err && <Alert kind="err">{err}</Alert>}
           {editing && (
             <span {...stylex.props(ui.muted)}>
               Deixe os campos de senha/segredo em branco para manter os atuais (eles
@@ -483,6 +564,8 @@ export function Clients() {
             title="Escrita de dicionário — opcional"
             desc="Como o MCP grava campos, botões e eventos. Para criar campos na versão 4.36 do Sankhya é preciso gravar por dentro do ERP, usando o Botão de Ação. Clique em “Localizar no ERP” para preencher automaticamente."
             divider
+            collapsible
+            defaultOpen={!!form.relayActionId || !!form.writeStrategy}
           >
             <Field
               label="Botão de Ação Ativador (IDBTNACAO)"
@@ -526,8 +609,10 @@ export function Clients() {
 
           <Section
             title="Ativador de caches — opcional"
-            desc="Componente Java que ativa JARs de módulo e recarrega as personalizações do ERP em runtime — caches de entidades, botões, ações agendadas, listeners/eventos e demais customizações (REGISTER / ACTIVATE / RESET_EVENTS). O cluster e os nós são descobertos sozinhos pelo REGISTER — você não precisa digitá-los."
+            desc="Componente Java que ativa JARs de módulo e recarrega as personalizações do ERP em runtime (REGISTER / ACTIVATE / RESET_EVENTS). O cluster e os nós são descobertos sozinhos pelo REGISTER."
             divider
+            collapsible
+            defaultOpen={!!form.actActionId}
           >
             <Field
               label="Botão do ativador (IDBTNACAO)"
@@ -600,24 +685,11 @@ export function Clients() {
               </select>
             </Field>
           </Section>
-          <div {...stylex.props(ui.row)}>
-            <Button variant="primary" onClick={requestSave} disabled={busy}>
-              {busy
-                ? 'Salvando…'
-                : editing
-                  ? 'Salvar alterações'
-                  : 'Cadastrar cliente'}
-            </Button>
-            {editing && (
-              <Button variant="ghost" onClick={cancelEdit} disabled={busy}>
-                Cancelar
-              </Button>
-            )}
-          </div>
         </div>
-      </Card>
+      </Drawer>
 
-      {clients.map((c) => (
+      {!loaded && !err && <span {...stylex.props(ui.muted)}>Carregando clientes…</span>}
+      {visible.map((c) => (
         <ClientCard
           key={c.id}
           client={c}
@@ -626,9 +698,29 @@ export function Clients() {
           editing={editing?.id === c.id}
           onEdit={() => startEdit(c)}
           onChanged={load}
-          onRemove={() => setDeleting(c)}
         />
       ))}
+      {loaded && clients.length > 0 && visible.length === 0 && (
+        <Card>
+          <div {...stylex.props(ui.stack)}>
+            <span>Nenhum cliente encontrado para “{query.trim()}”.</span>
+            <div>
+              <Button onClick={() => setQuery('')}>Limpar busca</Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      <ConfirmDialog
+        open={confirmDiscard}
+        tone="danger"
+        title="Descartar as alterações?"
+        confirmLabel="Descartar"
+        onConfirm={cancelEdit}
+        onCancel={() => setConfirmDiscard(false)}
+      >
+        <span>O que foi digitado neste formulário será perdido.</span>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={confirmActivator}
@@ -673,9 +765,20 @@ export function Clients() {
           usam este cliente param de funcionar. Não dá para desfazer.
         </span>
       </ConfirmDialog>
-      {clients.length === 0 && (
+      {loaded && clients.length === 0 && (
         <Card>
-          <span {...stylex.props(ui.muted)}>Nenhum cliente cadastrado.</span>
+          <div {...stylex.props(ui.stack)}>
+            <strong>Nenhum cliente cadastrado ainda.</strong>
+            <span {...stylex.props(ui.muted)}>
+              Cadastre o primeiro ERP com URL e credenciais. Depois conceda acesso aos usuários que
+              vão conectar agentes a ele.
+            </span>
+            <div>
+              <Button variant="primary" onClick={openNew}>
+                Cadastrar primeiro cliente
+              </Button>
+            </div>
+          </div>
         </Card>
       )}
 
@@ -759,7 +862,6 @@ function ClientCard({
   editing,
   onEdit,
   onChanged,
-  onRemove,
 }: {
   client: ClientPublic;
   users: UserPublic[];
@@ -767,7 +869,6 @@ function ClientCard({
   editing: boolean;
   onEdit: () => void;
   onChanged: () => void;
-  onRemove: () => void;
 }) {
   const vpn = client.vpnNetworkId
     ? vpns.find((v) => v.id === client.vpnNetworkId)
@@ -854,11 +955,6 @@ function ClientCard({
     }
   }
 
-  async function openTools() {
-    setModalOpen(true);
-    await loadHist();
-  }
-
   async function runTest() {
     setErr(null);
     setModalOpen(true);
@@ -893,13 +989,7 @@ function ClientCard({
           <Button onClick={runTest} disabled={testing}>
             {testing ? 'Testando…' : 'Testar conexão'}
           </Button>
-          <Button variant="ghost" onClick={openTools}>
-            Ferramentas
-          </Button>
           <Button onClick={onEdit}>{editing ? 'Editando…' : 'Editar'}</Button>
-          <Button variant="danger" onClick={onRemove}>
-            Excluir
-          </Button>
         </div>
         <span {...stylex.props(ui.mono)}>{client.baseUrl}</span>
         <span {...stylex.props(ui.muted)}>
