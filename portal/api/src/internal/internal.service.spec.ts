@@ -308,9 +308,11 @@ describe('InternalService — roteamento multi-cliente', () => {
       role: 'operador',
     });
     await grants.upsert(op.id, clientA, 'read');
-    const list = await internal.myClients(await agentToken(op.id));
-    expect(list.map((c) => c.clientId)).toEqual([clientA]);
-    expect(list[0]).toMatchObject({
+    const res = await internal.myClients(await agentToken(op.id));
+    expect(res.mode).toBe('multi');
+    expect(res.pinnedClientId).toBeNull();
+    expect(res.clients.map((c) => c.clientId)).toEqual([clientA]);
+    expect(res.clients[0]).toMatchObject({
       name: 'Social',
       access: 'read',
       isProduction: true,
@@ -323,11 +325,11 @@ describe('InternalService — roteamento multi-cliente', () => {
       password: 'admin-forte1',
       role: 'admin',
     });
-    const list = await internal.myClients(await agentToken(admin.id));
-    expect(new Set(list.map((c) => c.clientId))).toEqual(
+    const res = await internal.myClients(await agentToken(admin.id));
+    expect(new Set(res.clients.map((c) => c.clientId))).toEqual(
       new Set([clientA, clientB]),
     );
-    expect(list.every((c) => c.access === 'write')).toBe(true);
+    expect(res.clients.every((c) => c.access === 'write')).toBe(true);
   });
 
   it('myClients respeita o escopo clientIds do token de agente', async () => {
@@ -339,8 +341,8 @@ describe('InternalService — roteamento multi-cliente', () => {
     await grants.upsert(op.id, clientA, 'read');
     await grants.upsert(op.id, clientB, 'write');
     const scoped = await agentToken(op.id, [clientB]);
-    const list = await internal.myClients(scoped);
-    expect(list.map((c) => c.clientId)).toEqual([clientB]);
+    const res = await internal.myClients(scoped);
+    expect(res.clients.map((c) => c.clientId)).toEqual([clientB]);
   });
 
   it('myClients(oauth amplo) lista os concedidos; oauth fixo lista só o seu', async () => {
@@ -352,13 +354,17 @@ describe('InternalService — roteamento multi-cliente', () => {
     await grants.upsert(op.id, clientA, 'read');
     await grants.upsert(op.id, clientB, 'write');
     const broad = await oauthToken({ sub: op.id, role: 'operador' }, null);
-    const listBroad = await internal.myClients(undefined, broad);
-    expect(new Set(listBroad.map((c) => c.clientId))).toEqual(
+    const resBroad = await internal.myClients(undefined, broad);
+    expect(resBroad.mode).toBe('multi');
+    expect(resBroad.pinnedClientId).toBeNull();
+    expect(new Set(resBroad.clients.map((c) => c.clientId))).toEqual(
       new Set([clientA, clientB]),
     );
     const fixed = await oauthToken({ sub: op.id, role: 'operador' }, clientA);
-    const listFixed = await internal.myClients(undefined, fixed);
-    expect(listFixed.map((c) => c.clientId)).toEqual([clientA]);
+    const resFixed = await internal.myClients(undefined, fixed);
+    expect(resFixed.mode).toBe('single');
+    expect(resFixed.pinnedClientId).toBe(clientA);
+    expect(resFixed.clients.map((c) => c.clientId)).toEqual([clientA]);
   });
 
   it('resolveByOAuthForClient: token amplo resolve o cliente escolhido (grant vigente)', async () => {

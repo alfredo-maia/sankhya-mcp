@@ -29,6 +29,18 @@ export interface MyClientItem {
   isProduction: boolean;
 }
 
+/**
+ * Resposta de my-clients: além da lista (filtrada por concessão), diz o modo da
+ * identidade. `single` = a sessão trava num cliente (OAuth com cliente fixo);
+ * `multi` = o cliente-alvo é escolhido na sessão (OAuth amplo / token de agente).
+ * `pinnedClientId` só vem no modo single, para o MCP auto-selecionar sem fricção.
+ */
+export interface MyClientsResult {
+  mode: 'single' | 'multi';
+  pinnedClientId: string | null;
+  clients: MyClientItem[];
+}
+
 export interface ResolveResult {
   clientId: string;
   name: string;
@@ -177,7 +189,7 @@ export class InternalService {
   async myClients(
     agentToken?: string,
     oauthToken?: string,
-  ): Promise<MyClientItem[]> {
+  ): Promise<MyClientsResult> {
     let userId: string;
     let scopeClientIds: string[] | null = null; // escopo do token de agente
     let pinnedClientId: string | null | undefined; // OAuth fixo (string) / amplo (null)
@@ -225,15 +237,20 @@ export class InternalService {
         isProduction: isProductionEnv(c.environment),
       }));
 
+    // Modo da identidade: OAuth com cliente fixo (string) trava a sessão
+    // (single); token de agente e OAuth amplo (null) escolhem na sessão (multi).
+    const pinned = typeof pinnedClientId === 'string' ? pinnedClientId : null;
+    const mode: 'single' | 'multi' = pinned ? 'single' : 'multi';
+
     await this.audit.log({
       actorUserId: userId,
       tokenId: null,
       clientId: null,
       action: 'my-clients',
       result: 'ok',
-      detail: `itens=${items.length} via=${agentToken ? 'agent-token' : 'oauth'}`,
+      detail: `itens=${items.length} modo=${mode} via=${agentToken ? 'agent-token' : 'oauth'}`,
     });
-    return items;
+    return { mode, pinnedClientId: pinned, clients: items };
   }
 
   /** Núcleo compartilhado: valida usuário + concessão + cliente e devolve segredos. */

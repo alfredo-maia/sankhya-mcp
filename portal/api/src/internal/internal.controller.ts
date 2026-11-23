@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import {
   InternalService,
-  MyClientItem,
+  MyClientsResult,
   ResolveResult,
 } from './internal.service';
 import {
@@ -55,7 +55,7 @@ export class InternalController {
    */
   @Post('my-clients')
   @HttpCode(200)
-  myClients(@Body() dto: MyClientsDto): Promise<MyClientItem[]> {
+  myClients(@Body() dto: MyClientsDto): Promise<MyClientsResult> {
     return this.internal.myClients(dto.agentToken, dto.oauthToken);
   }
 
