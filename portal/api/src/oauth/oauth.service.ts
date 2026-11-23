@@ -194,7 +194,8 @@ export class OauthService {
   async decide(
     requestId: string,
     user: { sub: string; role: string },
-    targetClientId: string,
+    // null = escopo amplo ("todos os meus clientes", escolher na sessão)
+    targetClientId: string | null,
     approve: boolean,
   ): Promise<{ redirectTo: string }> {
     const req = await this.loadPendingRequest(requestId);
@@ -222,11 +223,32 @@ export class OauthService {
       return { redirectTo: redirect({ error: 'access_denied' }) };
     }
 
-    // O usuário precisa ter acesso ao cliente Sankhya escolhido.
-    if (user.role !== 'admin') {
-      const access = await this.grants.accessOf(user.sub, targetClientId);
-      if (!access) {
-        throw new ForbiddenException('sem concessão para o cliente escolhido');
+    // Alvo vazio que não é o escopo amplo explícito (null) é erro de escolha.
+    if (targetClientId !== null && !targetClientId.trim()) {
+      throw new BadRequestException({
+        error: 'invalid_request',
+        error_description:
+          'escolha um cliente ou marque "todos os meus clientes".',
+      });
+    }
+
+    // Escopo amplo (null): o conector poderá acessar TODOS os clientes que o
+    // usuário tem concessão; o cliente-alvo é escolhido em runtime na sessão.
+    // Exige ao menos uma concessão (admin enxerga todos por design).
+    if (targetClientId === null) {
+      if (user.role !== 'admin') {
+        const grants = await this.grants.listByUser(user.sub);
+        if (grants.length === 0) {
+          throw new ForbiddenException('sem concessão para nenhum cliente');
+        }
+      }
+    } else {
+      // Escopo de 1 cliente: o usuário precisa ter acesso a ele.
+      if (user.role !== 'admin') {
+        const access = await this.grants.accessOf(user.sub, targetClientId);
+        if (!access) {
+          throw new ForbiddenException('sem concessão para o cliente escolhido');
+        }
       }
     }
 
@@ -333,7 +355,7 @@ export class OauthService {
   private async issueToken(
     oauthClientId: string,
     userId: string,
-    targetClientId: string,
+    targetClientId: string | null,
     scope: string,
   ): Promise<TokenResponse> {
     const id = randomId();

@@ -7,8 +7,17 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { InternalService, ResolveResult } from './internal.service';
-import { ActivatorNodesDto, ResolveDto, ResolveOAuthDto } from './dto';
+import {
+  InternalService,
+  MyClientsResult,
+  ResolveResult,
+} from './internal.service';
+import {
+  ActivatorNodesDto,
+  MyClientsDto,
+  ResolveDto,
+  ResolveOAuthDto,
+} from './dto';
 import { InternalGuard } from './internal.guard';
 
 @Controller('internal')
@@ -33,7 +42,21 @@ export class InternalController {
   @Post('resolve-oauth')
   @HttpCode(200)
   resolveOAuth(@Body() dto: ResolveOAuthDto): Promise<ResolveResult> {
-    return this.internal.resolveByOAuth(dto.oauthToken);
+    // Com clientId (cliente escolhido na sessão) usa o caminho que valida o
+    // alvo; sem clientId mantém o comportamento legado (token fixo).
+    return dto.clientId
+      ? this.internal.resolveByOAuthForClient(dto.oauthToken, dto.clientId)
+      : this.internal.resolveByOAuth(dto.oauthToken);
+  }
+
+  /**
+   * Lista os clientes que a identidade (token de agente OU OAuth) pode acessar.
+   * Consumido por selecionar_cliente/listar_clientes do MCP. Exige X-Internal-Key.
+   */
+  @Post('my-clients')
+  @HttpCode(200)
+  myClients(@Body() dto: MyClientsDto): Promise<MyClientsResult> {
+    return this.internal.myClients(dto.agentToken, dto.oauthToken);
   }
 
   /**

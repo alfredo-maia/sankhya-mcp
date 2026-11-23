@@ -64,14 +64,18 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
     })();
   }, [requestId]);
 
+  const ALL = '__ALL__';
+  const allSelected = clientId === ALL;
+
   async function decide(approve: boolean) {
     setErr(null);
     setBusy(true);
     try {
       const { redirectTo } = await api.oauthDecision(
         requestId,
-        approve ? clientId : '',
+        approve && !allSelected ? clientId : '',
         approve,
+        approve && allSelected,
       );
       window.location.href = redirectTo;
     } catch (e) {
@@ -118,11 +122,25 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
                           {c.name} · {c.environment} ({c.access})
                         </option>
                       ))}
+                      {clients.length > 1 && (
+                        <option value={ALL}>
+                          Todos os meus clientes (escolher na sessão)
+                        </option>
+                      )}
                     </select>
-                    <span {...stylex.props(ui.muted)}>
-                      O acesso de leitura/escrita segue a sua concessão vigente para
-                      esse cliente. <Badge>escopo: {pending.scope}</Badge>
-                    </span>
+                    {allSelected ? (
+                      <Alert kind="err">
+                        O conector poderá acessar <b>todos</b> os clientes que você
+                        tem concessão; o cliente-alvo é escolhido na sessão
+                        (selecionar_cliente) e toda escrita exige confirmar o alvo.
+                        Cobre: {clients.map((c) => c.name).join(', ')}.
+                      </Alert>
+                    ) : (
+                      <span {...stylex.props(ui.muted)}>
+                        O acesso de leitura/escrita segue a sua concessão vigente
+                        para esse cliente. <Badge>escopo: {pending.scope}</Badge>
+                      </span>
+                    )}
                   </>
                 )}
 

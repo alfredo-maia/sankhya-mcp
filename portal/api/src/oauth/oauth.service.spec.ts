@@ -95,6 +95,69 @@ describe('OauthService', () => {
     });
   });
 
+  it('escopo amplo (allClients): admin → token com clientId null', async () => {
+    const clientId = await registerClient();
+    const reqId = await authReq(clientId);
+    const { redirectTo } = await oauth.decide(
+      reqId,
+      { sub: 'admin-1', role: 'admin' },
+      null, // "todos os meus clientes"
+      true,
+    );
+    const code = codeFromRedirect(redirectTo)!;
+    const tok = await oauth.token({
+      grant_type: 'authorization_code',
+      code,
+      code_verifier: VERIFIER,
+      redirect_uri: REDIRECT,
+      client_id: clientId,
+    });
+    const id = await oauth.verifyAccessToken(tok.access_token);
+    expect(id).toEqual({
+      userId: 'admin-1',
+      clientId: null,
+      tokenId: expect.any(String),
+    });
+  });
+
+  it('escopo amplo: operador SEM nenhuma concessão → Forbidden', async () => {
+    const clientId = await registerClient();
+    const reqId = await authReq(clientId);
+    await expect(
+      oauth.decide(reqId, { sub: 'op-sem-grant', role: 'operador' }, null, true),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('escopo amplo: operador COM ≥1 concessão → emite token null', async () => {
+    await grants.upsert('op-com-grant', 'cliente-x', 'read');
+    const clientId = await registerClient();
+    const reqId = await authReq(clientId);
+    const { redirectTo } = await oauth.decide(
+      reqId,
+      { sub: 'op-com-grant', role: 'operador' },
+      null,
+      true,
+    );
+    const code = codeFromRedirect(redirectTo)!;
+    const tok = await oauth.token({
+      grant_type: 'authorization_code',
+      code,
+      code_verifier: VERIFIER,
+      redirect_uri: REDIRECT,
+      client_id: clientId,
+    });
+    const id = await oauth.verifyAccessToken(tok.access_token);
+    expect(id?.clientId).toBeNull();
+  });
+
+  it('alvo vazio (nem cliente, nem amplo) → invalid_request', async () => {
+    const clientId = await registerClient();
+    const reqId = await authReq(clientId);
+    await expect(
+      oauth.decide(reqId, { sub: 'admin-2', role: 'admin' }, '', true),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('PKCE inválido → invalid_grant', async () => {
     const clientId = await registerClient();
     const reqId = await authReq(clientId);
