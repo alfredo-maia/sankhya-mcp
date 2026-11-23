@@ -6,6 +6,8 @@ export const MCP_URL =
   'https://sankhya-mcp.aponta.cloud/mcp';
 
 export type AgentId =
+  | 'claude-code'
+  | 'codex'
   | 'claude-desktop'
   | 'claude-web'
   | 'gemini'
@@ -19,8 +21,13 @@ export type AgentId =
  *  - json:       cola um arquivo/trecho JSON (Desktop, Cursor, Gemini, Antigravity, Multica)
  *  - ui-headers: cola URL + headers em campos da interface (Claude Web)
  *  - oauth:      só a URL; autentica por OAuth no portal (ChatGPT)
+ *  - toml:       bloco TOML no config do agente (Codex)
+ *  - cli:        comando de terminal que registra o servidor (Claude Code)
  */
-export type AgentKind = 'json' | 'ui-headers' | 'oauth';
+export type AgentKind = 'json' | 'ui-headers' | 'oauth' | 'toml' | 'cli';
+
+/** Variável de ambiente que o Codex lê para o token do servidor (Authorization). */
+export const CODEX_SERVER_TOKEN_ENV = 'SANKHYA_MCP_SERVER_TOKEN';
 
 export interface AgentInfo {
   id: AgentId;
@@ -31,6 +38,20 @@ export interface AgentInfo {
 }
 
 export const AGENTS: AgentInfo[] = [
+  {
+    id: 'claude-code',
+    label: 'Claude Code',
+    kind: 'cli',
+    file: 'terminal, dentro da pasta do projeto',
+    note: 'Rode o comando abaixo e confira com "claude mcp list". Dentro do Claude Code, /mcp mostra o estado da conexão.',
+  },
+  {
+    id: 'codex',
+    label: 'Codex',
+    kind: 'toml',
+    file: '~/.codex/config.toml',
+    note: `O Codex só lê o token do servidor de uma variável de ambiente: defina ${CODEX_SERVER_TOKEN_ENV} antes de abrir o Codex. Confira com "codex mcp list".`,
+  },
   {
     id: 'claude-desktop',
     label: 'Claude Desktop',
@@ -70,8 +91,8 @@ export const AGENTS: AgentInfo[] = [
     id: 'antigravity',
     label: 'Antigravity',
     kind: 'json',
-    file: 'Settings → MCP Servers → Add custom server',
-    note: 'Cole a URL e os headers nos campos do servidor MCP.',
+    file: 'mcp_config.json (Agent → MCP Servers → Manage MCP Servers → View raw config)',
+    note: 'Junte o trecho abaixo ao objeto "mcpServers" do arquivo e salve.',
   },
   {
     id: 'multica',
@@ -160,6 +181,37 @@ export function buildSnippet(agent: AgentId, c: SnippetCtx): string {
     'X-Sankhya-Agent-Token': tok,
   };
 
+  if (agent === 'codex') {
+    // Codex: Authorization só via bearer_token_env_var; demais headers fixos
+    // em http_headers (docs: learn.chatgpt.com/docs/extend/mcp).
+    return [
+      '# ~/.codex/config.toml',
+      `[mcp_servers.${name}]`,
+      `url = "${u}"`,
+      `bearer_token_env_var = "${CODEX_SERVER_TOKEN_ENV}"`,
+      `http_headers = { "X-Sankhya-Agent-Token" = "${tok}" }`,
+      '',
+      '# No terminal (ou no perfil do shell), antes de abrir o Codex:',
+      `# export ${CODEX_SERVER_TOKEN_ENV}="${bearer}"`,
+    ].join('\n');
+  }
+
+  if (agent === 'claude-code') {
+    // Claude Code: add-json aceita o objeto HTTP completo com vários headers
+    // (docs: code.claude.com/docs/en/mcp).
+    const cfg = JSON.stringify({ type: 'http', url: u, headers });
+    return `claude mcp add-json ${name} '${cfg}'`;
+  }
+
+  if (agent === 'antigravity') {
+    // Antigravity: servidores remotos usam serverUrl (url/httpUrl são legados).
+    return JSON.stringify(
+      { mcpServers: { [name]: { serverUrl: u, headers } } },
+      null,
+      2,
+    );
+  }
+
   if (agent === 'gemini') {
     return JSON.stringify(
       { mcpServers: { [name]: { httpUrl: u, headers } } },
@@ -168,7 +220,7 @@ export function buildSnippet(agent: AgentId, c: SnippetCtx): string {
     );
   }
 
-  // cursor, antigravity e multica: url + headers
+  // cursor e multica: url + headers
   return JSON.stringify(
     { mcpServers: { [name]: { url: u, headers } } },
     null,

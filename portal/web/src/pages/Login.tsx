@@ -15,6 +15,7 @@ const s = stylex.create({
   box: { width: '100%', maxWidth: 380 },
   title: { fontSize: 22, fontWeight: 800, margin: 0 },
   sub: { color: colors.textMuted, fontSize: 14, marginTop: 4 },
+  help: { color: colors.textMuted, fontSize: 13, lineHeight: 1.5, margin: 0, paddingTop: space.sm, borderTop: `1px solid ${colors.border}` },
 });
 
 export function Login() {
@@ -44,7 +45,9 @@ export function Login() {
           <form {...stylex.props(ui.stack)} onSubmit={onSubmit}>
             <div>
               <h1 {...stylex.props(s.title)}>Sankhya MCP — Portal</h1>
-              <p {...stylex.props(s.sub)}>Entre com seu usuário e senha.</p>
+              <p {...stylex.props(s.sub)}>
+                Conecte seu agente de IA ao Sankhya sem colocar senhas do ERP no agente.
+              </p>
             </div>
             {err && <Alert kind="err">{err}</Alert>}
             <Field label="Usuário">
@@ -66,6 +69,11 @@ export function Login() {
             <Button type="submit" variant="primary" disabled={busy}>
               {busy ? 'Entrando…' : 'Entrar'}
             </Button>
+            <p {...stylex.props(s.help)}>
+              Ainda não tem acesso? Não há cadastro aberto: as contas são criadas por quem administra
+              este portal. Peça um usuário a essa pessoa e diga quais clientes do Sankhya você precisa
+              acessar.
+            </p>
           </form>
         </Card>
       </div>

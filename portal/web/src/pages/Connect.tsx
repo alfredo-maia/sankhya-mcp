@@ -82,6 +82,13 @@ const s = stylex.create({
     fontSize: 14,
   },
   tabActive: { backgroundColor: colors.surfaceAlt, color: colors.text, borderColor: colors.primary },
+  waitNote: {
+    fontSize: 13,
+    color: colors.textMuted,
+    padding: `${space.sm} ${space.md}`,
+    borderRadius: 8,
+    border: `1px dashed ${colors.borderStrong}`,
+  },
   scopeSet: {
     border: 'none',
     margin: 0,
@@ -176,6 +183,10 @@ export function Connect() {
   const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null);
   const [revoking, setRevoking] = useState<AgentTokenPublic | null>(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
+  // primeira chamada do agente com o token recém-gerado (lastUsedAt na API)
+  const [firstUse, setFirstUse] = useState<
+    { state: 'waiting' } | { state: 'ok'; at: string } | { state: 'timeout' } | null
+  >(null);
 
   const unsavedKey = !!plaintext && !keyCopied;
   useLeaveGuard(
@@ -188,6 +199,43 @@ export function Connect() {
     setCreatedId('');
     setKeyCopied(false);
   }
+
+  // O MCP marca lastUsedAt quando valida o token de agente — e só chega lá
+  // depois de passar pelo token do servidor. Então "usado" = conectou de fato.
+  useEffect(() => {
+    if (!createdId) {
+      setFirstUse(null);
+      return;
+    }
+    setFirstUse({ state: 'waiting' });
+    let stop = false;
+    const started = Date.now();
+    const LIMIT_MS = 10 * 60 * 1000;
+    const tick = async () => {
+      if (stop) return;
+      try {
+        const list = await api.listTokens();
+        const tk = list.find((x) => x.id === createdId);
+        if (tk?.lastUsedAt) {
+          setFirstUse({ state: 'ok', at: tk.lastUsedAt });
+          setTokens(list);
+          return;
+        }
+      } catch {
+        /* falha momentânea: tenta de novo no próximo ciclo */
+      }
+      if (Date.now() - started > LIMIT_MS) {
+        setFirstUse({ state: 'timeout' });
+        return;
+      }
+      timer = window.setTimeout(tick, 5000);
+    };
+    let timer = window.setTimeout(tick, 5000);
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [createdId]);
 
   /** Roda `action`; se houver token não copiado, pede confirmação antes. */
   function guarded(action: () => void) {
@@ -511,7 +559,9 @@ export function Connect() {
 
               <ConnectIllustration agent={agent} kind={agentInfo.kind} />
 
-              {agentInfo.kind === 'json' && (
+              {(agentInfo.kind === 'json' ||
+                agentInfo.kind === 'toml' ||
+                agentInfo.kind === 'cli') && (
                 <CodeBlock text={snippet} onCopied={plaintext ? () => setKeyCopied(true) : undefined} />
               )}
 
@@ -550,6 +600,30 @@ export function Connect() {
                     portal e escolhe ali o cliente (ou todos). Requer o servidor OAuth do portal ativo.
                   </Alert>
                 </div>
+              )}
+
+              {agentInfo.kind !== 'oauth' && firstUse?.state === 'waiting' && (
+                <span {...stylex.props(s.waitNote)} role="status">
+                  Aguardando a primeira chamada do seu agente com este token… Cole a configuração,
+                  reinicie o agente e peça uma consulta simples ao Sankhya.
+                </span>
+              )}
+              {firstUse?.state === 'ok' && (
+                <Alert kind="ok">
+                  <strong>Seu agente conectou.</strong> Primeira chamada às{' '}
+                  {new Date(firstUse.at).toLocaleTimeString('pt-BR', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                  . Já pode usar o MCP por ele.
+                </Alert>
+              )}
+              {agentInfo.kind !== 'oauth' && firstUse?.state === 'timeout' && (
+                <Alert kind="warn">
+                  Nenhuma chamada com este token em 10 minutos. Confira o token do servidor (header
+                  Authorization), se a configuração foi salva no lugar certo e reinicie o agente. Se
+                  ainda falhar, revogue este token e gere outro.
+                </Alert>
               )}
 
               <span {...stylex.props(ui.muted)}>
