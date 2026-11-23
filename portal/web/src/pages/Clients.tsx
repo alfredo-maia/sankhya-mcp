@@ -27,6 +27,8 @@ import {
   Drawer,
   EnvBadge,
   AccessBadge,
+  roleLabel,
+  vpnStatus,
   ui,
 } from '../ui';
 import { ToolTestModal } from './ToolTestModal';
@@ -54,11 +56,60 @@ const s = stylex.create({
   },
   envNoteProd: { color: colors.prod, fontWeight: 600 },
   fieldErr: { gridColumn: '1 / -1', fontSize: 13, color: colors.danger, fontWeight: 600 },
-  grantChip: { display: 'inline-flex', alignItems: 'center', gap: space.xs },
-  ungrant: { padding: `2px ${space.sm}`, fontSize: 13, color: colors.textMuted },
+  url: { color: colors.textMuted },
+  block: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.sm,
+    paddingTop: space.md,
+    borderTop: `1px solid ${colors.border}`,
+  },
+  blockTitle: { fontSize: 14, fontWeight: 700 },
+  grantList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' },
+  grantRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: `${space.xs} 0`,
+    borderBottom: `1px solid ${colors.border}`,
+    fontSize: 14,
+  },
+  tech: { paddingTop: space.md, borderTop: `1px solid ${colors.border}` },
+  techSummary: {
+    cursor: 'pointer',
+    fontSize: 14,
+    fontWeight: 700,
+    borderRadius: 6,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 4,
+  },
+  techList: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(140px, max-content) 1fr',
+    gap: `${space.xs} ${space.md}`,
+    margin: `${space.sm} 0 0`,
+    fontSize: 13,
+    '@media (max-width: 640px)': { gridTemplateColumns: '1fr' },
+  },
+  dt: { color: colors.textMuted, fontWeight: 600 },
+  dd: { margin: 0 },
 });
 
 const OTHER_ENV = '__outro__';
+
+const SECRET_LABEL: Record<string, string> = {
+  erpUser: 'usuário do ERP',
+  erpPassword: 'senha do ERP',
+  gwClientId: 'client_id do Gateway',
+  gwClientSecret: 'client_secret do Gateway',
+  gwToken: 'X-Token do Gateway',
+};
+
+const WRITE_LABEL: Record<string, string> = {
+  auto: 'pelo Botão de Ação quando necessário',
+  relay: 'sempre pelo Botão de Ação',
+  direct: 'direto, sem Botão de Ação',
+};
 
 const EMPTY = {
   name: '',
@@ -587,7 +638,7 @@ export function Clients() {
             defaultOpen={!!form.relayActionId || !!form.writeStrategy}
           >
             <Field
-              label="Botão de Ação Ativador (IDBTNACAO)"
+              label="Botão de gravação (IDBTNACAO do McpRelayAction)"
               hint="ID do Botão de Ação (IDBTNACAO) que aponta para a classe McpRelayAction no ERP. É por ele que a gravação de dicionário roda por dentro do ERP (necessário na 4.36). Use “Localizar no ERP” para achar com as credenciais informadas. Vazio = não usar."
             >
               <div {...stylex.props(s.locateRow)}>
@@ -892,8 +943,6 @@ function ClientCard({
   const vpn = client.vpnNetworkId
     ? vpns.find((v) => v.id === client.vpnNetworkId)
     : undefined;
-  const vpnTone =
-    vpn?.status === 'up' ? 'ok' : vpn?.status === 'down' ? 'err' : undefined;
   const [grants, setGrants] = useState<GrantRecord[]>([]);
   const [userId, setUserId] = useState('');
   const [access, setAccess] = useState<'read' | 'write'>('read');
@@ -921,6 +970,7 @@ function ClientCard({
   const [confirmGrant, setConfirmGrant] = useState(false);
   const [removing, setRemoving] = useState<GrantRecord | null>(null);
   const [grantBusy, setGrantBusy] = useState(false);
+  const [granting, setGranting] = useState(false);
 
   function requestGrant() {
     if (!userId) return;
@@ -942,6 +992,7 @@ function ClientCard({
       setUserId('');
       setAccess('read');
       setConfirmGrant(false);
+      setGranting(false);
       await loadGrants();
       onChanged();
     } catch (e) {
@@ -993,45 +1044,20 @@ function ClientCard({
   return (
     <Card>
       <div {...stylex.props(ui.stack)}>
+        {/* identidade e saúde: só o que pede atenção vira selo */}
         <div {...stylex.props(ui.rowWrap)}>
           <strong {...stylex.props(ui.grow, ui.rowWrap)}>
             {client.name} <EnvBadge environment={client.environment} />
+            {!client.active && <Badge tone="off">inativo</Badge>}
+            {vpn && vpn.status === 'down' && <Badge tone="err">VPN {vpn.label} fora do ar</Badge>}
+            {!client.databaseType && <Badge tone="warn">banco não informado</Badge>}
           </strong>
-          <Badge>{client.apiType === 'gateway' ? 'API Gateway' : 'API legada'}</Badge>
-          {vpn && (
-            <Badge tone={vpnTone}>
-              VPN {vpn.label}
-              {vpn.status ? ` · ${vpn.status}` : ''}
-            </Badge>
-          )}
-          {client.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="off">inativo</Badge>}
           <Button onClick={runTest} disabled={testing}>
             {testing ? 'Testando…' : 'Testar conexão'}
           </Button>
           <Button onClick={onEdit}>{editing ? 'Editando…' : 'Editar'}</Button>
         </div>
-        <span {...stylex.props(ui.mono)}>{client.baseUrl}</span>
-        <span {...stylex.props(ui.muted)}>
-          Segredos no cofre: {client.secretFields.join(', ')}
-        </span>
-        <span {...stylex.props(ui.muted)}>
-          Banco:{' '}
-          {client.databaseType === 'oracle'
-            ? 'Oracle'
-            : client.databaseType === 'sqlserver'
-              ? 'SQL Server'
-              : 'não informado (gravações DMEXE recusadas)'}
-          {' · '}Relay: {client.relayActionId ? `botão ${client.relayActionId}` : '—'}
-          {' · '}Escrita: {client.writeStrategy ?? 'auto'}
-          {' · '}Ativador:{' '}
-          {client.activator
-            ? `botão ${client.activator.actionId} / módulo ${client.activator.moduleId}` +
-              (client.activator.enabled ? ' · habilitado' : ' · só REGISTER') +
-              (client.activator.expectedNodes?.length
-                ? ` · ${client.activator.expectedNodes.length} nó(s)`
-                : '')
-            : '—'}
-        </span>
+        <span {...stylex.props(ui.mono, s.url)}>{client.baseUrl}</span>
 
         {err && <Alert kind="err">{err}</Alert>}
 
@@ -1045,56 +1071,133 @@ function ClientCard({
           onRetest={runTest}
         />
 
-        <div {...stylex.props(ui.rowWrap)}>
-          <select
-            value={userId}
-            onChange={(e) => setUserId(e.target.value)}
-            aria-label={`Usuário que recebe acesso a ${where}`}
-            {...stylex.props(ui.input)}
-            style={{ maxWidth: 220 }}
-          >
-            <option value="">— conceder acesso a… —</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.username} ({u.role})
-              </option>
-            ))}
-          </select>
-          <select
-            value={access}
-            onChange={(e) => setAccess(e.target.value as 'read' | 'write')}
-            aria-label="Nível de acesso"
-            {...stylex.props(ui.input)}
-            style={{ maxWidth: 190 }}
-          >
-            <option value="read">Só leitura</option>
-            <option value="write">{isProd ? 'Leitura e escrita (produção)' : 'Leitura e escrita'}</option>
-          </select>
-          <Button onClick={requestGrant} disabled={!userId || grantBusy}>
-            Conceder
-          </Button>
-        </div>
-
-        <div {...stylex.props(ui.rowWrap)}>
-          {grants.map((g) => (
-            <span key={g.id} {...stylex.props(s.grantChip)}>
-              <Badge>{userName(g.userId)}</Badge>
-              <AccessBadge access={g.access} />
+        {/* acesso: quem usa este cliente pelo agente */}
+        <div {...stylex.props(s.block)}>
+          <div {...stylex.props(ui.rowWrap)}>
+            <span {...stylex.props(s.blockTitle, ui.grow)}>
+              Acesso{grants.length > 0 ? ` (${grants.length})` : ''}
+            </span>
+            {!granting && (
+              <Button variant="ghost" onClick={() => setGranting(true)}>
+                Conceder acesso
+              </Button>
+            )}
+          </div>
+          {grants.length === 0 ? (
+            <span {...stylex.props(ui.muted)}>Ninguém tem acesso a este cliente ainda.</span>
+          ) : (
+            <ul {...stylex.props(s.grantList)}>
+              {grants.map((g) => (
+                <li key={g.id} {...stylex.props(s.grantRow)}>
+                  <span {...stylex.props(ui.grow)}>{userName(g.userId)}</span>
+                  <AccessBadge access={g.access} />
+                  <Button
+                    variant="ghost"
+                    onClick={() => setRemoving(g)}
+                    aria-label={`Remover acesso de ${userName(g.userId)} a ${where}`}
+                  >
+                    Remover
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {granting && (
+            <div {...stylex.props(ui.rowWrap)}>
+              <select
+                value={userId}
+                onChange={(e) => setUserId(e.target.value)}
+                aria-label={`Usuário que recebe acesso a ${where}`}
+                {...stylex.props(ui.input)}
+                style={{ maxWidth: 220 }}
+              >
+                <option value="">Escolha o usuário…</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.username} ({roleLabel(u.role)})
+                  </option>
+                ))}
+              </select>
+              <select
+                value={access}
+                onChange={(e) => setAccess(e.target.value as 'read' | 'write')}
+                aria-label="Nível de acesso"
+                {...stylex.props(ui.input)}
+                style={{ maxWidth: 220 }}
+              >
+                <option value="read">Só leitura</option>
+                <option value="write">
+                  {isProd ? 'Leitura e escrita (produção)' : 'Leitura e escrita'}
+                </option>
+              </select>
+              <Button variant="primary" onClick={requestGrant} disabled={!userId || grantBusy}>
+                Conceder
+              </Button>
               <Button
                 variant="ghost"
-                xstyle={s.ungrant}
-                onClick={() => setRemoving(g)}
-                aria-label={`Remover acesso de ${userName(g.userId)} a ${where}`}
-                title="Remover acesso"
+                onClick={() => {
+                  setGranting(false);
+                  setUserId('');
+                  setAccess('read');
+                }}
               >
-                ✕
+                Cancelar
               </Button>
-            </span>
-          ))}
-          {grants.length === 0 && (
-            <span {...stylex.props(ui.muted)}>Ninguém tem acesso a este cliente ainda.</span>
+            </div>
           )}
         </div>
+
+        {/* configuração técnica: recolhida, em linguagem clara */}
+        <details {...stylex.props(s.tech)}>
+          <summary {...stylex.props(s.techSummary)}>Configuração técnica</summary>
+          <dl {...stylex.props(s.techList)}>
+            <dt {...stylex.props(s.dt)}>API</dt>
+            <dd {...stylex.props(s.dd)}>
+              {client.apiType === 'gateway' ? 'Gateway (Bearer do Autenticador)' : 'Legada (usuário e senha)'}
+            </dd>
+            <dt {...stylex.props(s.dt)}>Banco do ERP</dt>
+            <dd {...stylex.props(s.dd)}>
+              {client.databaseType === 'oracle'
+                ? 'Oracle'
+                : client.databaseType === 'sqlserver'
+                  ? 'SQL Server'
+                  : 'não informado: o MCP recusa gravações pela DMEXE até preencher'}
+            </dd>
+            {vpn && (
+              <>
+                <dt {...stylex.props(s.dt)}>Rede VPN</dt>
+                <dd {...stylex.props(s.dd)}>
+                  {vpn.label} · {vpnStatus(vpn.status).label}
+                </dd>
+              </>
+            )}
+            <dt {...stylex.props(s.dt)}>Segredos no cofre</dt>
+            <dd {...stylex.props(s.dd)}>
+              {client.secretFields.map((f) => SECRET_LABEL[f] ?? f).join(', ') || 'nenhum'}
+            </dd>
+            <dt {...stylex.props(s.dt)}>Gravação de dicionário</dt>
+            <dd {...stylex.props(s.dd)}>
+              {WRITE_LABEL[client.writeStrategy ?? 'auto']}
+              {client.relayActionId
+                ? ` · Botão de Ação ${client.relayActionId}`
+                : ' · Botão de Ação não configurado'}
+            </dd>
+            <dt {...stylex.props(s.dt)}>Ativador de caches</dt>
+            <dd {...stylex.props(s.dd)}>
+              {client.activator
+                ? (client.activator.enabled
+                    ? 'ligado: recarrega caches e ativa JARs'
+                    : 'só descoberta de nós (REGISTER)') +
+                  (client.activator.expectedNodes?.length
+                    ? ` · ${client.activator.expectedNodes.length} ${
+                        client.activator.expectedNodes.length === 1 ? 'nó' : 'nós'
+                      }`
+                    : '') +
+                  ` · botão ${client.activator.actionId}, módulo ${client.activator.moduleId}`
+                : 'não configurado'}
+            </dd>
+          </dl>
+        </details>
 
         <ConfirmDialog
           open={confirmGrant}

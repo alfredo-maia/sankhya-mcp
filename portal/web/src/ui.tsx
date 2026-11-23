@@ -143,6 +143,55 @@ const s = stylex.create({
   badgeIcon: { width: 12, height: 12, flexShrink: 0 },
 
   h2: { fontSize: 20, fontWeight: 700, margin: 0 },
+  // link com aparência de botão primário (navega, não executa ação)
+  linkBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    borderRadius: 8,
+    padding: `${space.sm} ${space.md}`,
+    fontSize: 14,
+    fontWeight: 600,
+    textDecoration: 'none',
+    backgroundColor: colors.primary,
+    color: colors.primaryText,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
+  },
+  // visível só para leitor de tela
+  srOnly: {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    padding: 0,
+    margin: -1,
+    overflow: 'hidden',
+    clip: 'rect(0,0,0,0)',
+    whiteSpace: 'nowrap',
+    borderWidth: 0,
+  },
+  tabs: {
+    display: 'inline-flex',
+    flexWrap: 'wrap',
+    gap: 2,
+    padding: 3,
+    borderRadius: 10,
+    backgroundColor: colors.surfaceAlt,
+    border: `1px solid ${colors.border}`,
+  },
+  tab: {
+    appearance: 'none',
+    border: 'none',
+    borderRadius: 8,
+    padding: `6px ${space.md}`,
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+    backgroundColor: 'transparent',
+    color: colors.textMuted,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 1,
+  },
+  tabOn: { backgroundColor: colors.surface, color: colors.text, boxShadow: colors.shadow },
   muted: { color: colors.textMuted, fontSize: 13 },
   mono: {
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
@@ -1032,6 +1081,54 @@ export function ConfirmDialog({
       </div>
     </div>
   );
+}
+
+/** Abas acessíveis (role tablist/tab + aria-selected), um estilo só no portal. */
+export function Tabs<T extends string>({
+  items,
+  value,
+  onChange,
+  label,
+}: {
+  items: { id: T; label: ReactNode }[];
+  value: T;
+  onChange: (id: T) => void;
+  label: string;
+}) {
+  return (
+    <div role="tablist" aria-label={label} {...stylex.props(s.tabs)}>
+      {items.map((it) => (
+        <button
+          key={it.id}
+          type="button"
+          role="tab"
+          aria-selected={value === it.id}
+          onClick={() => onChange(it.id)}
+          {...stylex.props(s.tab, value === it.id && s.tabOn)}
+        >
+          {it.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Um nome só para cada papel, em todo o portal. */
+export const ROLE_LABEL: Record<string, string> = {
+  admin: 'Administrador',
+  operador: 'Operador',
+  leitor: 'Leitor',
+};
+export const roleLabel = (r: string | null | undefined) => (r ? ROLE_LABEL[r] ?? r : '—');
+
+/** Status de VPN com o mesmo tom e texto em toda parte. */
+export function vpnStatus(status: string | null | undefined): {
+  tone: 'ok' | 'err' | undefined;
+  label: string;
+} {
+  if (status === 'up') return { tone: 'ok', label: 'no ar' };
+  if (status === 'down') return { tone: 'err', label: 'fora do ar' };
+  return { tone: undefined, label: 'sem verificação' };
 }
 
 export const ui = s;

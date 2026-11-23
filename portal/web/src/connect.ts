@@ -59,7 +59,7 @@ export const AGENTS: AgentInfo[] = [
     label: 'Claude Desktop',
     kind: 'json',
     file: 'claude_desktop_config.json',
-    note: 'Claude Desktop → Settings → Developer → Edit Config. Reinicie o Claude depois de salvar.',
+    note: 'Claude Desktop → Settings → Developer → Edit Config. Requer Node.js instalado (o trecho usa npx mcp-remote). Reinicie o Claude depois de salvar.',
   },
   {
     id: 'claude-web',

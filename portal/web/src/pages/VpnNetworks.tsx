@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { space } from '../tokens.stylex';
 import { api, ApiError, type VpnNetwork, type VpnType } from '../api';
-import { Button, Input, Field, Card, Alert, Badge, ConfirmDialog, ui } from '../ui';
+import { Button, Input, Field, Card, Alert, Badge, ConfirmDialog, ui, vpnStatus } from '../ui';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg },
@@ -21,12 +21,6 @@ const EMPTY = {
   probeTarget: '',
   notes: '',
 };
-
-function statusTone(st?: string): 'ok' | 'warn' | undefined {
-  if (st === 'up') return 'ok';
-  if (st === 'down') return 'warn';
-  return undefined;
-}
 
 export function VpnNetworks() {
   const [nets, setNets] = useState<VpnNetwork[]>([]);
@@ -162,7 +156,7 @@ export function VpnNetworks() {
             <div {...stylex.props(ui.rowWrap)}>
               <strong {...stylex.props(ui.grow)}>{n.label}</strong>
               <Badge>{n.type}</Badge>
-              <Badge tone={statusTone(n.status)}>túnel: {n.status ?? 'unknown'}</Badge>
+              <Badge tone={vpnStatus(n.status).tone}>túnel {vpnStatus(n.status).label}</Badge>
               {n.active ? <Badge tone="ok">ativa</Badge> : <Badge tone="off">inativa</Badge>}
               <Button variant="danger" onClick={() => setRemoving(n)}>
                 Excluir

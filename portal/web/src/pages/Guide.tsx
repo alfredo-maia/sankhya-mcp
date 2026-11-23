@@ -120,7 +120,7 @@ export function Guide() {
           icon="🤖"
           tag="Origem"
           title="Cliente de IA"
-          sub="ChatGPT · Claude · Cursor · Gemini · Multica. Conecta ao MCP por OAuth (ChatGPT/claude.ai) ou por cabeçalho (Authorization com o token de agente)."
+          sub="Claude Code · Codex · Claude · Cursor · Gemini · ChatGPT. Conecta ao MCP pelo header Authorization com o token de agente, ou por OAuth no ChatGPT."
         />
         <Arrow />
         <Stage

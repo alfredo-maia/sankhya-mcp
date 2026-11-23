@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
 import { api, ApiError, type Role, type UserPublic } from '../api';
-import { Button, Input, Field, Card, Alert, Badge, Scroll, ConfirmDialog, ui } from '../ui';
+import { Button, Input, Field, Card, Alert, Badge, Scroll, ConfirmDialog, roleLabel, ui } from '../ui';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg },
@@ -134,9 +134,9 @@ export function Users({ meId }: { meId: string }) {
                 onChange={(e) => setRole(e.target.value as Role)}
                 {...stylex.props(ui.input)}
               >
-                <option value="leitor">leitor</option>
-                <option value="operador">operador</option>
-                <option value="admin">admin</option>
+                <option value="leitor">{roleLabel('leitor')}</option>
+                <option value="operador">{roleLabel('operador')}</option>
+                <option value="admin">{roleLabel('admin')}</option>
               </select>
             </Field>
           </div>
@@ -167,7 +167,7 @@ export function Users({ meId }: { meId: string }) {
                   {u.id === meId && <span {...stylex.props(ui.muted)}> (você)</span>}
                 </td>
                 <td {...stylex.props(ui.td)}>
-                  <Badge>{u.role}</Badge>
+                  <Badge>{roleLabel(u.role)}</Badge>
                 </td>
                 <td {...stylex.props(ui.td)}>
                   {u.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="off">inativo</Badge>}
