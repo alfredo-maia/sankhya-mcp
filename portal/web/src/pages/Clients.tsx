@@ -402,8 +402,8 @@ export function Clients() {
           </Section>
 
           <Section
-            title="Ativador de cache de eventos — opcional"
-            desc="Componente Java que confere a carga de módulos e limpa o cache de eventos (REGISTER / ACTIVATE / RESET_EVENTS). Os nós do cluster são descobertos automaticamente pelo REGISTER — você não precisa digitá-los."
+            title="Ativador de caches — opcional"
+            desc="Componente Java que ativa JARs de módulo e recarrega as personalizações do ERP em runtime — caches de entidades, botões, ações agendadas, listeners/eventos e demais customizações (REGISTER / ACTIVATE / RESET_EVENTS). O cluster e os nós são descobertos sozinhos pelo REGISTER — você não precisa digitá-los."
             divider
           >
             <Field
@@ -452,7 +452,7 @@ export function Clients() {
             </Field>
             <Field
               label="É cluster?"
-              hint="O ambiente tem vários nós (cluster) ou é nó único? Define quantos nós o ativador precisa confirmar."
+              hint="Preenchido sozinho: ao rodar o REGISTER, o ativador descobre se o ambiente é cluster (vários nós) ou nó único e grava aqui. Você só precisa ajustar se quiser forçar manualmente."
             >
               <select
                 value={form.actCluster ? 'sim' : 'nao'}
@@ -464,8 +464,8 @@ export function Clients() {
               </select>
             </Field>
             <Field
-              label="Já pode limpar o cache / ativar JAR?"
-              hint="Controla o que o ativador tem permissão de fazer neste cliente. “Ainda não” = só descobrir os nós do cluster (passo REGISTER), sem nenhum efeito no ERP. “Sim” = autoriza limpar o cache de eventos e ativar JARs (ACTIVATE/RESET_EVENTS). Recomendado: deixe em “Ainda não”, rode o REGISTER uma vez (descobre os nós) e depois mude para “Sim”."
+              label="Já pode recarregar caches e ativar o JAR?"
+              hint="Autoriza o ativador a recarregar as personalizações do ERP em runtime — os caches de entidades, botões, ações agendadas, listeners/eventos e demais customizações — e a ativar JARs de módulo (ACTIVATE/RESET_EVENTS), em todos os nós. “Ainda não” = só descobrir os nós (REGISTER), sem nenhum efeito no ERP. Recomendado: deixe em “Ainda não”, rode o REGISTER uma vez (descobre os nós e o cluster) e depois mude para “Sim”."
             >
               <select
                 value={form.actEnabled ? 'sim' : 'nao'}
@@ -473,7 +473,7 @@ export function Clients() {
                 {...stylex.props(ui.input)}
               >
                 <option value="nao">Ainda não — só descobrir os nós (REGISTER)</option>
-                <option value="sim">Sim — limpar cache e ativar JAR</option>
+                <option value="sim">Sim — recarregar caches e ativar JAR</option>
               </select>
             </Field>
           </Section>

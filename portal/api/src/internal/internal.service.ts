@@ -198,15 +198,16 @@ export class InternalService {
   async recordActivatorNodes(
     clientId: string,
     nodes: string[],
+    cluster?: boolean,
   ): Promise<{ clientId: string; expectedNodes: string[] }> {
-    const saved = await this.clients.setActivatorNodes(clientId, nodes);
+    const saved = await this.clients.setActivatorNodes(clientId, nodes, cluster);
     await this.audit.log({
       actorUserId: null,
       tokenId: null,
       clientId,
       action: 'activator-nodes',
       result: 'ok',
-      detail: `nós=${saved.length}`,
+      detail: `nós=${saved.length}${typeof cluster === 'boolean' ? ` cluster=${cluster}` : ''}`,
     });
     return { clientId, expectedNodes: saved };
   }
