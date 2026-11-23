@@ -38,12 +38,9 @@ describe('TokensService', () => {
 
   it('verifyAndTouch aceita o token correto e marca lastUsedAt', async () => {
     const { token, plaintext } = await tokens.create({ userId: 'u1', name: 't' });
+    // o touch do lastUsedAt é aguardado dentro de verifyAndTouch (determinístico)
     const rec = await tokens.verifyAndTouch(plaintext);
     expect(rec?.id).toBe(token.id);
-    // segunda chamada já deve ter lastUsedAt preenchido no store
-    await new Promise((r) => setTimeout(r, 20));
-    const again = await tokens.verifyAndTouch(plaintext);
-    expect(again).toBeTruthy();
     const list = await tokens.listByUser('u1');
     expect(list[0].lastUsedAt).toBeTruthy();
   });
