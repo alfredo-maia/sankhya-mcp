@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { space } from '../tokens.stylex';
+import { colors, space } from '../tokens.stylex';
+import { ENV_PRESETS, envLabel, isPresetEnv, isProductionEnv, accessLabel } from '../env';
 import {
   api,
   ApiError,
@@ -13,7 +14,21 @@ import {
   type UserPublic,
   type VpnNetwork,
 } from '../api';
-import { Button, Input, Field, Section, Card, Alert, Badge, Modal, ui } from '../ui';
+import {
+  Button,
+  Input,
+  Field,
+  Section,
+  Card,
+  Alert,
+  Badge,
+  Modal,
+  ConfirmDialog,
+  Drawer,
+  EnvBadge,
+  AccessBadge,
+  ui,
+} from '../ui';
 import { ToolTestModal } from './ToolTestModal';
 
 type LocatableClass = 'McpRelayAction' | 'ModuleActivationAction';
@@ -24,8 +39,26 @@ const s = stylex.create({
   grow: { flex: 1, minWidth: 0 },
   nowrap: { whiteSpace: 'nowrap' },
   steps: { display: 'flex', flexDirection: 'column', gap: space.sm, margin: 0, paddingLeft: '1.1rem' },
+  head: { display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  headTitle: { flex: '1 1 auto', marginRight: space.sm },
+  search: { flex: '0 1 320px', minWidth: 200 },
   modalActions: { display: 'flex', gap: space.sm, flexWrap: 'wrap', marginTop: space.md },
+  envNote: {
+    gridColumn: '1 / -1',
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.sm,
+    flexWrap: 'wrap',
+    fontSize: 13,
+    color: colors.textMuted,
+  },
+  envNoteProd: { color: colors.prod, fontWeight: 600 },
+  fieldErr: { gridColumn: '1 / -1', fontSize: 13, color: colors.danger, fontWeight: 600 },
+  grantChip: { display: 'inline-flex', alignItems: 'center', gap: space.xs },
+  ungrant: { padding: `2px ${space.sm}`, fontSize: 13, color: colors.textMuted },
 });
+
+const OTHER_ENV = '__outro__';
 
 const EMPTY = {
   name: '',
@@ -61,6 +94,37 @@ export function Clients() {
   const [locateMsg, setLocateMsg] = useState<string | null>(null);
   const [notFound, setNotFound] = useState<{ className: LocatableClass; detail: string } | null>(null);
   const [activatorVer, setActivatorVer] = useState<string>('');
+  const [envCustom, setEnvCustom] = useState(false);
+  const envRef = useRef<HTMLSelectElement>(null);
+  const [triedSave, setTriedSave] = useState(false);
+  const [confirmActivator, setConfirmActivator] = useState(false);
+  const [deleting, setDeleting] = useState<ClientPublic | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [query, setQuery] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  // retrato do formulário ao abrir: fechar com mudanças pede confirmação
+  const snapshot = useRef('');
+
+  const envIsProd = isProductionEnv(form.environment);
+  const envMissing = triedSave && !form.environment.trim();
+  const norm = (v: string) =>
+    v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const q = norm(query.trim());
+  const visible = q
+    ? clients.filter((c) =>
+        norm(`${c.name} ${c.environment} ${envLabel(c.environment)} ${c.baseUrl}`).includes(q),
+      )
+    : clients;
+  const clientTitle = `${form.name.trim() || 'este cliente'} · ${envLabel(form.environment)}`;
+  // Ligar o ativador (ACTIVATE/RESET_EVENTS em todos os nós) é a escrita de
+  // maior alcance do cadastro: confirma quando passa de desligado para ligado.
+  const enablingActivator =
+    form.actEnabled &&
+    !!form.actActionId.trim() &&
+    !!form.actModuleId.trim() &&
+    !(editing?.activator?.enabled ?? false);
 
   useEffect(() => {
     api
@@ -115,6 +179,7 @@ export function Clients() {
       setClients(c);
       setUsers(u);
       setVpns(v);
+      setLoaded(true);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Falha ao carregar');
     }
@@ -129,6 +194,8 @@ export function Clients() {
 
   function startEdit(c: ClientPublic) {
     setErr(null);
+    setTriedSave(false);
+    setEnvCustom(!!c.environment && !isPresetEnv(c.environment));
     setEditing(c);
     setForm({
       ...EMPTY,
@@ -147,16 +214,59 @@ export function Clients() {
       actAttempts: c.activator?.attempts === 1 ? '1' : '2',
       // segredos ficam em branco: não voltam da API; vazio = manter os atuais
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setLocateMsg(null);
+    setFormOpen(true);
+  }
+
+  function openNew() {
+    setErr(null);
+    setEditing(null);
+    setForm({ ...EMPTY });
+    setEnvCustom(false);
+    setTriedSave(false);
+    setLocateMsg(null);
+    setFormOpen(true);
+  }
+
+  // tira o retrato quando o painel abre (depois de o form ser preenchido)
+  useEffect(() => {
+    if (formOpen) snapshot.current = JSON.stringify(form);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formOpen, editing?.id]);
+
+  function requestClose() {
+    if (busy) return;
+    if (JSON.stringify(form) !== snapshot.current) setConfirmDiscard(true);
+    else cancelEdit();
   }
 
   function cancelEdit() {
+    setFormOpen(false);
+    setConfirmDiscard(false);
     setEditing(null);
     setForm({ ...EMPTY });
+    setEnvCustom(false);
+    setTriedSave(false);
     setErr(null);
   }
 
+  function requestSave() {
+    setTriedSave(true);
+    if (!form.environment.trim()) {
+      // o erro fica no topo do formulário: leva o foco até ele
+      envRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      envRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (enablingActivator) {
+      setConfirmActivator(true);
+      return;
+    }
+    save();
+  }
+
   async function save() {
+    setConfirmActivator(false);
     setErr(null);
     setBusy(true);
     try {
@@ -194,6 +304,9 @@ export function Clients() {
       else await api.createClient(dto);
       setForm({ ...EMPTY });
       setEditing(null);
+      setEnvCustom(false);
+      setTriedSave(false);
+      setFormOpen(false);
       await load();
     } catch (e) {
       setErr(
@@ -208,28 +321,74 @@ export function Clients() {
     }
   }
 
-  async function remove(id: string) {
-    if (!confirm('Excluir este cliente e seus segredos? Ação irreversível.')) return;
+  async function confirmRemove() {
+    if (!deleting) return;
+    setDeleteBusy(true);
     try {
-      await api.deleteClient(id);
+      await api.deleteClient(deleting.id);
+      if (editing?.id === deleting.id) cancelEdit();
+      setDeleting(null);
       await load();
     } catch (e) {
+      setDeleting(null);
       setErr(e instanceof ApiError ? e.message : 'Falha ao excluir');
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
   return (
     <div {...stylex.props(s.grid)}>
-      <h2 {...stylex.props(ui.h2)}>Clientes / ambientes</h2>
-      {err && <Alert kind="err">{err}</Alert>}
+      <div {...stylex.props(s.head)}>
+        <h2 {...stylex.props(ui.h2, s.headTitle)}>Clientes / ambientes</h2>
+        <div {...stylex.props(s.search)}>
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar por nome, ambiente ou URL"
+            aria-label="Buscar clientes"
+          />
+        </div>
+        <Button variant="primary" onClick={openNew}>
+          Novo cliente
+        </Button>
+      </div>
+      {err && !formOpen && <Alert kind="err">{err}</Alert>}
 
-      <Card>
+      <Drawer
+        open={formOpen}
+        onClose={requestClose}
+        title={
+          editing ? (
+            <span {...stylex.props(ui.rowWrap)}>
+              Editar {editing.name} <EnvBadge environment={editing.environment} />
+            </span>
+          ) : (
+            'Novo cliente'
+          )
+        }
+        footer={
+          <>
+            <Button variant="primary" onClick={requestSave} disabled={busy}>
+              {busy ? 'Salvando…' : editing ? 'Salvar alterações' : 'Cadastrar cliente'}
+            </Button>
+            <Button variant="ghost" onClick={requestClose} disabled={busy}>
+              Cancelar
+            </Button>
+            {editing && (
+              <>
+                <span {...stylex.props(ui.grow)} />
+                <Button variant="danger" onClick={() => setDeleting(editing)} disabled={busy}>
+                  Excluir cliente
+                </Button>
+              </>
+            )}
+          </>
+        }
+      >
         <div {...stylex.props(ui.stack)}>
-          <strong>
-            {editing
-              ? `Editar cliente: ${editing.name} · ${editing.environment}`
-              : 'Novo cliente'}
-          </strong>
+          {err && <Alert kind="err">{err}</Alert>}
           {editing && (
             <span {...stylex.props(ui.muted)}>
               Deixe os campos de senha/segredo em branco para manter os atuais (eles
@@ -253,14 +412,59 @@ export function Clients() {
             </Field>
             <Field
               label="Ambiente"
-              hint="Qual ambiente deste ERP (produção, homologação, teste…). Aparece junto do nome na lista."
+              hint="Produção marca o cliente em todo o portal e no MCP, e pede confirmação antes de conceder escrita ou ligar o ativador. Use “Outro rótulo” só se precisar de um nome próprio (ex.: produção filial SP)."
             >
-              <Input
-                value={form.environment}
-                onChange={(e) => set('environment', e.target.value)}
-                placeholder="ex.: producao"
-              />
+              <select
+                ref={envRef}
+                value={envCustom ? OTHER_ENV : form.environment}
+                onChange={(e) => {
+                  if (e.target.value === OTHER_ENV) {
+                    setEnvCustom(true);
+                    set('environment', '');
+                  } else {
+                    setEnvCustom(false);
+                    set('environment', e.target.value);
+                  }
+                }}
+                aria-invalid={envMissing || undefined}
+                {...stylex.props(ui.input)}
+              >
+                <option value="">— escolha o ambiente —</option>
+                {ENV_PRESETS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+                <option value={OTHER_ENV}>Outro rótulo…</option>
+              </select>
             </Field>
+            {envCustom && (
+              <Field
+                label="Rótulo do ambiente"
+                hint="Texto livre. Se contiver “produção”, “production” ou “prod”, o portal e o MCP tratam como produção."
+              >
+                <Input
+                  value={form.environment}
+                  onChange={(e) => set('environment', e.target.value)}
+                  placeholder="ex.: producao-filial"
+                  aria-invalid={envMissing || undefined}
+                  autoFocus
+                />
+              </Field>
+            )}
+            {form.environment.trim() && (
+              <span {...stylex.props(s.envNote, envIsProd && s.envNoteProd)} role="status">
+                <EnvBadge environment={form.environment} />
+                {envIsProd
+                  ? 'Tratado como produção: concessão de escrita e ativador pedem confirmação.'
+                  : 'Não é tratado como produção.'}
+              </span>
+            )}
+            {envMissing && (
+              <span {...stylex.props(s.fieldErr)} role="alert">
+                Escolha o ambiente antes de salvar.
+              </span>
+            )}
             <Field
               label="URL base do ERP"
               hint="Endereço do ERP terminando em /mge (ex.: https://erp.cliente.com.br/mge). É validado contra a credencial e a rede."
@@ -360,6 +564,8 @@ export function Clients() {
             title="Escrita de dicionário — opcional"
             desc="Como o MCP grava campos, botões e eventos. Para criar campos na versão 4.36 do Sankhya é preciso gravar por dentro do ERP, usando o Botão de Ação. Clique em “Localizar no ERP” para preencher automaticamente."
             divider
+            collapsible
+            defaultOpen={!!form.relayActionId || !!form.writeStrategy}
           >
             <Field
               label="Botão de Ação Ativador (IDBTNACAO)"
@@ -403,8 +609,10 @@ export function Clients() {
 
           <Section
             title="Ativador de caches — opcional"
-            desc="Componente Java que ativa JARs de módulo e recarrega as personalizações do ERP em runtime — caches de entidades, botões, ações agendadas, listeners/eventos e demais customizações (REGISTER / ACTIVATE / RESET_EVENTS). O cluster e os nós são descobertos sozinhos pelo REGISTER — você não precisa digitá-los."
+            desc="Componente Java que ativa JARs de módulo e recarrega as personalizações do ERP em runtime (REGISTER / ACTIVATE / RESET_EVENTS). O cluster e os nós são descobertos sozinhos pelo REGISTER."
             divider
+            collapsible
+            defaultOpen={!!form.actActionId}
           >
             <Field
               label="Botão do ativador (IDBTNACAO)"
@@ -477,24 +685,11 @@ export function Clients() {
               </select>
             </Field>
           </Section>
-          <div {...stylex.props(ui.row)}>
-            <Button variant="primary" onClick={save} disabled={busy}>
-              {busy
-                ? 'Salvando…'
-                : editing
-                  ? 'Salvar alterações'
-                  : 'Cadastrar cliente'}
-            </Button>
-            {editing && (
-              <Button variant="ghost" onClick={cancelEdit} disabled={busy}>
-                Cancelar
-              </Button>
-            )}
-          </div>
         </div>
-      </Card>
+      </Drawer>
 
-      {clients.map((c) => (
+      {!loaded && !err && <span {...stylex.props(ui.muted)}>Carregando clientes…</span>}
+      {visible.map((c) => (
         <ClientCard
           key={c.id}
           client={c}
@@ -503,12 +698,87 @@ export function Clients() {
           editing={editing?.id === c.id}
           onEdit={() => startEdit(c)}
           onChanged={load}
-          onRemove={() => remove(c.id)}
         />
       ))}
-      {clients.length === 0 && (
+      {loaded && clients.length > 0 && visible.length === 0 && (
         <Card>
-          <span {...stylex.props(ui.muted)}>Nenhum cliente cadastrado.</span>
+          <div {...stylex.props(ui.stack)}>
+            <span>Nenhum cliente encontrado para “{query.trim()}”.</span>
+            <div>
+              <Button onClick={() => setQuery('')}>Limpar busca</Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      <ConfirmDialog
+        open={confirmDiscard}
+        tone="danger"
+        title="Descartar as alterações?"
+        confirmLabel="Descartar"
+        onConfirm={cancelEdit}
+        onCancel={() => setConfirmDiscard(false)}
+      >
+        <span>O que foi digitado neste formulário será perdido.</span>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={confirmActivator}
+        tone={envIsProd ? 'prod' : 'primary'}
+        title={`Ligar o ativador em ${clientTitle}?`}
+        confirmLabel={envIsProd ? 'Ligar em produção' : 'Ligar o ativador'}
+        busy={busy}
+        onConfirm={save}
+        onCancel={() => setConfirmActivator(false)}
+      >
+        <span>
+          O ativador passa a recarregar as personalizações do ERP e a ativar JARs de módulo
+          (ACTIVATE / RESET_EVENTS) <strong>em todos os nós</strong>
+          {form.actCluster ? ' do cluster' : ''}.
+        </span>
+        {envIsProd && (
+          <Alert kind="warn">
+            Este é um ambiente de <strong>produção</strong>. Usuários conectados ao ERP sentem o
+            recarregamento de caches.
+          </Alert>
+        )}
+        <span {...stylex.props(ui.muted)}>
+          Se ainda não rodou o REGISTER neste cliente, cancele e salve com “Ainda não” primeiro.
+        </span>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        tone={deleting && isProductionEnv(deleting.environment) ? 'prod' : 'danger'}
+        title={
+          deleting
+            ? `Excluir ${deleting.name} · ${envLabel(deleting.environment)}?`
+            : 'Excluir cliente?'
+        }
+        confirmLabel="Excluir cliente e segredos"
+        busy={deleteBusy}
+        onConfirm={confirmRemove}
+        onCancel={() => setDeleting(null)}
+      >
+        <span>
+          Apaga o cadastro, os segredos do cofre e todas as concessões deste cliente. Agentes que
+          usam este cliente param de funcionar. Não dá para desfazer.
+        </span>
+      </ConfirmDialog>
+      {loaded && clients.length === 0 && (
+        <Card>
+          <div {...stylex.props(ui.stack)}>
+            <strong>Nenhum cliente cadastrado ainda.</strong>
+            <span {...stylex.props(ui.muted)}>
+              Cadastre o primeiro ERP com URL e credenciais. Depois conceda acesso aos usuários que
+              vão conectar agentes a ele.
+            </span>
+            <div>
+              <Button variant="primary" onClick={openNew}>
+                Cadastrar primeiro cliente
+              </Button>
+            </div>
+          </div>
         </Card>
       )}
 
@@ -592,7 +862,6 @@ function ClientCard({
   editing,
   onEdit,
   onChanged,
-  onRemove,
 }: {
   client: ClientPublic;
   users: UserPublic[];
@@ -600,13 +869,12 @@ function ClientCard({
   editing: boolean;
   onEdit: () => void;
   onChanged: () => void;
-  onRemove: () => void;
 }) {
   const vpn = client.vpnNetworkId
     ? vpns.find((v) => v.id === client.vpnNetworkId)
     : undefined;
   const vpnTone =
-    vpn?.status === 'up' ? 'ok' : vpn?.status === 'down' ? 'warn' : undefined;
+    vpn?.status === 'up' ? 'ok' : vpn?.status === 'down' ? 'err' : undefined;
   const [grants, setGrants] = useState<GrantRecord[]>([]);
   const [userId, setUserId] = useState('');
   const [access, setAccess] = useState<'read' | 'write'>('read');
@@ -629,25 +897,53 @@ function ClientCard({
   }, [client.id]);
 
   const userName = (id: string) => users.find((u) => u.id === id)?.username ?? id;
+  const isProd = isProductionEnv(client.environment);
+  const where = `${client.name} · ${envLabel(client.environment)}`;
+  const [confirmGrant, setConfirmGrant] = useState(false);
+  const [removing, setRemoving] = useState<GrantRecord | null>(null);
+  const [grantBusy, setGrantBusy] = useState(false);
+
+  function requestGrant() {
+    if (!userId) return;
+    // Escrita em produção é o estado de maior risco: confirma nomeando
+    // usuário, cliente e ambiente.
+    if (access === 'write' && isProd) {
+      setConfirmGrant(true);
+      return;
+    }
+    grant();
+  }
 
   async function grant() {
     if (!userId) return;
     setErr(null);
+    setGrantBusy(true);
     try {
       await api.createGrant(userId, client.id, access);
       setUserId('');
+      setAccess('read');
+      setConfirmGrant(false);
       await loadGrants();
       onChanged();
     } catch (e) {
+      setConfirmGrant(false);
       setErr(e instanceof ApiError ? e.message : 'Falha ao conceder');
+    } finally {
+      setGrantBusy(false);
     }
   }
-  async function ungrant(id: string) {
+  async function ungrant() {
+    if (!removing) return;
+    setGrantBusy(true);
     try {
-      await api.deleteGrant(id);
+      await api.deleteGrant(removing.id);
+      setRemoving(null);
       await loadGrants();
     } catch (e) {
+      setRemoving(null);
       setErr(e instanceof ApiError ? e.message : 'Falha ao revogar');
+    } finally {
+      setGrantBusy(false);
     }
   }
 
@@ -657,11 +953,6 @@ function ClientCard({
     } catch {
       /* histórico é opcional; ignora falha de leitura */
     }
-  }
-
-  async function openTools() {
-    setModalOpen(true);
-    await loadHist();
   }
 
   async function runTest() {
@@ -684,27 +975,21 @@ function ClientCard({
     <Card>
       <div {...stylex.props(ui.stack)}>
         <div {...stylex.props(ui.rowWrap)}>
-          <strong {...stylex.props(ui.grow)}>
-            {client.name} <span {...stylex.props(ui.muted)}>· {client.environment}</span>
+          <strong {...stylex.props(ui.grow, ui.rowWrap)}>
+            {client.name} <EnvBadge environment={client.environment} />
           </strong>
-          <Badge>{client.apiType}</Badge>
+          <Badge>{client.apiType === 'gateway' ? 'API Gateway' : 'API legada'}</Badge>
           {vpn && (
             <Badge tone={vpnTone}>
               VPN {vpn.label}
               {vpn.status ? ` · ${vpn.status}` : ''}
             </Badge>
           )}
-          {client.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="warn">inativo</Badge>}
+          {client.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="off">inativo</Badge>}
           <Button onClick={runTest} disabled={testing}>
             {testing ? 'Testando…' : 'Testar conexão'}
           </Button>
-          <Button variant="ghost" onClick={openTools}>
-            Ferramentas
-          </Button>
           <Button onClick={onEdit}>{editing ? 'Editando…' : 'Editar'}</Button>
-          <Button variant="danger" onClick={onRemove}>
-            Excluir
-          </Button>
         </div>
         <span {...stylex.props(ui.mono)}>{client.baseUrl}</span>
         <span {...stylex.props(ui.muted)}>
@@ -728,7 +1013,7 @@ function ClientCard({
         <ToolTestModal
           open={modalOpen}
           onClose={() => setModalOpen(false)}
-          clientName={`${client.name} · ${client.environment}`}
+          clientName={where}
           testing={testing}
           live={live}
           history={hist}
@@ -739,6 +1024,7 @@ function ClientCard({
           <select
             value={userId}
             onChange={(e) => setUserId(e.target.value)}
+            aria-label={`Usuário que recebe acesso a ${where}`}
             {...stylex.props(ui.input)}
             style={{ maxWidth: 220 }}
           >
@@ -752,32 +1038,75 @@ function ClientCard({
           <select
             value={access}
             onChange={(e) => setAccess(e.target.value as 'read' | 'write')}
+            aria-label="Nível de acesso"
             {...stylex.props(ui.input)}
-            style={{ maxWidth: 140 }}
+            style={{ maxWidth: 190 }}
           >
-            <option value="read">read</option>
-            <option value="write">write</option>
+            <option value="read">Só leitura</option>
+            <option value="write">{isProd ? 'Leitura e escrita (produção)' : 'Leitura e escrita'}</option>
           </select>
-          <Button onClick={grant} disabled={!userId}>
+          <Button onClick={requestGrant} disabled={!userId || grantBusy}>
             Conceder
           </Button>
         </div>
 
         <div {...stylex.props(ui.rowWrap)}>
           {grants.map((g) => (
-            <span key={g.id} {...stylex.props(ui.row)}>
-              <Badge>
-                {userName(g.userId)}: {g.access}
-              </Badge>
-              <Button variant="ghost" onClick={() => ungrant(g.id)}>
+            <span key={g.id} {...stylex.props(s.grantChip)}>
+              <Badge>{userName(g.userId)}</Badge>
+              <AccessBadge access={g.access} />
+              <Button
+                variant="ghost"
+                xstyle={s.ungrant}
+                onClick={() => setRemoving(g)}
+                aria-label={`Remover acesso de ${userName(g.userId)} a ${where}`}
+                title="Remover acesso"
+              >
                 ✕
               </Button>
             </span>
           ))}
           {grants.length === 0 && (
-            <span {...stylex.props(ui.muted)}>Sem concessões.</span>
+            <span {...stylex.props(ui.muted)}>Ninguém tem acesso a este cliente ainda.</span>
           )}
         </div>
+
+        <ConfirmDialog
+          open={confirmGrant}
+          tone="prod"
+          title={`Liberar escrita em produção para ${userName(userId)}?`}
+          confirmLabel="Conceder escrita em produção"
+          busy={grantBusy}
+          onConfirm={grant}
+          onCancel={() => setConfirmGrant(false)}
+        >
+          <span>
+            <strong>{userName(userId)}</strong> poderá, pelo agente, gravar no ERP de{' '}
+            <strong>{where}</strong>: subir JARs, alterar botões, eventos e campos.
+          </span>
+          <Alert kind="warn">
+            Ambiente de <strong>produção</strong>. Para só consultar, cancele e escolha “Só
+            leitura”.
+          </Alert>
+        </ConfirmDialog>
+
+        <ConfirmDialog
+          open={removing !== null}
+          tone="danger"
+          title={removing ? `Remover o acesso de ${userName(removing.userId)}?` : 'Remover acesso?'}
+          confirmLabel="Remover acesso"
+          busy={grantBusy}
+          onConfirm={ungrant}
+          onCancel={() => setRemoving(null)}
+        >
+          {removing && (
+            <span>
+              {userName(removing.userId)} perde o acesso ({accessLabel(removing.access)}) a{' '}
+              <strong>{where}</strong>. Os tokens de agente dessa pessoa deixam de liberar este
+              cliente.
+            </span>
+          )}
+        </ConfirmDialog>
       </div>
     </Card>
   );

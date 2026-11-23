@@ -36,6 +36,8 @@ const STEPS: Record<AgentKind, [string, string, string]> = {
     'Developer mode → Create',
     'Colar URL → OAuth → Autorizar',
   ],
+  toml: ['Abrir config.toml', 'Colar o bloco abaixo', 'Exportar o token do servidor'],
+  cli: ['Abrir o terminal', 'Rodar o comando abaixo', 'Conferir: claude mcp list'],
 };
 
 // Ícone simples por passo (engrenagem, tomada, chave), paths em currentColor.

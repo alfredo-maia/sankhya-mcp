@@ -1,6 +1,7 @@
 import * as stylex from '@stylexjs/stylex';
-import { useEffect, useState } from 'react';
+import { forwardRef, useEffect, useRef, useState } from 'react';
 import { colors, space } from './tokens.stylex';
+import { isProductionEnv, envLabel, type Access } from './env';
 import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes } from 'react';
 
 const s = stylex.create({
@@ -30,6 +31,8 @@ const s = stylex.create({
     transitionProperty: 'filter, background-color',
     transitionDuration: '140ms',
     filter: { default: 'none', ':hover': 'brightness(0.97)' },
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
   },
   btnPrimary: {
     backgroundColor: colors.primary,
@@ -52,8 +55,9 @@ const s = stylex.create({
     fontSize: 14,
     backgroundColor: colors.surface,
     color: colors.text,
-    outline: { default: 'none', ':focus': 'none' },
-    borderColor: { default: colors.border, ':focus': colors.primary },
+    borderColor: { default: colors.borderStrong, ':focus': colors.focus },
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 1,
   },
   label: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
   field: { display: 'flex', flexDirection: 'column', gap: space.xs },
@@ -70,8 +74,12 @@ const s = stylex.create({
     color: colors.textMuted,
     border: `1px solid ${colors.border}`,
   },
-  badgeOk: { color: colors.success },
-  badgeWarn: { color: colors.danger },
+  // Tons por significado (sempre com rótulo, nunca só a cor):
+  // ok = funcionando · warn = atenção · err = falha · off = desligado/revogado
+  badgeOk: { color: colors.success, backgroundColor: colors.successBg, borderColor: 'transparent' },
+  badgeWarn: { color: colors.warn, backgroundColor: colors.warnBg, borderColor: 'transparent' },
+  badgeErr: { color: colors.danger, backgroundColor: colors.dangerBg, borderColor: 'transparent' },
+  badgeOff: { backgroundColor: 'transparent', borderStyle: 'dashed', borderColor: colors.borderStrong },
 
   table: { width: '100%', borderCollapse: 'collapse', fontSize: 14 },
   th: {
@@ -96,8 +104,43 @@ const s = stylex.create({
     fontSize: 14,
     border: `1px solid ${colors.border}`,
   },
-  alertErr: { color: colors.danger, borderColor: colors.danger },
-  alertOk: { color: colors.success, borderColor: colors.success },
+  alertErr: { color: colors.danger, borderColor: colors.danger, backgroundColor: colors.dangerBg },
+  alertOk: { color: colors.success, borderColor: colors.success, backgroundColor: colors.successBg },
+  alertWarn: { color: colors.warn, borderColor: colors.warn, backgroundColor: colors.warnBg },
+
+  // Selo de ambiente: produção tem forma própria (canto reto + ícone + caixa
+  // alta), não só cor — o estado precisa ser legível sem distinguir cores.
+  envBadge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 4,
+    fontSize: 12,
+    fontWeight: 600,
+    lineHeight: 1.4,
+    padding: `1px ${space.sm}`,
+    borderRadius: 999,
+    border: `1px solid ${colors.border}`,
+    backgroundColor: colors.surfaceAlt,
+    color: colors.textMuted,
+    whiteSpace: 'nowrap',
+  },
+  envProd: {
+    borderRadius: 4,
+    borderColor: colors.prod,
+    backgroundColor: colors.prodBg,
+    color: colors.prod,
+    fontWeight: 800,
+    letterSpacing: '.04em',
+    textTransform: 'uppercase',
+  },
+  envProdDetail: { fontWeight: 600, letterSpacing: 'normal', textTransform: 'none' },
+  accessWrite: {
+    borderColor: colors.warn,
+    backgroundColor: colors.warnBg,
+    color: colors.warn,
+    fontWeight: 700,
+  },
+  badgeIcon: { width: 12, height: 12, flexShrink: 0 },
 
   h2: { fontSize: 20, fontWeight: 700, margin: 0 },
   muted: { color: colors.textMuted, fontSize: 13 },
@@ -119,6 +162,16 @@ const s = stylex.create({
   },
   sectionDesc: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.45 },
   sectionDivider: { borderTop: `1px solid ${colors.border}`, paddingTop: space.md },
+  details: { display: 'block' },
+  summary: {
+    cursor: 'pointer',
+    listStylePosition: 'outside',
+    marginLeft: 16,
+    borderRadius: 6,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 4,
+  },
+  detailsBody: { marginTop: space.md },
   sectionGrid: {
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
@@ -170,14 +223,15 @@ const s = stylex.create({
 
 type Variant = 'default' | 'primary' | 'danger' | 'ghost';
 
-export function Button({
-  variant = 'default',
-  xstyle,
-  ...rest
-}: { variant?: Variant; xstyle?: stylex.StyleXStyles } & Omit<
+type ButtonProps = { variant?: Variant; xstyle?: stylex.StyleXStyles } & Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
   'style'
->) {
+>;
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = 'default', xstyle, ...rest },
+  ref,
+) {
   const v =
     variant === 'primary'
       ? s.btnPrimary
@@ -186,8 +240,8 @@ export function Button({
         : variant === 'ghost'
           ? s.btnGhost
           : null;
-  return <button {...rest} {...stylex.props(s.btn, v, xstyle)} />;
-}
+  return <button ref={ref} {...rest} {...stylex.props(s.btn, v, xstyle)} />;
+});
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} {...stylex.props(s.input)} />;
@@ -241,13 +295,34 @@ export function Section({
   title,
   desc,
   divider,
+  collapsible,
+  defaultOpen,
   children,
 }: {
   title: string;
   desc?: string;
   divider?: boolean;
+  /** recolhível (seções opcionais); abre sozinha se `defaultOpen` */
+  collapsible?: boolean;
+  defaultOpen?: boolean;
   children: ReactNode;
 }) {
+  if (collapsible) {
+    return (
+      <details
+        open={defaultOpen}
+        {...stylex.props(s.section, divider && s.sectionDivider, s.details)}
+      >
+        <summary {...stylex.props(s.summary)}>
+          <span {...stylex.props(s.sectionHead)}>
+            <span {...stylex.props(s.sectionTitle)}>{title}</span>
+            {desc && <span {...stylex.props(s.sectionDesc)}>{desc}</span>}
+          </span>
+        </summary>
+        <div {...stylex.props(s.sectionGrid, s.detailsBody)}>{children}</div>
+      </details>
+    );
+  }
   return (
     <div {...stylex.props(s.section, divider && s.sectionDivider)}>
       <div {...stylex.props(s.sectionHead)}>
@@ -268,21 +343,105 @@ export function Badge({
   tone,
 }: {
   children: ReactNode;
-  tone?: 'ok' | 'warn';
+  tone?: 'ok' | 'warn' | 'err' | 'off';
 }) {
+  const t =
+    tone === 'ok'
+      ? s.badgeOk
+      : tone === 'warn'
+        ? s.badgeWarn
+        : tone === 'err'
+          ? s.badgeErr
+          : tone === 'off'
+            ? s.badgeOff
+            : null;
   return (
-    <span {...stylex.props(s.badge, tone === 'ok' && s.badgeOk, tone === 'warn' && s.badgeWarn)}>
+    <span {...stylex.props(s.badge, t)}>
       {children}
     </span>
   );
 }
 
-export function Alert({ kind, children }: { kind: 'err' | 'ok'; children: ReactNode }) {
+export function Alert({
+  kind,
+  children,
+}: {
+  kind: 'err' | 'ok' | 'warn';
+  children: ReactNode;
+}) {
+  const tone = kind === 'err' ? s.alertErr : kind === 'warn' ? s.alertWarn : s.alertOk;
   return (
-    <div {...stylex.props(s.alert, kind === 'err' ? s.alertErr : s.alertOk)} role="alert">
+    <div {...stylex.props(s.alert, tone)} role={kind === 'ok' ? 'status' : 'alert'}>
       {children}
     </div>
   );
+}
+
+function ProdIcon() {
+  // Escudo com exclamação: desenhado, não glifo; herda a cor do texto.
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" {...stylex.props(s.badgeIcon)}>
+      <path
+        d="M8 1.2 2.5 3.3v4.1c0 3.3 2.3 6.1 5.5 7.4 3.2-1.3 5.5-4.1 5.5-7.4V3.3L8 1.2Z"
+        fill="currentColor"
+        opacity=".18"
+      />
+      <path
+        d="M8 1.2 2.5 3.3v4.1c0 3.3 2.3 6.1 5.5 7.4 3.2-1.3 5.5-4.1 5.5-7.4V3.3L8 1.2Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <path d="M8 4.6v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="8" cy="10.9" r=".95" fill="currentColor" />
+    </svg>
+  );
+}
+
+function PenIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" {...stylex.props(s.badgeIcon)}>
+      <path
+        d="M10.8 2.4a1.6 1.6 0 0 1 2.3 0l.5.5a1.6 1.6 0 0 1 0 2.3L6.2 12.6 2.6 13.4l.8-3.6 7.4-7.4Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Ambiente do cliente. Produção (mesma regra do MCP) ganha selo próprio;
+ * rótulos livres reconhecidos como produção mostram o rótulo original junto.
+ */
+export function EnvBadge({ environment }: { environment: string | null | undefined }) {
+  const prod = isProductionEnv(environment);
+  const label = envLabel(environment);
+  if (!prod) return <span {...stylex.props(s.envBadge)}>{label}</span>;
+  const custom = label.toLowerCase() !== 'produção';
+  return (
+    <span {...stylex.props(s.envBadge, s.envProd)} title="Ambiente de produção">
+      <ProdIcon />
+      Produção
+      {custom && <span {...stylex.props(s.envProdDetail)}>· {label}</span>}
+    </span>
+  );
+}
+
+/** Nível de acesso: escrita é destacada; leitura fica neutra. */
+export function AccessBadge({ access }: { access: Access }) {
+  if (access === 'write') {
+    return (
+      <span {...stylex.props(s.envBadge, s.accessWrite)}>
+        <PenIcon />
+        escrita
+      </span>
+    );
+  }
+  return <span {...stylex.props(s.envBadge)}>só leitura</span>;
 }
 
 const s2 = stylex.create({
@@ -323,46 +482,224 @@ export function Scroll({ children }: { children: ReactNode }) {
   return <div {...stylex.props(s2.scroll)}>{children}</div>;
 }
 
-export function CodeBlock({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try {
-      await navigator.clipboard?.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore */
+/**
+ * Copia texto e diz a verdade sobre o resultado. A API de clipboard só existe
+ * em contexto seguro (HTTPS/localhost); fora dele cai no execCommand.
+ */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
     }
+  } catch {
+    /* tenta o fallback */
   }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+type CopyState = 'idle' | 'ok' | 'fail';
+
+function useCopy(onCopied?: () => void) {
+  const [state, setState] = useState<CopyState>('idle');
+  const timer = useRef<number>();
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  async function copy(text: string) {
+    const ok = await copyText(text);
+    setState(ok ? 'ok' : 'fail');
+    if (ok) onCopied?.();
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setState('idle'), ok ? 2000 : 4000);
+  }
+  return { state, copy };
+}
+
+/** Botão de copiar com retorno visível e anunciado (aria-live). */
+export function CopyButton({
+  value,
+  label = 'Copiar',
+  variant,
+  onCopied,
+}: {
+  value: string;
+  label?: string;
+  variant?: Variant;
+  onCopied?: () => void;
+}) {
+  const { state, copy } = useCopy(onCopied);
+  return (
+    <Button type="button" variant={variant} onClick={() => copy(value)}>
+      <span aria-live="polite">
+        {state === 'ok' ? '✓ Copiado' : state === 'fail' ? 'Não copiou — selecione e copie' : label}
+      </span>
+    </Button>
+  );
+}
+
+const so = stylex.create({
+  box: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.sm,
+    padding: space.md,
+    borderRadius: 8,
+    border: `1px solid ${colors.warn}`,
+    backgroundColor: colors.warnBg,
+  },
+  head: { color: colors.warn, fontSize: 14, lineHeight: 1.45 },
+  value: {
+    display: 'block',
+    padding: `${space.sm} ${space.md}`,
+    borderRadius: 6,
+    backgroundColor: colors.surface,
+    border: `1px solid ${colors.borderStrong}`,
+    color: colors.text,
+    userSelect: 'all',
+  },
+  done: { color: colors.success, fontSize: 13, fontWeight: 600 },
+});
+
+/**
+ * Segredo mostrado uma única vez (token de agente). Avisa em tom de atenção,
+ * deixa o valor selecionável com um clique e confirma a cópia.
+ */
+export function SecretOnce({
+  value,
+  noun,
+  copied,
+  onCopied,
+  children,
+}: {
+  value: string;
+  /** ex.: "o token" / "a chave" */
+  noun: string;
+  copied: boolean;
+  onCopied: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div {...stylex.props(so.box)}>
+      <span {...stylex.props(so.head)}>
+        <strong>Copie agora:</strong> {noun} aparece só esta vez. Se perder, revogue e gere{' '}
+        {noun.startsWith('a ') ? 'outra' : 'outro'}.
+      </span>
+      <code {...stylex.props(ui.mono, so.value)}>{value}</code>
+      <div {...stylex.props(ui.rowWrap)}>
+        <CopyButton value={value} label={`Copiar ${noun.replace(/^(o|a) /, '')}`} variant="primary" onCopied={onCopied} />
+        {children}
+      </div>
+      {copied && <span {...stylex.props(so.done)}>✓ Copiado. Guarde em local seguro.</span>}
+    </div>
+  );
+}
+
+export function CodeBlock({ text, onCopied }: { text: string; onCopied?: () => void }) {
+  const { state, copy } = useCopy(onCopied);
   return (
     <div {...stylex.props(s2.code)}>
-      <button type="button" onClick={copy} {...stylex.props(s2.copyBtn)}>
-        {copied ? '✓ copiado' : 'copiar'}
+      <button type="button" onClick={() => copy(text)} {...stylex.props(s2.copyBtn)}>
+        <span aria-live="polite">
+          {state === 'ok' ? '✓ copiado' : state === 'fail' ? 'não copiou' : 'copiar'}
+        </span>
       </button>
       <pre {...stylex.props(s2.pre)}>{text}</pre>
     </div>
   );
 }
 
-// ───────────────────────── Modal "tech" ─────────────────────────
-const fadeIn = stylex.keyframes({
-  from: { opacity: 0 },
-  to: { opacity: 1 },
+// ───────────────────────── Diálogos ─────────────────────────
+// Um só comportamento para modal, painel lateral e confirmação: foco inicial,
+// Tab preso dentro, Esc fecha, foco volta para quem abriu, rolagem da página
+// travada. Animações respeitam prefers-reduced-motion.
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const fadeIn = stylex.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
+const rise = stylex.keyframes({
+  from: { opacity: 0, transform: 'translateY(6px)' },
+  to: { opacity: 1, transform: 'translateY(0)' },
 });
-const popIn = stylex.keyframes({
-  from: { opacity: 0, transform: 'translateY(8px) scale(.985)' },
-  to: { opacity: 1, transform: 'translateY(0) scale(1)' },
+const slideIn = stylex.keyframes({
+  from: { transform: 'translateX(24px)', opacity: 0 },
+  to: { transform: 'translateX(0)', opacity: 1 },
 });
-const scan = stylex.keyframes({
-  '0%': { transform: 'translateY(0)', opacity: 0.0 },
-  '10%': { opacity: 0.9 },
-  '90%': { opacity: 0.9 },
-  '100%': { transform: 'translateY(64px)', opacity: 0.0 },
-});
-const pulse = stylex.keyframes({
-  '0%,100%': { opacity: 1, boxShadow: `0 0 0 0 ${colors.primary}` },
-  '50%': { opacity: 0.55, boxShadow: `0 0 10px 2px ${colors.primary}` },
-});
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+// Pilha de diálogos abertos: só o do topo reage a Esc e prende o Tab
+// (ex.: confirmação aberta por cima do painel lateral).
+const dialogStack: object[] = [];
+
+function useDialog(
+  open: boolean,
+  panelRef: React.RefObject<HTMLElement>,
+  onEscape: () => void,
+  initialRef?: React.RefObject<HTMLElement>,
+  /** seletor do foco inicial dentro do painel (ex.: primeiro campo) */
+  initialSelector?: string,
+) {
+  const escFn = useRef(onEscape);
+  escFn.current = onEscape;
+  useEffect(() => {
+    if (!open) return;
+    const me = {};
+    dialogStack.push(me);
+    const isTop = () => dialogStack[dialogStack.length - 1] === me;
+    const opener = document.activeElement as HTMLElement | null;
+    const first =
+      initialRef?.current ??
+      (initialSelector ? panelRef.current?.querySelector<HTMLElement>(initialSelector) : null) ??
+      panelRef.current?.querySelector<HTMLElement>(FOCUSABLE) ??
+      null;
+    first?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (!isTop()) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        escFn.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const els = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => el.offsetParent !== null,
+      );
+      if (els.length === 0) return;
+      const a = els[0];
+      const z = els[els.length - 1];
+      if (e.shiftKey && document.activeElement === a) {
+        e.preventDefault();
+        z.focus();
+      } else if (!e.shiftKey && document.activeElement === z) {
+        e.preventDefault();
+        a.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      const i = dialogStack.indexOf(me);
+      if (i >= 0) dialogStack.splice(i, 1);
+      document.body.style.overflow = prevOverflow;
+      opener?.focus?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+}
 
 const m = stylex.create({
   overlay: {
@@ -374,10 +711,9 @@ const m = stylex.create({
     justifyContent: 'center',
     padding: space.md,
     overflowY: 'auto',
-    backgroundColor: 'rgba(8,11,18,.62)',
-    backdropFilter: 'blur(4px)',
+    backgroundColor: 'rgba(8,11,18,.55)',
     animationName: fadeIn,
-    animationDuration: '140ms',
+    animationDuration: { default: '140ms', [REDUCED]: '0s' },
   },
   panel: {
     position: 'relative',
@@ -388,16 +724,11 @@ const m = stylex.create({
     backgroundColor: colors.surface,
     color: colors.text,
     border: `1px solid ${colors.border}`,
-    borderRadius: 14,
-    boxShadow: '0 24px 70px rgba(0,0,0,.45)',
-    overflow: 'hidden',
-    animationName: popIn,
-    animationDuration: '180ms',
-  },
-  topline: {
-    height: 3,
-    width: '100%',
-    background: `linear-gradient(90deg, transparent, ${colors.primary}, ${colors.success}, transparent)`,
+    borderRadius: 12,
+    boxShadow: '0 18px 48px rgba(0,0,0,.35)',
+    animationName: rise,
+    animationDuration: { default: '180ms', [REDUCED]: '0s' },
+    animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
   },
   header: {
     display: 'flex',
@@ -405,56 +736,90 @@ const m = stylex.create({
     gap: space.sm,
     padding: `${space.md} ${space.lg}`,
     borderBottom: `1px solid ${colors.border}`,
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  scanline: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    height: 2,
-    background: `linear-gradient(90deg, transparent, ${colors.primary}, transparent)`,
-    animationName: scan,
-    animationDuration: '2.4s',
-    animationIterationCount: 'infinite',
-    pointerEvents: 'none',
-  },
-  dot: {
-    width: 9,
-    height: 9,
-    borderRadius: 999,
-    backgroundColor: colors.primary,
-    flexShrink: 0,
-    animationName: pulse,
-    animationDuration: '1.8s',
-    animationIterationCount: 'infinite',
   },
   title: {
-    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-    fontSize: 14,
+    margin: 0,
+    fontSize: 16,
     fontWeight: 700,
-    letterSpacing: '.02em',
     flex: 1,
     minWidth: 0,
-    whiteSpace: 'nowrap',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
   },
   close: {
     appearance: 'none',
-    border: `1px solid ${colors.border}`,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    border: `1px solid ${colors.borderStrong}`,
     backgroundColor: colors.surfaceAlt,
     color: colors.text,
     borderRadius: 8,
-    width: 30,
-    height: 30,
+    width: 36,
+    height: 36,
+    flexShrink: 0,
     cursor: 'pointer',
-    fontSize: 16,
-    lineHeight: 1,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
   },
+  closeIcon: { width: 14, height: 14 },
   body: { padding: space.lg, display: 'flex', flexDirection: 'column', gap: space.lg },
+
+  drawerOverlay: {
+    position: 'fixed',
+    inset: 0,
+    zIndex: 90,
+    backgroundColor: 'rgba(8,11,18,.45)',
+    animationName: fadeIn,
+    animationDuration: { default: '140ms', [REDUCED]: '0s' },
+  },
+  drawer: {
+    position: 'fixed',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 91,
+    width: 'min(720px, 100vw)',
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexDirection: 'column',
+    backgroundColor: colors.surface,
+    color: colors.text,
+    borderLeft: `1px solid ${colors.border}`,
+    boxShadow: '-12px 0 40px rgba(0,0,0,.25)',
+    animationName: slideIn,
+    animationDuration: { default: '200ms', [REDUCED]: '0s' },
+    animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
+  },
+  drawerBody: {
+    flex: 1,
+    overflowY: 'auto',
+    padding: space.lg,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.lg,
+  },
+  drawerFooter: {
+    display: 'flex',
+    gap: space.sm,
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    padding: `${space.md} ${space.lg}`,
+    borderTop: `1px solid ${colors.border}`,
+    backgroundColor: colors.surface,
+  },
 });
+
+function CloseButton({ onClick, label }: { onClick: () => void; label: string }) {
+  return (
+    <button type="button" onClick={onClick} {...stylex.props(m.close)} aria-label={label}>
+      <svg viewBox="0 0 14 14" aria-hidden="true" {...stylex.props(m.closeIcon)}>
+        <path d="M2 2l10 10M12 2 2 12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+    </button>
+  );
+}
 
 export function Modal({
   open,
@@ -467,40 +832,187 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [open, onClose]);
-
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialog(open, panelRef, onClose);
   if (!open) return null;
   return (
     <div {...stylex.props(m.overlay)} onClick={onClose} role="presentation">
       <div
+        ref={panelRef}
         {...stylex.props(m.panel)}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby="modal-title"
       >
-        <div {...stylex.props(m.topline)} />
         <div {...stylex.props(m.header)}>
-          <span {...stylex.props(m.scanline)} />
-          <span {...stylex.props(m.dot)} />
-          <span {...stylex.props(m.title)}>{title}</span>
-          <button type="button" onClick={onClose} {...stylex.props(m.close)} aria-label="Fechar">
-            ✕
-          </button>
+          <h3 id="modal-title" {...stylex.props(m.title)}>
+            {title}
+          </h3>
+          <CloseButton onClick={onClose} label="Fechar" />
         </div>
         <div {...stylex.props(m.body)}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Painel lateral para formulários longos: a lista continua visível atrás. */
+export function Drawer({
+  open,
+  title,
+  onClose,
+  footer,
+  children,
+}: {
+  open: boolean;
+  title: ReactNode;
+  onClose: () => void;
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  // formulário: o foco começa no primeiro campo, não no botão fechar
+  useDialog(open, panelRef, onClose, undefined, '[data-drawer-body] input, [data-drawer-body] select');
+  if (!open) return null;
+  return (
+    <>
+      <div {...stylex.props(m.drawerOverlay)} onClick={onClose} role="presentation" />
+      <div
+        ref={panelRef}
+        {...stylex.props(m.drawer)}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="drawer-title"
+      >
+        <div {...stylex.props(m.header)}>
+          <h3 id="drawer-title" {...stylex.props(m.title)}>
+            {title}
+          </h3>
+          <CloseButton onClick={onClose} label="Fechar painel" />
+        </div>
+        <div {...stylex.props(m.drawerBody)} data-drawer-body="">
+          {children}
+        </div>
+        {footer && <div {...stylex.props(m.drawerFooter)}>{footer}</div>}
+      </div>
+    </>
+  );
+}
+
+// ───────────────────────── Confirmação ─────────────────────────
+// Diálogo sóbrio para ações de risco (escrita em produção, ativador,
+// exclusões). Foco inicial em "Cancelar".
+const d = stylex.create({
+  overlay: {
+    position: 'fixed',
+    inset: 0,
+    zIndex: 120,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: space.md,
+    backgroundColor: 'rgba(8,11,18,.55)',
+    animationName: fadeIn,
+    animationDuration: { default: '120ms', [REDUCED]: '0s' },
+  },
+  panel: {
+    width: '100%',
+    maxWidth: 480,
+    boxSizing: 'border-box',
+    backgroundColor: colors.surface,
+    color: colors.text,
+    border: `1px solid ${colors.border}`,
+    borderRadius: 12,
+    boxShadow: '0 18px 48px rgba(0,0,0,.35)',
+    padding: space.lg,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.md,
+    animationName: rise,
+    animationDuration: { default: '160ms', [REDUCED]: '0s' },
+    animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
+  },
+  panelProd: { borderColor: colors.prod, borderWidth: 2 },
+  title: { margin: 0, fontSize: 17, fontWeight: 700, lineHeight: 1.35 },
+  body: { display: 'flex', flexDirection: 'column', gap: space.sm, fontSize: 14, lineHeight: 1.5 },
+  actions: {
+    display: 'flex',
+    gap: space.sm,
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    marginTop: space.xs,
+  },
+  btnProd: { backgroundColor: colors.prod, color: colors.surface, borderColor: 'transparent' },
+});
+
+export function ConfirmDialog({
+  open,
+  title,
+  children,
+  confirmLabel,
+  tone = 'primary',
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  children?: ReactNode;
+  confirmLabel: string;
+  /** 'prod' = risco em produção; 'danger' = irreversível; 'primary' = comum. */
+  tone?: 'primary' | 'danger' | 'prod';
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  useDialog(
+    open,
+    panelRef,
+    () => {
+      if (!busyRef.current) onCancel();
+    },
+    cancelRef,
+  );
+
+  if (!open) return null;
+  return (
+    <div {...stylex.props(d.overlay)} onClick={busy ? undefined : onCancel} role="presentation">
+      <div
+        ref={panelRef}
+        {...stylex.props(d.panel, tone === 'prod' && d.panelProd)}
+        onClick={(e) => e.stopPropagation()}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        aria-describedby="confirm-body"
+      >
+        <h3 id="confirm-title" {...stylex.props(d.title)}>
+          {title}
+        </h3>
+        {children && (
+          <div id="confirm-body" {...stylex.props(d.body)}>
+            {children}
+          </div>
+        )}
+        <div {...stylex.props(d.actions)}>
+          <Button ref={cancelRef} type="button" onClick={onCancel} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            variant={tone === 'danger' ? 'danger' : 'primary'}
+            xstyle={tone === 'prod' ? d.btnProd : undefined}
+            onClick={onConfirm}
+            disabled={busy}
+          >
+            {busy ? 'Aguarde…' : confirmLabel}
+          </Button>
+        </div>
       </div>
     </div>
   );

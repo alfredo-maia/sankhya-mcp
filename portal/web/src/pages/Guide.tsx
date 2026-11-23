@@ -167,8 +167,9 @@ export function Guide() {
         <div {...stylex.props(s.mini)}>
           <span {...stylex.props(s.miniTitle)}>👥 Controle de acesso</span>
           <span {...stylex.props(s.miniSub)}>
-            Papéis admin/leitor e concessões por cliente/ambiente (leitura ou
-            escrita). O admin libera; o usuário só vê o que lhe foi concedido.
+            Papéis admin, operador e leitor, e concessões por cliente/ambiente
+            (leitura ou escrita). O admin libera; o usuário só vê o que lhe foi
+            concedido.
           </span>
         </div>
         <div {...stylex.props(s.mini)}>
@@ -196,8 +197,8 @@ export function Guide() {
           e as credenciais do ERP — guardadas no cofre.
         </li>
         <li>
-          <strong>Usuários</strong> + concessões: crie o usuário e conceda acesso
-          de leitura ou escrita ao(s) cliente(s).
+          <strong>Usuários</strong> (admin): crie o usuário. Depois, em{' '}
+          <strong>Clientes</strong>, conceda leitura ou escrita em cada cliente.
         </li>
         <li>
           <strong>Conectar</strong>: gere o token de agente ou use OAuth e cole a

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { space } from '../tokens.stylex';
 import { api, ApiError, type VpnNetwork, type VpnType } from '../api';
-import { Button, Input, Field, Card, Alert, Badge, ui } from '../ui';
+import { Button, Input, Field, Card, Alert, Badge, ConfirmDialog, ui } from '../ui';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg },
@@ -75,13 +75,21 @@ export function VpnNetworks() {
     }
   }
 
-  async function remove(id: string) {
-    if (!confirm('Excluir esta rede VPN? Clientes vinculados ficam sem rede.')) return;
+  const [removing, setRemoving] = useState<VpnNetwork | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+
+  async function remove() {
+    if (!removing) return;
+    setRemoveBusy(true);
     try {
-      await api.deleteVpn(id);
+      await api.deleteVpn(removing.id);
+      setRemoving(null);
       await load();
     } catch (e) {
+      setRemoving(null);
       setErr(e instanceof ApiError ? e.message : 'Falha ao excluir');
+    } finally {
+      setRemoveBusy(false);
     }
   }
 
@@ -155,8 +163,8 @@ export function VpnNetworks() {
               <strong {...stylex.props(ui.grow)}>{n.label}</strong>
               <Badge>{n.type}</Badge>
               <Badge tone={statusTone(n.status)}>túnel: {n.status ?? 'unknown'}</Badge>
-              {n.active ? <Badge tone="ok">ativa</Badge> : <Badge tone="warn">inativa</Badge>}
-              <Button variant="danger" onClick={() => remove(n.id)}>
+              {n.active ? <Badge tone="ok">ativa</Badge> : <Badge tone="off">inativa</Badge>}
+              <Button variant="danger" onClick={() => setRemoving(n)}>
                 Excluir
               </Button>
             </div>
@@ -174,6 +182,21 @@ export function VpnNetworks() {
           <span {...stylex.props(ui.muted)}>Nenhuma rede VPN cadastrada.</span>
         </Card>
       )}
+
+      <ConfirmDialog
+        open={removing !== null}
+        tone="danger"
+        title={removing ? `Excluir a rede ${removing.label}?` : 'Excluir rede VPN?'}
+        confirmLabel="Excluir rede"
+        busy={removeBusy}
+        onConfirm={remove}
+        onCancel={() => setRemoving(null)}
+      >
+        <span>
+          Clientes vinculados a esta rede ficam sem VPN e o MCP deixa de alcançar ERPs que só
+          respondem pela rede interna.
+        </span>
+      </ConfirmDialog>
     </div>
   );
 }

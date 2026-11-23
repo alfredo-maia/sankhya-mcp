@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { space } from '../tokens.stylex';
+import { colors, space } from '../tokens.stylex';
 import { api, ApiError, type Role, type UserPublic } from '../api';
-import { Button, Input, Field, Card, Alert, Badge, Scroll, ui } from '../ui';
+import { Button, Input, Field, Card, Alert, Badge, Scroll, ConfirmDialog, ui } from '../ui';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg },
+  fieldErr: { fontSize: 13, color: colors.danger, fontWeight: 600 },
   form: {
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
@@ -20,6 +21,20 @@ export function Users({ meId }: { meId: string }) {
   const [role, setRole] = useState<Role>('leitor');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pwUser, setPwUser] = useState<UserPublic | null>(null);
+  const [pw1, setPw1] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [pwTried, setPwTried] = useState(false);
+  const [delUser, setDelUser] = useState<UserPublic | null>(null);
+  const [dlgBusy, setDlgBusy] = useState(false);
+
+  const pwError =
+    pw1.length < 8
+      ? 'A senha precisa de pelo menos 8 caracteres.'
+      : pw1 !== pw2
+        ? 'As duas senhas não conferem.'
+        : null;
 
   async function load() {
     try {
@@ -57,24 +72,43 @@ export function Users({ meId }: { meId: string }) {
     }
   }
 
-  async function resetPassword(u: UserPublic) {
-    const np = prompt(`Nova senha para ${u.username} (mín. 8 caracteres):`);
-    if (!np) return;
+  function openPassword(u: UserPublic) {
+    setNotice(null);
+    setPwUser(u);
+    setPw1('');
+    setPw2('');
+    setPwTried(false);
+  }
+
+  async function savePassword() {
+    if (!pwUser) return;
+    setPwTried(true);
+    if (pwError) return;
+    setDlgBusy(true);
     try {
-      await api.setUserPassword(u.id, np);
-      alert('Senha atualizada.');
+      await api.setUserPassword(pwUser.id, pw1);
+      setNotice(`Senha de ${pwUser.username} atualizada.`);
+      setPwUser(null);
     } catch (e) {
+      setPwUser(null);
       setErr(e instanceof ApiError ? e.message : 'Falha ao trocar senha');
+    } finally {
+      setDlgBusy(false);
     }
   }
 
-  async function remove(u: UserPublic) {
-    if (!confirm(`Excluir o usuário ${u.username}?`)) return;
+  async function confirmRemove() {
+    if (!delUser) return;
+    setDlgBusy(true);
     try {
-      await api.deleteUser(u.id);
+      await api.deleteUser(delUser.id);
+      setDelUser(null);
       await load();
     } catch (e) {
+      setDelUser(null);
       setErr(e instanceof ApiError ? e.message : 'Falha ao excluir');
+    } finally {
+      setDlgBusy(false);
     }
   }
 
@@ -82,6 +116,7 @@ export function Users({ meId }: { meId: string }) {
     <div {...stylex.props(s.grid)}>
       <h2 {...stylex.props(ui.h2)}>Usuários</h2>
       {err && <Alert kind="err">{err}</Alert>}
+      {notice && <Alert kind="ok">{notice}</Alert>}
 
       <Card>
         <div {...stylex.props(ui.stack)}>
@@ -135,17 +170,17 @@ export function Users({ meId }: { meId: string }) {
                   <Badge>{u.role}</Badge>
                 </td>
                 <td {...stylex.props(ui.td)}>
-                  {u.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="warn">inativo</Badge>}
+                  {u.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="off">inativo</Badge>}
                 </td>
                 <td {...stylex.props(ui.td)}>
                   <span {...stylex.props(ui.rowWrap)}>
-                    <Button onClick={() => resetPassword(u)}>Senha</Button>
+                    <Button onClick={() => openPassword(u)}>Trocar senha</Button>
                     {u.id !== meId && (
                       <>
                         <Button onClick={() => toggleActive(u)}>
                           {u.active ? 'Desativar' : 'Ativar'}
                         </Button>
-                        <Button variant="danger" onClick={() => remove(u)}>
+                        <Button variant="danger" onClick={() => setDelUser(u)}>
                           Excluir
                         </Button>
                       </>
@@ -158,6 +193,57 @@ export function Users({ meId }: { meId: string }) {
         </table>
         </Scroll>
       </Card>
+
+      <ConfirmDialog
+        open={pwUser !== null}
+        title={pwUser ? `Nova senha para ${pwUser.username}` : 'Nova senha'}
+        confirmLabel="Salvar senha"
+        busy={dlgBusy}
+        onConfirm={savePassword}
+        onCancel={() => setPwUser(null)}
+      >
+        <Field label="Nova senha (mín. 8 caracteres)">
+          <Input
+            type="password"
+            autoComplete="new-password"
+            value={pw1}
+            onChange={(e) => setPw1(e.target.value)}
+            aria-invalid={(pwTried && !!pwError) || undefined}
+          />
+        </Field>
+        <Field label="Repita a nova senha">
+          <Input
+            type="password"
+            autoComplete="new-password"
+            value={pw2}
+            onChange={(e) => setPw2(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') savePassword();
+            }}
+            aria-invalid={(pwTried && !!pwError) || undefined}
+          />
+        </Field>
+        {pwTried && pwError && (
+          <span {...stylex.props(s.fieldErr)} role="alert">
+            {pwError}
+          </span>
+        )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={delUser !== null}
+        tone="danger"
+        title={delUser ? `Excluir o usuário ${delUser.username}?` : 'Excluir usuário?'}
+        confirmLabel="Excluir usuário"
+        busy={dlgBusy}
+        onConfirm={confirmRemove}
+        onCancel={() => setDelUser(null)}
+      >
+        <span>
+          Remove o login, as concessões e os tokens de agente desta pessoa. Agentes configurados
+          com esses tokens param de funcionar. Não dá para desfazer.
+        </span>
+      </ConfirmDialog>
     </div>
   );
 }

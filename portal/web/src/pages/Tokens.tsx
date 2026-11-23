@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { space, colors } from '../tokens.stylex';
+import { space } from '../tokens.stylex';
 import {
   api,
   ApiError,
@@ -8,19 +8,26 @@ import {
   type CreatedToken,
   type MyClient,
 } from '../api';
-import { Button, Input, Field, Card, Alert, Badge, Scroll, ui } from '../ui';
+import {
+  Button,
+  Input,
+  Field,
+  Card,
+  Alert,
+  Badge,
+  Scroll,
+  EnvBadge,
+  ConfirmDialog,
+  CopyButton,
+  SecretOnce,
+  ui,
+} from '../ui';
+import { MCP_URL } from '../connect';
+import { envLabel } from '../env';
+import { useLeaveGuard } from '../leave-guard';
 
 const s = stylex.create({
-  grid: { display: 'grid', gap: space.lg },
-  secretBox: {
-    backgroundColor: colors.surfaceAlt,
-    border: `1px dashed ${colors.border}`,
-    borderRadius: 8,
-    padding: space.md,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: space.sm,
-  },
+  grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
 });
 
 export function Tokens() {
@@ -30,16 +37,34 @@ export function Tokens() {
   const [days, setDays] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [created, setCreated] = useState<CreatedToken | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  // Nomes, não contagem: "Social (Produção), RM (Homologação)".
+  function scopeLabel(ids: string[] | null): string {
+    if (!ids) return 'Todos os meus clientes';
+    const names = ids.map((id) => {
+      const c = clients.find((x) => x.id === id);
+      return c ? `${c.name} (${envLabel(c.environment)})` : 'cliente sem acesso';
+    });
+    return names.join(', ');
+  }
+  const [confirmHide, setConfirmHide] = useState(false);
+  useLeaveGuard(
+    !!created && !copied,
+    'O token gerado ainda não foi copiado e não aparece de novo. Sair mesmo assim?',
+  );
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [loaded, setLoaded] = useState(false);
   async function load() {
     try {
       const [t, c] = await Promise.all([api.listTokens(), api.myClients()]);
       setTokens(t);
       setClients(c);
+      setLoaded(true);
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Falha ao carregar');
+      setErr(e instanceof ApiError ? e.message : 'Não foi possível carregar seus tokens.');
     }
   }
   useEffect(() => {
@@ -66,6 +91,7 @@ export function Tokens() {
       if (d > 0) dto.expiresInDays = d;
       const res = await api.createTokenForMe(dto);
       setCreated(res);
+      setCopied(false);
       setName('');
       setDays('');
       setPicked(new Set());
@@ -77,20 +103,28 @@ export function Tokens() {
     }
   }
 
-  async function revoke(id: string) {
-    if (!confirm('Revogar este token? Os agentes que o usam perderão acesso.')) return;
+  const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null);
+  const [revokeBusy, setRevokeBusy] = useState(false);
+
+  async function revoke() {
+    if (!revoking) return;
+    setRevokeBusy(true);
     try {
-      await api.revokeToken(id);
+      await api.revokeToken(revoking.id);
+      setRevoking(null);
       await load();
     } catch (e) {
+      setRevoking(null);
       setErr(e instanceof ApiError ? e.message : 'Falha ao revogar');
+    } finally {
+      setRevokeBusy(false);
     }
   }
 
   const snippet = created
     ? [
-        '# Configure seu agente (Codex / Claude / Cursor / Antigravity):',
-        'SANKHYA_MCP_URL=https://<host-do-mcp>/mcp',
+        '# Endereço e token do MCP. O formato exato de cada agente está na aba Conectar.',
+        `SANKHYA_MCP_URL=${MCP_URL}`,
         `SANKHYA_MCP_TOKEN=${created.plaintext}`,
       ].join('\n')
     : '';
@@ -105,11 +139,16 @@ export function Tokens() {
           <strong>Gerar novo token</strong>
           <div {...stylex.props(ui.rowWrap)}>
             <div {...stylex.props(ui.grow)}>
-              <Field label="Nome (ex.: codex-notebook)">
-                <Input value={name} onChange={(e) => setName(e.target.value)} />
+              <Field label="Nome do token">
+                <Input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="ex.: Codex do notebook"
+                  maxLength={60}
+                />
               </Field>
             </div>
-            <Field label="Expira em (dias, opcional)">
+            <Field label="Validade em dias (opcional)">
               <Input
                 type="number"
                 min={1}
@@ -121,7 +160,8 @@ export function Tokens() {
 
           <div>
             <span {...stylex.props(ui.muted)}>
-              Escopo (opcional) — sem seleção, o token vale para todos os clientes concedidos:
+              Clientes que o token alcança. Sem marcar nenhum, vale para todos os seus clientes,
+              inclusive os concedidos depois, e o agente escolhe o cliente em cada sessão.
             </span>
             <div {...stylex.props(ui.rowWrap)} style={{ marginTop: 8 }}>
               {clients.length === 0 && (
@@ -135,7 +175,7 @@ export function Tokens() {
                     onChange={() => toggle(c.id)}
                   />
                   <span>
-                    {c.name} <span {...stylex.props(ui.muted)}>({c.environment})</span>
+                    {c.name} <EnvBadge environment={c.environment} />
                   </span>
                 </label>
               ))}
@@ -149,23 +189,24 @@ export function Tokens() {
           </div>
 
           {created && (
-            <div {...stylex.props(s.secretBox)}>
-              <Alert kind="ok">
-                Copie agora — o token só é exibido <strong>uma vez</strong>.
-              </Alert>
-              <code {...stylex.props(ui.mono)}>{created.plaintext}</code>
-              <div {...stylex.props(ui.row)}>
-                <Button onClick={() => navigator.clipboard?.writeText(created.plaintext)}>
-                  Copiar token
-                </Button>
-                <Button onClick={() => navigator.clipboard?.writeText(snippet)}>
-                  Copiar snippet de config
-                </Button>
-                <Button variant="ghost" onClick={() => setCreated(null)}>
-                  Ocultar
-                </Button>
-              </div>
-            </div>
+            <SecretOnce
+              value={created.plaintext}
+              noun="o token"
+              copied={copied}
+              onCopied={() => setCopied(true)}
+            >
+              <CopyButton
+                value={snippet}
+                label="Copiar URL + token"
+                onCopied={() => setCopied(true)}
+              />
+              <Button
+                variant="ghost"
+                onClick={() => (copied ? setCreated(null) : setConfirmHide(true))}
+              >
+                Ocultar
+              </Button>
+            </SecretOnce>
           )}
         </div>
       </Card>
@@ -176,7 +217,7 @@ export function Tokens() {
           <thead>
             <tr>
               <th {...stylex.props(ui.th)}>Nome</th>
-              <th {...stylex.props(ui.th)}>Escopo</th>
+              <th {...stylex.props(ui.th)}>Alcança</th>
               <th {...stylex.props(ui.th)}>Validade</th>
               <th {...stylex.props(ui.th)}>Último uso</th>
               <th {...stylex.props(ui.th)}>Estado</th>
@@ -187,21 +228,19 @@ export function Tokens() {
             {tokens.map((t) => (
               <tr key={t.id}>
                 <td {...stylex.props(ui.td)}>{t.name}</td>
+                <td {...stylex.props(ui.td)}>{scopeLabel(t.clientIds)}</td>
                 <td {...stylex.props(ui.td)}>
-                  {t.clientIds ? `${t.clientIds.length} cliente(s)` : 'todos'}
+                  {t.expiresAt ? new Date(t.expiresAt).toLocaleDateString('pt-BR') : 'sem validade'}
                 </td>
                 <td {...stylex.props(ui.td)}>
-                  {t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : '—'}
+                  {t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString('pt-BR') : 'nunca usado'}
                 </td>
                 <td {...stylex.props(ui.td)}>
-                  {t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : 'nunca'}
-                </td>
-                <td {...stylex.props(ui.td)}>
-                  {t.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="warn">revogado</Badge>}
+                  {t.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="off">revogado</Badge>}
                 </td>
                 <td {...stylex.props(ui.td)}>
                   {t.active && (
-                    <Button variant="danger" onClick={() => revoke(t.id)}>
+                    <Button variant="danger" onClick={() => setRevoking({ id: t.id, name: t.name })}>
                       Revogar
                     </Button>
                   )}
@@ -211,7 +250,11 @@ export function Tokens() {
             {tokens.length === 0 && (
               <tr>
                 <td {...stylex.props(ui.td)} colSpan={6}>
-                  <span {...stylex.props(ui.muted)}>Nenhum token ainda.</span>
+                  <span {...stylex.props(ui.muted)}>
+                    {loaded
+                      ? 'Nenhum token ainda. Gere um acima ou pela tela Conectar.'
+                      : 'Carregando seus tokens…'}
+                  </span>
                 </td>
               </tr>
             )}
@@ -219,6 +262,35 @@ export function Tokens() {
         </table>
         </Scroll>
       </Card>
+
+      <ConfirmDialog
+        open={confirmHide}
+        tone="danger"
+        title="Ocultar sem copiar o token?"
+        confirmLabel="Ocultar token"
+        onConfirm={() => {
+          setConfirmHide(false);
+          setCreated(null);
+        }}
+        onCancel={() => setConfirmHide(false)}
+      >
+        <span>
+          O token continua ativo, mas não aparece de novo. Se não guardou, revogue-o na lista abaixo e
+          gere outro.
+        </span>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={revoking !== null}
+        tone="danger"
+        title={revoking ? `Revogar o token “${revoking.name}”?` : 'Revogar token?'}
+        confirmLabel="Revogar token"
+        busy={revokeBusy}
+        onConfirm={revoke}
+        onCancel={() => setRevoking(null)}
+      >
+        <span>Os agentes configurados com este token perdem o acesso. Não dá para desfazer.</span>
+      </ConfirmDialog>
     </div>
   );
 }
