@@ -15,8 +15,19 @@ import { Access } from '../grants/grant.types';
 import {
   ActivatorConfig,
   ApiType,
+  isProductionEnv,
   WriteStrategy,
 } from '../clients/client.types';
+
+/** Item da lista de clientes que uma identidade pode acessar (slim, p/ o MCP). */
+export interface MyClientItem {
+  clientId: string;
+  name: string;
+  environment: string;
+  apiType: ApiType;
+  access: Access;
+  isProduction: boolean;
+}
 
 export interface ResolveResult {
   clientId: string;
@@ -102,7 +113,127 @@ export class InternalService {
       });
       throw new UnauthorizedException('token OAuth inválido ou expirado');
     }
+    if (id.clientId === null) {
+      // Token de escopo amplo: o cliente-alvo precisa ser escolhido na sessão.
+      await this.audit.log({
+        actorUserId: id.userId,
+        tokenId: id.tokenId,
+        clientId: null,
+        action: 'resolve',
+        result: 'denied',
+        detail: 'token amplo exige cliente selecionado (use clientId)',
+      });
+      throw new UnauthorizedException(
+        'token amplo exige cliente selecionado (selecionar_cliente)',
+      );
+    }
     return this.resolveForUser(id.userId, id.clientId, id.tokenId, 'oauth');
+  }
+
+  /**
+   * Caminho OAuth com cliente escolhido na sessão (selecionar_cliente). Para
+   * token fixo, o selecionado precisa bater com o alvo do token; para token
+   * amplo (clientId=null), resolve o cliente escolhido validando a concessão.
+   */
+  async resolveByOAuthForClient(
+    oauthToken: string,
+    selectedClientId: string,
+  ): Promise<ResolveResult> {
+    const id = await this.oauth.verifyAccessToken(oauthToken);
+    if (!id) {
+      await this.audit.log({
+        actorUserId: null,
+        tokenId: null,
+        clientId: selectedClientId,
+        action: 'resolve',
+        result: 'denied',
+        detail: 'token OAuth inválido/expirado',
+      });
+      throw new UnauthorizedException('token OAuth inválido ou expirado');
+    }
+    if (id.clientId !== null && id.clientId !== selectedClientId) {
+      // Downgrade/confusão de alvo: o token é fixo noutro cliente.
+      await this.audit.log({
+        actorUserId: id.userId,
+        tokenId: id.tokenId,
+        clientId: selectedClientId,
+        action: 'resolve',
+        result: 'denied',
+        detail: `alvo selecionado (${selectedClientId}) difere do cliente fixo do token`,
+      });
+      throw new ForbiddenException(
+        'cliente selecionado difere do cliente autorizado neste token',
+      );
+    }
+    return this.resolveForUser(id.userId, selectedClientId, id.tokenId, 'oauth');
+  }
+
+  /**
+   * Lista os clientes que uma identidade (token de agente OU OAuth) pode
+   * acessar. Sempre filtrada por concessão (admin enxerga todos); token com
+   * escopo `clientIds` restringe ainda mais; token OAuth fixo devolve só o seu.
+   * Nunca lista clientes de outro usuário (anti-enumeração).
+   */
+  async myClients(
+    agentToken?: string,
+    oauthToken?: string,
+  ): Promise<MyClientItem[]> {
+    let userId: string;
+    let scopeClientIds: string[] | null = null; // escopo do token de agente
+    let pinnedClientId: string | null | undefined; // OAuth fixo (string) / amplo (null)
+
+    if (agentToken) {
+      const t = await this.tokens.verifyAndTouch(agentToken);
+      if (!t) throw new UnauthorizedException('token de agente inválido ou expirado');
+      userId = t.userId;
+      scopeClientIds = t.clientIds ?? null;
+    } else if (oauthToken) {
+      const id = await this.oauth.verifyAccessToken(oauthToken);
+      if (!id) throw new UnauthorizedException('token OAuth inválido ou expirado');
+      userId = id.userId;
+      pinnedClientId = id.clientId; // pode ser null (amplo)
+    } else {
+      throw new UnauthorizedException('informe agentToken ou oauthToken');
+    }
+
+    const user = await this.users.findById(userId);
+    if (!user || !user.active) {
+      throw new UnauthorizedException('usuário inexistente ou inativo');
+    }
+
+    const all = await this.clients.list();
+    const isAdmin = user.role === 'admin';
+    const byClient = isAdmin
+      ? null
+      : new Map(
+          (await this.grants.listByUser(userId)).map((g) => [g.clientId, g.access]),
+        );
+
+    const items = all
+      .filter((c) => c.active)
+      .filter((c) => isAdmin || byClient!.has(c.id))
+      // escopo do token de agente (se restrito)
+      .filter((c) => !scopeClientIds || scopeClientIds.includes(c.id))
+      // OAuth fixo: só o cliente do token
+      .filter((c) => pinnedClientId == null || c.id === pinnedClientId)
+      .map<MyClientItem>((c) => ({
+        clientId: c.id,
+        name: c.name,
+        environment: c.environment,
+        apiType: c.apiType,
+        access: isAdmin ? 'write' : byClient!.get(c.id)!,
+        isProduction: isProductionEnv(c.environment),
+      }));
+
+    await this.audit.log({
+      actorUserId: userId,
+      tokenId: null,
+      clientId: null,
+      action: 'my-clients',
+      result: 'ok',
+      detail: `itens=${items.length} via=${agentToken ? 'agent-token' : 'oauth'}`,
+    });
+    return items;
   }
 
   /** Núcleo compartilhado: valida usuário + concessão + cliente e devolve segredos. */

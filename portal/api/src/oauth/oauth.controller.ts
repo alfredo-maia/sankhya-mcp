@@ -76,12 +76,21 @@ export class OauthController {
   @HttpCode(200)
   decision(
     @CurrentUser() user: AuthUser,
-    @Body() body: { requestId?: string; clientId?: string; approve?: boolean },
+    @Body()
+    body: {
+      requestId?: string;
+      clientId?: string;
+      allClients?: boolean;
+      approve?: boolean;
+    },
   ): Promise<{ redirectTo: string }> {
+    // allClients=true → escopo amplo (null): o alvo é escolhido na sessão.
+    // Caso contrário, exige um clientId concreto (comportamento padrão/mínimo).
+    const target = body?.allClients === true ? null : String(body?.clientId || '');
     return this.oauth.decide(
       String(body?.requestId || ''),
       { sub: user.sub, role: user.role },
-      String(body?.clientId || ''),
+      target,
       body?.approve === true,
     );
   }

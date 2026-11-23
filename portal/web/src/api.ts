@@ -362,10 +362,16 @@ export const api = {
       'GET',
       `/oauth/authorize/pending?request_id=${encodeURIComponent(requestId)}`,
     ),
-  oauthDecision: (requestId: string, clientId: string, approve: boolean) =>
+  oauthDecision: (
+    requestId: string,
+    clientId: string,
+    approve: boolean,
+    allClients = false,
+  ) =>
     req<{ redirectTo: string }>('POST', '/oauth/authorize/decision', {
       requestId,
       clientId,
+      allClients,
       approve,
     }),
 

@@ -25,7 +25,9 @@ export interface OauthCodeRecord {
   code: string;
   oauthClientId: string;
   userId: string;
-  targetClientId: string; // cliente Sankhya escolhido no consentimento
+  // cliente Sankhya escolhido no consentimento; null = "todos os meus clientes"
+  // (escopo amplo opt-in: o cliente-alvo é escolhido na sessão via selecionar_cliente).
+  targetClientId: string | null;
   redirectUri: string;
   codeChallenge: string;
   scope: string;
@@ -39,7 +41,7 @@ export interface OauthTokenRecord {
   id: string;
   oauthClientId: string;
   userId: string;
-  targetClientId: string;
+  targetClientId: string | null; // null = "todos os meus clientes" (escopo amplo)
   accessHash: string;
   refreshHash: string;
   accessExpiresAt: string;
@@ -60,6 +62,6 @@ export interface TokenResponse {
 /** Identidade resolvida de um access token válido. */
 export interface OauthIdentity {
   userId: string;
-  clientId: string; // targetClientId (cliente Sankhya)
+  clientId: string | null; // targetClientId; null = token amplo (escolher na sessão)
   tokenId: string;
 }

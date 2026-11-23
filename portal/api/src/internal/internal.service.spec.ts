@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { createHash } from 'crypto';
 import {
   ForbiddenException,
   NotFoundException,
@@ -193,5 +194,222 @@ describe('InternalService.resolve', () => {
     const blob = JSON.stringify(recent);
     expect(blob).not.toContain('s3nha');
     expect(blob).not.toContain('xtok');
+  });
+});
+
+// ───────────── Roteamento multi-cliente: myClients + OAuth por cliente ─────────────
+function b64url(buf: Buffer): string {
+  return buf
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+const V = 'a-very-long-pkce-code-verifier-value-1234567890';
+const REDIRECT = 'https://chatgpt.com/connector_platform_oauth_redirect';
+
+describe('InternalService — roteamento multi-cliente', () => {
+  let dir: string;
+  let store: StoreService;
+  let users: UsersService;
+  let clients: ClientsService;
+  let grants: GrantsService;
+  let tokens: TokensService;
+  let oauth: OauthService;
+  let internal: InternalService;
+  let clientA: string;
+  let clientB: string;
+
+  async function agentToken(userId: string, clientIds: string[] | null = null) {
+    return (await tokens.create({ userId, name: 't', clientIds })).plaintext;
+  }
+
+  /** Emite um access token OAuth pelo fluxo real (fixo num cliente ou amplo). */
+  async function oauthToken(
+    user: { sub: string; role: string },
+    target: string | null,
+  ): Promise<string> {
+    const reg = await oauth.register({
+      client_name: 'ChatGPT',
+      redirect_uris: [REDIRECT],
+    });
+    const reqId = await oauth.createAuthRequest({
+      client_id: String(reg.client_id),
+      redirect_uri: REDIRECT,
+      response_type: 'code',
+      code_challenge: b64url(createHash('sha256').update(V, 'ascii').digest()),
+      code_challenge_method: 'S256',
+      scope: 'mcp',
+    });
+    const { redirectTo } = await oauth.decide(reqId, user, target, true);
+    const code = new URL(redirectTo).searchParams.get('code')!;
+    const tok = await oauth.token({
+      grant_type: 'authorization_code',
+      code,
+      code_verifier: V,
+      redirect_uri: REDIRECT,
+      client_id: String(reg.client_id),
+    });
+    return tok.access_token;
+  }
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'portal-internal-multi-'));
+    process.env.PORTAL_DATA_DIR = dir;
+    process.env.PORTAL_MASTER_KEY = VaultService.generateMasterKey();
+    store = new StoreService();
+    await store.onModuleInit();
+    users = new UsersService(store);
+    clients = new ClientsService(store, new VaultService(), new VpnService(store));
+    grants = new GrantsService(store);
+    tokens = new TokensService(store);
+    oauth = new OauthService(store, grants);
+    internal = new InternalService(
+      tokens,
+      users,
+      grants,
+      clients,
+      new VpnService(store),
+      new AuditService(store),
+      oauth,
+    );
+    clientA = (
+      await clients.create({
+        name: 'Social',
+        environment: 'producao',
+        baseUrl: 'https://social.com/mge',
+        apiType: 'legacy',
+        erpUser: 'sup',
+        erpPassword: 'sa',
+      } as any)
+    ).id;
+    clientB = (
+      await clients.create({
+        name: 'RM',
+        environment: 'homologacao',
+        baseUrl: 'https://rm.com/mge',
+        apiType: 'legacy',
+        erpUser: 'sup',
+        erpPassword: 'sb',
+      } as any)
+    ).id;
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    delete process.env.PORTAL_DATA_DIR;
+    delete process.env.PORTAL_MASTER_KEY;
+  });
+
+  it('myClients(agentToken) lista só os clientes com concessão (anti-enumeração)', async () => {
+    const op = await users.create({
+      username: 'op1',
+      password: 'senhaforte1',
+      role: 'operador',
+    });
+    await grants.upsert(op.id, clientA, 'read');
+    const list = await internal.myClients(await agentToken(op.id));
+    expect(list.map((c) => c.clientId)).toEqual([clientA]);
+    expect(list[0]).toMatchObject({
+      name: 'Social',
+      access: 'read',
+      isProduction: true,
+    });
+  });
+
+  it('myClients(admin) lista todos como write', async () => {
+    const admin = await users.create({
+      username: 'adm',
+      password: 'admin-forte1',
+      role: 'admin',
+    });
+    const list = await internal.myClients(await agentToken(admin.id));
+    expect(new Set(list.map((c) => c.clientId))).toEqual(
+      new Set([clientA, clientB]),
+    );
+    expect(list.every((c) => c.access === 'write')).toBe(true);
+  });
+
+  it('myClients respeita o escopo clientIds do token de agente', async () => {
+    const op = await users.create({
+      username: 'op2',
+      password: 'senhaforte1',
+      role: 'operador',
+    });
+    await grants.upsert(op.id, clientA, 'read');
+    await grants.upsert(op.id, clientB, 'write');
+    const scoped = await agentToken(op.id, [clientB]);
+    const list = await internal.myClients(scoped);
+    expect(list.map((c) => c.clientId)).toEqual([clientB]);
+  });
+
+  it('myClients(oauth amplo) lista os concedidos; oauth fixo lista só o seu', async () => {
+    const op = await users.create({
+      username: 'op3',
+      password: 'senhaforte1',
+      role: 'operador',
+    });
+    await grants.upsert(op.id, clientA, 'read');
+    await grants.upsert(op.id, clientB, 'write');
+    const broad = await oauthToken({ sub: op.id, role: 'operador' }, null);
+    const listBroad = await internal.myClients(undefined, broad);
+    expect(new Set(listBroad.map((c) => c.clientId))).toEqual(
+      new Set([clientA, clientB]),
+    );
+    const fixed = await oauthToken({ sub: op.id, role: 'operador' }, clientA);
+    const listFixed = await internal.myClients(undefined, fixed);
+    expect(listFixed.map((c) => c.clientId)).toEqual([clientA]);
+  });
+
+  it('resolveByOAuthForClient: token amplo resolve o cliente escolhido (grant vigente)', async () => {
+    const op = await users.create({
+      username: 'op4',
+      password: 'senhaforte1',
+      role: 'operador',
+    });
+    await grants.upsert(op.id, clientA, 'write');
+    const broad = await oauthToken({ sub: op.id, role: 'operador' }, null);
+    const res = await internal.resolveByOAuthForClient(broad, clientA);
+    expect(res.clientId).toBe(clientA);
+    expect(res.access).toBe('write');
+    expect(res.secrets.erpPassword).toBe('sa');
+  });
+
+  it('resolveByOAuthForClient: token FIXO rejeita cliente diferente (Forbidden)', async () => {
+    const admin = await users.create({
+      username: 'adm2',
+      password: 'admin-forte1',
+      role: 'admin',
+    });
+    const fixed = await oauthToken({ sub: admin.id, role: 'admin' }, clientA);
+    await expect(
+      internal.resolveByOAuthForClient(fixed, clientB),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('resolveByOAuthForClient: token amplo + grant revogado → Forbidden', async () => {
+    const op = await users.create({
+      username: 'op5',
+      password: 'senhaforte1',
+      role: 'operador',
+    });
+    const g = await grants.upsert(op.id, clientA, 'write');
+    const broad = await oauthToken({ sub: op.id, role: 'operador' }, null);
+    await grants.remove(g.id); // revogado DEPOIS de emitir o token
+    await expect(
+      internal.resolveByOAuthForClient(broad, clientA),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('resolveByOAuth (sem clientId) em token amplo → Unauthorized (exige seleção)', async () => {
+    const admin = await users.create({
+      username: 'adm3',
+      password: 'admin-forte1',
+      role: 'admin',
+    });
+    const broad = await oauthToken({ sub: admin.id, role: 'admin' }, null);
+    await expect(internal.resolveByOAuth(broad)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
   });
 });

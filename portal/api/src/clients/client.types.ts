@@ -7,6 +7,15 @@ export function isApiType(v: unknown): v is ApiType {
 }
 
 /**
+ * Heurística de "ambiente de produção" a partir do rótulo livre `environment`.
+ * Espelha isProduction() do MCP (agent-profiles.js) para marcar escritas com
+ * aviso de produção na mesma régua.
+ */
+export function isProductionEnv(environment: string | null | undefined): boolean {
+  return /produ[cç][aã]o|production|prod\b/i.test(String(environment || ''));
+}
+
+/**
  * Estratégia de escrita de dicionário do MCP (ddl via relay interno vs direto).
  * Espelha SANKHYA_WRITE_STRATEGY lido por core/relay.js.
  */
