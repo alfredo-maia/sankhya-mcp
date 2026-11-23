@@ -27,7 +27,21 @@ import { fileURLToPath } from "url";
 import { HTTP_BODY_LIMIT, MAX_MCP_MESSAGE_BYTES, MAX_JAR_BYTES, BODY_LIMIT_ALERT } from "./core/upload-limits.js";
 import { bearerAuth, attachProtectedResourceMetadata } from "./transports/auth.js";
 import { resolveAgentAccess } from './agent-profiles.js';
-import { resolveViaOAuth } from './core/portal-resolve.js';
+import {
+    resolveViaOAuth,
+    myClientsVia,
+    oauthTokenOf,
+    agentTokenOf,
+    usePortal,
+} from './core/portal-resolve.js';
+import {
+    createClientRouter,
+    routingToolDefs,
+    injectClienteArg,
+    isRoutingTool,
+    ROUTING_TOOLS,
+} from './core/client-router.js';
+import { READ_TOOLS } from './core/tool-policy.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_JS = path.join(__dirname, "index.js");
@@ -113,34 +127,103 @@ const auth = bearerAuth(AUTH_TOKEN);
 // Map<sessionId, { server, transport, target, env, lastActivityAt }>
 const sessions = new Map();
 
-async function buildMcpServerFor(target, env, agentAccess) {
-    const { client: upstream } = await getUpstreamClient(target, env, agentAccess);
-    let loginBlocked;
+function textResult(text, isError = false) {
+    return isError
+        ? { isError: true, content: [{ type: 'text', text }] }
+        : { content: [{ type: 'text', text }] };
+}
 
+// ctx: { mode:'single', target, env, agentAccess } | { mode:'multi', router }
+async function buildMcpServerFor(ctx) {
+    let instructions;
+    if (ctx.mode === 'multi') {
+        // O toolset é idêntico por cliente: um filho de catálogo basta p/ metadados.
+        const cat = await ctx.router.catalogChild();
+        const base = cat?.getInstructions?.() || '';
+        instructions =
+            'ROTEAMENTO MULTI-CLIENTE: antes de operar, escolha o cliente-alvo. ' +
+            'Use sankhya_listar_clientes para ver os clientes liberados e sankhya_selecionar_cliente para ativar um. ' +
+            'Toda ESCRITA exige o argumento "cliente" igual ao cliente selecionado — se divergir, a gravação é bloqueada. ' +
+            'Confirme o ambiente (PRODUÇÃO x homologação) antes de gravar.\n\n' +
+            base;
+    } else {
+        const { client } = await getUpstreamClient(ctx.target, ctx.env, ctx.agentAccess);
+        ctx._upstream = client;
+        instructions = client.getInstructions?.();
+    }
+
+    const label = ctx.mode === 'multi' ? 'multi' : String(ctx.target || 'agent').toLowerCase();
     const server = new Server(
-        { name: `sankhya_mcp_http_${target.toLowerCase()}`, version: "1.0.0" },
+        { name: `sankhya_mcp_http_${label}`, version: "1.0.0" },
         // Repassa as instructions do servidor stdio: é o texto que o cliente põe no prompt do agente.
-        { capabilities: { tools: {}, resources: {} }, instructions: upstream.getInstructions?.() }
+        { capabilities: { tools: {}, resources: {} }, instructions }
     );
 
-    server.setRequestHandler(ListResourcesRequestSchema, async (request) => upstream.listResources(request.params));
-    server.setRequestHandler(ReadResourceRequestSchema, async (request) => upstream.readResource(request.params));
+    const metaChild = async () =>
+        ctx.mode === 'multi' ? ctx.router.catalogChild() : ctx._upstream;
 
-    server.setRequestHandler(ListToolsRequestSchema, async () => {
-        const result = await upstream.listTools();
-        return result;
+    server.setRequestHandler(ListResourcesRequestSchema, async (request) => {
+        const u = await metaChild();
+        return u ? u.listResources(request.params) : { resources: [] };
+    });
+    server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+        const u = await metaChild();
+        return u ? u.readResource(request.params) : { contents: [] };
     });
 
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+        if (ctx.mode !== 'multi') return ctx._upstream.listTools();
+        const cat = await ctx.router.catalogChild();
+        const base = cat ? (await cat.listTools()).tools : [];
+        // Ferramentas de escrita ganham o arg `cliente` (eco do alvo); leitura, não.
+        const tools = base.map((def) => (READ_TOOLS.has(def.name) ? def : injectClienteArg(def)));
+        return { tools: [...routingToolDefs(), ...tools] };
+    });
+
+    // loginBlocked só faz sentido no single (1 credencial). No multi, cada
+    // cliente tem seu filho; anotamos o contexto por chamada.
+    let loginBlocked;
+
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
+        const name = request.params.name;
+        const args = request.params.arguments || {};
+
+        if (ctx.mode === 'multi') {
+            const router = ctx.router;
+            if (isRoutingTool(name)) {
+                if (name === ROUTING_TOOLS.list) return textResult(await router.listClientsText());
+                const r = await router.selectClient(args.cliente);
+                return textResult(r.text, !r.ok);
+            }
+            const act = router.requireActive();
+            if (!act.ok) return textResult(act.text, true);
+            if (name === 'mge_mobile_login' && Object.keys(args).filter((k) => k !== 'cliente').length) {
+                return textResult('Use somente as credenciais já configuradas; não informe usuário/senha nos argumentos.', true);
+            }
+            if (!READ_TOOLS.has(name)) {
+                const chk = await router.assertWriteTarget(args.cliente);
+                if (!chk.ok) return textResult(chk.text, true);
+            }
+            const { cliente, ...fwd } = args; // remove o eco de roteamento antes de encaminhar
+            const result = await router.activeUpstream().callTool({ name, arguments: fwd });
+            const p = router.activeProfile() || {};
+            const context = `MCP=portal:${router.activeName()}; empresa=${p.company}; ambiente=${p.environment}; URL=${p.url}; usuário=${p.user}`;
+            if (result.isError) return { ...result, content: [{ type: 'text', text: context }, ...result.content] };
+            return result;
+        }
+
+        // ── single (comportamento atual) ──
+        const agentAccess = ctx.agentAccess;
+        const upstream = ctx._upstream;
         if (agentAccess && loginBlocked) return { isError: true, content: [{ type: 'text', text: loginBlocked }] };
-        if (agentAccess && request.params.name === 'mge_mobile_login' && Object.keys(request.params.arguments || {}).length) {
+        if (agentAccess && name === 'mge_mobile_login' && Object.keys(args).length) {
             return { isError: true, content: [{ type: 'text', text: 'Use somente as credenciais configuradas no Environment do agente; não informar usuário ou senha nos argumentos.' }] };
         }
-        const result = await upstream.callTool({ name: request.params.name, arguments: request.params.arguments || {} });
+        const result = await upstream.callTool({ name, arguments: args });
         if (!agentAccess) return result;
-        const { name, profile } = agentAccess;
+        const { name: accName, profile } = agentAccess;
         const detail = JSON.stringify(result);
-        const context = `MCP=${name}; empresa=${profile.company}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}`;
+        const context = `MCP=${accName}; empresa=${profile.company}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}`;
         if (falhaDeLogin(result)) loginBlocked = `${context}; erro=${detail}; aguardar correção confirmada antes de uma nova sessão.`;
         if (result.isError || loginBlocked) return { ...result, content: [{ type: 'text', text: context }, ...result.content] };
         return result;
@@ -169,20 +252,44 @@ app.post("/mcp", auth, async (req, res) => {
             return;
         }
 
-        const agentAccess =
-            req.authMode === 'oauth'
-                ? await resolveViaOAuth(req)
-                : req.query.profile
-                    ? await resolveAgentAccess(req)
-                    : null;
-        const target = agentAccess ? 'AGENT_ENV' : String(req.query.target || "SOCIAL").toUpperCase();
-        const envName = String(req.query.env || "prod").toLowerCase();
-        if (!agentAccess && !VALID_TARGETS.has(target)) {
-            res.status(400).type("application/json").json({ error: "bad_request", message: `target inválido: ${target}. Use um de ${[...VALID_TARGETS].join(", ")}.` });
-            return;
+        // ensureChild usado pelo roteador multi-cliente: spawna/reusa o filho
+        // keyed por agentAccess.key (um filho por cliente).
+        const ensureChild = async (aa) => (await getUpstreamClient('AGENT_ENV', 'prod', aa)).client;
+
+        let ctx;
+        if (req.authMode === 'oauth') {
+            const oauthToken = oauthTokenOf(req);
+            const who = await myClientsVia({ oauthToken });
+            if (who.mode === 'single' && who.pinnedClientId) {
+                // OAuth legado: cliente fixo no token → sessão single (sem fricção).
+                ctx = { mode: 'single', target: 'AGENT_ENV', env: 'prod', agentAccess: await resolveViaOAuth(req) };
+            } else {
+                const router = createClientRouter({ identity: { oauthToken }, who, ensureChild });
+                await router.init();
+                ctx = { mode: 'multi', router };
+            }
+        } else if (usePortal(req) && !req.query.profile) {
+            // Token de agente sem ?profile → roteamento multi-cliente.
+            const agentToken = agentTokenOf(req);
+            const who = await myClientsVia({ agentToken });
+            const router = createClientRouter({ identity: { agentToken }, who, ensureChild });
+            await router.init();
+            ctx = { mode: 'multi', router };
+        } else if (req.query.profile) {
+            // ?profile=<clientId> (portal) ou perfil estático → single, como hoje.
+            ctx = { mode: 'single', target: 'AGENT_ENV', env: 'prod', agentAccess: await resolveAgentAccess(req) };
+        } else {
+            const target = String(req.query.target || "SOCIAL").toUpperCase();
+            if (!VALID_TARGETS.has(target)) {
+                res.status(400).type("application/json").json({ error: "bad_request", message: `target inválido: ${target}. Use um de ${[...VALID_TARGETS].join(", ")}.` });
+                return;
+            }
+            ctx = { mode: 'single', target, env: String(req.query.env || "prod").toLowerCase(), agentAccess: null };
         }
 
-        const mcpServer = await buildMcpServerFor(target, envName, agentAccess);
+        const target = ctx.mode === 'multi' ? 'AGENT_ENV' : ctx.target;
+        const envName = ctx.mode === 'multi' ? 'prod' : ctx.env;
+        const mcpServer = await buildMcpServerFor(ctx);
         const newId = randomUUID();
         const transport = new StreamableHTTPServerTransport({
             sessionIdGenerator: () => newId,

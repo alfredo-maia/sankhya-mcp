@@ -176,21 +176,59 @@ function buildAgentAccess(r, seed, clientId) {
     };
 }
 
+// Resolve (token de agente, clientId) → agentAccess. Usado pelo ?profile e pelo
+// roteamento multi-cliente (selecionar_cliente) na mesma identidade.
+export async function resolveViaPortalClient(agentToken, clientId) {
+    const r = await callResolve(agentToken, clientId);
+    return buildAgentAccess(r, `${agentToken}\0${clientId}\0${r.access}`, clientId);
+}
+
 // Caminho legado por token de agente + ?profile=<clientId>.
 export async function resolveViaPortal(req) {
     const clientId = String(req.query.profile || '');
     if (!clientId) throw new Error('Portal: informe ?profile=<clientId> na conexão.');
     const agentToken = agentTokenOf(req);
     if (!agentToken) throw new Error('Portal: token de agente ausente (X-Sankhya-Agent-Token).');
-
-    const r = await callResolve(agentToken, clientId);
-    return buildAgentAccess(r, `${agentToken}\0${clientId}\0${r.access}`, clientId);
+    return resolveViaPortalClient(agentToken, clientId);
 }
 
-// Caminho OAuth: o cliente/ambiente vem embutido no access token (consentimento).
+const callResolveOAuthClient = (oauthToken, clientId) =>
+    callPortal('/internal/resolve-oauth', { oauthToken, clientId });
+
+// Caminho OAuth com cliente fixo no token (consentimento de 1 cliente).
 export async function resolveViaOAuth(req) {
     const oauthToken = oauthTokenOf(req);
     if (!oauthToken) throw new Error('Portal OAuth: access token ausente.');
     const r = await callResolveOAuth(oauthToken);
     return buildAgentAccess(r, `${oauthToken}\0${r.clientId}\0${r.access}`, r.clientId);
+}
+
+// Caminho OAuth com o cliente escolhido na sessão (selecionar_cliente). O portal
+// valida: token fixo exige alvo igual; token amplo valida a concessão vigente.
+export async function resolveViaOAuthClient(oauthToken, clientId) {
+    const r = await callResolveOAuthClient(oauthToken, clientId);
+    return buildAgentAccess(r, `${oauthToken}\0${clientId}\0${r.access}`, clientId);
+}
+
+// Lista os clientes que a identidade (token de agente OU OAuth) pode acessar,
+// mais o modo (single/multi) e o cliente fixo (pinnedClientId). Filtrada por
+// concessão no portal (anti-enumeração).
+export async function myClientsVia({ agentToken, oauthToken }) {
+    let res;
+    try {
+        res = await callPortalInternal('/internal/my-clients', { agentToken, oauthToken });
+    } catch (e) {
+        throw new Error(`Portal indisponível ao listar clientes: ${e.message}`);
+    }
+    const text = await res.text();
+    let data = null;
+    if (text) { try { data = JSON.parse(text); } catch { data = null; } }
+    if (!res.ok) {
+        const msg = (data && (data.message || data.error)) || `HTTP ${res.status}`;
+        throw new Error(`RESULTADO=BLOQUEADO; origem=portal; status=${res.status}; ${Array.isArray(msg) ? msg.join('; ') : msg}`);
+    }
+    if (!data || !Array.isArray(data.clients)) {
+        throw new Error('Resposta do portal inválida em my-clients.');
+    }
+    return data; // { mode, pinnedClientId, clients }
 }
