@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from './tokens.stylex';
 import { useAuth } from './auth';
@@ -43,11 +43,13 @@ const s = stylex.create({
       height: '100dvh',
       zIndex: 50,
       transform: 'translateX(-100%)',
-      transition: 'transform .22s ease',
+      // fechada, sai também da ordem de foco (não só da tela)
+      visibility: 'hidden',
+      transition: 'transform .22s ease, visibility .22s',
       boxShadow: colors.shadow,
     },
   },
-  sidebarOpen: { [NARROW]: { transform: 'translateX(0)' } },
+  sidebarOpen: { [NARROW]: { transform: 'translateX(0)', visibility: 'visible' } },
 
   brandRow: {
     display: 'flex',
@@ -58,8 +60,19 @@ const s = stylex.create({
   },
   brand: { fontWeight: 800, fontSize: 16 },
 
-  navCol: { display: 'flex', flexDirection: 'column', gap: space.xs },
+  navCol: { display: 'flex', flexDirection: 'column', gap: space.lg },
+  navGroup: { display: 'flex', flexDirection: 'column', gap: 2, margin: 0, padding: 0, listStyle: 'none' },
+  navGroupLabel: {
+    fontSize: 12,
+    fontWeight: 700,
+    color: colors.textMuted,
+    padding: `0 ${space.md}`,
+    marginBottom: space.xs,
+  },
   navBtn: {
+    display: 'block',
+    boxSizing: 'border-box',
+    textDecoration: 'none',
     border: 'none',
     background: 'transparent',
     textAlign: 'left',
@@ -70,8 +83,11 @@ const s = stylex.create({
     fontWeight: 600,
     color: colors.textMuted,
     width: '100%',
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: -2,
+    backgroundColor: { default: 'transparent', ':hover': colors.surfaceAlt },
   },
-  navActive: { backgroundColor: colors.surfaceAlt, color: colors.text },
+  navActive: { backgroundColor: colors.surfaceAlt, color: colors.text, fontWeight: 700 },
 
   content: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' },
   topbar: {
@@ -90,16 +106,18 @@ const s = stylex.create({
     display: 'none',
     alignItems: 'center',
     justifyContent: 'center',
-    border: `1px solid ${colors.border}`,
+    border: `1px solid ${colors.borderStrong}`,
     backgroundColor: colors.surfaceAlt,
     color: colors.text,
     borderRadius: 8,
-    padding: '6px 10px',
+    width: 40,
+    height: 40,
     cursor: 'pointer',
-    fontSize: 18,
-    lineHeight: 1,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
     [NARROW]: { display: 'inline-flex' },
   },
+  hamburgerIcon: { width: 18, height: 18 },
   mobileBrand: { display: 'none', fontWeight: 800, [NARROW]: { display: 'inline' } },
   spacer: { flex: 1 },
 
@@ -131,10 +149,38 @@ type View =
   | 'activator'
   | 'security';
 
+// Rotas por hash: F5 mantém a tela, Voltar funciona e dá para mandar o link.
+// Hash (e não path) para não depender de fallback no nginx nem colidir com
+// ?oauth_authorize do fluxo OAuth.
+const ROUTES: Record<View, string> = {
+  connect: 'conectar',
+  trainings: 'documentacao',
+  tokens: 'tokens',
+  clients: 'clientes',
+  users: 'usuarios',
+  vpn: 'vpn',
+  activator: 'ativador',
+  security: 'seguranca',
+};
+
+function viewFromHash(): View {
+  const slug = window.location.hash.replace(/^#\/?/, '');
+  const hit = (Object.keys(ROUTES) as View[]).find((v) => ROUTES[v] === slug);
+  return hit ?? 'connect';
+}
+
+const ROLE_LABEL: Record<string, string> = {
+  admin: 'Administrador',
+  operador: 'Operador',
+  leitor: 'Leitor',
+};
+
 export function App() {
   const { user, loading, logout } = useAuth();
-  const [view, setView] = useState<View>('connect');
+  const [view, setView] = useState<View>(viewFromHash);
   const [menuOpen, setMenuOpen] = useState(false);
+  const viewRef = useRef(view);
+  viewRef.current = view;
   // navegação adiada pela guarda de saída (ex.: chave não copiada)
   const [pendingLeave, setPendingLeave] = useState<{ msg: string; go: () => void } | null>(null);
 
@@ -143,6 +189,36 @@ export function App() {
     if (msg) setPendingLeave({ msg, go: action });
     else action();
   }
+
+  // Voltar/Avançar do navegador e links com hash. Com algo a perder na tela
+  // (guarda de saída), devolve a URL e pergunta antes de trocar.
+  useEffect(() => {
+    const onHash = () => {
+      const next = viewFromHash();
+      const prev = viewRef.current;
+      if (next === prev) return;
+      const msg = leaveGuardMessage();
+      if (msg) {
+        history.replaceState(null, '', `#/${ROUTES[prev]}`);
+        setPendingLeave({ msg, go: () => (window.location.hash = `/${ROUTES[next]}`) });
+        return;
+      }
+      setView(next);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  // gaveta do celular fecha com Esc
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
 
   if (loading) {
     return (
@@ -163,25 +239,40 @@ export function App() {
   const adminViews: View[] = ['clients', 'users', 'vpn', 'activator', 'security'];
   const current: View = !isAdmin && adminViews.includes(view) ? 'connect' : view;
 
-  const nav: { id: View; label: string }[] = [
-    { id: 'connect', label: 'Conectar' },
-    { id: 'trainings', label: 'Documentação' },
-    { id: 'tokens', label: 'Meus tokens' },
+  // "Meu acesso" (todo usuário) separado de "Administração" (só admin).
+  const groups: { label: string; items: { id: View; label: string }[] }[] = [
+    {
+      label: 'Meu acesso',
+      items: [
+        { id: 'connect', label: 'Conectar' },
+        { id: 'tokens', label: 'Meus tokens' },
+        { id: 'trainings', label: 'Documentação' },
+      ],
+    },
     ...(isAdmin
-      ? ([
-          { id: 'clients', label: 'Clientes' },
-          { id: 'users', label: 'Usuários' },
-          { id: 'vpn', label: 'Redes VPN' },
-          { id: 'activator', label: 'Ativador' },
-          { id: 'security', label: 'Segurança' },
-        ] as { id: View; label: string }[])
+      ? [
+          {
+            label: 'Administração',
+            items: [
+              { id: 'clients' as View, label: 'Clientes' },
+              { id: 'users' as View, label: 'Usuários' },
+              { id: 'vpn' as View, label: 'Redes VPN' },
+              { id: 'activator' as View, label: 'Ativador' },
+              { id: 'security' as View, label: 'Segurança' },
+            ],
+          },
+        ]
       : []),
   ];
 
   function go(id: View) {
     setMenuOpen(false);
     if (id === current) return;
-    leave(() => setView(id));
+    // muda o hash; o listener troca a tela (e aplica a guarda de saída)
+    leave(() => {
+      clearLeaveGuard();
+      window.location.hash = `/${ROUTES[id]}`;
+    });
   }
 
   return (
@@ -194,15 +285,30 @@ export function App() {
         <div {...stylex.props(s.brandRow)}>
           <span {...stylex.props(s.brand)}>Sankhya MCP</span>
         </div>
-        <nav {...stylex.props(s.navCol)}>
-          {nav.map((n) => (
-            <button
-              key={n.id}
-              onClick={() => go(n.id)}
-              {...stylex.props(s.navBtn, current === n.id && s.navActive)}
-            >
-              {n.label}
-            </button>
+        <nav {...stylex.props(s.navCol)} aria-label="Navegação principal">
+          {groups.map((g) => (
+            <div key={g.label}>
+              <div {...stylex.props(s.navGroupLabel)} id={`nav-${g.label}`}>
+                {g.label}
+              </div>
+              <ul {...stylex.props(s.navGroup)} aria-labelledby={`nav-${g.label}`}>
+                {g.items.map((n) => (
+                  <li key={n.id}>
+                    <a
+                      href={`#/${ROUTES[n.id]}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        go(n.id);
+                      }}
+                      aria-current={current === n.id ? 'page' : undefined}
+                      {...stylex.props(s.navBtn, current === n.id && s.navActive)}
+                    >
+                      {n.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
         </nav>
       </aside>
@@ -212,13 +318,21 @@ export function App() {
           <button
             {...stylex.props(s.hamburger)}
             onClick={() => setMenuOpen((v) => !v)}
-            aria-label="Abrir menu"
+            aria-label={menuOpen ? 'Fechar menu' : 'Abrir menu'}
+            aria-expanded={menuOpen}
           >
-            ☰
+            <svg viewBox="0 0 18 18" aria-hidden="true" {...stylex.props(s.hamburgerIcon)}>
+              <path
+                d="M2.5 4.5h13M2.5 9h13M2.5 13.5h13"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
           </button>
           <span {...stylex.props(s.mobileBrand)}>Sankhya MCP</span>
           <span {...stylex.props(s.spacer)} />
-          <Badge>{user.role}</Badge>
+          <Badge>{ROLE_LABEL[user.role] ?? user.role}</Badge>
           <span {...stylex.props(ui.muted)}>{user.username}</span>
           <Button variant="ghost" onClick={() => leave(logout)}>
             Sair
