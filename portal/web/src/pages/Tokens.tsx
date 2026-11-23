@@ -23,6 +23,7 @@ import {
   ui,
 } from '../ui';
 import { MCP_URL } from '../connect';
+import { envLabel } from '../env';
 import { useLeaveGuard } from '../leave-guard';
 
 const s = stylex.create({
@@ -37,6 +38,16 @@ export function Tokens() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [created, setCreated] = useState<CreatedToken | null>(null);
   const [copied, setCopied] = useState(false);
+
+  // Nomes, não contagem: "Social (Produção), RM (Homologação)".
+  function scopeLabel(ids: string[] | null): string {
+    if (!ids) return 'Todos os meus clientes';
+    const names = ids.map((id) => {
+      const c = clients.find((x) => x.id === id);
+      return c ? `${c.name} (${envLabel(c.environment)})` : 'cliente sem acesso';
+    });
+    return names.join(', ');
+  }
   const [confirmHide, setConfirmHide] = useState(false);
   useLeaveGuard(
     !!created && !copied,
@@ -126,11 +137,16 @@ export function Tokens() {
           <strong>Gerar novo token</strong>
           <div {...stylex.props(ui.rowWrap)}>
             <div {...stylex.props(ui.grow)}>
-              <Field label="Nome (ex.: codex-notebook)">
-                <Input value={name} onChange={(e) => setName(e.target.value)} />
+              <Field label="Nome do token">
+                <Input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="ex.: Codex do notebook"
+                  maxLength={60}
+                />
               </Field>
             </div>
-            <Field label="Expira em (dias, opcional)">
+            <Field label="Validade em dias (opcional)">
               <Input
                 type="number"
                 min={1}
@@ -142,7 +158,8 @@ export function Tokens() {
 
           <div>
             <span {...stylex.props(ui.muted)}>
-              Escopo (opcional) — sem seleção, o token vale para todos os clientes concedidos:
+              Clientes que o token alcança. Sem marcar nenhum, vale para todos os seus clientes,
+              inclusive os concedidos depois, e o agente escolhe o cliente em cada sessão.
             </span>
             <div {...stylex.props(ui.rowWrap)} style={{ marginTop: 8 }}>
               {clients.length === 0 && (
@@ -198,7 +215,7 @@ export function Tokens() {
           <thead>
             <tr>
               <th {...stylex.props(ui.th)}>Nome</th>
-              <th {...stylex.props(ui.th)}>Escopo</th>
+              <th {...stylex.props(ui.th)}>Alcança</th>
               <th {...stylex.props(ui.th)}>Validade</th>
               <th {...stylex.props(ui.th)}>Último uso</th>
               <th {...stylex.props(ui.th)}>Estado</th>
@@ -209,14 +226,12 @@ export function Tokens() {
             {tokens.map((t) => (
               <tr key={t.id}>
                 <td {...stylex.props(ui.td)}>{t.name}</td>
+                <td {...stylex.props(ui.td)}>{scopeLabel(t.clientIds)}</td>
                 <td {...stylex.props(ui.td)}>
-                  {t.clientIds ? `${t.clientIds.length} cliente(s)` : 'todos'}
+                  {t.expiresAt ? new Date(t.expiresAt).toLocaleDateString('pt-BR') : 'sem validade'}
                 </td>
                 <td {...stylex.props(ui.td)}>
-                  {t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : '—'}
-                </td>
-                <td {...stylex.props(ui.td)}>
-                  {t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : 'nunca'}
+                  {t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString('pt-BR') : 'nunca usado'}
                 </td>
                 <td {...stylex.props(ui.td)}>
                   {t.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="off">revogado</Badge>}

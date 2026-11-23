@@ -882,7 +882,7 @@ function ClientCard({
           <strong {...stylex.props(ui.grow, ui.rowWrap)}>
             {client.name} <EnvBadge environment={client.environment} />
           </strong>
-          <Badge>{client.apiType}</Badge>
+          <Badge>{client.apiType === 'gateway' ? 'API Gateway' : 'API legada'}</Badge>
           {vpn && (
             <Badge tone={vpnTone}>
               VPN {vpn.label}

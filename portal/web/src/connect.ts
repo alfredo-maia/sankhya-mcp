@@ -83,13 +83,15 @@ export const AGENTS: AgentInfo[] = [
 ];
 
 export interface SnippetCtx {
-  clientId: string;
+  /** null = token de todos os clientes: sem ?profile, o agente escolhe na sessão */
+  clientId: string | null;
   env: string; // environment do cliente, para nomear o servidor
   agentToken: string; // token do portal (X-Sankhya-Agent-Token)
   serverToken: string; // Bearer do endpoint do MCP (SANKHYA_HTTP_TOKEN)
 }
 
-export function serverName(env: string): string {
+export function serverName(env: string | null): string {
+  if (env === null) return 'sankhya';
   const slug = String(env || 'sankhya')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -97,9 +99,12 @@ export function serverName(env: string): string {
   return `sankhya-${slug || 'erp'}`;
 }
 
-/** URL do endpoint MCP para este cliente (profile = clientId). */
-export function endpointUrl(clientId: string): string {
-  return `${MCP_URL}?profile=${encodeURIComponent(clientId)}`;
+/**
+ * URL do endpoint MCP. Com clientId fixa o cliente (?profile=); sem ele, o
+ * gateway entra no roteamento multi-cliente (sankhya_selecionar_cliente).
+ */
+export function endpointUrl(clientId: string | null): string {
+  return clientId ? `${MCP_URL}?profile=${encodeURIComponent(clientId)}` : MCP_URL;
 }
 
 /** URL "limpa" (OAuth): sem profile — o cliente vem do consentimento. */
@@ -116,16 +121,16 @@ export function headerPairs(c: SnippetCtx): { name: string; value: string }[] {
     },
     {
       name: 'X-Sankhya-Agent-Token',
-      value: c.agentToken || '<SUA_CHAVE_DO_PORTAL>',
+      value: c.agentToken || '<SEU_TOKEN_DE_AGENTE>',
     },
   ];
 }
 
 export function buildSnippet(agent: AgentId, c: SnippetCtx): string {
-  const name = serverName(c.env);
+  const name = serverName(c.clientId ? c.env : null);
   const u = endpointUrl(c.clientId);
   const bearer = c.serverToken || '<TOKEN_DO_SERVIDOR_MCP>';
-  const tok = c.agentToken || '<SUA_CHAVE_DO_PORTAL>';
+  const tok = c.agentToken || '<SEU_TOKEN_DE_AGENTE>';
 
   if (agent === 'claude-desktop') {
     return JSON.stringify(

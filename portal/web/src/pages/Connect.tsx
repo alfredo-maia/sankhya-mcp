@@ -32,7 +32,7 @@ import {
   ui,
 } from '../ui';
 import { useLeaveGuard } from '../leave-guard';
-import { envLabel } from '../env';
+import { envLabel, isProductionEnv } from '../env';
 import { ConnectIllustration } from './connect-illustrations';
 
 const MOBILE = '@media (max-width: 640px)';
@@ -82,6 +82,26 @@ const s = stylex.create({
     fontSize: 14,
   },
   tabActive: { backgroundColor: colors.surfaceAlt, color: colors.text, borderColor: colors.primary },
+  scopeSet: {
+    border: 'none',
+    margin: 0,
+    padding: 0,
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+    gap: space.sm,
+  },
+  scopeLegend: { padding: 0, marginBottom: space.sm, fontSize: 13, fontWeight: 700 },
+  scopeOpt: {
+    display: 'flex',
+    gap: space.sm,
+    alignItems: 'flex-start',
+    padding: space.md,
+    borderRadius: 8,
+    border: `1px solid ${colors.borderStrong}`,
+    cursor: 'pointer',
+  },
+  scopeOn: { borderColor: colors.focus, backgroundColor: colors.surfaceAlt },
+  scopeText: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 },
   nameRow: {
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 360px) auto',
@@ -91,11 +111,10 @@ const s = stylex.create({
     [MOBILE]: { gridTemplateColumns: '1fr' },
   },
   serverRow: {
-    display: 'grid',
-    gridTemplateColumns: '1fr auto',
+    display: 'flex',
+    flexDirection: 'column',
     gap: space.sm,
-    alignItems: 'end',
-    [MOBILE]: { gridTemplateColumns: '1fr' },
+    maxWidth: 720,
   },
   copyField: {
     display: 'flex',
@@ -139,16 +158,21 @@ function CopyField({
 
 const SERVER_TOKEN_KEY = 'smcp_server_token';
 
+type Scope = 'one' | 'all';
+
 export function Connect() {
   const [clients, setClients] = useState<MyClient[]>([]);
   const [tokens, setTokens] = useState<AgentTokenPublic[]>([]);
   const [selected, setSelected] = useState<string>('');
   const [agent, setAgent] = useState<AgentId>('claude-desktop');
-  const [plaintext, setPlaintext] = useState<string>(''); // chave recém-gerada (1x)
+  const [plaintext, setPlaintext] = useState<string>(''); // token recém-gerado (1x)
   const [createdId, setCreatedId] = useState<string>('');
+  // escopo escolhido e escopo do token já gerado (a config segue o gerado)
+  const [scope, setScope] = useState<Scope>('one');
+  const [createdScope, setCreatedScope] = useState<Scope>('one');
   const [keyCopied, setKeyCopied] = useState(false);
   const [agentName, setAgentName] = useState('');
-  // ação que descartaria a chave não copiada; espera confirmação
+  // ação que descartaria o token não copiado; espera confirmação
   const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null);
   const [revoking, setRevoking] = useState<AgentTokenPublic | null>(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
@@ -156,7 +180,7 @@ export function Connect() {
   const unsavedKey = !!plaintext && !keyCopied;
   useLeaveGuard(
     unsavedKey,
-    'A chave gerada ainda não foi copiada e não aparece de novo. Sair mesmo assim?',
+    'O token de agente gerado ainda não foi copiado e não aparece de novo. Sair mesmo assim?',
   );
 
   function discardKey() {
@@ -165,7 +189,7 @@ export function Connect() {
     setKeyCopied(false);
   }
 
-  /** Roda `action`; se houver chave não copiada, pede confirmação antes. */
+  /** Roda `action`; se houver token não copiado, pede confirmação antes. */
   function guarded(action: () => void) {
     if (unsavedKey) setPendingDiscard(() => action);
     else action();
@@ -206,32 +230,49 @@ export function Connect() {
 
   const client = clients.find((c) => c.id === selected) || null;
 
-  // tokens ativos vinculados a ESTE cliente
+  // tokens ativos que alcançam ESTE cliente (só ele ou todos os clientes)
   const clientTokens = useMemo(
-    () => tokens.filter((t) => t.active && t.clientIds && t.clientIds.includes(selected)),
+    () =>
+      tokens.filter(
+        (t) => t.active && (t.clientIds === null || t.clientIds.includes(selected)),
+      ),
     [tokens, selected],
   );
 
+  const multi = clients.length > 1;
+  const effScope: Scope = multi ? scope : 'one';
+  const prodCount = clients.filter((c) => isProductionEnv(c.environment)).length;
   const agentInfo = AGENTS.find((a) => a.id === agent)!;
-  // Nome do token = agente + cliente + ambiente: distingue as chaves na hora
-  // de revogar ("Cursor · Social (Produção)" em vez de "Social-producao").
-  const keyName = client
-    ? `${agentName.trim() || agentInfo.label} · ${client.name} (${envLabel(client.environment)})`
-    : '';
+  // Nome do token = agente + alcance: distingue os tokens na hora de revogar
+  // ("Cursor · Social (Produção)" em vez de "Social-producao").
+  const reach =
+    effScope === 'all'
+      ? 'todos os meus clientes'
+      : client
+        ? `${client.name} (${envLabel(client.environment)})`
+        : '';
+  const keyName = `${agentName.trim() || agentInfo.label} · ${reach}`;
   const dupName = clientTokens.some((t) => t.name === keyName);
+  // a configuração segue o token gerado; antes de gerar, segue a escolha
+  const cfgScope: Scope = plaintext ? createdScope : effScope;
+  const cfgClientId = cfgScope === 'all' ? null : (client?.id ?? null);
 
   async function genKey() {
     if (!client) return;
     setErr(null);
     setBusy(true);
     try {
-      const res = await api.createTokenForMe({ name: keyName, clientIds: [client.id] });
+      // sem clientIds = todos os clientes concedidos (inclusive futuros)
+      const res = await api.createTokenForMe(
+        effScope === 'all' ? { name: keyName } : { name: keyName, clientIds: [client.id] },
+      );
       setPlaintext(res.plaintext);
       setCreatedId(res.token.id);
+      setCreatedScope(effScope);
       setKeyCopied(false);
       await load();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Falha ao gerar chave');
+      setErr(e instanceof ApiError ? e.message : 'Não foi possível gerar o token de agente.');
     } finally {
       setBusy(false);
     }
@@ -254,9 +295,9 @@ export function Connect() {
   }
   const snippet = client
     ? buildSnippet(agent, {
-        clientId: client.id,
+        clientId: cfgClientId,
         env: client.environment,
-        agentToken: plaintext || '<SUA_CHAVE_DO_PORTAL>',
+        agentToken: plaintext,
         serverToken,
       })
     : '';
@@ -265,7 +306,7 @@ export function Connect() {
     <div {...stylex.props(s.grid)}>
       <h2 {...stylex.props(ui.h2)}>Conectar seu agente</h2>
       <p {...stylex.props(ui.muted)}>
-        Em 3 passos: escolha o cliente, gere a chave desse cliente e cole a configuração no seu agente.
+        Em 3 passos: escolha o cliente, gere um token de agente e cole a configuração no seu agente.
       </p>
       {err && <Alert kind="err">{err}</Alert>}
 
@@ -276,9 +317,10 @@ export function Connect() {
           <div {...stylex.props(s.stepBody)}>
             <span {...stylex.props(s.stepTitle)}>Escolha o cliente</span>
             {clients.length === 0 ? (
-              <Alert kind="err">
-                Nenhum cliente liberado para você ainda. Peça a um admin para conceder acesso.
-              </Alert>
+              <span {...stylex.props(ui.muted)}>
+                Nenhum cliente liberado para você ainda. Peça a quem administra o portal para
+                conceder acesso a um cliente; ele aparece aqui na próxima vez que abrir esta tela.
+              </span>
             ) : (
               <div {...stylex.props(s.chips)}>
                 {clients.map((c) => (
@@ -309,11 +351,52 @@ export function Connect() {
           <div {...stylex.props(s.step)}>
             <div {...stylex.props(s.num)}>2</div>
             <div {...stylex.props(s.stepBody)}>
-              <span {...stylex.props(s.stepTitle)}>Gere a chave deste cliente</span>
+              <span {...stylex.props(s.stepTitle)}>Gere um token de agente</span>
               <span {...stylex.props(ui.muted)}>
-                A chave fica vinculada a <strong>{client.name} ({envLabel(client.environment)})</strong> e só a
-                você. Gere uma por agente: assim dá para revogar um sem derrubar os outros.
+                O token é pessoal: identifica você no MCP e só alcança clientes concedidos a você.
+                Gere um por agente, para revogar um sem derrubar os outros.
               </span>
+              {multi && (
+                <fieldset {...stylex.props(s.scopeSet)}>
+                  <legend {...stylex.props(s.scopeLegend)}>O que este token alcança?</legend>
+                  <label {...stylex.props(s.scopeOpt, effScope === 'one' && s.scopeOn)}>
+                    <input
+                      type="radio"
+                      name="scope"
+                      checked={effScope === 'one'}
+                      onChange={() => setScope('one')}
+                    />
+                    <span {...stylex.props(s.scopeText)}>
+                      <span {...stylex.props(ui.rowWrap)}>
+                        <strong>Só {client.name}</strong>
+                        <EnvBadge environment={client.environment} />
+                      </span>
+                      <span {...stylex.props(ui.muted)}>
+                        O agente sempre opera neste cliente. Mais seguro.
+                      </span>
+                    </span>
+                  </label>
+                  <label {...stylex.props(s.scopeOpt, effScope === 'all' && s.scopeOn)}>
+                    <input
+                      type="radio"
+                      name="scope"
+                      checked={effScope === 'all'}
+                      onChange={() => setScope('all')}
+                    />
+                    <span {...stylex.props(s.scopeText)}>
+                      <strong>Todos os meus clientes ({clients.length})</strong>
+                      <span {...stylex.props(ui.muted)}>
+                        O agente escolhe o cliente em cada sessão (sankhya_selecionar_cliente) e não
+                        grava sem um cliente escolhido. Vale também para clientes concedidos depois.
+                        {prodCount > 0 &&
+                          (prodCount === 1
+                            ? ' Inclui 1 cliente de produção.'
+                            : ` Inclui ${prodCount} clientes de produção.`)}
+                      </span>
+                    </span>
+                  </label>
+                </fieldset>
+              )}
               <div {...stylex.props(s.nameRow)}>
                 <Field label="Em qual agente vai usar?">
                   <Input
@@ -328,23 +411,31 @@ export function Connect() {
                   onClick={() => guarded(genKey)}
                   disabled={busy}
                 >
-                  {busy ? 'Gerando…' : plaintext ? 'Gerar outra chave' : 'Gerar chave'}
+                  {busy ? 'Gerando…' : plaintext ? 'Gerar outro token' : 'Gerar token'}
                 </Button>
               </div>
               <span {...stylex.props(ui.muted)}>
-                Nome da chave: <strong>{keyName}</strong>
+                {plaintext ? 'Nome do próximo token' : 'Nome do token'}: <strong>{keyName}</strong>
               </span>
+              {plaintext && createdScope !== effScope && (
+                <Alert kind="warn">
+                  O token abaixo alcança{' '}
+                  {createdScope === 'all' ? 'todos os seus clientes' : `só ${client.name}`}, e a
+                  configuração do passo 3 segue ele. Para{' '}
+                  {effScope === 'all' ? 'todos os clientes' : `só ${client.name}`}, gere outro token.
+                </Alert>
+              )}
               {dupName && !plaintext && (
                 <Alert kind="warn">
-                  Já existe uma chave ativa com esse nome. Dê outro nome ao agente ou revogue a antiga
-                  abaixo, para não confundir as duas.
+                  Já existe um token ativo com esse nome. Dê outro nome ao agente ou revogue o antigo
+                  abaixo, para não confundir os dois.
                 </Alert>
               )}
 
               {plaintext && (
                 <SecretOnce
                   value={plaintext}
-                  noun="a chave"
+                  noun="o token"
                   copied={keyCopied}
                   onCopied={() => setKeyCopied(true)}
                 />
@@ -352,7 +443,7 @@ export function Connect() {
 
               {clientTokens.length > 0 && (
                 <div {...stylex.props(ui.stack)}>
-                  <span {...stylex.props(ui.muted)}>Chaves ativas deste cliente:</span>
+                  <span {...stylex.props(ui.muted)}>Tokens ativos que alcançam {client.name}:</span>
                   <div {...stylex.props(s.chips)}>
                     {clientTokens.map((t) => (
                       <span key={t.id} {...stylex.props(ui.row)}>
@@ -360,7 +451,7 @@ export function Connect() {
                         <Button
                           variant="ghost"
                           onClick={() => setRevoking(t)}
-                          aria-label={`Revogar a chave ${t.name}`}
+                          aria-label={`Revogar o token ${t.name}`}
                         >
                           revogar
                         </Button>
@@ -384,13 +475,21 @@ export function Connect() {
 
               {agentInfo.kind !== 'oauth' && (
                 <div {...stylex.props(s.serverRow)}>
-                  <Field label="Token do servidor MCP (Authorization). Peça ao admin; fica salvo neste navegador.">
+                  <Field label="Token do servidor MCP">
                     <Input
                       value={serverToken}
                       onChange={(e) => saveServerToken(e.target.value)}
-                      placeholder="SANKHYA_HTTP_TOKEN do servidor"
+                      placeholder="cole aqui o token do servidor"
+                      autoComplete="off"
                     />
                   </Field>
+                  <span {...stylex.props(ui.muted)}>
+                    São dois tokens diferentes. O <strong>token do servidor</strong> abre a porta do
+                    MCP e é o mesmo para todos os usuários deste servidor (vai no header{' '}
+                    <code {...stylex.props(ui.mono)}>Authorization</code>); peça a quem administra o
+                    servidor MCP. O <strong>token de agente</strong>, do passo 2, é só seu e define
+                    quais clientes você alcança. Este campo fica salvo só neste navegador.
+                  </span>
                 </div>
               )}
 
@@ -418,9 +517,9 @@ export function Connect() {
 
               {agentInfo.kind === 'ui-headers' && (
                 <div {...stylex.props(ui.stack)}>
-                  <CopyField label="URL" value={endpointUrl(client.id)} />
+                  <CopyField label="URL" value={endpointUrl(cfgClientId)} />
                   {headerPairs({
-                    clientId: client.id,
+                    clientId: cfgClientId,
                     env: client.environment,
                     agentToken: plaintext,
                     serverToken,
@@ -447,8 +546,8 @@ export function Connect() {
                     <li>Ao criar, o ChatGPT abre o login do portal — entre e escolha o cliente/ambiente a liberar.</li>
                   </ol>
                   <Alert kind="ok">
-                    OAuth não usa headers nem chave do passo 2: a autorização é feita no
-                    portal. Requer o servidor OAuth do portal ativo.
+                    OAuth não usa headers nem o token de agente do passo 2: você autoriza no
+                    portal e escolhe ali o cliente (ou todos). Requer o servidor OAuth do portal ativo.
                   </Alert>
                 </div>
               )}
@@ -456,13 +555,11 @@ export function Connect() {
               <span {...stylex.props(ui.muted)}>
                 Endpoint:{' '}
                 <span {...stylex.props(ui.mono)}>
-                  {agentInfo.kind === 'oauth'
-                    ? MCP_URL
-                    : `${MCP_URL}?profile=${client.id}`}
+                  {agentInfo.kind === 'oauth' ? MCP_URL : endpointUrl(cfgClientId)}
                 </span>
                 {agentInfo.kind !== 'oauth' &&
                   !plaintext &&
-                  ' — gere a chave no passo 2 para preencher a configuração.'}
+                  ' — gere o token no passo 2 para preencher a configuração.'}
               </span>
             </div>
           </div>
@@ -472,8 +569,8 @@ export function Connect() {
       <ConfirmDialog
         open={pendingDiscard !== null}
         tone="danger"
-        title="Descartar a chave que ainda não foi copiada?"
-        confirmLabel="Descartar chave"
+        title="Descartar o token que ainda não foi copiado?"
+        confirmLabel="Descartar token"
         onConfirm={() => {
           const action = pendingDiscard;
           setPendingDiscard(null);
@@ -482,21 +579,21 @@ export function Connect() {
         onCancel={() => setPendingDiscard(null)}
       >
         <span>
-          A chave <strong>{keyName}</strong> continua ativa, mas não aparece de novo. Se não copiou,
-          revogue-a depois em “Chaves ativas deste cliente”.
+          O token continua ativo, mas não aparece de novo. Se não copiou, revogue-o depois na lista
+          de tokens ativos.
         </span>
       </ConfirmDialog>
 
       <ConfirmDialog
         open={revoking !== null}
         tone="danger"
-        title={revoking ? `Revogar a chave “${revoking.name}”?` : 'Revogar chave?'}
-        confirmLabel="Revogar chave"
+        title={revoking ? `Revogar o token “${revoking.name}”?` : 'Revogar token?'}
+        confirmLabel="Revogar token"
         busy={revokeBusy}
         onConfirm={revoke}
         onCancel={() => setRevoking(null)}
       >
-        <span>O agente configurado com esta chave perde o acesso. Não dá para desfazer.</span>
+        <span>O agente configurado com este token perde o acesso. Não dá para desfazer.</span>
       </ConfirmDialog>
     </div>
   );
