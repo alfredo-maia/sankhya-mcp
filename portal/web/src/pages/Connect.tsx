@@ -117,12 +117,6 @@ const s = stylex.create({
     justifyContent: 'start',
     [MOBILE]: { gridTemplateColumns: '1fr' },
   },
-  serverRow: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: space.sm,
-    maxWidth: 720,
-  },
   copyField: {
     display: 'flex',
     alignItems: 'center',
@@ -163,7 +157,9 @@ function CopyField({
   );
 }
 
-const SERVER_TOKEN_KEY = 'smcp_server_token';
+// Chave antiga: o token do servidor ficava salvo no navegador. Não existe mais;
+// é apagada para não deixar o segredo compartilhado para trás.
+const LEGACY_SERVER_TOKEN_KEY = 'smcp_server_token';
 
 type Scope = 'one' | 'all';
 
@@ -200,8 +196,8 @@ export function Connect() {
     setKeyCopied(false);
   }
 
-  // O MCP marca lastUsedAt quando valida o token de agente — e só chega lá
-  // depois de passar pelo token do servidor. Então "usado" = conectou de fato.
+  // O MCP valida o token de agente no portal ao abrir a sessão, o que marca
+  // lastUsedAt. Então "usado" = o agente conectou de fato.
   useEffect(() => {
     if (!createdId) {
       setFirstUse(null);
@@ -242,7 +238,6 @@ export function Connect() {
     if (unsavedKey) setPendingDiscard(() => action);
     else action();
   }
-  const [serverToken, setServerToken] = useState<string>('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -259,22 +254,12 @@ export function Connect() {
   useEffect(() => {
     load();
     try {
-      setServerToken(localStorage.getItem(SERVER_TOKEN_KEY) || '');
+      localStorage.removeItem(LEGACY_SERVER_TOKEN_KEY);
     } catch {
       /* ignore */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  function saveServerToken(v: string) {
-    setServerToken(v);
-    try {
-      if (v) localStorage.setItem(SERVER_TOKEN_KEY, v);
-      else localStorage.removeItem(SERVER_TOKEN_KEY);
-    } catch {
-      /* ignore */
-    }
-  }
 
   const client = clients.find((c) => c.id === selected) || null;
 
@@ -346,7 +331,6 @@ export function Connect() {
         clientId: cfgClientId,
         env: client.environment,
         agentToken: plaintext,
-        serverToken,
       })
     : '';
 
@@ -521,26 +505,6 @@ export function Connect() {
             <div {...stylex.props(s.stepBody)}>
               <span {...stylex.props(s.stepTitle)}>Configure seu agente</span>
 
-              {agentInfo.kind !== 'oauth' && (
-                <div {...stylex.props(s.serverRow)}>
-                  <Field label="Token do servidor MCP">
-                    <Input
-                      value={serverToken}
-                      onChange={(e) => saveServerToken(e.target.value)}
-                      placeholder="cole aqui o token do servidor"
-                      autoComplete="off"
-                    />
-                  </Field>
-                  <span {...stylex.props(ui.muted)}>
-                    São dois tokens diferentes. O <strong>token do servidor</strong> abre a porta do
-                    MCP e é o mesmo para todos os usuários deste servidor (vai no header{' '}
-                    <code {...stylex.props(ui.mono)}>Authorization</code>); peça a quem administra o
-                    servidor MCP. O <strong>token de agente</strong>, do passo 2, é só seu e define
-                    quais clientes você alcança. Este campo fica salvo só neste navegador.
-                  </span>
-                </div>
-              )}
-
               <div {...stylex.props(s.tabs)}>
                 {AGENTS.map((a) => (
                   <button
@@ -572,7 +536,6 @@ export function Connect() {
                     clientId: cfgClientId,
                     env: client.environment,
                     agentToken: plaintext,
-                    serverToken,
                   }).map((h) => (
                     <CopyField
                       key={h.name}
@@ -620,9 +583,9 @@ export function Connect() {
               )}
               {agentInfo.kind !== 'oauth' && firstUse?.state === 'timeout' && (
                 <Alert kind="warn">
-                  Nenhuma chamada com este token em 10 minutos. Confira o token do servidor (header
-                  Authorization), se a configuração foi salva no lugar certo e reinicie o agente. Se
-                  ainda falhar, revogue este token e gere outro.
+                  Nenhuma chamada com este token em 10 minutos. Confira se o token está no header
+                  Authorization (Bearer), se a configuração foi salva no lugar certo e reinicie o
+                  agente. Se ainda falhar, revogue este token e gere outro.
                 </Alert>
               )}
 

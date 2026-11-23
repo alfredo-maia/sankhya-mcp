@@ -65,6 +65,7 @@ const EMPTY = {
   environment: '',
   baseUrl: '',
   apiType: 'legacy' as ApiType,
+  databaseType: '' as '' | 'oracle' | 'sqlserver',
   vpnNetworkId: '',
   relayActionId: '',
   writeStrategy: '' as '' | 'auto' | 'relay' | 'direct',
@@ -203,6 +204,7 @@ export function Clients() {
       environment: c.environment,
       baseUrl: c.baseUrl,
       apiType: c.apiType,
+      databaseType: c.databaseType ?? '',
       vpnNetworkId: c.vpnNetworkId ?? '',
       relayActionId: c.relayActionId ?? '',
       writeStrategy: c.writeStrategy ?? '',
@@ -276,6 +278,9 @@ export function Clients() {
         baseUrl: form.baseUrl.trim(),
         apiType: form.apiType,
       };
+      // banco: no cadastro só se escolhido; na edição '' limpa (null)
+      if (form.databaseType) dto.databaseType = form.databaseType;
+      else if (editing) dto.databaseType = null;
       // Segredos: no cadastro são obrigatórios; na edição só se preenchidos
       // (em branco = manter os atuais, que não voltam da API).
       if (!editing || form.erpUser) dto.erpUser = form.erpUser;
@@ -510,6 +515,20 @@ export function Clients() {
               >
                 <option value="legacy">Legada (usuário/senha)</option>
                 <option value="gateway">Nova / Gateway (Bearer)</option>
+              </select>
+            </Field>
+            <Field
+              label="Banco do ERP"
+              hint="Oracle ou SQL Server. O MCP usa para gravar botões, eventos e JARs no dialeto certo; sem ele essas gravações são recusadas (consultas funcionam). Confirme com quem administra o ERP."
+            >
+              <select
+                value={form.databaseType}
+                onChange={(e) => set('databaseType', e.target.value as typeof form.databaseType)}
+                {...stylex.props(ui.input)}
+              >
+                <option value="">Não informado</option>
+                <option value="oracle">Oracle</option>
+                <option value="sqlserver">SQL Server</option>
               </select>
             </Field>
             <Field label="Usuário do ERP" hint="Usuário com que o MCP entra no ERP (ex.: SUP).">
@@ -996,7 +1015,13 @@ function ClientCard({
           Segredos no cofre: {client.secretFields.join(', ')}
         </span>
         <span {...stylex.props(ui.muted)}>
-          Relay: {client.relayActionId ? `botão ${client.relayActionId}` : '—'}
+          Banco:{' '}
+          {client.databaseType === 'oracle'
+            ? 'Oracle'
+            : client.databaseType === 'sqlserver'
+              ? 'SQL Server'
+              : 'não informado (gravações DMEXE recusadas)'}
+          {' · '}Relay: {client.relayActionId ? `botão ${client.relayActionId}` : '—'}
           {' · '}Escrita: {client.writeStrategy ?? 'auto'}
           {' · '}Ativador:{' '}
           {client.activator

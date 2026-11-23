@@ -30,6 +30,8 @@ export interface ClientPublic {
   environment: string;
   baseUrl: string;
   apiType: ApiType;
+  /** Banco do ERP; o MCP precisa dele para gravar botão, evento e JAR. */
+  databaseType?: 'oracle' | 'sqlserver' | null;
   active: boolean;
   vpnNetworkId?: string | null;
   relayActionId?: string | null;
