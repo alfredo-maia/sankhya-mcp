@@ -96,9 +96,11 @@ export class TokensService {
     if (!safeHashEqual(rec.secretHash, hashSecret(parsed.secret))) return null;
     if (rec.expiresAt && Date.parse(rec.expiresAt) <= Date.now()) return null;
 
-    // best-effort touch (não falha a verificação se der erro de escrita)
-    this.store
-      .mutate<AgentTokenRecord, true>(TOKENS, (all) => {
+    // Touch do lastUsedAt. É aguardado (para ser observável de forma
+    // determinística), mas best-effort: um erro de escrita não falha a
+    // verificação do token.
+    try {
+      await this.store.mutate<AgentTokenRecord, true>(TOKENS, (all) => {
         const idx = all.findIndex((r) => r.id === rec.id);
         if (idx >= 0) {
           const next = [...all];
@@ -106,8 +108,10 @@ export class TokensService {
           return { rows: next, result: true };
         }
         return { rows: all, result: true };
-      })
-      .catch(() => undefined);
+      });
+    } catch {
+      /* best-effort: não falha a verificação por erro de escrita */
+    }
 
     return rec;
   }
