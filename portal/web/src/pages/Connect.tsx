@@ -43,7 +43,9 @@ const s = stylex.create({
   chip: {
     padding: `${space.sm} ${space.md}`,
     borderRadius: 999,
-    border: `1px solid ${colors.border}`,
+    border: `1px solid ${colors.borderStrong}`,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
     backgroundColor: colors.surface,
     color: colors.text,
     cursor: 'pointer',
@@ -55,7 +57,9 @@ const s = stylex.create({
   tab: {
     padding: `${space.sm} ${space.md}`,
     borderRadius: 8,
-    border: `1px solid ${colors.border}`,
+    border: `1px solid ${colors.borderStrong}`,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
     backgroundColor: colors.surface,
     color: colors.textMuted,
     cursor: 'pointer',

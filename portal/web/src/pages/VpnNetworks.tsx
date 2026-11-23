@@ -163,7 +163,7 @@ export function VpnNetworks() {
               <strong {...stylex.props(ui.grow)}>{n.label}</strong>
               <Badge>{n.type}</Badge>
               <Badge tone={statusTone(n.status)}>túnel: {n.status ?? 'unknown'}</Badge>
-              {n.active ? <Badge tone="ok">ativa</Badge> : <Badge tone="warn">inativa</Badge>}
+              {n.active ? <Badge tone="ok">ativa</Badge> : <Badge tone="off">inativa</Badge>}
               <Button variant="danger" onClick={() => setRemoving(n)}>
                 Excluir
               </Button>

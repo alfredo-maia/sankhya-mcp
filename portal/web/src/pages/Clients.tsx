@@ -773,7 +773,7 @@ function ClientCard({
     ? vpns.find((v) => v.id === client.vpnNetworkId)
     : undefined;
   const vpnTone =
-    vpn?.status === 'up' ? 'ok' : vpn?.status === 'down' ? 'warn' : undefined;
+    vpn?.status === 'up' ? 'ok' : vpn?.status === 'down' ? 'err' : undefined;
   const [grants, setGrants] = useState<GrantRecord[]>([]);
   const [userId, setUserId] = useState('');
   const [access, setAccess] = useState<'read' | 'write'>('read');
@@ -889,7 +889,7 @@ function ClientCard({
               {vpn.status ? ` · ${vpn.status}` : ''}
             </Badge>
           )}
-          {client.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="warn">inativo</Badge>}
+          {client.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="off">inativo</Badge>}
           <Button onClick={runTest} disabled={testing}>
             {testing ? 'Testando…' : 'Testar conexão'}
           </Button>

@@ -31,6 +31,8 @@ const s = stylex.create({
     transitionProperty: 'filter, background-color',
     transitionDuration: '140ms',
     filter: { default: 'none', ':hover': 'brightness(0.97)' },
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
   },
   btnPrimary: {
     backgroundColor: colors.primary,
@@ -53,8 +55,9 @@ const s = stylex.create({
     fontSize: 14,
     backgroundColor: colors.surface,
     color: colors.text,
-    outline: { default: 'none', ':focus': 'none' },
-    borderColor: { default: colors.border, ':focus': colors.primary },
+    borderColor: { default: colors.borderStrong, ':focus': colors.focus },
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 1,
   },
   label: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
   field: { display: 'flex', flexDirection: 'column', gap: space.xs },
@@ -71,8 +74,12 @@ const s = stylex.create({
     color: colors.textMuted,
     border: `1px solid ${colors.border}`,
   },
-  badgeOk: { color: colors.success },
-  badgeWarn: { color: colors.danger },
+  // Tons por significado (sempre com rótulo, nunca só a cor):
+  // ok = funcionando · warn = atenção · err = falha · off = desligado/revogado
+  badgeOk: { color: colors.success, backgroundColor: colors.successBg, borderColor: 'transparent' },
+  badgeWarn: { color: colors.warn, backgroundColor: colors.warnBg, borderColor: 'transparent' },
+  badgeErr: { color: colors.danger, backgroundColor: colors.dangerBg, borderColor: 'transparent' },
+  badgeOff: { backgroundColor: 'transparent', borderStyle: 'dashed', borderColor: colors.borderStrong },
 
   table: { width: '100%', borderCollapse: 'collapse', fontSize: 14 },
   th: {
@@ -97,8 +104,8 @@ const s = stylex.create({
     fontSize: 14,
     border: `1px solid ${colors.border}`,
   },
-  alertErr: { color: colors.danger, borderColor: colors.danger },
-  alertOk: { color: colors.success, borderColor: colors.success },
+  alertErr: { color: colors.danger, borderColor: colors.danger, backgroundColor: colors.dangerBg },
+  alertOk: { color: colors.success, borderColor: colors.success, backgroundColor: colors.successBg },
   alertWarn: { color: colors.warn, borderColor: colors.warn, backgroundColor: colors.warnBg },
 
   // Selo de ambiente: produção tem forma própria (canto reto + ícone + caixa
@@ -305,10 +312,20 @@ export function Badge({
   tone,
 }: {
   children: ReactNode;
-  tone?: 'ok' | 'warn';
+  tone?: 'ok' | 'warn' | 'err' | 'off';
 }) {
+  const t =
+    tone === 'ok'
+      ? s.badgeOk
+      : tone === 'warn'
+        ? s.badgeWarn
+        : tone === 'err'
+          ? s.badgeErr
+          : tone === 'off'
+            ? s.badgeOff
+            : null;
   return (
-    <span {...stylex.props(s.badge, tone === 'ok' && s.badgeOk, tone === 'warn' && s.badgeWarn)}>
+    <span {...stylex.props(s.badge, t)}>
       {children}
     </span>
   );

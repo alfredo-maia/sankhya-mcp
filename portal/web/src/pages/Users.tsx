@@ -170,7 +170,7 @@ export function Users({ meId }: { meId: string }) {
                   <Badge>{u.role}</Badge>
                 </td>
                 <td {...stylex.props(ui.td)}>
-                  {u.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="warn">inativo</Badge>}
+                  {u.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="off">inativo</Badge>}
                 </td>
                 <td {...stylex.props(ui.td)}>
                   <span {...stylex.props(ui.rowWrap)}>

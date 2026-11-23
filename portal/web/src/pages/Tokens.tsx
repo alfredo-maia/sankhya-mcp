@@ -205,7 +205,7 @@ export function Tokens() {
                   {t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : 'nunca'}
                 </td>
                 <td {...stylex.props(ui.td)}>
-                  {t.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="warn">revogado</Badge>}
+                  {t.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="off">revogado</Badge>}
                 </td>
                 <td {...stylex.props(ui.td)}>
                   {t.active && (

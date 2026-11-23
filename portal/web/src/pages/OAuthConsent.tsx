@@ -13,12 +13,6 @@ const s = stylex.create({
     padding: space.lg,
   },
   box: { width: '100%', maxWidth: 520 },
-  topline: {
-    height: 3,
-    borderTopLeftRadius: space.radius,
-    borderTopRightRadius: space.radius,
-    background: `linear-gradient(90deg, ${colors.primary}, ${colors.success})`,
-  },
   title: { fontSize: 20, fontWeight: 800, margin: 0 },
   connector: {
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
@@ -28,7 +22,9 @@ const s = stylex.create({
   select: {
     width: '100%',
     boxSizing: 'border-box',
-    border: `1px solid ${colors.border}`,
+    border: `1px solid ${colors.borderStrong}`,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
     borderRadius: 8,
     padding: `${space.sm} ${space.md}`,
     fontSize: 14,
@@ -90,7 +86,6 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
   return (
     <div {...stylex.props(s.center)}>
       <div {...stylex.props(s.box)}>
-        <div {...stylex.props(s.topline)} />
         <Card>
           <div {...stylex.props(ui.stack)}>
             <h2 {...stylex.props(s.title)}>Autorizar conexão</h2>
