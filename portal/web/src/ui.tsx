@@ -642,6 +642,23 @@ const FOCUSABLE =
 // Pilha de diálogos abertos: só o do topo reage a Esc e prende o Tab
 // (ex.: confirmação aberta por cima do painel lateral).
 const dialogStack: object[] = [];
+// Trava de rolagem da página compartilhada pela pilha: liga no primeiro diálogo
+// e só volta quando o último fecha. Guardar o overflow por diálogo deixava a
+// página presa em 'hidden' quando dois diálogos fechavam juntos (ex.: confirmar
+// "descartar alterações" por cima do painel lateral).
+let bodyOverflowBefore: string | null = null;
+function lockBodyScroll() {
+  if (bodyOverflowBefore === null) {
+    bodyOverflowBefore = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+}
+function unlockBodyScroll() {
+  if (dialogStack.length === 0 && bodyOverflowBefore !== null) {
+    document.body.style.overflow = bodyOverflowBefore === 'hidden' ? '' : bodyOverflowBefore;
+    bodyOverflowBefore = null;
+  }
+}
 
 function useDialog(
   open: boolean,
@@ -688,13 +705,12 @@ function useDialog(
       }
     };
     window.addEventListener('keydown', onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    lockBodyScroll();
     return () => {
       window.removeEventListener('keydown', onKey);
       const i = dialogStack.indexOf(me);
       if (i >= 0) dialogStack.splice(i, 1);
-      document.body.style.overflow = prevOverflow;
+      unlockBodyScroll();
       opener?.focus?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
