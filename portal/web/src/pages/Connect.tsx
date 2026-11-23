@@ -13,13 +13,13 @@ import {
   endpointUrl,
   headerPairs,
   oauthUrl,
+  serverName,
   type AgentId,
 } from '../connect';
 import {
   Button,
   Card,
   Alert,
-  Badge,
   CodeBlock,
   Input,
   Field,
@@ -119,9 +119,19 @@ const s = stylex.create({
   },
   scopeOn: { borderColor: colors.focus, backgroundColor: colors.surfaceAlt },
   scopeText: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 },
+  opts: { fontSize: 14 },
+  optsSummary: {
+    cursor: 'pointer',
+    color: colors.textMuted,
+    fontWeight: 600,
+    borderRadius: 6,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 4,
+    marginBottom: space.sm,
+  },
   nameRow: {
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 280px) minmax(140px, 180px) auto',
+    gridTemplateColumns: 'minmax(0, 280px) minmax(140px, 180px)',
     gap: space.sm,
     alignItems: 'end',
     justifyContent: 'start',
@@ -173,6 +183,13 @@ const LEGACY_SERVER_TOKEN_KEY = 'smcp_server_token';
 
 type Scope = 'one' | 'all';
 
+const EXPIRY_LABEL: Record<string, string> = {
+  '': 'sem validade',
+  '30': '30 dias',
+  '90': '90 dias',
+  '365': '1 ano',
+};
+
 // os mais usados ficam à vista; o resto vai no seletor "Outro agente"
 const PRIMARY_AGENTS: AgentId[] = ['claude-code', 'codex', 'claude-desktop', 'cursor'];
 
@@ -183,7 +200,9 @@ export function Connect() {
   // sem agente pré-escolhido: o nome do token nasce do agente certo
   const [agent, setAgent] = useState<AgentId | ''>('');
   const [createdAgent, setCreatedAgent] = useState<AgentId | ''>('');
-  const [expiry, setExpiry] = useState<'' | '30' | '90' | '365'>('');
+  // validade padrão de 90 dias: token sem validade só por escolha explícita
+  const [expiry, setExpiry] = useState<'' | '30' | '90' | '365'>('90');
+  const [confirmWrite, setConfirmWrite] = useState(false);
   const [plaintext, setPlaintext] = useState<string>(''); // token recém-gerado (1x)
   const [createdId, setCreatedId] = useState<string>('');
   // escopo escolhido e escopo do token já gerado (a config segue o gerado)
@@ -193,8 +212,6 @@ export function Connect() {
   const [agentName, setAgentName] = useState('');
   // ação que descartaria o token não copiado; espera confirmação
   const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null);
-  const [revoking, setRevoking] = useState<AgentTokenPublic | null>(null);
-  const [revokeBusy, setRevokeBusy] = useState(false);
   // primeira chamada do agente com o token recém-gerado (lastUsedAt na API)
   const [firstUse, setFirstUse] = useState<
     { state: 'waiting' } | { state: 'ok'; at: string } | { state: 'timeout' } | null
@@ -260,7 +277,8 @@ export function Connect() {
   async function load() {
     try {
       const [c, t] = await Promise.all([api.myClients(), api.listTokens()]);
-      setClients(c);
+      // admin recebe todos os clientes, inclusive inativos: só os ativos conectam
+      setClients(c.filter((x) => x.active !== false));
       setTokens(t);
       if (!selected && c.length > 0) setSelected(c[0].id);
     } catch (e) {
@@ -290,7 +308,16 @@ export function Connect() {
 
   const multi = clients.length > 1;
   const effScope: Scope = multi ? scope : 'one';
-  const prodCount = clients.filter((c) => isProductionEnv(c.environment)).length;
+  // Desde o PR #35 a concessão é a única trava de escrita: o token herda a
+  // escrita de cada cliente que alcança. Mostrar e confirmar quando há produção.
+  const writeAll = clients.filter((c) => c.access === 'write');
+  const writeProdAll = writeAll.filter((c) => isProductionEnv(c.environment));
+  const reachWriteProd =
+    effScope === 'all'
+      ? writeProdAll
+      : client && client.access === 'write' && isProductionEnv(client.environment)
+        ? [client]
+        : [];
   const agentInfo = agent ? AGENTS.find((a) => a.id === agent)! : null;
   const isOauth = agentInfo?.kind === 'oauth';
   // Nome do token = agente + alcance: distingue os tokens na hora de revogar
@@ -310,7 +337,13 @@ export function Connect() {
   const cfgScope: Scope = plaintext ? createdScope : effScope;
   const cfgClientId = cfgScope === 'all' ? null : (client?.id ?? null);
 
+  function requestGen() {
+    if (reachWriteProd.length > 0) setConfirmWrite(true);
+    else genKey();
+  }
+
   async function genKey() {
+    setConfirmWrite(false);
     if (!client || !agentInfo) return;
     setErr(null);
     setBusy(true);
@@ -333,25 +366,11 @@ export function Connect() {
     }
   }
 
-  async function revoke() {
-    if (!revoking) return;
-    setRevokeBusy(true);
-    try {
-      await api.revokeToken(revoking.id);
-      if (revoking.id === createdId) discardKey();
-      setRevoking(null);
-      await load();
-    } catch (e) {
-      setRevoking(null);
-      setErr(e instanceof ApiError ? e.message : 'Falha ao revogar');
-    } finally {
-      setRevokeBusy(false);
-    }
-  }
   const snippet = client && agent
     ? buildSnippet(agent, {
         clientId: cfgClientId,
         env: client.environment,
+        clientName: client.name,
         agentToken: plaintext,
       })
     : '';
@@ -522,38 +541,51 @@ export function Connect() {
                           <strong>Todos os meus clientes ({clients.length})</strong>
                           <span {...stylex.props(ui.muted)}>
                             O agente escolhe o cliente em cada sessão e não grava sem um cliente
-                            escolhido. Vale também para clientes concedidos depois.
-                            {prodCount > 0 &&
-                              (prodCount === 1
-                                ? ' Inclui 1 cliente de produção.'
-                                : ` Inclui ${prodCount} clientes de produção.`)}
+                            escolhido. Vale também para clientes concedidos depois.{' '}
+                            {writeAll.length === 0
+                              ? 'Só leitura em todos.'
+                              : `Escrita em ${writeAll.length} ${
+                                  writeAll.length === 1 ? 'cliente' : 'clientes'
+                                }${
+                                  writeProdAll.length > 0
+                                    ? `, ${writeProdAll.length} de produção`
+                                    : ''
+                                }.`}
                           </span>
                         </span>
                       </label>
                     </fieldset>
                   )}
-                  <div {...stylex.props(s.nameRow)}>
-                    <Field label="Apelido (opcional)">
-                      <Input
-                        value={agentName}
-                        onChange={(e) => setAgentName(e.target.value)}
-                        placeholder="ex.: notebook, servidor de CI"
-                        maxLength={40}
-                      />
-                    </Field>
-                    <Field label="Validade">
-                      <select
-                        value={expiry}
-                        onChange={(e) => setExpiry(e.target.value as typeof expiry)}
-                        {...stylex.props(ui.input)}
-                      >
-                        <option value="">Sem validade</option>
-                        <option value="30">30 dias</option>
-                        <option value="90">90 dias</option>
-                        <option value="365">1 ano</option>
-                      </select>
-                    </Field>
-                    <Button variant="primary" onClick={() => guarded(genKey)} disabled={busy}>
+                  <details {...stylex.props(s.opts)}>
+                    <summary {...stylex.props(s.optsSummary)}>
+                      Opções: validade {EXPIRY_LABEL[expiry]}
+                      {agentName.trim() ? `, apelido “${agentName.trim()}”` : ''}
+                    </summary>
+                    <div {...stylex.props(s.nameRow)}>
+                      <Field label="Apelido (opcional)">
+                        <Input
+                          value={agentName}
+                          onChange={(e) => setAgentName(e.target.value)}
+                          placeholder="ex.: notebook, servidor de CI"
+                          maxLength={40}
+                        />
+                      </Field>
+                      <Field label="Validade">
+                        <select
+                          value={expiry}
+                          onChange={(e) => setExpiry(e.target.value as typeof expiry)}
+                          {...stylex.props(ui.input)}
+                        >
+                          <option value="30">30 dias</option>
+                          <option value="90">90 dias</option>
+                          <option value="365">1 ano</option>
+                          <option value="">Sem validade</option>
+                        </select>
+                      </Field>
+                    </div>
+                  </details>
+                  <div>
+                    <Button variant="primary" onClick={() => guarded(requestGen)} disabled={busy}>
                       {busy ? 'Gerando…' : plaintext ? 'Gerar outro token' : 'Gerar token'}
                     </Button>
                   </div>
@@ -571,8 +603,8 @@ export function Connect() {
                   )}
                   {dupName && !plaintext && (
                     <Alert kind="warn">
-                      Já existe um token ativo com esse nome. Dê um apelido ou revogue o antigo
-                      abaixo, para não confundir os dois.
+                      Já existe um token ativo com esse nome. Dê um apelido (em Opções) ou revogue o
+                      antigo em Meus tokens, para não confundir os dois.
                     </Alert>
                   )}
 
@@ -586,25 +618,11 @@ export function Connect() {
                   )}
 
                   {clientTokens.length > 0 && (
-                    <div {...stylex.props(ui.stack)}>
-                      <span {...stylex.props(ui.muted)}>
-                        Tokens ativos que alcançam {client.name}:
-                      </span>
-                      <div {...stylex.props(s.chips)}>
-                        {clientTokens.map((t) => (
-                          <span key={t.id} {...stylex.props(ui.row)}>
-                            <Badge tone="ok">{t.name}</Badge>
-                            <Button
-                              variant="ghost"
-                              onClick={() => setRevoking(t)}
-                              aria-label={`Revogar o token ${t.name}`}
-                            >
-                              Revogar
-                            </Button>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
+                    <span {...stylex.props(ui.muted)}>
+                      Você tem {clientTokens.length}{' '}
+                      {clientTokens.length === 1 ? 'token ativo que alcança' : 'tokens ativos que alcançam'}{' '}
+                      {client.name}. <a href="#/tokens">Ver e revogar em Meus tokens</a>.
+                    </span>
                   )}
                 </>
               )}
@@ -620,6 +638,13 @@ export function Connect() {
             <div {...stylex.props(s.num)}>4</div>
             <div {...stylex.props(s.stepBody)}>
               <span {...stylex.props(s.stepTitle)}>Configure o {agentInfo.label}</span>
+              <span {...stylex.props(ui.muted)}>
+                Nome do servidor no agente:{' '}
+                <code {...stylex.props(ui.mono)}>
+                  {cfgClientId ? serverName(client.environment, client.name) : serverName(null)}
+                </code>
+                {cfgClientId ? ' (um por cliente, para não misturar).' : ' (escolhe o cliente na sessão).'}
+              </span>
 
               <span {...stylex.props(ui.muted)}>
                 Onde colar: <strong>{agentInfo.file}</strong>. {agentInfo.note}
@@ -627,13 +652,21 @@ export function Connect() {
 
               <ConnectIllustration agent={agentInfo.id} kind={agentInfo.kind} />
 
-              {(agentInfo.kind === 'json' ||
+              {!plaintext && (
+                <span {...stylex.props(s.waitNote)}>
+                  A configuração aparece aqui depois que você gerar o token no passo 3: assim você
+                  não cola no agente um trecho que ainda não funciona.
+                </span>
+              )}
+
+              {plaintext &&
+                (agentInfo.kind === 'json' ||
                 agentInfo.kind === 'toml' ||
                 agentInfo.kind === 'cli') && (
                 <CodeBlock text={snippet} onCopied={plaintext ? () => setKeyCopied(true) : undefined} />
               )}
 
-              {agentInfo.kind === 'ui-headers' && (
+              {plaintext && agentInfo.kind === 'ui-headers' && (
                 <div {...stylex.props(ui.stack)}>
                   <CopyField label="URL" value={endpointUrl(cfgClientId)} />
                   {headerPairs({
@@ -687,6 +720,31 @@ export function Connect() {
       )}
 
       <ConfirmDialog
+        open={confirmWrite}
+        tone="prod"
+        title={`Gerar token com escrita em produção?`}
+        confirmLabel="Gerar token com escrita"
+        busy={busy}
+        onConfirm={genKey}
+        onCancel={() => setConfirmWrite(false)}
+      >
+        <span>
+          Com este token, o agente pode gravar no ERP de{' '}
+          <strong>{reachWriteProd.map((c) => c.name).join(', ')}</strong>
+          {reachWriteProd.length === 1 ? ' (produção)' : ' (produção)'}: subir JARs, alterar botões,
+          eventos e campos.
+        </span>
+        <Alert kind="warn">
+          Não há outra trava além da sua concessão de escrita. O portal registra os acessos do
+          agente, não as gravações no ERP.
+        </Alert>
+        <span {...stylex.props(ui.muted)}>
+          Validade: {EXPIRY_LABEL[expiry]}. Para só consultar, peça uma concessão de leitura ou use
+          um cliente de homologação.
+        </span>
+      </ConfirmDialog>
+
+      <ConfirmDialog
         open={pendingDiscard !== null}
         tone="danger"
         title="Descartar o token que ainda não foi copiado?"
@@ -704,17 +762,6 @@ export function Connect() {
         </span>
       </ConfirmDialog>
 
-      <ConfirmDialog
-        open={revoking !== null}
-        tone="danger"
-        title={revoking ? `Revogar o token “${revoking.name}”?` : 'Revogar token?'}
-        confirmLabel="Revogar token"
-        busy={revokeBusy}
-        onConfirm={revoke}
-        onCancel={() => setRevoking(null)}
-      >
-        <span>O agente configurado com este token perde o acesso. Não dá para desfazer.</span>
-      </ConfirmDialog>
     </div>
   );
 }

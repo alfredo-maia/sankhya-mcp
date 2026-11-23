@@ -1213,9 +1213,13 @@ function ClientCard({
             <strong>{where}</strong>: subir JARs, alterar botões, eventos e campos.
           </span>
           <Alert kind="warn">
-            Ambiente de <strong>produção</strong>. Para só consultar, cancele e escolha “Só
-            leitura”.
+            Ambiente de <strong>produção</strong>, e esta concessão é a única trava: com ela, os
+            agentes dessa pessoa gravam direto no ERP. O portal registra os acessos, não as
+            gravações.
           </Alert>
+          <span {...stylex.props(ui.muted)}>
+            Para só consultar, cancele e escolha “Só leitura”.
+          </span>
         </ConfirmDialog>
 
         <ConfirmDialog
