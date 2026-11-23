@@ -155,7 +155,7 @@ export function Guide() {
           icon="🗄️"
           tag="Destino"
           title="Sankhya ERP"
-          sub="Executa a chamada: leitura sempre; escrita apenas quando a concessão é 'write'."
+          sub="Executa a chamada: leitura sempre; escrita quando a concessão é de escrita (administradores têm escrita em todos os clientes)."
         />
       </div>
 
@@ -175,8 +175,9 @@ export function Guide() {
         <div {...stylex.props(s.mini)}>
           <span {...stylex.props(s.miniTitle)}>📋 Auditoria</span>
           <span {...stylex.props(s.miniSub)}>
-            Log de todas as chamadas HTTP e histórico dos testes de conexão, na
-            aba <strong>Segurança</strong>. Nenhum segredo é gravado.
+            Acessos ao portal e ao MCP (quem, quando, qual cliente) e histórico dos
+            testes de conexão, na aba <strong>Segurança</strong>. As gravações no ERP
+            não ficam aqui: confira no próprio ERP. Nenhum segredo é gravado.
           </span>
         </div>
         <div {...stylex.props(s.mini)}>

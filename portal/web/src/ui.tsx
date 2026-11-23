@@ -30,7 +30,7 @@ const s = stylex.create({
     color: colors.text,
     transitionProperty: 'filter, background-color',
     transitionDuration: '140ms',
-    filter: { default: 'none', ':hover': 'brightness(0.97)' },
+    filter: { default: 'none', ':hover': 'brightness(0.92)' },
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: 2,
   },
@@ -1084,6 +1084,20 @@ export function ConfirmDialog({
   );
 }
 
+/**
+ * Setas do teclado em grupos de opção (abas, radiogroup): devolve o próximo
+ * índice ou null se a tecla não é de navegação. Home/End vão às pontas.
+ */
+export function arrowIndex(e: { key: string }, i: number, n: number): number | null {
+  if (n === 0) return null;
+  const cur = i < 0 ? 0 : i;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') return (cur + 1) % n;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') return (cur - 1 + n) % n;
+  if (e.key === 'Home') return 0;
+  if (e.key === 'End') return n - 1;
+  return null;
+}
+
 /** Abas acessíveis (role tablist/tab + aria-selected), um estilo só no portal. */
 export function Tabs<T extends string>({
   items,
@@ -1097,13 +1111,26 @@ export function Tabs<T extends string>({
   label: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} {...stylex.props(s.tabs)}>
+    <div
+      role="tablist"
+      aria-label={label}
+      onKeyDown={(e) => {
+        const i = items.findIndex((it) => it.id === value);
+        const next = arrowIndex(e, i, items.length);
+        if (next === null) return;
+        e.preventDefault();
+        onChange(items[next].id);
+        (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
+      }}
+      {...stylex.props(s.tabs)}
+    >
       {items.map((it) => (
         <button
           key={it.id}
           type="button"
           role="tab"
           aria-selected={value === it.id}
+          tabIndex={value === it.id ? 0 : -1}
           onClick={() => onChange(it.id)}
           {...stylex.props(s.tab, value === it.id && s.tabOn)}
         >

@@ -11,7 +11,7 @@ import {
   type RetentionInfo,
   type UserPublic,
 } from '../api';
-import { Button, Card, Scroll, Alert, Tabs, roleLabel, ui } from '../ui';
+import { Button, Card, Scroll, Alert, Badge, Tabs, roleLabel, ui } from '../ui';
 import { envLabel } from '../env';
 
 type Tab = 'api' | 'tests' | 'audit';
@@ -26,7 +26,8 @@ const s = stylex.create({
   },
   retention: { fontSize: 13, color: colors.textMuted },
   spacer: { flex: 1 },
-  tabsRow: { marginBottom: space.md },
+  tabsRow: { marginBottom: space.sm },
+  scope: { margin: `0 0 ${space.md}`, fontSize: 13, color: colors.textMuted, maxWidth: 760, lineHeight: 1.5 },
   filters: { display: 'flex', gap: space.sm, flexWrap: 'wrap', marginBottom: space.md },
   sel: {
     padding: `6px 10px`,
@@ -57,17 +58,6 @@ const s = stylex.create({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  chip: {
-    display: 'inline-block',
-    padding: `1px 8px`,
-    borderRadius: 999,
-    fontSize: 12,
-    fontWeight: 800,
-  },
-  c2: { backgroundColor: colors.successBg, color: colors.success },
-  c3: { backgroundColor: colors.surfaceAlt, color: colors.textMuted },
-  c4: { backgroundColor: colors.warnBg, color: colors.warn },
-  c5: { backgroundColor: colors.dangerBg, color: colors.danger },
   muted: { color: colors.textMuted },
   empty: { padding: space.lg, textAlign: 'center', color: colors.textMuted },
   count: { fontSize: 12, color: colors.textMuted, marginTop: space.sm },
@@ -86,10 +76,11 @@ function fmt(at: string): string {
   return isNaN(d.getTime()) ? at : d.toLocaleString('pt-BR');
 }
 
+// status HTTP com os mesmos tons de selo do resto do portal
 function StatusChip({ status }: { status: number }) {
   const cls = Math.floor(status / 100);
-  const tone = cls === 2 ? s.c2 : cls === 3 ? s.c3 : cls === 4 ? s.c4 : s.c5;
-  return <span {...stylex.props(s.chip, tone)}>{status}</span>;
+  const tone = cls === 2 ? 'ok' : cls === 4 ? 'warn' : cls >= 5 ? 'err' : undefined;
+  return <Badge tone={tone}>{status}</Badge>;
 }
 
 export function Security() {
@@ -154,7 +145,7 @@ export function Security() {
         setEvents(await api.auditEvents(300));
       }
     } catch (e: any) {
-      setErr(e?.message ?? 'falha ao carregar');
+      setErr(e?.message ?? 'Não foi possível carregar os registros.');
     } finally {
       setLoading(false);
     }
@@ -199,19 +190,24 @@ export function Security() {
           ]}
         />
       </div>
+      <p {...stylex.props(s.scope)}>
+        Aqui ficam os acessos ao portal e ao MCP: quem, quando e a qual cliente. As gravações
+        feitas no ERP não passam por esta tela; confirme no próprio ERP ou na resposta do agente
+        (gravadoNoBanco, dryRun).
+      </p>
 
       {err && <Alert kind="err">{err}</Alert>}
 
       {tab === 'api' && (
         <Card>
           <div {...stylex.props(s.filters)}>
-            <select {...stylex.props(s.sel)} value={method} onChange={(e) => setMethod(e.target.value)}>
+            <select {...stylex.props(s.sel)} aria-label="Método HTTP" value={method} onChange={(e) => setMethod(e.target.value)}>
               <option value="">Método (todos)</option>
               {['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].map((m) => (
                 <option key={m} value={m}>{m}</option>
               ))}
             </select>
-            <select {...stylex.props(s.sel)} value={statusClass} onChange={(e) => setStatusClass(e.target.value)}>
+            <select {...stylex.props(s.sel)} aria-label="Faixa de status" value={statusClass} onChange={(e) => setStatusClass(e.target.value)}>
               <option value="">Status (todos)</option>
               <option value="2">2xx (ok)</option>
               <option value="3">3xx (redir)</option>
@@ -221,6 +217,7 @@ export function Security() {
             <input
               {...stylex.props(s.input)}
               placeholder="Buscar rota (ex. /oauth)"
+              aria-label="Buscar rota"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && loadTab('api')}
@@ -290,7 +287,7 @@ export function Security() {
                     <td {...stylex.props(ui.td, s.cell)}>{clientName(t.clientId)}</td>
                     <td {...stylex.props(ui.td, s.cell, s.mono)}>{t.apiType}</td>
                     <td {...stylex.props(ui.td, s.cell)}>
-                      <span {...stylex.props(s.chip, t.ok ? s.c2 : s.c5)}>{t.ok ? 'OK' : 'FALHA'}</span>
+                      <Badge tone={t.ok ? 'ok' : 'err'}>{t.ok ? 'ok' : 'falhou'}</Badge>
                     </td>
                     <td {...stylex.props(ui.td, s.cell, s.mono)}>{t.durationMs}ms</td>
                     <td {...stylex.props(ui.td, s.cell, s.mono)}>
@@ -319,7 +316,7 @@ export function Security() {
                   <th {...stylex.props(ui.th)}>Ação</th>
                   <th {...stylex.props(ui.th)}>Resultado</th>
                   <th {...stylex.props(ui.th)}>Cliente</th>
-                  <th {...stylex.props(ui.th)}>Token</th>
+                  <th {...stylex.props(ui.th)}>Token (id)</th>
                   <th {...stylex.props(ui.th)}>Detalhe</th>
                 </tr>
               </thead>
@@ -334,9 +331,9 @@ export function Security() {
                       {ACTION_LABEL[e.action] ?? e.action}
                     </td>
                     <td {...stylex.props(ui.td, s.cell)}>
-                      <span {...stylex.props(s.chip, e.result === 'ok' ? s.c2 : e.result === 'denied' ? s.c4 : s.c5)}>
+                      <Badge tone={e.result === 'ok' ? 'ok' : e.result === 'denied' ? 'warn' : 'err'}>
                         {RESULT_LABEL[e.result] ?? e.result}
-                      </span>
+                      </Badge>
                     </td>
                     <td {...stylex.props(ui.td, s.cell)}>{clientName(e.clientId)}</td>
                     <td {...stylex.props(ui.td, s.cell, s.mono)}>

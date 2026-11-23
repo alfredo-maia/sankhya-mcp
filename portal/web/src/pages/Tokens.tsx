@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { space } from '../tokens.stylex';
 import { api, ApiError, type AgentTokenPublic, type MyClient } from '../api';
-import { Button, Card, Alert, Badge, Scroll, ConfirmDialog, ui } from '../ui';
-import { envLabel } from '../env';
+import { Button, Card, Alert, Badge, Scroll, ConfirmDialog, EnvBadge, AccessBadge, ui } from '../ui';
+import { isProductionEnv } from '../env';
 
 /**
  * Meus tokens: só gestão (ver, conferir uso e validade, revogar).
@@ -16,6 +16,7 @@ const s = stylex.create({
   headTitle: { flex: '1 1 auto' },
   toggle: { display: 'inline-flex', alignItems: 'center', gap: space.sm, fontSize: 14 },
   nameCell: { fontWeight: 600 },
+  reach: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 },
 });
 
 type Status = 'ativo' | 'expirado' | 'revogado';
@@ -35,15 +36,40 @@ export function Tokens() {
   const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
 
-  // Nomes, não contagem: "Social (Produção), RM (Homologação)".
-  function scopeLabel(ids: string[] | null): string {
-    if (!ids) return 'Todos os meus clientes';
-    return ids
-      .map((id) => {
-        const c = clients.find((x) => x.id === id);
-        return c ? `${c.name} (${envLabel(c.environment)})` : 'cliente sem acesso';
-      })
-      .join(', ');
+  // Alcance com o que importa: ambiente e se o token grava em cada cliente.
+  function scopeCell(ids: string[] | null) {
+    if (!ids) {
+      const live = clients.filter((c) => c.active !== false);
+      const w = live.filter((c) => c.access === 'write');
+      const wp = w.filter((c) => isProductionEnv(c.environment));
+      return (
+        <span {...stylex.props(s.reach)}>
+          <span>Todos os meus clientes</span>
+          <span {...stylex.props(ui.muted)}>
+            inclui os concedidos depois
+            {w.length > 0
+              ? ` · escrita em ${w.length}${wp.length > 0 ? `, ${wp.length} de produção` : ''}`
+              : ' · só leitura hoje'}
+          </span>
+        </span>
+      );
+    }
+    return (
+      <span {...stylex.props(s.reach)}>
+        {ids.map((id) => {
+          const c = clients.find((x) => x.id === id);
+          return c ? (
+            <span key={id} {...stylex.props(ui.rowWrap)}>
+              {c.name} <EnvBadge environment={c.environment} /> <AccessBadge access={c.access} />
+            </span>
+          ) : (
+            <span key={id} {...stylex.props(ui.muted)}>
+              cliente sem acesso
+            </span>
+          );
+        })}
+      </span>
+    );
   }
 
   async function load() {
@@ -121,7 +147,7 @@ export function Tokens() {
                   return (
                     <tr key={t.id}>
                       <td {...stylex.props(ui.td, s.nameCell)}>{t.name}</td>
-                      <td {...stylex.props(ui.td)}>{scopeLabel(t.clientIds)}</td>
+                      <td {...stylex.props(ui.td)}>{scopeCell(t.clientIds)}</td>
                       <td {...stylex.props(ui.td)}>
                         {t.expiresAt
                           ? new Date(t.expiresAt).toLocaleDateString('pt-BR')

@@ -348,7 +348,7 @@ export function App() {
         <ConfirmDialog
           open={pendingLeave !== null}
           tone="danger"
-          title="Sair sem copiar?"
+          title="Sair desta tela?"
           confirmLabel="Sair mesmo assim"
           onConfirm={() => {
             const next = pendingLeave;
