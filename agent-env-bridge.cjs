@@ -1,10 +1,14 @@
 // Portable stdio bridge: only Node built-ins, compatible with Linux and Windows.
+// Autentica no gateway só com o token do portal (SNK_AGENT_TOKEN, smcp_...).
+// process.argv[1] opcional = clientId do portal (sessão presa ao cliente); sem
+// ele, a sessão é multi-cliente (sankhya_listar_clientes/selecionar_cliente).
+// Credenciais do ERP e permissão de escrita vêm do cadastro/concessão no portal.
 const readline = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const localUploadName = 'mge_modulo_upload_jar_local';
-const bridgeVersion = '2.0.0';
+const bridgeVersion = '3.0.0';
 const classPattern = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/;
 const localUploadTool = {
   name: localUploadName,
@@ -17,7 +21,8 @@ const localUploadTool = {
       classesEsperadas: { type: 'array', minItems: 1, maxItems: 30,
         items: { type: 'string', pattern: '^[A-Za-z_$][\\w$]*(\\.[A-Za-z_$][\\w$]*)*$' },
         description: 'Obrigatório para ativação gerenciada. Nomes completos de 1 a 30 classes revisadas presentes no JAR; encaminhados ao servidor sem alteração.' },
-      confirm: { type: 'boolean', default: false }
+      confirm: { type: 'boolean', default: false },
+      cliente: { type: 'string', description: 'Sessão multi-cliente: cliente selecionado (nome exato ou clientId). Obrigatório para gravar quando a conexão não fixa o cliente.' }
     }, required: ['caminhoArquivoCliente', 'codJar', 'codModulo', 'sha256Esperado'] }
 };
 function prepareLocalUpload(args) {
@@ -46,12 +51,13 @@ function prepareLocalUpload(args) {
   if (createHash('sha256').update(bytes).digest('hex') !== args.sha256Esperado.toLowerCase()) throw new Error('SHA-256 diverge do artefato revisado. Nenhum upload enviado; não substitua silenciosamente o hash.');
   return { codJar: args.codJar, codModulo: args.codModulo, nomeArquivo: path.basename(file),
     ...(args.classesEsperadas !== undefined ? { classesEsperadas: args.classesEsperadas } : {}),
-    sha256Esperado: args.sha256Esperado, confirm: args.confirm === true, conteudoBase64: bytes.toString('base64') };
+    sha256Esperado: args.sha256Esperado, confirm: args.confirm === true, conteudoBase64: bytes.toString('base64'),
+    ...(typeof args.cliente === 'string' && args.cliente ? { cliente: args.cliente } : {}) };
 }
-const profile = process.argv[1];
-const prefix = 'SNK_' + profile.replace(/^sankhya-/, '').toUpperCase().replace(/-/g, '_');
-const environment = profile.includes('homologacao') ? 'homologação' : 'produção';
+const profile = (process.argv[1] || '').trim();
+const label = profile ? `cliente=${profile}` : 'multi-cliente';
 const gateway = process.env.SNK_GATEWAY_URL;
+const agentToken = (process.env.SNK_AGENT_TOKEN || '').trim();
 const loginFailure = /CORE_E05421|Falha no login|senha[^"]{0,40}inv[aá]lida|usu[aá]rio[^"]{0,40}bloquead/i;
 let session;
 let stopped;
@@ -59,11 +65,8 @@ async function dispatch(message) {
   if (message.method === 'notifications/cancelled') return;
   const id = message.id;
   try {
-    if (!gateway || !process.env.SNK_GATEWAY_TOKEN) throw new Error('Gateway MCP não configurado.');
-    const url = process.env[prefix + '_URL'];
-    const user = process.env[prefix + '_USER'];
-    const pass = process.env[prefix + '_PASS'];
-    if (!pass) throw new Error(`RESULTADO=BLOQUEADO; MCP=${profile}; ambiente=${environment}; URL=${url}; usuário=${user}; senha ausente em ${prefix}_PASS. Nenhum login executado.`);
+    if (!gateway) throw new Error('Gateway MCP não configurado (SNK_GATEWAY_URL).');
+    if (!agentToken.startsWith('smcp_')) throw new Error('RESULTADO=BLOQUEADO; token do portal ausente ou inválido em SNK_AGENT_TOKEN (gere em Tokens no portal). Nenhuma chamada enviada.');
     if (stopped && message.method === 'tools/call') throw new Error(stopped);
     if (message.method === 'tools/call' && message.params?.name === localUploadName) {
       const args = prepareLocalUpload(message.params.arguments);
@@ -71,22 +74,16 @@ async function dispatch(message) {
     }
     const headers = {
       'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
-      Authorization: 'Bearer ' + process.env.SNK_GATEWAY_TOKEN,
-      'X-Sankhya-Profile': profile,
-      'X-Sankhya-Agent': process.env.SNK_AGENT_ID,
-      'X-Sankhya-Url': url,
-      'X-Sankhya-User': user,
-      'X-Sankhya-Password': Buffer.from(pass).toString('base64'),
-      'X-Sankhya-Allow-Write': process.env.SNK_ALLOW_WRITE || 'false',
+      Authorization: 'Bearer ' + agentToken,
     };
     if (session) headers['Mcp-Session-Id'] = session;
-    const response = await fetch(gateway + '?profile=' + encodeURIComponent(profile), {
+    const response = await fetch(profile ? gateway + '?profile=' + encodeURIComponent(profile) : gateway, {
       method: 'POST', headers, body: JSON.stringify(message), signal: AbortSignal.timeout(120000),
     });
     const nextSession = response.headers.get('mcp-session-id');
     if (nextSession) session = nextSession;
     const body = await response.text();
-    if (!response.ok) throw new Error(`MCP=${profile}; URL=${url}; usuário=${user}; HTTP ${response.status}: ${body}`);
+    if (!response.ok) throw new Error(`MCP=${label}; HTTP ${response.status}: ${body}`);
     if (id === undefined || !body) return;
     let result;
     if (response.headers.get('content-type')?.includes('text/event-stream')) {
@@ -105,7 +102,7 @@ async function dispatch(message) {
     // bem-sucedida (ex.: "TÍTULOS BLOQUEADOS NO CAIXA") nunca param a conexão.
     const failed = Boolean(result.error) || result.result?.isError === true;
     if (message.method === 'tools/call' && failed && loginFailure.test(detail)) {
-      stopped = `RESULTADO=BLOQUEADO; MCP=${profile}; URL=${url}; usuário=${user}; erro=${detail}. Não repetir login nesta execução; aguardar correção confirmada.`;
+      stopped = `RESULTADO=BLOQUEADO; MCP=${label}; erro=${detail}. Não repetir login nesta execução; aguardar correção confirmada.`;
     }
     process.stdout.write(JSON.stringify(result) + '\n');
   } catch (error) {

@@ -1,44 +1,26 @@
 // core/portal-resolve.js
-// Resolução de credencial via PORTAL (incremento 6) + OAuth (ChatGPT/claude.ai).
+// Resolução de credencial via PORTAL — único caminho do gateway HTTP.
 //
-// Caminho aditivo e com fallback: quando o portal está configurado
-// (PORTAL_URL + PORTAL_INTERNAL_KEY) e a conexão traz um token de agente
-// (header X-Sankhya-Agent-Token), o http-server resolve o segredo chamando
-// POST {PORTAL_URL}/internal/resolve. Para conectores OAuth, o Bearer é um
-// access token do portal (prefixo smcpoauth_) e a resolução usa
-// POST {PORTAL_URL}/internal/resolve-oauth. Sem portal/token, usa o legado.
+// A identidade vem do token do portal no Bearer (transports/auth.js anota
+// req.identity): token de agente (smcp_) ou access token OAuth (smcpoauth_).
+// O gateway resolve o segredo do cliente chamando
+// POST {PORTAL_URL}/internal/resolve (agente) ou /internal/resolve-oauth.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 
-const OAUTH_PREFIX = 'smcpoauth_';
-
 export function portalConfigured() {
     return Boolean(process.env.PORTAL_URL && process.env.PORTAL_INTERNAL_KEY);
 }
 
-export function agentTokenOf(req) {
-    const h = req.header('X-Sankhya-Agent-Token');
-    return h && String(h).trim() ? String(h).trim() : null;
-}
-
-// O token do portal identifica este caminho; sem ele, usa-se o legado.
-export function usePortal(req) {
-    return portalConfigured() && Boolean(agentTokenOf(req));
-}
-
-/** Bearer que é um access token OAuth do portal (prefixo smcpoauth_). */
-export function oauthTokenOf(req) {
-    const h = req.header('authorization') ?? req.header('Authorization') ?? '';
-    if (!h.startsWith('Bearer ')) return null;
-    const tok = h.slice('Bearer '.length).trim();
-    return tok.startsWith(OAUTH_PREFIX) ? tok : null;
-}
-
-export function usePortalOAuth(req) {
-    return portalConfigured() && Boolean(oauthTokenOf(req));
+/** Erro devolvido pelo portal; `status` é o HTTP dele (401 = token inválido). */
+export class PortalError extends Error {
+    constructor(message, status) {
+        super(message);
+        this.status = status;
+    }
 }
 
 function stripMge(url) {
@@ -81,7 +63,7 @@ async function callPortal(pathname, payload) {
     if (!res.ok) {
         const msg = (data && (data.message || data.error)) || `HTTP ${res.status}`;
         // Mensagem do portal é segura (não traz segredo); repassa só o essencial.
-        throw new Error(`RESULTADO=BLOQUEADO; origem=portal; status=${res.status}; ${Array.isArray(msg) ? msg.join('; ') : msg}`);
+        throw new PortalError(`RESULTADO=BLOQUEADO; origem=portal; status=${res.status}; ${Array.isArray(msg) ? msg.join('; ') : msg}`, res.status);
     }
     if (!data || !data.secrets || !data.baseUrl) {
         throw new Error('Resposta do portal inválida ao resolver credencial.');
@@ -127,10 +109,13 @@ function buildAgentAccess(r, seed, clientId) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
     const isGateway = r.apiType === 'gateway';
+    // Dialeto das escritas DMEXE (oracle/sqlserver). Vazio sobrescreve o herdado
+    // para nunca usar o banco de outro cliente; sem ele a escrita DMEXE recusa.
+    const dbType = r.databaseType === 'oracle' || r.databaseType === 'sqlserver' ? r.databaseType : '';
     const env = {
         SANKHYA_TARGET: 'AGENT_ENV',
         SANKHYA_PROFILE: clientId,
-        SANKHYA_DB_TYPE: '',
+        SANKHYA_DB_TYPE: dbType,
         SANKHYA_BASE_URL: baseUrl,
         SANKHYA_MGE_USER: s.erpUser || '',
         SANKHYA_MGE_PASS: s.erpPassword || '',
@@ -163,13 +148,13 @@ function buildAgentAccess(r, seed, clientId) {
         environment: r.environment,
         url: r.baseUrl,
         user: s.erpUser || '',
-        databaseType: '',
+        databaseType: dbType,
         apiType: r.apiType,
         vpnNetwork: r.vpnNetwork || null,
     };
 
     return {
-        key: `portal:${clientId}:${writeAllowed ? 'write' : 'read'}:${isGateway ? 'gw' : 'legacy'}`,
+        key: `portal:${clientId}:${writeAllowed ? 'write' : 'read'}:${isGateway ? 'gw' : 'legacy'}:${dbType || 'nodb'}`,
         name: `portal:${r.name}/${r.environment}`,
         profile,
         env,
@@ -183,22 +168,11 @@ export async function resolveViaPortalClient(agentToken, clientId) {
     return buildAgentAccess(r, `${agentToken}\0${clientId}\0${r.access}`, clientId);
 }
 
-// Caminho legado por token de agente + ?profile=<clientId>.
-export async function resolveViaPortal(req) {
-    const clientId = String(req.query.profile || '');
-    if (!clientId) throw new Error('Portal: informe ?profile=<clientId> na conexão.');
-    const agentToken = agentTokenOf(req);
-    if (!agentToken) throw new Error('Portal: token de agente ausente (X-Sankhya-Agent-Token).');
-    return resolveViaPortalClient(agentToken, clientId);
-}
-
 const callResolveOAuthClient = (oauthToken, clientId) =>
     callPortal('/internal/resolve-oauth', { oauthToken, clientId });
 
 // Caminho OAuth com cliente fixo no token (consentimento de 1 cliente).
-export async function resolveViaOAuth(req) {
-    const oauthToken = oauthTokenOf(req);
-    if (!oauthToken) throw new Error('Portal OAuth: access token ausente.');
+export async function resolveViaOAuth(oauthToken) {
     const r = await callResolveOAuth(oauthToken);
     return buildAgentAccess(r, `${oauthToken}\0${r.clientId}\0${r.access}`, r.clientId);
 }
@@ -225,7 +199,7 @@ export async function myClientsVia({ agentToken, oauthToken }) {
     if (text) { try { data = JSON.parse(text); } catch { data = null; } }
     if (!res.ok) {
         const msg = (data && (data.message || data.error)) || `HTTP ${res.status}`;
-        throw new Error(`RESULTADO=BLOQUEADO; origem=portal; status=${res.status}; ${Array.isArray(msg) ? msg.join('; ') : msg}`);
+        throw new PortalError(`RESULTADO=BLOQUEADO; origem=portal; status=${res.status}; ${Array.isArray(msg) ? msg.join('; ') : msg}`, res.status);
     }
     if (!data || !Array.isArray(data.clients)) {
         throw new Error('Resposta do portal inválida em my-clients.');

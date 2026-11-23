@@ -16,7 +16,7 @@ async function main() {
         help: { type: 'boolean', default: false }
     } });
     if (v.help) {
-        console.log('node scripts/upload-jar-client.js --file <jar> --profile <perfil MCP> --cod-jar <id> --cod-modulo <id> --sha256 <hash revisado de 64 hex> [--classes br.exemplo.Botao,br.exemplo.Evento] [--confirm]\n--classes é obrigatório para ativação gerenciada; aceita lista separada por vírgulas ou opções repetidas. Sem --confirm: somente dry-run. Usa o Environment SNK_* do agente; não imprime base64 nem credenciais.');
+        console.log('node scripts/upload-jar-client.js --file <jar> --profile <clientId do portal> --cod-jar <id> --cod-modulo <id> --sha256 <hash revisado de 64 hex> [--classes br.exemplo.Botao,br.exemplo.Evento] [--confirm]\n--classes é obrigatório para ativação gerenciada; aceita lista separada por vírgulas ou opções repetidas. Sem --confirm: somente dry-run. Usa SNK_GATEWAY_URL e SNK_AGENT_TOKEN (token do portal); a permissão de escrita vem da concessão no portal. Não imprime base64 nem credenciais.');
         return;
     }
     if (!v.file || !v.profile || !/^[a-f0-9]{64}$/i.test(v.sha256 || '')) throw new Error('Informe --file, --profile e --sha256 completo revisado.');
@@ -32,21 +32,15 @@ async function main() {
     if (!bytes.length || bytes.length > MAX_JAR_BYTES || !/\.jar$/i.test(v.file)) throw new Error('Esperado arquivo .jar não vazio de até 25 MiB.');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     if (sha256 !== v.sha256.toLowerCase()) throw new Error('SHA-256 diverge do hash revisado. Nenhuma chamada enviada.');
-    const prefix = 'SNK_' + v.profile.replace(/^sankhya-/, '').toUpperCase().replace(/-/g, '_');
     const env = process.env;
-    for (const key of ['SNK_GATEWAY_URL', 'SNK_GATEWAY_TOKEN', 'SNK_AGENT_ID', prefix + '_URL', prefix + '_USER', prefix + '_PASS']) {
+    for (const key of ['SNK_GATEWAY_URL', 'SNK_AGENT_TOKEN']) {
         if (!env[key]) throw new Error(`Environment obrigatório ausente: ${key}`);
     }
-    if (v.confirm && env.SNK_ALLOW_WRITE !== 'true') throw new Error('Environment não autoriza escrita (SNK_ALLOW_WRITE).');
+    if (!env.SNK_AGENT_TOKEN.startsWith('smcp_')) throw new Error('SNK_AGENT_TOKEN deve ser um token do portal (smcp_...).');
     const url = new URL(env.SNK_GATEWAY_URL);
     url.searchParams.set('profile', v.profile);
     const transport = new StreamableHTTPClientTransport(url, { requestInit: { headers: {
-        Authorization: 'Bearer ' + env.SNK_GATEWAY_TOKEN,
-        'X-Sankhya-Agent': env.SNK_AGENT_ID,
-        'X-Sankhya-Url': env[prefix + '_URL'],
-        'X-Sankhya-User': env[prefix + '_USER'],
-        'X-Sankhya-Password': Buffer.from(env[prefix + '_PASS']).toString('base64'),
-        'X-Sankhya-Allow-Write': env.SNK_ALLOW_WRITE || 'false'
+        Authorization: 'Bearer ' + env.SNK_AGENT_TOKEN
     } } });
     const client = new Client({ name: 'sankhya-jar-file-client', version: '1.0.0' });
     try {

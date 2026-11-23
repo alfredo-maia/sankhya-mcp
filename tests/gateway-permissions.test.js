@@ -1,3 +1,7 @@
+// Gateway HTTP ponta a ponta, autenticado só pelo portal (portal falso).
+// Cobre: recusa de token ausente/fixo/inválido/divergente; leitura x escrita
+// pela concessão; isolamento de pool; ativador por cliente; roteamento
+// multi-cliente sem ?profile; sessão presa ao token; conector local.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -5,109 +9,152 @@ import { createServer } from 'node:net';
 import { rmSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
+import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { agentProfiles, resolveAgentProfile } from '../agent-profiles.js';
+import { startFakePortal } from './fake-portal.js';
 
-const profileName = 'sankhya-social-producao-interno';
-const profile = agentProfiles[profileName];
-const otherProfile = 'sankhya-mota-producao';
-const dir = mkdtempSync(path.join(tmpdir(), 'gateway-profiles-'));
-const configFile = path.join(dir, 'activation.json');
-writeFileSync(configFile, JSON.stringify({ profiles: {
-    [profileName]: { enabled: true, baseUrl: profile.url, actionId: 11, activatorModuleId: 99,
-        masterEntity: 'DMEXE', cluster: true, expectedNodes: ['S1', 'S2'] },
-    [otherProfile]: { enabled: true, baseUrl: agentProfiles[otherProfile].url, actionId: 22, activatorModuleId: 199,
-        masterEntity: 'ModuloAdicional', cluster: false, expectedNodes: ['R1'] }
-} }));
-const leader = '605a370b-ac7f-41a5-90e2-cdecf8fc1d61';
-const qa = '934765bd-eacc-4560-b4cf-ed97b62aed9e';
-const token = 'gateway-permissions-test-only';
-const cacheDirs = new Set();
-function headers(agent, requested, name) {
-    const selected = agentProfiles[name];
-    const values = { Authorization: `Bearer ${token}`, 'X-Sankhya-Agent': agent,
-        'X-Sankhya-Url': selected.url, 'X-Sankhya-User': selected.user,
-        'X-Sankhya-Password': Buffer.from('gateway-permissions-test-only').toString('base64'),
-        'X-Sankhya-Allow-Write': requested };
-    const access = resolveAgentProfile({ query: { profile: name }, header: key => values[key] });
-    cacheDirs.add(path.dirname(access.env.SANKHYA_COOKIES_PATH));
-    return values;
-}
+const READER = 'smcp_leitor-gateway-test-only';
+const WRITER = 'smcp_escritor-gateway-test-only';
+const portal = await startFakePortal({
+    clients: {
+        social: { name: 'Social', environment: 'producao', baseUrl: 'http://127.0.0.1:9/mge', databaseType: 'oracle',
+            activator: { actionId: '11', moduleId: '99', masterEntity: 'DMEXE', cluster: true, enabled: true, expectedNodes: ['S1', 'S2'] } },
+        mota: { name: 'Mota', environment: 'producao', baseUrl: 'http://127.0.0.1:9/mge', databaseType: 'sqlserver',
+            activator: { actionId: '22', moduleId: '199', masterEntity: 'ModuloAdicional', cluster: false, enabled: true, expectedNodes: ['R1'] } },
+    },
+    tokens: { [READER]: { social: 'read', mota: 'read' }, [WRITER]: { social: 'write' } },
+});
+const dir = mkdtempSync(path.join(tmpdir(), 'gateway-portal-'));
 const portProbe = createServer();
 portProbe.listen(0, '127.0.0.1');
 await once(portProbe, 'listening');
 const port = portProbe.address().port;
 await new Promise(resolve => portProbe.close(resolve));
+const base = `http://127.0.0.1:${port}/mcp`;
 const gateway = spawn(process.execPath, ['http-server.js'], { stdio: ['ignore', 'ignore', 'pipe'],
-    env: { ...process.env, INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '',
-        SANKHYA_HTTP_TOKEN: token, SANKHYA_HTTP_HOST: '127.0.0.1', SANKHYA_HTTP_PORT: String(port),
-        SANKHYA_MODULE_ACTIVATION_CONFIG: configFile } });
+    env: { ...process.env, ...portal.env, INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '',
+        SANKHYA_HTTP_HOST: '127.0.0.1', SANKHYA_HTTP_PORT: String(port) } });
 let stderr = '';
 gateway.stderr.on('data', chunk => { stderr += chunk; });
 const clients = [];
-async function connect(agent, requested, name = profileName) {
+async function connect(token, profile, extraHeaders = {}) {
     const client = new Client({ name: 'gateway-permissions-test', version: '1' });
     clients.push(client);
-    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp?profile=${name}`),
-        { requestInit: { headers: headers(agent, requested, name) } }));
+    const url = new URL(base);
+    if (profile) url.searchParams.set('profile', profile);
+    await client.connect(new StreamableHTTPClientTransport(url,
+        { requestInit: { headers: { Authorization: `Bearer ${token}`, ...extraHeaders } } }));
     return client;
 }
+const textOf = result => result.content.map(item => item.text || '').join('\n');
+const eventArgs = { nomeInstancia: 'ItemNota', descricao: '[TESTE LOCAL] cache de permissões', tipo: 'RJ', ativo: false,
+    configXml: '<eventConfig><javaCall codModulo="42" className="br.exemplo.TravaItem"/></eventConfig>', confirm: false };
 async function verify(client, writable) {
     const tools = (await client.listTools()).tools.map(tool => tool.name);
     assert.equal(tools.includes('mge_dd_criar_evento'), writable);
-    const result = await client.callTool({ name: 'mge_dd_criar_evento', arguments: {
-        nomeInstancia: 'ItemNota', descricao: '[TESTE LOCAL] cache de permissões', tipo: 'RJ', ativo: false,
-        configXml: '<eventConfig><javaCall codModulo="42" className="br.exemplo.TravaItem"/></eventConfig>', confirm: false } });
+    const result = await client.callTool({ name: 'mge_dd_criar_evento', arguments: eventArgs });
     if (writable) {
         assert.ok(!result.isError, JSON.stringify(result));
         assert.equal(JSON.parse(result.content[0].text).dryRun, true);
     } else {
         assert.equal(result.isError, true);
-        assert.match(result.content.map(item => item.text || '').join('\n'), /somente leitura/);
+        assert.match(textOf(result), /somente leitura/);
     }
 }
+const initialize = (headers, query = '') => fetch(base + query, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize',
+        params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
 try {
     await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('Gateway startup timeout: ' + stderr)), 10000);
-        gateway.once('exit', code => { clearTimeout(timer); reject(new Error('Gateway exited: ' + code)); });
+        gateway.once('exit', code => { clearTimeout(timer); reject(new Error('Gateway exited: ' + code + stderr)); });
         gateway.stderr.on('data', () => {
             if (stderr.includes('gateway rodando')) { clearTimeout(timer); resolve(); }
         });
     });
-    const read = await connect(leader, 'false');
+
+    // ── Autenticação: só token do portal ──
+    for (const [headers, why] of [
+        [{}, 'sem token'],
+        [{ Authorization: 'Bearer token-fixo-do-servidor-antigo' }, 'token fixo do servidor (descontinuado)'],
+        [{ Authorization: `Bearer ${READER}`, 'X-Sankhya-Agent-Token': WRITER }, 'dois tokens diferentes'],
+    ]) {
+        const r = await initialize(headers);
+        assert.equal(r.status, 401, why);
+        assert.match(r.headers.get('www-authenticate') || '', /^Bearer/, why);
+    }
+    const revoked = await initialize({ Authorization: 'Bearer smcp_revogado-ou-inexistente' });
+    assert.equal(revoked.status, 401, 'token recusado pelo portal');
+    assert.match((await revoked.json()).message, /token de agente inválido/);
+    const noGrant = await initialize({ Authorization: `Bearer ${WRITER}` }, '?profile=mota');
+    assert.equal(noGrant.status, 403, 'cliente sem concessão');
+
+    // ── Leitura x escrita pela concessão, com pool separado ──
+    const read = await connect(READER, 'social');
     await verify(read, false);
-    const write = await connect(leader, 'true');
+    const write = await connect(WRITER, 'social');
     await verify(write, true);
-    await verify(read, false); // A sessão antiga não ganha escrita por outra sessão.
-    await verify(await connect(leader, 'false'), false); // Nem herda o processo de escrita.
-    await verify(await connect(qa, 'true'), false); // A lista de produção continua valendo.
+    await verify(read, false); // A sessão de leitura não ganha escrita por outra sessão.
+    await verify(await connect(READER, 'social'), false); // Nem herda o processo de escrita.
+
+    // Transição: configuração antiga (token do portal no X-Sankhya-Agent-Token,
+    // qualquer coisa no Bearer) continua entrando como o token do header.
+    await verify(await connect('token-fixo-do-servidor-antigo', 'social', { 'X-Sankhya-Agent-Token': WRITER }), true);
+
+    // ── Ativador por cliente, vindo do cadastro no portal ──
     const localStatus = async client => {
         const result = await client.callTool({ name: 'mge_modulo_status_ativador', arguments: {} });
         assert.ok(!result.isError, JSON.stringify(result));
         return JSON.parse(result.content[0].text);
     };
     const social = await localStatus(read);
-    assert.equal(social.perfil, profileName);
+    assert.equal(social.perfil, 'social');
     assert.equal(social.actionId, 11);
     assert.deepEqual(social.expectedNodes, ['S1', 'S2']);
-    const rm = await localStatus(await connect(leader, 'false', otherProfile));
-    assert.equal(rm.perfil, otherProfile);
-    assert.equal(rm.actionId, 22);
-    assert.deepEqual(rm.expectedNodes, ['R1']);
+    const mota = await localStatus(await connect(READER, 'mota'));
+    assert.equal(mota.perfil, 'mota');
+    assert.equal(mota.actionId, 22);
+    assert.deepEqual(mota.expectedNodes, ['R1']);
     assert.equal((await localStatus(read)).actionId, 11, 'outro cliente não substitui a configuração da Social');
     const health = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
-    assert.equal(health.upstreams.length, 4); // Social líder leitura/escrita + QA, e Mota leitura.
-    // Caminho completo do arquivo no cliente: conector -> gateway -> dry-run gerenciado.
-    // As credenciais são fictícias; qualquer tentativa de login seria um defeito.
+    assert.equal(health.upstreams.length, 3); // Social leitura/escrita e Mota leitura.
+
+    // ── Multi-cliente: token de agente sem ?profile ──
+    const multi = await connect(WRITER);
+    const multiTools = (await multi.listTools()).tools;
+    assert.ok(multiTools.some(t => t.name === 'sankhya_listar_clientes'));
+    assert.ok(multiTools.find(t => t.name === 'mge_dd_criar_evento').inputSchema.required.includes('cliente'));
+    const listed = await multi.callTool({ name: 'sankhya_listar_clientes', arguments: {} });
+    assert.match(textOf(listed), /Social/);
+    assert.doesNotMatch(textOf(listed), /Mota/, 'lista só o que o token enxerga');
+    const selected = await multi.callTool({ name: 'sankhya_selecionar_cliente', arguments: { cliente: 'Social' } });
+    assert.ok(!selected.isError, textOf(selected));
+    const wrongTarget = await multi.callTool({ name: 'mge_dd_criar_evento', arguments: { ...eventArgs, cliente: 'Mota' } });
+    assert.equal(wrongTarget.isError, true);
+    assert.match(textOf(wrongTarget), /BLOQUEADO/);
+    const okTarget = await multi.callTool({ name: 'mge_dd_criar_evento', arguments: { ...eventArgs, cliente: 'Social' } });
+    assert.ok(!okTarget.isError, textOf(okTarget));
+    assert.equal(JSON.parse(okTarget.content[0].text).dryRun, true);
+
+    // ── Sessão presa ao token que a abriu ──
+    const opened = await initialize({ Authorization: `Bearer ${READER}` });
+    assert.equal(opened.status, 200);
+    const sid = opened.headers.get('mcp-session-id');
+    await opened.text();
+    const hijack = await fetch(base, { method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+            Authorization: `Bearer ${WRITER}`, 'Mcp-Session-Id': sid },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) });
+    assert.equal(hijack.status, 404, 'outro token não reutiliza a sessão');
+
+    // ── Conector local → gateway → dry-run gerenciado (cliente fixo) ──
     const bytes = Buffer.from('synthetic-dry-run-jar');
     const file = path.join(dir, 'local.jar'); writeFileSync(file, bytes);
-    const bridge = spawn(process.execPath, ['-e', readFileSync(new URL('../agent-env-bridge.cjs', import.meta.url), 'utf8'), profileName], {
-        env: { ...process.env, SNK_GATEWAY_URL: `http://127.0.0.1:${port}/mcp`, SNK_GATEWAY_TOKEN: token,
-            SNK_AGENT_ID: leader, SNK_ALLOW_WRITE: 'true', SNK_SOCIAL_PRODUCAO_INTERNO_URL: profile.url,
-            SNK_SOCIAL_PRODUCAO_INTERNO_USER: profile.user, SNK_SOCIAL_PRODUCAO_INTERNO_PASS: 'gateway-permissions-test-only' },
+    const bridge = spawn(process.execPath, ['-e', readFileSync(new URL('../agent-env-bridge.cjs', import.meta.url), 'utf8'), 'social'], {
+        env: { ...process.env, SNK_GATEWAY_URL: base, SNK_AGENT_TOKEN: WRITER },
         stdio: ['pipe', 'pipe', 'pipe'] });
     const lines = createInterface({ input: bridge.stdout });
     const iterator = lines[Symbol.asyncIterator](); let id = 0;
@@ -118,8 +165,8 @@ try {
     try {
         assert.ok(!(await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'bridge-test', version: '1' } })).error);
         bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-        const listed = await rpc('tools/list', {});
-        assert.ok(listed.result.tools.find(t => t.name === 'mge_modulo_upload_jar_local').inputSchema.properties.classesEsperadas);
+        const tools = await rpc('tools/list', {});
+        assert.ok(tools.result.tools.find(t => t.name === 'mge_modulo_upload_jar_local').inputSchema.properties.classesEsperadas);
         const classesEsperadas = ['br.exemplo.Botao', 'br.exemplo.Evento'];
         const reply = await rpc('tools/call', { name: 'mge_modulo_upload_jar_local', arguments: {
             caminhoArquivoCliente: file, codModulo: 42, codJar: 1, sha256Esperado: createHash('sha256').update(bytes).digest('hex'), classesEsperadas, confirm: false } });
@@ -130,13 +177,18 @@ try {
         assert.equal(dry.wouldSend.bytes, bytes.length);
     } finally { bridge.kill(); lines.close(); }
 } finally {
-    for (const client of clients) await client.close();
+    for (const client of clients) await client.close().catch(() => {});
     if (gateway.exitCode === null) {
         const exited = once(gateway, 'exit');
         gateway.kill('SIGTERM');
         await exited;
     }
-    for (const dir of cacheDirs) rmSync(dir, { recursive: true, force: true });
+    await portal.close();
     rmSync(dir, { recursive: true, force: true });
+    // Diretórios de cache criados pelo resolve para os tokens de teste.
+    for (const token of [READER, WRITER]) for (const [clientId, access] of [['social', 'read'], ['social', 'write'], ['mota', 'read']]) {
+        const hash = createHash('sha256').update(`${token}\0${clientId}\0${access}`).digest('hex');
+        rmSync(path.join(homedir(), '.cache', 'sankhya-agent-env', hash), { recursive: true, force: true });
+    }
 }
-console.log('OK: HTTP separa leitura/escrita e configurações Social/Mota, mantendo QA bloqueado; conector local encaminha classes ao dry-run gerenciado; status sem ERP.');
+console.log('OK: só token do portal (401 sem token/fixo/inválido/divergente, 403 sem concessão); leitura x escrita pela concessão sem herança de pool; ativador por cliente; multi-cliente bloqueia alvo divergente; sessão presa ao token; conector local até o dry-run.');

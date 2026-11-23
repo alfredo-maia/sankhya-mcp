@@ -7,10 +7,17 @@ import { createHash } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { startFakePortal } from './fake-portal.js';
 
 const env = { ...process.env, INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '',
     SANKHYA_TARGET: 'SOCIAL', SANKHYA_SOCIAL_PROD_DB_TYPE: 'oracle', SANKHYA_MGE_PASS: 'test-only',
-    SANKHYA_HTTP_TOKEN: 'resources-test-only', SANKHYA_HTTP_HOST: '127.0.0.1', SANKHYA_HTTP_PORT: '32187' };
+    SANKHYA_HTTP_HOST: '127.0.0.1', SANKHYA_HTTP_PORT: '32187' };
+// O gateway autentica só pelo portal: um cliente com escrita e banco Oracle.
+const agentToken = 'smcp_resources-test-only';
+const portal = await startFakePortal({
+    clients: { social: { name: 'Social', environment: 'homologacao', baseUrl: 'http://127.0.0.1:9/mge', databaseType: 'oracle' } },
+    tokens: { [agentToken]: { social: 'write' } },
+});
 const uri = 'sankhya://guides/upload-jar';
 async function verify(transport) {
     const client = new Client({ name: 'resources-test', version: '1' });
@@ -52,13 +59,15 @@ async function verify(transport) {
             conteudoBase64: Buffer.alloc(25 * 1024 * 1024 + 1).toString('base64')
         } });
         assert.equal(oversized.isError, true);
-        assert.match(oversized.content[0].text, /25 MiB/);
-        assert.match(oversized.content[0].text, /ALERTA_UPLOAD_JAR/);
-        assert.match(oversized.content[0].text, /transferência autorizada/);
+        // Pelo gateway, o erro vem precedido do contexto do cliente (MCP=portal:...).
+        const oversizedText = oversized.content.map(item => item.text || '').join('\n');
+        assert.match(oversizedText, /25 MiB/);
+        assert.match(oversizedText, /ALERTA_UPLOAD_JAR/);
+        assert.match(oversizedText, /transferência autorizada/);
     } finally { await client.close(); }
 }
 await verify(new StdioClientTransport({ command: process.execPath, args: ['index.js'], env, stderr: 'pipe' }));
-const gateway = spawn(process.execPath, ['http-server.js'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+const gateway = spawn(process.execPath, ['http-server.js'], { env: { ...env, ...portal.env }, stdio: ['ignore', 'ignore', 'pipe'] });
 let errors = '';
 gateway.stderr.on('data', chunk => { errors += chunk; });
 try {
@@ -69,8 +78,8 @@ try {
             if (errors.includes('gateway rodando')) { clearTimeout(timeout); resolve(); }
         });
     });
-    await verify(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:32187/mcp'), {
-        requestInit: { headers: { Authorization: 'Bearer resources-test-only' } }
+    await verify(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:32187/mcp?profile=social'), {
+        requestInit: { headers: { Authorization: `Bearer ${agentToken}` } }
     }));
     const tooLarge = await fetch('http://127.0.0.1:32187/mcp', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -85,5 +94,6 @@ try {
     const exited = once(gateway, 'exit');
     gateway.kill('SIGTERM');
     await exited;
+    await portal.close();
 }
 console.log('OK: resources and dry-run upload of 5,119,861 bytes / 25 MiB; oversized rejected via stdio and HTTP. No ERP requests.');

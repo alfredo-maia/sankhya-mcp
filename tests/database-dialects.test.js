@@ -13,7 +13,8 @@ try {
     const { planEventCreate, planEventUpdate, createEvent } = await import('../core/event-write.js');
     const { buildButtonUpdate, buildJarWrite } = await import('../core/dmexe.js');
     const { moduleEntitiesSql } = await import('../core/entity-restart.js');
-    const { resolveAgentProfile, agentProfiles } = await import('../agent-profiles.js');
+    const { resolveViaPortalClient } = await import('../core/portal-resolve.js');
+    const { startFakePortal } = await import('./fake-portal.js');
     const { default: uploads } = await import('../tools/modulo-java.js');
     const { default: axios } = await import('axios');
     const args = { nomeInstancia: 'Produto', descricao: "Ação d'água 😀", tipo: 'RJ',
@@ -56,15 +57,31 @@ try {
     assert.doesNotMatch(literal,/DROP TABLE/);
     assert.equal(Buffer.concat([...literal.matchAll(/0x([a-f0-9]+)/g)].map(m=>Buffer.from(m[1],'hex'))).toString('utf16le'),unicode);
     assert.throws(()=>databaseType('postgresql'));
-    const name='sankhya-social-producao-interno', p=agentProfiles[name];
-    const headers = { 'X-Sankhya-Url':p.url,'X-Sankhya-User':p.user,'X-Sankhya-Agent':'605a370b-ac7f-41a5-90e2-cdecf8fc1d61',
-        'X-Sankhya-Password':Buffer.from('test-only').toString('base64'),'X-Sankhya-Allow-Write':'true' };
+    // O banco vem do cadastro do cliente no portal; sem cadastro, fica vazio
+    // (nunca herda o SANKHYA_DB_TYPE do gateway nem de outro cliente).
+    const token='smcp_dialects-test-only';
+    const portal=await startFakePortal({ clients:{
+        social:{name:'Social',environment:'producao',baseUrl:'http://127.0.0.1:9/mge',databaseType:'oracle'},
+        mota:{name:'Mota',environment:'producao',baseUrl:'http://127.0.0.1:9/mge'} },
+        tokens:{[token]:{social:'write',mota:'write'}} });
+    const savedPortal={url:process.env.PORTAL_URL,key:process.env.PORTAL_INTERNAL_KEY};
+    Object.assign(process.env, portal.env);
     process.env.SANKHYA_DB_TYPE='sqlserver';
-    const access=()=>resolveAgentProfile({query:{profile:name},header:k=>headers[k]});
-    assert.equal(access().env.SANKHYA_DB_TYPE,'oracle','o gateway não herda o banco de outro cliente');
-    const saved=p.databaseType;
-    try { delete p.databaseType; assert.equal(access().env.SANKHYA_DB_TYPE,''); }
-    finally { p.databaseType=saved; }
+    const cacheDirs=[];
+    try {
+        const social=await resolveViaPortalClient(token,'social');
+        const mota=await resolveViaPortalClient(token,'mota');
+        cacheDirs.push(path.dirname(social.env.SANKHYA_COOKIES_PATH), path.dirname(mota.env.SANKHYA_COOKIES_PATH));
+        assert.equal(social.env.SANKHYA_DB_TYPE,'oracle','o gateway não herda o banco de outro cliente');
+        assert.equal(social.profile.databaseType,'oracle');
+        assert.equal(mota.env.SANKHYA_DB_TYPE,'','sem banco cadastrado a escrita DMEXE recusa');
+        assert.notEqual(social.key.split(':').pop(), mota.key.split(':').pop(), 'o pool separa o processo por banco');
+    } finally {
+        await portal.close();
+        for (const d of cacheDirs) rmSync(d,{recursive:true,force:true});
+        if (savedPortal.url===undefined) delete process.env.PORTAL_URL; else process.env.PORTAL_URL=savedPortal.url;
+        if (savedPortal.key===undefined) delete process.env.PORTAL_INTERNAL_KEY; else process.env.PORTAL_INTERNAL_KEY=savedPortal.key;
+    }
     let calls=0; const original=axios.post; axios.post=async()=>{calls++;throw new Error('HTTP inesperado');};
     try {
         for(const d of ['oracle','sqlserver']) {
