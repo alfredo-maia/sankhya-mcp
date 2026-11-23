@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { space, colors } from '../tokens.stylex';
+import { space } from '../tokens.stylex';
 import {
   api,
   ApiError,
@@ -8,19 +8,25 @@ import {
   type CreatedToken,
   type MyClient,
 } from '../api';
-import { Button, Input, Field, Card, Alert, Badge, Scroll, EnvBadge, ConfirmDialog, ui } from '../ui';
+import {
+  Button,
+  Input,
+  Field,
+  Card,
+  Alert,
+  Badge,
+  Scroll,
+  EnvBadge,
+  ConfirmDialog,
+  CopyButton,
+  SecretOnce,
+  ui,
+} from '../ui';
+import { MCP_URL } from '../connect';
+import { useLeaveGuard } from '../leave-guard';
 
 const s = stylex.create({
-  grid: { display: 'grid', gap: space.lg },
-  secretBox: {
-    backgroundColor: colors.surfaceAlt,
-    border: `1px dashed ${colors.border}`,
-    borderRadius: 8,
-    padding: space.md,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: space.sm,
-  },
+  grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
 });
 
 export function Tokens() {
@@ -30,6 +36,12 @@ export function Tokens() {
   const [days, setDays] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [created, setCreated] = useState<CreatedToken | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [confirmHide, setConfirmHide] = useState(false);
+  useLeaveGuard(
+    !!created && !copied,
+    'O token gerado ainda não foi copiado e não aparece de novo. Sair mesmo assim?',
+  );
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -66,6 +78,7 @@ export function Tokens() {
       if (d > 0) dto.expiresInDays = d;
       const res = await api.createTokenForMe(dto);
       setCreated(res);
+      setCopied(false);
       setName('');
       setDays('');
       setPicked(new Set());
@@ -97,8 +110,8 @@ export function Tokens() {
 
   const snippet = created
     ? [
-        '# Configure seu agente (Codex / Claude / Cursor / Antigravity):',
-        'SANKHYA_MCP_URL=https://<host-do-mcp>/mcp',
+        '# Endereço e token do MCP. O formato exato de cada agente está na aba Conectar.',
+        `SANKHYA_MCP_URL=${MCP_URL}`,
         `SANKHYA_MCP_TOKEN=${created.plaintext}`,
       ].join('\n')
     : '';
@@ -157,23 +170,24 @@ export function Tokens() {
           </div>
 
           {created && (
-            <div {...stylex.props(s.secretBox)}>
-              <Alert kind="ok">
-                Copie agora — o token só é exibido <strong>uma vez</strong>.
-              </Alert>
-              <code {...stylex.props(ui.mono)}>{created.plaintext}</code>
-              <div {...stylex.props(ui.row)}>
-                <Button onClick={() => navigator.clipboard?.writeText(created.plaintext)}>
-                  Copiar token
-                </Button>
-                <Button onClick={() => navigator.clipboard?.writeText(snippet)}>
-                  Copiar snippet de config
-                </Button>
-                <Button variant="ghost" onClick={() => setCreated(null)}>
-                  Ocultar
-                </Button>
-              </div>
-            </div>
+            <SecretOnce
+              value={created.plaintext}
+              noun="o token"
+              copied={copied}
+              onCopied={() => setCopied(true)}
+            >
+              <CopyButton
+                value={snippet}
+                label="Copiar URL + token"
+                onCopied={() => setCopied(true)}
+              />
+              <Button
+                variant="ghost"
+                onClick={() => (copied ? setCreated(null) : setConfirmHide(true))}
+              >
+                Ocultar
+              </Button>
+            </SecretOnce>
           )}
         </div>
       </Card>
@@ -227,6 +241,23 @@ export function Tokens() {
         </table>
         </Scroll>
       </Card>
+
+      <ConfirmDialog
+        open={confirmHide}
+        tone="danger"
+        title="Ocultar sem copiar o token?"
+        confirmLabel="Ocultar token"
+        onConfirm={() => {
+          setConfirmHide(false);
+          setCreated(null);
+        }}
+        onCancel={() => setConfirmHide(false)}
+      >
+        <span>
+          O token continua ativo, mas não aparece de novo. Se não guardou, revogue-o na lista abaixo e
+          gere outro.
+        </span>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={revoking !== null}

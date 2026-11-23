@@ -451,21 +451,138 @@ export function Scroll({ children }: { children: ReactNode }) {
   return <div {...stylex.props(s2.scroll)}>{children}</div>;
 }
 
-export function CodeBlock({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try {
-      await navigator.clipboard?.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore */
+/**
+ * Copia texto e diz a verdade sobre o resultado. A API de clipboard só existe
+ * em contexto seguro (HTTPS/localhost); fora dele cai no execCommand.
+ */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
     }
+  } catch {
+    /* tenta o fallback */
   }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+type CopyState = 'idle' | 'ok' | 'fail';
+
+function useCopy(onCopied?: () => void) {
+  const [state, setState] = useState<CopyState>('idle');
+  const timer = useRef<number>();
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  async function copy(text: string) {
+    const ok = await copyText(text);
+    setState(ok ? 'ok' : 'fail');
+    if (ok) onCopied?.();
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setState('idle'), ok ? 2000 : 4000);
+  }
+  return { state, copy };
+}
+
+/** Botão de copiar com retorno visível e anunciado (aria-live). */
+export function CopyButton({
+  value,
+  label = 'Copiar',
+  variant,
+  onCopied,
+}: {
+  value: string;
+  label?: string;
+  variant?: Variant;
+  onCopied?: () => void;
+}) {
+  const { state, copy } = useCopy(onCopied);
+  return (
+    <Button type="button" variant={variant} onClick={() => copy(value)}>
+      <span aria-live="polite">
+        {state === 'ok' ? '✓ Copiado' : state === 'fail' ? 'Não copiou — selecione e copie' : label}
+      </span>
+    </Button>
+  );
+}
+
+const so = stylex.create({
+  box: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.sm,
+    padding: space.md,
+    borderRadius: 8,
+    border: `1px solid ${colors.warn}`,
+    backgroundColor: colors.warnBg,
+  },
+  head: { color: colors.warn, fontSize: 14, lineHeight: 1.45 },
+  value: {
+    display: 'block',
+    padding: `${space.sm} ${space.md}`,
+    borderRadius: 6,
+    backgroundColor: colors.surface,
+    border: `1px solid ${colors.borderStrong}`,
+    color: colors.text,
+    userSelect: 'all',
+  },
+  done: { color: colors.success, fontSize: 13, fontWeight: 600 },
+});
+
+/**
+ * Segredo mostrado uma única vez (token de agente). Avisa em tom de atenção,
+ * deixa o valor selecionável com um clique e confirma a cópia.
+ */
+export function SecretOnce({
+  value,
+  noun,
+  copied,
+  onCopied,
+  children,
+}: {
+  value: string;
+  /** ex.: "o token" / "a chave" */
+  noun: string;
+  copied: boolean;
+  onCopied: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div {...stylex.props(so.box)}>
+      <span {...stylex.props(so.head)}>
+        <strong>Copie agora:</strong> {noun} aparece só esta vez. Se perder, revogue e gere{' '}
+        {noun.startsWith('a ') ? 'outra' : 'outro'}.
+      </span>
+      <code {...stylex.props(ui.mono, so.value)}>{value}</code>
+      <div {...stylex.props(ui.rowWrap)}>
+        <CopyButton value={value} label={`Copiar ${noun.replace(/^(o|a) /, '')}`} variant="primary" onCopied={onCopied} />
+        {children}
+      </div>
+      {copied && <span {...stylex.props(so.done)}>✓ Copiado. Guarde em local seguro.</span>}
+    </div>
+  );
+}
+
+export function CodeBlock({ text, onCopied }: { text: string; onCopied?: () => void }) {
+  const { state, copy } = useCopy(onCopied);
   return (
     <div {...stylex.props(s2.code)}>
-      <button type="button" onClick={copy} {...stylex.props(s2.copyBtn)}>
-        {copied ? '✓ copiado' : 'copiar'}
+      <button type="button" onClick={() => copy(text)} {...stylex.props(s2.copyBtn)}>
+        <span aria-live="polite">
+          {state === 'ok' ? '✓ copiado' : state === 'fail' ? 'não copiou' : 'copiar'}
+        </span>
       </button>
       <pre {...stylex.props(s2.pre)}>{text}</pre>
     </div>

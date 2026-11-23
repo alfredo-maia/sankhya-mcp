@@ -12,7 +12,8 @@ import { VpnNetworks } from './pages/VpnNetworks';
 import { Activator } from './pages/Activator';
 import { Trainings } from './pages/Trainings';
 import { OAuthConsent } from './pages/OAuthConsent';
-import { Button, Badge, ui } from './ui';
+import { Button, Badge, ConfirmDialog, ui } from './ui';
+import { clearLeaveGuard, leaveGuardMessage } from './leave-guard';
 
 // Abaixo deste ponto a sidebar vira drawer (off-canvas) e aparece o hambúrguer.
 const NARROW = '@media (max-width: 820px)';
@@ -134,6 +135,14 @@ export function App() {
   const { user, loading, logout } = useAuth();
   const [view, setView] = useState<View>('connect');
   const [menuOpen, setMenuOpen] = useState(false);
+  // navegação adiada pela guarda de saída (ex.: chave não copiada)
+  const [pendingLeave, setPendingLeave] = useState<{ msg: string; go: () => void } | null>(null);
+
+  function leave(action: () => void) {
+    const msg = leaveGuardMessage();
+    if (msg) setPendingLeave({ msg, go: action });
+    else action();
+  }
 
   if (loading) {
     return (
@@ -170,8 +179,9 @@ export function App() {
   ];
 
   function go(id: View) {
-    setView(id);
     setMenuOpen(false);
+    if (id === current) return;
+    leave(() => setView(id));
   }
 
   return (
@@ -210,7 +220,7 @@ export function App() {
           <span {...stylex.props(s.spacer)} />
           <Badge>{user.role}</Badge>
           <span {...stylex.props(ui.muted)}>{user.username}</span>
-          <Button variant="ghost" onClick={logout}>
+          <Button variant="ghost" onClick={() => leave(logout)}>
             Sair
           </Button>
         </header>
@@ -225,6 +235,22 @@ export function App() {
           {current === 'activator' && isAdmin && <Activator />}
           {current === 'security' && isAdmin && <Security />}
         </main>
+
+        <ConfirmDialog
+          open={pendingLeave !== null}
+          tone="danger"
+          title="Sair sem copiar?"
+          confirmLabel="Sair mesmo assim"
+          onConfirm={() => {
+            const next = pendingLeave;
+            setPendingLeave(null);
+            clearLeaveGuard();
+            next?.go();
+          }}
+          onCancel={() => setPendingLeave(null)}
+        >
+          <span>{pendingLeave?.msg}</span>
+        </ConfirmDialog>
       </div>
     </div>
   );
