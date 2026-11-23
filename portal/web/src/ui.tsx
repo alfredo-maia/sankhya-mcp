@@ -494,7 +494,8 @@ export function AccessBadge({ access }: { access: Access }) {
 }
 
 const s2 = stylex.create({
-  scroll: { width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
+  // position: relative segura filhos absolutos (ex.: srOnly) dentro da rolagem
+  scroll: { position: 'relative', width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
   code: {
     position: 'relative',
     backgroundColor: colors.surfaceAlt,

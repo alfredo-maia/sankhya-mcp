@@ -109,20 +109,31 @@ export interface SnippetCtx {
   /** null = token de todos os clientes: sem ?profile, o agente escolhe na sessão */
   clientId: string | null;
   env: string; // environment do cliente, para nomear o servidor
+  clientName?: string | null; // nome do cliente, para o servidor não colidir entre clientes
   agentToken: string; // token de agente do portal (vai no Authorization: Bearer)
 }
 
 const TOKEN_PLACEHOLDER = '<SEU_TOKEN_DE_AGENTE>';
 
-export function serverName(env: string | null): string {
-  if (env === null) return 'sankhya';
-  const slug = String(env || 'sankhya')
+function slug(v: string): string {
+  return String(v || '')
     .normalize('NFD') // "Produção" -> "producao", não "produ-o"
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
-  return `sankhya-${slug || 'erp'}`;
+}
+
+/**
+ * Nome do servidor MCP no agente. Inclui o cliente: dois clientes de produção
+ * não podem virar "sankhya-producao" duas vezes (um sobrescreveria o outro e,
+ * dentro do agente, as ferramentas não diriam de qual cliente são).
+ * Token de todos os clientes (env null) = um servidor só, "sankhya".
+ */
+export function serverName(env: string | null, clientName?: string | null): string {
+  if (env === null) return 'sankhya';
+  const parts = [slug(clientName || ''), slug(env)].filter(Boolean);
+  return `sankhya-${parts.join('-') || 'erp'}`;
 }
 
 /**
@@ -144,7 +155,7 @@ export function headerPairs(c: SnippetCtx): { name: string; value: string }[] {
 }
 
 export function buildSnippet(agent: AgentId, c: SnippetCtx): string {
-  const name = serverName(c.clientId ? c.env : null);
+  const name = c.clientId ? serverName(c.env, c.clientName) : serverName(null);
   const u = endpointUrl(c.clientId);
   const tok = c.agentToken || TOKEN_PLACEHOLDER;
 
