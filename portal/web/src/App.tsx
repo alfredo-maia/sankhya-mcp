@@ -12,7 +12,7 @@ import { VpnNetworks } from './pages/VpnNetworks';
 import { Activator } from './pages/Activator';
 import { Trainings } from './pages/Trainings';
 import { OAuthConsent } from './pages/OAuthConsent';
-import { Button, Badge, ConfirmDialog, ui } from './ui';
+import { Button, Badge, ConfirmDialog, roleLabel, ui } from './ui';
 import { clearLeaveGuard, leaveGuardMessage } from './leave-guard';
 
 // Abaixo deste ponto a sidebar vira drawer (off-canvas) e aparece o hambúrguer.
@@ -169,11 +169,6 @@ function viewFromHash(): View {
   return hit ?? 'connect';
 }
 
-const ROLE_LABEL: Record<string, string> = {
-  admin: 'Administrador',
-  operador: 'Operador',
-  leitor: 'Leitor',
-};
 
 export function App() {
   const { user, loading, logout } = useAuth();
@@ -332,7 +327,7 @@ export function App() {
           </button>
           <span {...stylex.props(s.mobileBrand)}>Sankhya MCP</span>
           <span {...stylex.props(s.spacer)} />
-          <Badge>{ROLE_LABEL[user.role] ?? user.role}</Badge>
+          <Badge>{roleLabel(user.role)}</Badge>
           <span {...stylex.props(ui.muted)}>{user.username}</span>
           <Button variant="ghost" onClick={() => leave(logout)}>
             Sair

@@ -11,7 +11,7 @@ import {
   type RetentionInfo,
   type UserPublic,
 } from '../api';
-import { Button, Card, Scroll, ui } from '../ui';
+import { Button, Card, Scroll, Alert, Tabs, roleLabel, ui } from '../ui';
 import { envLabel } from '../env';
 
 type Tab = 'api' | 'tests' | 'audit';
@@ -24,28 +24,14 @@ const s = stylex.create({
     flexWrap: 'wrap',
     marginBottom: space.md,
   },
-  title: { fontSize: 20, fontWeight: 800 },
   retention: { fontSize: 13, color: colors.textMuted },
   spacer: { flex: 1 },
-  tabs: { display: 'flex', gap: space.xs, marginBottom: space.md, flexWrap: 'wrap' },
-  tab: {
-    border: `1px solid ${colors.borderStrong}`,
-    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
-    outlineOffset: 2,
-    background: 'transparent',
-    padding: `${space.xs} ${space.md}`,
-    borderRadius: 999,
-    cursor: 'pointer',
-    fontSize: 13,
-    fontWeight: 700,
-    color: colors.textMuted,
-  },
-  tabOn: { backgroundColor: colors.primary, color: colors.primaryText, borderColor: colors.primary },
+  tabsRow: { marginBottom: space.md },
   filters: { display: 'flex', gap: space.sm, flexWrap: 'wrap', marginBottom: space.md },
   sel: {
     padding: `6px 10px`,
     borderRadius: 8,
-    border: `1px solid ${colors.border}`,
+    border: `1px solid ${colors.borderStrong}`,
     backgroundColor: colors.surface,
     color: colors.text,
     fontSize: 13,
@@ -61,21 +47,7 @@ const s = stylex.create({
     fontSize: 13,
     minWidth: 180,
   },
-  table: { width: '100%', borderCollapse: 'collapse', fontSize: 13 },
-  th: {
-    textAlign: 'left',
-    padding: `8px 10px`,
-    borderBottom: `1px solid ${colors.border}`,
-    color: colors.textMuted,
-    fontWeight: 700,
-    whiteSpace: 'nowrap',
-  },
-  td: {
-    padding: `7px 10px`,
-    borderBottom: `1px solid ${colors.border}`,
-    verticalAlign: 'top',
-    whiteSpace: 'nowrap',
-  },
+  cell: { whiteSpace: 'nowrap', verticalAlign: 'top' },
   mono: { fontFamily: 'ui-monospace, Menlo, Consolas, monospace', fontSize: 12.5 },
   path: {
     fontFamily: 'ui-monospace, Menlo, Consolas, monospace',
@@ -101,6 +73,14 @@ const s = stylex.create({
   count: { fontSize: 12, color: colors.textMuted, marginTop: space.sm },
 });
 
+// Ações registradas pelo portal (internal.service): só acessos, não escritas no ERP.
+const ACTION_LABEL: Record<string, string> = {
+  resolve: 'Acesso do agente a um cliente',
+  'my-clients': 'Agente consultou os clientes liberados',
+  'activator-nodes': 'Ativador registrou os nós do ERP',
+};
+const RESULT_LABEL: Record<string, string> = { ok: 'liberado', denied: 'negado', error: 'erro' };
+
 function fmt(at: string): string {
   const d = new Date(at);
   return isNaN(d.getTime()) ? at : d.toLocaleString('pt-BR');
@@ -113,7 +93,7 @@ function StatusChip({ status }: { status: number }) {
 }
 
 export function Security() {
-  const [tab, setTab] = useState<Tab>('api');
+  const [tab, setTab] = useState<Tab>('audit');
   const [retention, setRetention] = useState<RetentionInfo | null>(null);
   const [clients, setClients] = useState<ClientPublic[]>([]);
   const [loading, setLoading] = useState(false);
@@ -182,7 +162,7 @@ export function Security() {
 
   useEffect(() => {
     void loadMeta();
-    void loadTab('api');
+    void loadTab('audit');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -194,7 +174,7 @@ export function Security() {
   return (
     <div>
       <div {...stylex.props(s.head)}>
-        <span {...stylex.props(s.title)}>Segurança</span>
+        <h2 {...stylex.props(ui.h2)}>Segurança</h2>
         {retention && (
           <span {...stylex.props(s.retention)}>
             Retenção {retention.days} dias · {retention.counts.apiLog} chamadas ·{' '}
@@ -207,19 +187,20 @@ export function Security() {
         </Button>
       </div>
 
-      <div {...stylex.props(s.tabs)}>
-        <button {...stylex.props(s.tab, tab === 'api' && s.tabOn)} onClick={() => switchTab('api')}>
-          Chamadas da API
-        </button>
-        <button {...stylex.props(s.tab, tab === 'tests' && s.tabOn)} onClick={() => switchTab('tests')}>
-          Testes de conexão
-        </button>
-        <button {...stylex.props(s.tab, tab === 'audit' && s.tabOn)} onClick={() => switchTab('audit')}>
-          Auditoria
-        </button>
+      <div {...stylex.props(s.tabsRow)}>
+        <Tabs<Tab>
+          label="Registros de segurança"
+          value={tab}
+          onChange={switchTab}
+          items={[
+            { id: 'audit', label: 'Acessos dos agentes' },
+            { id: 'tests', label: 'Testes de conexão' },
+            { id: 'api', label: 'Chamadas da API' },
+          ]}
+        />
       </div>
 
-      {err && <p {...stylex.props(ui.muted)}>⚠ {err}</p>}
+      {err && <Alert kind="err">{err}</Alert>}
 
       {tab === 'api' && (
         <Card>
@@ -247,37 +228,37 @@ export function Security() {
             <Button onClick={() => loadTab('api')}>Filtrar</Button>
           </div>
           <Scroll>
-            <table {...stylex.props(s.table)}>
+            <table {...stylex.props(ui.table)}>
               <thead>
                 <tr>
-                  <th {...stylex.props(s.th)}>Hora</th>
-                  <th {...stylex.props(s.th)}>Método</th>
-                  <th {...stylex.props(s.th)}>Rota</th>
-                  <th {...stylex.props(s.th)}>Status</th>
-                  <th {...stylex.props(s.th)}>Dur</th>
-                  <th {...stylex.props(s.th)}>Usuário</th>
-                  <th {...stylex.props(s.th)}>IP</th>
+                  <th {...stylex.props(ui.th)}>Hora</th>
+                  <th {...stylex.props(ui.th)}>Método</th>
+                  <th {...stylex.props(ui.th)}>Rota</th>
+                  <th {...stylex.props(ui.th)}>Status</th>
+                  <th {...stylex.props(ui.th)}>Duração</th>
+                  <th {...stylex.props(ui.th)}>Usuário</th>
+                  <th {...stylex.props(ui.th)}>IP</th>
                 </tr>
               </thead>
               <tbody>
                 {apiRows.map((r) => (
                   <tr key={r.id}>
-                    <td {...stylex.props(s.td, s.mono)}>{fmt(r.at)}</td>
-                    <td {...stylex.props(s.td, s.mono)}>{r.method}</td>
-                    <td {...stylex.props(s.td)} title={r.path}><div {...stylex.props(s.path)}>{r.path}</div></td>
-                    <td {...stylex.props(s.td)}><StatusChip status={r.status} /></td>
-                    <td {...stylex.props(s.td, s.mono)}>{r.durationMs}ms</td>
-                    <td {...stylex.props(s.td)}>
+                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{fmt(r.at)}</td>
+                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.method}</td>
+                    <td {...stylex.props(ui.td, s.cell)} title={r.path}><div {...stylex.props(s.path)}>{r.path}</div></td>
+                    <td {...stylex.props(ui.td, s.cell)}><StatusChip status={r.status} /></td>
+                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.durationMs}ms</td>
+                    <td {...stylex.props(ui.td, s.cell)}>
                       {r.userId ? (
                         <>
                           {userName(r.userId)}
-                          {r.role && <span {...stylex.props(s.muted)}> · {r.role}</span>}
+                          {r.role && <span {...stylex.props(s.muted)}> · {roleLabel(r.role)}</span>}
                         </>
                       ) : (
                         <span {...stylex.props(s.muted)}>anônimo</span>
                       )}
                     </td>
-                    <td {...stylex.props(s.td, s.mono)}>{r.ip ?? '—'}</td>
+                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.ip ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -291,28 +272,28 @@ export function Security() {
       {tab === 'tests' && (
         <Card>
           <Scroll>
-            <table {...stylex.props(s.table)}>
+            <table {...stylex.props(ui.table)}>
               <thead>
                 <tr>
-                  <th {...stylex.props(s.th)}>Hora</th>
-                  <th {...stylex.props(s.th)}>Cliente</th>
-                  <th {...stylex.props(s.th)}>Tipo</th>
-                  <th {...stylex.props(s.th)}>Resultado</th>
-                  <th {...stylex.props(s.th)}>Dur</th>
-                  <th {...stylex.props(s.th)}>Ferramentas (ok/falha/skip)</th>
+                  <th {...stylex.props(ui.th)}>Hora</th>
+                  <th {...stylex.props(ui.th)}>Cliente</th>
+                  <th {...stylex.props(ui.th)}>Tipo</th>
+                  <th {...stylex.props(ui.th)}>Resultado</th>
+                  <th {...stylex.props(ui.th)}>Duração</th>
+                  <th {...stylex.props(ui.th)}>Ferramentas (ok/falha/skip)</th>
                 </tr>
               </thead>
               <tbody>
                 {tests.history.map((t: ClientTestRecord) => (
                   <tr key={t.id}>
-                    <td {...stylex.props(s.td, s.mono)}>{fmt(t.at)}</td>
-                    <td {...stylex.props(s.td)}>{clientName(t.clientId)}</td>
-                    <td {...stylex.props(s.td, s.mono)}>{t.apiType}</td>
-                    <td {...stylex.props(s.td)}>
+                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{fmt(t.at)}</td>
+                    <td {...stylex.props(ui.td, s.cell)}>{clientName(t.clientId)}</td>
+                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{t.apiType}</td>
+                    <td {...stylex.props(ui.td, s.cell)}>
                       <span {...stylex.props(s.chip, t.ok ? s.c2 : s.c5)}>{t.ok ? 'OK' : 'FALHA'}</span>
                     </td>
-                    <td {...stylex.props(s.td, s.mono)}>{t.durationMs}ms</td>
-                    <td {...stylex.props(s.td, s.mono)}>
+                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{t.durationMs}ms</td>
+                    <td {...stylex.props(ui.td, s.cell, s.mono)}>
                       {t.result?.summary
                         ? `${t.result.summary.ok}/${t.result.summary.fail}/${t.result.summary.skip}`
                         : '—'}
@@ -330,36 +311,38 @@ export function Security() {
       {tab === 'audit' && (
         <Card>
           <Scroll>
-            <table {...stylex.props(s.table)}>
+            <table {...stylex.props(ui.table)}>
               <thead>
                 <tr>
-                  <th {...stylex.props(s.th)}>Hora</th>
-                  <th {...stylex.props(s.th)}>Quem</th>
-                  <th {...stylex.props(s.th)}>Ação</th>
-                  <th {...stylex.props(s.th)}>Resultado</th>
-                  <th {...stylex.props(s.th)}>Cliente</th>
-                  <th {...stylex.props(s.th)}>Token</th>
-                  <th {...stylex.props(s.th)}>Detalhe</th>
+                  <th {...stylex.props(ui.th)}>Hora</th>
+                  <th {...stylex.props(ui.th)}>Quem</th>
+                  <th {...stylex.props(ui.th)}>Ação</th>
+                  <th {...stylex.props(ui.th)}>Resultado</th>
+                  <th {...stylex.props(ui.th)}>Cliente</th>
+                  <th {...stylex.props(ui.th)}>Token</th>
+                  <th {...stylex.props(ui.th)}>Detalhe</th>
                 </tr>
               </thead>
               <tbody>
                 {events.map((e) => (
                   <tr key={e.id}>
-                    <td {...stylex.props(s.td, s.mono)}>{fmt(e.at)}</td>
-                    <td {...stylex.props(s.td)}>
+                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{fmt(e.at)}</td>
+                    <td {...stylex.props(ui.td, s.cell)}>
                       {userName(e.actorUserId) ?? <span {...stylex.props(s.muted)}>—</span>}
                     </td>
-                    <td {...stylex.props(s.td, s.mono)}>{e.action}</td>
-                    <td {...stylex.props(s.td)}>
+                    <td {...stylex.props(ui.td, s.cell)} title={e.action}>
+                      {ACTION_LABEL[e.action] ?? e.action}
+                    </td>
+                    <td {...stylex.props(ui.td, s.cell)}>
                       <span {...stylex.props(s.chip, e.result === 'ok' ? s.c2 : e.result === 'denied' ? s.c4 : s.c5)}>
-                        {e.result}
+                        {RESULT_LABEL[e.result] ?? e.result}
                       </span>
                     </td>
-                    <td {...stylex.props(s.td)}>{clientName(e.clientId)}</td>
-                    <td {...stylex.props(s.td, s.mono)}>
+                    <td {...stylex.props(ui.td, s.cell)}>{clientName(e.clientId)}</td>
+                    <td {...stylex.props(ui.td, s.cell, s.mono)}>
                       {e.tokenId ?? <span {...stylex.props(s.muted)}>—</span>}
                     </td>
-                    <td {...stylex.props(s.td)}><span {...stylex.props(s.muted)}>{e.detail ?? '—'}</span></td>
+                    <td {...stylex.props(ui.td, s.cell)}><span {...stylex.props(s.muted)}>{e.detail ?? '—'}</span></td>
                   </tr>
                 ))}
               </tbody>
