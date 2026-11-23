@@ -15,6 +15,7 @@ import { Access } from '../grants/grant.types';
 import {
   ActivatorConfig,
   ApiType,
+  DatabaseType,
   isProductionEnv,
   WriteStrategy,
 } from '../clients/client.types';
@@ -47,6 +48,8 @@ export interface ResolveResult {
   environment: string;
   baseUrl: string;
   apiType: ApiType;
+  /** Banco do ERP (dialeto das escritas DMEXE); null = não informado. */
+  databaseType?: DatabaseType | null;
   access: Access;
   secrets: Record<string, string>;
   /** Rótulo da rede VPN exigida pelo baseUrl (metadado; null se não houver). */
@@ -330,6 +333,7 @@ export class InternalService {
       environment: client.environment,
       baseUrl: client.baseUrl,
       apiType: client.apiType,
+      databaseType: client.databaseType ?? null,
       access,
       secrets,
       vpnNetwork,
