@@ -8,7 +8,7 @@ import {
   type CreatedToken,
   type MyClient,
 } from '../api';
-import { Button, Input, Field, Card, Alert, Badge, Scroll, ui } from '../ui';
+import { Button, Input, Field, Card, Alert, Badge, Scroll, EnvBadge, ConfirmDialog, ui } from '../ui';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg },
@@ -77,13 +77,21 @@ export function Tokens() {
     }
   }
 
-  async function revoke(id: string) {
-    if (!confirm('Revogar este token? Os agentes que o usam perderão acesso.')) return;
+  const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null);
+  const [revokeBusy, setRevokeBusy] = useState(false);
+
+  async function revoke() {
+    if (!revoking) return;
+    setRevokeBusy(true);
     try {
-      await api.revokeToken(id);
+      await api.revokeToken(revoking.id);
+      setRevoking(null);
       await load();
     } catch (e) {
+      setRevoking(null);
       setErr(e instanceof ApiError ? e.message : 'Falha ao revogar');
+    } finally {
+      setRevokeBusy(false);
     }
   }
 
@@ -135,7 +143,7 @@ export function Tokens() {
                     onChange={() => toggle(c.id)}
                   />
                   <span>
-                    {c.name} <span {...stylex.props(ui.muted)}>({c.environment})</span>
+                    {c.name} <EnvBadge environment={c.environment} />
                   </span>
                 </label>
               ))}
@@ -201,7 +209,7 @@ export function Tokens() {
                 </td>
                 <td {...stylex.props(ui.td)}>
                   {t.active && (
-                    <Button variant="danger" onClick={() => revoke(t.id)}>
+                    <Button variant="danger" onClick={() => setRevoking({ id: t.id, name: t.name })}>
                       Revogar
                     </Button>
                   )}
@@ -219,6 +227,18 @@ export function Tokens() {
         </table>
         </Scroll>
       </Card>
+
+      <ConfirmDialog
+        open={revoking !== null}
+        tone="danger"
+        title={revoking ? `Revogar o token “${revoking.name}”?` : 'Revogar token?'}
+        confirmLabel="Revogar token"
+        busy={revokeBusy}
+        onConfirm={revoke}
+        onCancel={() => setRevoking(null)}
+      >
+        <span>Os agentes configurados com este token perdem o acesso. Não dá para desfazer.</span>
+      </ConfirmDialog>
     </div>
   );
 }

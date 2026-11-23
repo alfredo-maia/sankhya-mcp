@@ -14,6 +14,12 @@ export const colors = stylex.defineVars({
   primaryText: { default: '#ffffff', [DARK]: '#0b1020' },
   danger: { default: '#d8392b', [DARK]: '#ff6b5e' },
   success: { default: '#1f9d55', [DARK]: '#45d888' },
+  // Atenção (não é erro): segredo mostrado uma vez, escrita habilitada.
+  warn: { default: '#8a5300', [DARK]: '#f2b557' },
+  warnBg: { default: '#fff5e6', [DARK]: '#2e2410' },
+  // Produção: o estado de maior risco do produto; sempre com forma + texto.
+  prod: { default: '#a3261b', [DARK]: '#ff9187' },
+  prodBg: { default: '#fdecea', [DARK]: '#3a1916' },
   shadow: {
     default: '0 1px 3px rgba(16,24,40,.08), 0 1px 2px rgba(16,24,40,.06)',
     [DARK]: '0 1px 3px rgba(0,0,0,.5)',

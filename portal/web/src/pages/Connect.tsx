@@ -16,7 +16,8 @@ import {
   oauthUrl,
   type AgentId,
 } from '../connect';
-import { Button, Card, Alert, Badge, CodeBlock, Input, Field, ui } from '../ui';
+import { Button, Card, Alert, Badge, CodeBlock, Input, Field, EnvBadge, AccessBadge, ui } from '../ui';
+import { envLabel } from '../env';
 import { ConnectIllustration } from './connect-illustrations';
 
 const MOBILE = '@media (max-width: 640px)';
@@ -230,7 +231,7 @@ export function Connect() {
                     }}
                     {...stylex.props(s.chip, selected === c.id && s.chipActive)}
                   >
-                    {c.name} · {c.environment} <Badge>{c.access}</Badge>
+                    {c.name} <EnvBadge environment={c.environment} /> <AccessBadge access={c.access} />
                   </button>
                 ))}
               </div>
@@ -247,7 +248,7 @@ export function Connect() {
             <div {...stylex.props(s.stepBody)}>
               <span {...stylex.props(s.stepTitle)}>Gere a chave deste cliente</span>
               <span {...stylex.props(ui.muted)}>
-                A chave fica vinculada a <strong>{client.name} ({client.environment})</strong> e só a
+                A chave fica vinculada a <strong>{client.name} ({envLabel(client.environment)})</strong> e só a
                 você. Pode ter uma por agente.
               </span>
               <div>

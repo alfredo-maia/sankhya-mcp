@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
 import { api, ApiError, type MyClient, type OAuthPending } from '../api';
-import { Button, Card, Alert, Badge, ui } from '../ui';
+import { Button, Card, Alert, Badge, EnvBadge, AccessBadge, ui } from '../ui';
+import { envLabel, isProductionEnv } from '../env';
 
 const s = stylex.create({
   center: {
@@ -66,6 +67,8 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
 
   const ALL = '__ALL__';
   const allSelected = clientId === ALL;
+  const chosen = clients.find((c) => c.id === clientId);
+  const prodCount = clients.filter((c) => isProductionEnv(c.environment)).length;
 
   async function decide(approve: boolean) {
     setErr(null);
@@ -119,7 +122,7 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
                     >
                       {clients.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.name} · {c.environment} ({c.access})
+                          {c.name} · {isProductionEnv(c.environment) ? 'PRODUÇÃO' : envLabel(c.environment)} · {c.access === 'write' ? 'escrita' : 'só leitura'}
                         </option>
                       ))}
                       {clients.length > 1 && (
@@ -129,17 +132,36 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
                       )}
                     </select>
                     {allSelected ? (
-                      <Alert kind="err">
+                      <Alert kind="warn">
                         O conector poderá acessar <b>todos</b> os clientes que você
                         tem concessão; o cliente-alvo é escolhido na sessão
                         (selecionar_cliente) e toda escrita exige confirmar o alvo.
                         Cobre: {clients.map((c) => c.name).join(', ')}.
+                        {prodCount > 0 && (
+                          <>
+                            {' '}
+                            <b>
+                              {prodCount === 1
+                                ? '1 deles é de produção.'
+                                : `${prodCount} deles são de produção.`}
+                            </b>
+                          </>
+                        )}
                       </Alert>
                     ) : (
-                      <span {...stylex.props(ui.muted)}>
-                        O acesso de leitura/escrita segue a sua concessão vigente
-                        para esse cliente. <Badge>escopo: {pending.scope}</Badge>
-                      </span>
+                      <>
+                        {chosen && (
+                          <span {...stylex.props(ui.rowWrap)}>
+                            <strong>{chosen.name}</strong>
+                            <EnvBadge environment={chosen.environment} />
+                            <AccessBadge access={chosen.access} />
+                          </span>
+                        )}
+                        <span {...stylex.props(ui.muted)}>
+                          O acesso de leitura/escrita segue a sua concessão vigente
+                          para esse cliente. <Badge>escopo: {pending.scope}</Badge>
+                        </span>
+                      </>
                     )}
                   </>
                 )}

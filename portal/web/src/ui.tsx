@@ -1,6 +1,7 @@
 import * as stylex from '@stylexjs/stylex';
-import { useEffect, useState } from 'react';
+import { forwardRef, useEffect, useRef, useState } from 'react';
 import { colors, space } from './tokens.stylex';
+import { isProductionEnv, envLabel, type Access } from './env';
 import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes } from 'react';
 
 const s = stylex.create({
@@ -98,6 +99,41 @@ const s = stylex.create({
   },
   alertErr: { color: colors.danger, borderColor: colors.danger },
   alertOk: { color: colors.success, borderColor: colors.success },
+  alertWarn: { color: colors.warn, borderColor: colors.warn, backgroundColor: colors.warnBg },
+
+  // Selo de ambiente: produção tem forma própria (canto reto + ícone + caixa
+  // alta), não só cor — o estado precisa ser legível sem distinguir cores.
+  envBadge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 4,
+    fontSize: 12,
+    fontWeight: 600,
+    lineHeight: 1.4,
+    padding: `1px ${space.sm}`,
+    borderRadius: 999,
+    border: `1px solid ${colors.border}`,
+    backgroundColor: colors.surfaceAlt,
+    color: colors.textMuted,
+    whiteSpace: 'nowrap',
+  },
+  envProd: {
+    borderRadius: 4,
+    borderColor: colors.prod,
+    backgroundColor: colors.prodBg,
+    color: colors.prod,
+    fontWeight: 800,
+    letterSpacing: '.04em',
+    textTransform: 'uppercase',
+  },
+  envProdDetail: { fontWeight: 600, letterSpacing: 'normal', textTransform: 'none' },
+  accessWrite: {
+    borderColor: colors.warn,
+    backgroundColor: colors.warnBg,
+    color: colors.warn,
+    fontWeight: 700,
+  },
+  badgeIcon: { width: 12, height: 12, flexShrink: 0 },
 
   h2: { fontSize: 20, fontWeight: 700, margin: 0 },
   muted: { color: colors.textMuted, fontSize: 13 },
@@ -170,14 +206,15 @@ const s = stylex.create({
 
 type Variant = 'default' | 'primary' | 'danger' | 'ghost';
 
-export function Button({
-  variant = 'default',
-  xstyle,
-  ...rest
-}: { variant?: Variant; xstyle?: stylex.StyleXStyles } & Omit<
+type ButtonProps = { variant?: Variant; xstyle?: stylex.StyleXStyles } & Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
   'style'
->) {
+>;
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = 'default', xstyle, ...rest },
+  ref,
+) {
   const v =
     variant === 'primary'
       ? s.btnPrimary
@@ -186,8 +223,8 @@ export function Button({
         : variant === 'ghost'
           ? s.btnGhost
           : null;
-  return <button {...rest} {...stylex.props(s.btn, v, xstyle)} />;
-}
+  return <button ref={ref} {...rest} {...stylex.props(s.btn, v, xstyle)} />;
+});
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} {...stylex.props(s.input)} />;
@@ -277,12 +314,86 @@ export function Badge({
   );
 }
 
-export function Alert({ kind, children }: { kind: 'err' | 'ok'; children: ReactNode }) {
+export function Alert({
+  kind,
+  children,
+}: {
+  kind: 'err' | 'ok' | 'warn';
+  children: ReactNode;
+}) {
+  const tone = kind === 'err' ? s.alertErr : kind === 'warn' ? s.alertWarn : s.alertOk;
   return (
-    <div {...stylex.props(s.alert, kind === 'err' ? s.alertErr : s.alertOk)} role="alert">
+    <div {...stylex.props(s.alert, tone)} role={kind === 'ok' ? 'status' : 'alert'}>
       {children}
     </div>
   );
+}
+
+function ProdIcon() {
+  // Escudo com exclamação: desenhado, não glifo; herda a cor do texto.
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" {...stylex.props(s.badgeIcon)}>
+      <path
+        d="M8 1.2 2.5 3.3v4.1c0 3.3 2.3 6.1 5.5 7.4 3.2-1.3 5.5-4.1 5.5-7.4V3.3L8 1.2Z"
+        fill="currentColor"
+        opacity=".18"
+      />
+      <path
+        d="M8 1.2 2.5 3.3v4.1c0 3.3 2.3 6.1 5.5 7.4 3.2-1.3 5.5-4.1 5.5-7.4V3.3L8 1.2Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <path d="M8 4.6v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="8" cy="10.9" r=".95" fill="currentColor" />
+    </svg>
+  );
+}
+
+function PenIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" {...stylex.props(s.badgeIcon)}>
+      <path
+        d="M10.8 2.4a1.6 1.6 0 0 1 2.3 0l.5.5a1.6 1.6 0 0 1 0 2.3L6.2 12.6 2.6 13.4l.8-3.6 7.4-7.4Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Ambiente do cliente. Produção (mesma regra do MCP) ganha selo próprio;
+ * rótulos livres reconhecidos como produção mostram o rótulo original junto.
+ */
+export function EnvBadge({ environment }: { environment: string | null | undefined }) {
+  const prod = isProductionEnv(environment);
+  const label = envLabel(environment);
+  if (!prod) return <span {...stylex.props(s.envBadge)}>{label}</span>;
+  const custom = label.toLowerCase() !== 'produção';
+  return (
+    <span {...stylex.props(s.envBadge, s.envProd)} title="Ambiente de produção">
+      <ProdIcon />
+      Produção
+      {custom && <span {...stylex.props(s.envProdDetail)}>· {label}</span>}
+    </span>
+  );
+}
+
+/** Nível de acesso: escrita é destacada; leitura fica neutra. */
+export function AccessBadge({ access }: { access: Access }) {
+  if (access === 'write') {
+    return (
+      <span {...stylex.props(s.envBadge, s.accessWrite)}>
+        <PenIcon />
+        escrita
+      </span>
+    );
+  }
+  return <span {...stylex.props(s.envBadge)}>só leitura</span>;
 }
 
 const s2 = stylex.create({
@@ -501,6 +612,149 @@ export function Modal({
           </button>
         </div>
         <div {...stylex.props(m.body)}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── Confirmação ─────────────────────────
+// Diálogo sóbrio para ações de risco (escrita em produção, ativador,
+// exclusões). Foco inicial em "Cancelar", Esc cancela, Tab fica preso no
+// diálogo e o foco volta para quem o abriu.
+const d = stylex.create({
+  overlay: {
+    position: 'fixed',
+    inset: 0,
+    zIndex: 120,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: space.md,
+    backgroundColor: 'rgba(8,11,18,.55)',
+  },
+  panel: {
+    width: '100%',
+    maxWidth: 480,
+    boxSizing: 'border-box',
+    backgroundColor: colors.surface,
+    color: colors.text,
+    border: `1px solid ${colors.border}`,
+    borderRadius: 12,
+    boxShadow: '0 18px 48px rgba(0,0,0,.35)',
+    padding: space.lg,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.md,
+  },
+  panelProd: { borderColor: colors.prod, borderWidth: 2 },
+  title: { margin: 0, fontSize: 17, fontWeight: 700, lineHeight: 1.35 },
+  body: { display: 'flex', flexDirection: 'column', gap: space.sm, fontSize: 14, lineHeight: 1.5 },
+  actions: {
+    display: 'flex',
+    gap: space.sm,
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    marginTop: space.xs,
+  },
+  btnProd: { backgroundColor: colors.prod, color: colors.surface, borderColor: 'transparent' },
+});
+
+export function ConfirmDialog({
+  open,
+  title,
+  children,
+  confirmLabel,
+  tone = 'primary',
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  children?: ReactNode;
+  confirmLabel: string;
+  /** 'prod' = risco em produção; 'danger' = irreversível; 'primary' = comum. */
+  tone?: 'primary' | 'danger' | 'prod';
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const cancelFn = useRef(onCancel);
+  cancelFn.current = onCancel;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (!busyRef.current) cancelFn.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const els = panelRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (els.length === 0) return;
+      const first = els[0];
+      const last = els[els.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+      opener?.focus?.();
+    };
+  }, [open]);
+
+  if (!open) return null;
+  return (
+    <div {...stylex.props(d.overlay)} onClick={busy ? undefined : onCancel} role="presentation">
+      <div
+        ref={panelRef}
+        {...stylex.props(d.panel, tone === 'prod' && d.panelProd)}
+        onClick={(e) => e.stopPropagation()}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        aria-describedby="confirm-body"
+      >
+        <h3 id="confirm-title" {...stylex.props(d.title)}>
+          {title}
+        </h3>
+        {children && (
+          <div id="confirm-body" {...stylex.props(d.body)}>
+            {children}
+          </div>
+        )}
+        <div {...stylex.props(d.actions)}>
+          <Button ref={cancelRef} type="button" onClick={onCancel} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            variant={tone === 'danger' ? 'danger' : 'primary'}
+            xstyle={tone === 'prod' ? d.btnProd : undefined}
+            onClick={onConfirm}
+            disabled={busy}
+          >
+            {busy ? 'Aguarde…' : confirmLabel}
+          </Button>
+        </div>
       </div>
     </div>
   );

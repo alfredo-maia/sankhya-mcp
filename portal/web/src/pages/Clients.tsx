@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { space } from '../tokens.stylex';
+import { colors, space } from '../tokens.stylex';
+import { ENV_PRESETS, envLabel, isPresetEnv, isProductionEnv, accessLabel } from '../env';
 import {
   api,
   ApiError,
@@ -13,7 +14,20 @@ import {
   type UserPublic,
   type VpnNetwork,
 } from '../api';
-import { Button, Input, Field, Section, Card, Alert, Badge, Modal, ui } from '../ui';
+import {
+  Button,
+  Input,
+  Field,
+  Section,
+  Card,
+  Alert,
+  Badge,
+  Modal,
+  ConfirmDialog,
+  EnvBadge,
+  AccessBadge,
+  ui,
+} from '../ui';
 import { ToolTestModal } from './ToolTestModal';
 
 type LocatableClass = 'McpRelayAction' | 'ModuleActivationAction';
@@ -25,7 +39,22 @@ const s = stylex.create({
   nowrap: { whiteSpace: 'nowrap' },
   steps: { display: 'flex', flexDirection: 'column', gap: space.sm, margin: 0, paddingLeft: '1.1rem' },
   modalActions: { display: 'flex', gap: space.sm, flexWrap: 'wrap', marginTop: space.md },
+  envNote: {
+    gridColumn: '1 / -1',
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.sm,
+    flexWrap: 'wrap',
+    fontSize: 13,
+    color: colors.textMuted,
+  },
+  envNoteProd: { color: colors.prod, fontWeight: 600 },
+  fieldErr: { gridColumn: '1 / -1', fontSize: 13, color: colors.danger, fontWeight: 600 },
+  grantChip: { display: 'inline-flex', alignItems: 'center', gap: space.xs },
+  ungrant: { padding: `2px ${space.sm}`, fontSize: 13, color: colors.textMuted },
 });
+
+const OTHER_ENV = '__outro__';
 
 const EMPTY = {
   name: '',
@@ -61,6 +90,23 @@ export function Clients() {
   const [locateMsg, setLocateMsg] = useState<string | null>(null);
   const [notFound, setNotFound] = useState<{ className: LocatableClass; detail: string } | null>(null);
   const [activatorVer, setActivatorVer] = useState<string>('');
+  const [envCustom, setEnvCustom] = useState(false);
+  const envRef = useRef<HTMLSelectElement>(null);
+  const [triedSave, setTriedSave] = useState(false);
+  const [confirmActivator, setConfirmActivator] = useState(false);
+  const [deleting, setDeleting] = useState<ClientPublic | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const envIsProd = isProductionEnv(form.environment);
+  const envMissing = triedSave && !form.environment.trim();
+  const clientTitle = `${form.name.trim() || 'este cliente'} · ${envLabel(form.environment)}`;
+  // Ligar o ativador (ACTIVATE/RESET_EVENTS em todos os nós) é a escrita de
+  // maior alcance do cadastro: confirma quando passa de desligado para ligado.
+  const enablingActivator =
+    form.actEnabled &&
+    !!form.actActionId.trim() &&
+    !!form.actModuleId.trim() &&
+    !(editing?.activator?.enabled ?? false);
 
   useEffect(() => {
     api
@@ -129,6 +175,8 @@ export function Clients() {
 
   function startEdit(c: ClientPublic) {
     setErr(null);
+    setTriedSave(false);
+    setEnvCustom(!!c.environment && !isPresetEnv(c.environment));
     setEditing(c);
     setForm({
       ...EMPTY,
@@ -153,10 +201,28 @@ export function Clients() {
   function cancelEdit() {
     setEditing(null);
     setForm({ ...EMPTY });
+    setEnvCustom(false);
+    setTriedSave(false);
     setErr(null);
   }
 
+  function requestSave() {
+    setTriedSave(true);
+    if (!form.environment.trim()) {
+      // o erro fica no topo do formulário: leva o foco até ele
+      envRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      envRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (enablingActivator) {
+      setConfirmActivator(true);
+      return;
+    }
+    save();
+  }
+
   async function save() {
+    setConfirmActivator(false);
     setErr(null);
     setBusy(true);
     try {
@@ -194,6 +260,8 @@ export function Clients() {
       else await api.createClient(dto);
       setForm({ ...EMPTY });
       setEditing(null);
+      setEnvCustom(false);
+      setTriedSave(false);
       await load();
     } catch (e) {
       setErr(
@@ -208,13 +276,19 @@ export function Clients() {
     }
   }
 
-  async function remove(id: string) {
-    if (!confirm('Excluir este cliente e seus segredos? Ação irreversível.')) return;
+  async function confirmRemove() {
+    if (!deleting) return;
+    setDeleteBusy(true);
     try {
-      await api.deleteClient(id);
+      await api.deleteClient(deleting.id);
+      if (editing?.id === deleting.id) cancelEdit();
+      setDeleting(null);
       await load();
     } catch (e) {
+      setDeleting(null);
       setErr(e instanceof ApiError ? e.message : 'Falha ao excluir');
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -225,10 +299,14 @@ export function Clients() {
 
       <Card>
         <div {...stylex.props(ui.stack)}>
-          <strong>
-            {editing
-              ? `Editar cliente: ${editing.name} · ${editing.environment}`
-              : 'Novo cliente'}
+          <strong {...stylex.props(ui.rowWrap)}>
+            {editing ? (
+              <>
+                Editar cliente: {editing.name} <EnvBadge environment={editing.environment} />
+              </>
+            ) : (
+              'Novo cliente'
+            )}
           </strong>
           {editing && (
             <span {...stylex.props(ui.muted)}>
@@ -253,14 +331,59 @@ export function Clients() {
             </Field>
             <Field
               label="Ambiente"
-              hint="Qual ambiente deste ERP (produção, homologação, teste…). Aparece junto do nome na lista."
+              hint="Produção marca o cliente em todo o portal e no MCP, e pede confirmação antes de conceder escrita ou ligar o ativador. Use “Outro rótulo” só se precisar de um nome próprio (ex.: produção filial SP)."
             >
-              <Input
-                value={form.environment}
-                onChange={(e) => set('environment', e.target.value)}
-                placeholder="ex.: producao"
-              />
+              <select
+                ref={envRef}
+                value={envCustom ? OTHER_ENV : form.environment}
+                onChange={(e) => {
+                  if (e.target.value === OTHER_ENV) {
+                    setEnvCustom(true);
+                    set('environment', '');
+                  } else {
+                    setEnvCustom(false);
+                    set('environment', e.target.value);
+                  }
+                }}
+                aria-invalid={envMissing || undefined}
+                {...stylex.props(ui.input)}
+              >
+                <option value="">— escolha o ambiente —</option>
+                {ENV_PRESETS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+                <option value={OTHER_ENV}>Outro rótulo…</option>
+              </select>
             </Field>
+            {envCustom && (
+              <Field
+                label="Rótulo do ambiente"
+                hint="Texto livre. Se contiver “produção”, “production” ou “prod”, o portal e o MCP tratam como produção."
+              >
+                <Input
+                  value={form.environment}
+                  onChange={(e) => set('environment', e.target.value)}
+                  placeholder="ex.: producao-filial"
+                  aria-invalid={envMissing || undefined}
+                  autoFocus
+                />
+              </Field>
+            )}
+            {form.environment.trim() && (
+              <span {...stylex.props(s.envNote, envIsProd && s.envNoteProd)} role="status">
+                <EnvBadge environment={form.environment} />
+                {envIsProd
+                  ? 'Tratado como produção: concessão de escrita e ativador pedem confirmação.'
+                  : 'Não é tratado como produção.'}
+              </span>
+            )}
+            {envMissing && (
+              <span {...stylex.props(s.fieldErr)} role="alert">
+                Escolha o ambiente antes de salvar.
+              </span>
+            )}
             <Field
               label="URL base do ERP"
               hint="Endereço do ERP terminando em /mge (ex.: https://erp.cliente.com.br/mge). É validado contra a credencial e a rede."
@@ -478,7 +601,7 @@ export function Clients() {
             </Field>
           </Section>
           <div {...stylex.props(ui.row)}>
-            <Button variant="primary" onClick={save} disabled={busy}>
+            <Button variant="primary" onClick={requestSave} disabled={busy}>
               {busy
                 ? 'Salvando…'
                 : editing
@@ -503,9 +626,53 @@ export function Clients() {
           editing={editing?.id === c.id}
           onEdit={() => startEdit(c)}
           onChanged={load}
-          onRemove={() => remove(c.id)}
+          onRemove={() => setDeleting(c)}
         />
       ))}
+
+      <ConfirmDialog
+        open={confirmActivator}
+        tone={envIsProd ? 'prod' : 'primary'}
+        title={`Ligar o ativador em ${clientTitle}?`}
+        confirmLabel={envIsProd ? 'Ligar em produção' : 'Ligar o ativador'}
+        busy={busy}
+        onConfirm={save}
+        onCancel={() => setConfirmActivator(false)}
+      >
+        <span>
+          O ativador passa a recarregar as personalizações do ERP e a ativar JARs de módulo
+          (ACTIVATE / RESET_EVENTS) <strong>em todos os nós</strong>
+          {form.actCluster ? ' do cluster' : ''}.
+        </span>
+        {envIsProd && (
+          <Alert kind="warn">
+            Este é um ambiente de <strong>produção</strong>. Usuários conectados ao ERP sentem o
+            recarregamento de caches.
+          </Alert>
+        )}
+        <span {...stylex.props(ui.muted)}>
+          Se ainda não rodou o REGISTER neste cliente, cancele e salve com “Ainda não” primeiro.
+        </span>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        tone={deleting && isProductionEnv(deleting.environment) ? 'prod' : 'danger'}
+        title={
+          deleting
+            ? `Excluir ${deleting.name} · ${envLabel(deleting.environment)}?`
+            : 'Excluir cliente?'
+        }
+        confirmLabel="Excluir cliente e segredos"
+        busy={deleteBusy}
+        onConfirm={confirmRemove}
+        onCancel={() => setDeleting(null)}
+      >
+        <span>
+          Apaga o cadastro, os segredos do cofre e todas as concessões deste cliente. Agentes que
+          usam este cliente param de funcionar. Não dá para desfazer.
+        </span>
+      </ConfirmDialog>
       {clients.length === 0 && (
         <Card>
           <span {...stylex.props(ui.muted)}>Nenhum cliente cadastrado.</span>
@@ -629,25 +796,53 @@ function ClientCard({
   }, [client.id]);
 
   const userName = (id: string) => users.find((u) => u.id === id)?.username ?? id;
+  const isProd = isProductionEnv(client.environment);
+  const where = `${client.name} · ${envLabel(client.environment)}`;
+  const [confirmGrant, setConfirmGrant] = useState(false);
+  const [removing, setRemoving] = useState<GrantRecord | null>(null);
+  const [grantBusy, setGrantBusy] = useState(false);
+
+  function requestGrant() {
+    if (!userId) return;
+    // Escrita em produção é o estado de maior risco: confirma nomeando
+    // usuário, cliente e ambiente.
+    if (access === 'write' && isProd) {
+      setConfirmGrant(true);
+      return;
+    }
+    grant();
+  }
 
   async function grant() {
     if (!userId) return;
     setErr(null);
+    setGrantBusy(true);
     try {
       await api.createGrant(userId, client.id, access);
       setUserId('');
+      setAccess('read');
+      setConfirmGrant(false);
       await loadGrants();
       onChanged();
     } catch (e) {
+      setConfirmGrant(false);
       setErr(e instanceof ApiError ? e.message : 'Falha ao conceder');
+    } finally {
+      setGrantBusy(false);
     }
   }
-  async function ungrant(id: string) {
+  async function ungrant() {
+    if (!removing) return;
+    setGrantBusy(true);
     try {
-      await api.deleteGrant(id);
+      await api.deleteGrant(removing.id);
+      setRemoving(null);
       await loadGrants();
     } catch (e) {
+      setRemoving(null);
       setErr(e instanceof ApiError ? e.message : 'Falha ao revogar');
+    } finally {
+      setGrantBusy(false);
     }
   }
 
@@ -684,8 +879,8 @@ function ClientCard({
     <Card>
       <div {...stylex.props(ui.stack)}>
         <div {...stylex.props(ui.rowWrap)}>
-          <strong {...stylex.props(ui.grow)}>
-            {client.name} <span {...stylex.props(ui.muted)}>· {client.environment}</span>
+          <strong {...stylex.props(ui.grow, ui.rowWrap)}>
+            {client.name} <EnvBadge environment={client.environment} />
           </strong>
           <Badge>{client.apiType}</Badge>
           {vpn && (
@@ -728,7 +923,7 @@ function ClientCard({
         <ToolTestModal
           open={modalOpen}
           onClose={() => setModalOpen(false)}
-          clientName={`${client.name} · ${client.environment}`}
+          clientName={where}
           testing={testing}
           live={live}
           history={hist}
@@ -739,6 +934,7 @@ function ClientCard({
           <select
             value={userId}
             onChange={(e) => setUserId(e.target.value)}
+            aria-label={`Usuário que recebe acesso a ${where}`}
             {...stylex.props(ui.input)}
             style={{ maxWidth: 220 }}
           >
@@ -752,32 +948,75 @@ function ClientCard({
           <select
             value={access}
             onChange={(e) => setAccess(e.target.value as 'read' | 'write')}
+            aria-label="Nível de acesso"
             {...stylex.props(ui.input)}
-            style={{ maxWidth: 140 }}
+            style={{ maxWidth: 190 }}
           >
-            <option value="read">read</option>
-            <option value="write">write</option>
+            <option value="read">Só leitura</option>
+            <option value="write">{isProd ? 'Leitura e escrita (produção)' : 'Leitura e escrita'}</option>
           </select>
-          <Button onClick={grant} disabled={!userId}>
+          <Button onClick={requestGrant} disabled={!userId || grantBusy}>
             Conceder
           </Button>
         </div>
 
         <div {...stylex.props(ui.rowWrap)}>
           {grants.map((g) => (
-            <span key={g.id} {...stylex.props(ui.row)}>
-              <Badge>
-                {userName(g.userId)}: {g.access}
-              </Badge>
-              <Button variant="ghost" onClick={() => ungrant(g.id)}>
+            <span key={g.id} {...stylex.props(s.grantChip)}>
+              <Badge>{userName(g.userId)}</Badge>
+              <AccessBadge access={g.access} />
+              <Button
+                variant="ghost"
+                xstyle={s.ungrant}
+                onClick={() => setRemoving(g)}
+                aria-label={`Remover acesso de ${userName(g.userId)} a ${where}`}
+                title="Remover acesso"
+              >
                 ✕
               </Button>
             </span>
           ))}
           {grants.length === 0 && (
-            <span {...stylex.props(ui.muted)}>Sem concessões.</span>
+            <span {...stylex.props(ui.muted)}>Ninguém tem acesso a este cliente ainda.</span>
           )}
         </div>
+
+        <ConfirmDialog
+          open={confirmGrant}
+          tone="prod"
+          title={`Liberar escrita em produção para ${userName(userId)}?`}
+          confirmLabel="Conceder escrita em produção"
+          busy={grantBusy}
+          onConfirm={grant}
+          onCancel={() => setConfirmGrant(false)}
+        >
+          <span>
+            <strong>{userName(userId)}</strong> poderá, pelo agente, gravar no ERP de{' '}
+            <strong>{where}</strong>: subir JARs, alterar botões, eventos e campos.
+          </span>
+          <Alert kind="warn">
+            Ambiente de <strong>produção</strong>. Para só consultar, cancele e escolha “Só
+            leitura”.
+          </Alert>
+        </ConfirmDialog>
+
+        <ConfirmDialog
+          open={removing !== null}
+          tone="danger"
+          title={removing ? `Remover o acesso de ${userName(removing.userId)}?` : 'Remover acesso?'}
+          confirmLabel="Remover acesso"
+          busy={grantBusy}
+          onConfirm={ungrant}
+          onCancel={() => setRemoving(null)}
+        >
+          {removing && (
+            <span>
+              {userName(removing.userId)} perde o acesso ({accessLabel(removing.access)}) a{' '}
+              <strong>{where}</strong>. Os tokens de agente dessa pessoa deixam de liberar este
+              cliente.
+            </span>
+          )}
+        </ConfirmDialog>
       </div>
     </Card>
   );
