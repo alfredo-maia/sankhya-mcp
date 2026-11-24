@@ -28,6 +28,8 @@ export interface MyClientItem {
   apiType: ApiType;
   access: Access;
   isProduction: boolean;
+  /** true quando a concessão é de escrita mas o token é só de leitura (teto). */
+  tokenReadOnly: boolean;
 }
 
 /**
@@ -51,6 +53,8 @@ export interface ResolveResult {
   /** Banco do ERP (dialeto das escritas DMEXE); null = não informado. */
   databaseType?: DatabaseType | null;
   access: Access;
+  /** true quando a concessão é de escrita mas o token é só de leitura (teto). */
+  tokenReadOnly: boolean;
   secrets: Record<string, string>;
   /** Rótulo da rede VPN exigida pelo baseUrl (metadado; null se não houver). */
   vpnNetwork?: string | null;
@@ -249,14 +253,19 @@ export class InternalService {
       .filter((c) => !scopeClientIds || scopeClientIds.includes(c.id))
       // OAuth fixo: só o cliente do token
       .filter((c) => pinnedClientId == null || c.id === pinnedClientId)
-      .map<MyClientItem>((c) => ({
-        clientId: c.id,
-        name: c.name,
-        environment: c.environment,
-        apiType: c.apiType,
-        access: capAccess(isAdmin ? 'write' : byClient!.get(c.id)!, cap),
-        isProduction: isProductionEnv(c.environment),
-      }));
+      .map<MyClientItem>((c) => {
+        const granted: Access = isAdmin ? 'write' : byClient!.get(c.id)!;
+        const access = capAccess(granted, cap);
+        return {
+          clientId: c.id,
+          name: c.name,
+          environment: c.environment,
+          apiType: c.apiType,
+          access,
+          isProduction: isProductionEnv(c.environment),
+          tokenReadOnly: granted === 'write' && access === 'read',
+        };
+      });
 
     // Modo da identidade: OAuth com cliente fixo (string) trava a sessão
     // (single); token de agente e OAuth amplo (null) escolhem na sessão (multi).
@@ -312,7 +321,9 @@ export class InternalService {
     }
 
     // teto do token: um token só de leitura nunca recebe escrita
+    const granted = access;
     access = capAccess(access, cap);
+    const tokenReadOnly = granted === 'write' && access === 'read';
 
     const client = await this.clients.findRecord(clientId);
     if (!client || !client.active) {
@@ -357,6 +368,7 @@ export class InternalService {
       apiType: client.apiType,
       databaseType: client.databaseType ?? null,
       access,
+      tokenReadOnly,
       secrets,
       vpnNetwork,
       relayActionId: client.relayActionId ?? null,

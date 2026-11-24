@@ -124,6 +124,9 @@ function buildAgentAccess(r, seed, clientId) {
         SANKHYA_COOKIES_PATH: path.join(dir, 'cookies.json'),
         SANKHYA_LOG_PATH: path.join(dir, 'audit.log'),
         SANKHYA_ALLOW_WRITE: writeAllowed ? 'true' : 'false',
+        // Por que é só leitura: 'token' = a pessoa tem escrita, mas gerou um
+        // token só de leitura. Muda só a mensagem do bloqueio.
+        SANKHYA_READONLY_REASON: !writeAllowed && r.tokenReadOnly ? 'token' : '',
         // Gateway por env (o child o lê automaticamente). Zera sempre para não
         // herdar credencial de Gateway de outro cliente/processo.
         SANKHYA_GATEWAY_CLIENT_ID: isGateway ? (s.gwClientId || '') : '',

@@ -265,8 +265,8 @@ export function Users({ meId }: { meId: string }) {
       // diz o que já foi aplicado: a concessão é upsert, repetir é seguro
       setErr(
         done.length > 0
-          ? `Parou no meio (${why}). Já aplicado: ${done.map(clientName).join(', ')}. Os demais ficaram como estavam; tente de novo.`
-          : `Não foi possível conceder o acesso (${why}).`,
+          ? `Parou no meio: ${why} Já aplicado: ${done.map(clientName).join(', ')}. Os demais ficaram como estavam; tente de novo.`
+          : why,
       );
       setPicked((prev) => new Set([...prev].filter((id) => !done.includes(id))));
       await load();

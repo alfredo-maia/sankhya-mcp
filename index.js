@@ -92,7 +92,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return { isError: true, content: [{ type: "text", text: `Tool ${toolName} ainda não implementada no handler.` }] };
     }
 
-    const blocked = checkCall(toolName, args, ALLOW_WRITE);
+    const blocked = checkCall(toolName, args, ALLOW_WRITE, process.env.SANKHYA_READONLY_REASON || '');
     if (blocked) {
         log({ level: "warn", msg: "tool_call_policy", tool: toolName, blocked: blocked.isError === true, dryRun: !blocked.isError });
         return blocked;
