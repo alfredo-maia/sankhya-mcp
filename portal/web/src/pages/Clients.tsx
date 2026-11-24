@@ -60,6 +60,9 @@ const s = stylex.create({
   },
   envNoteProd: { color: colors.prodInk, fontWeight: 600 },
   fieldErr: { gridColumn: '1 / -1', fontSize: 13, color: colors.danger, fontWeight: 600 },
+  // campo + mensagem de erro logo abaixo (fora do <label>, para não entrar no nome acessível)
+  fieldWrap: { display: 'flex', flexDirection: 'column', gap: space.xs, minWidth: 0 },
+  inlineErr: { fontSize: 13, fontWeight: 600, lineHeight: 1.4, color: colors.danger },
   url: { color: colors.textMuted },
   block: {
     display: 'flex',
@@ -284,17 +287,48 @@ export function Clients() {
   const [openId, setOpenId] = useState<string | null>(null);
   // Obrigatórios: identificação sempre; credenciais só no cadastro (na edição,
   // em branco = manter as atuais, que não voltam da API).
-  const missing: { key: string; label: string }[] = [
-    !form.name.trim() && { key: 'name', label: 'Nome' },
-    !form.environment.trim() && { key: 'environment', label: 'Ambiente' },
-    !/^https?:\/\/\S+/i.test(form.baseUrl.trim()) && { key: 'baseUrl', label: 'URL base (http:// ou https://)' },
-    !editing && !form.erpUser.trim() && { key: 'erpUser', label: 'Usuário do ERP' },
-    !editing && !form.erpPassword && { key: 'erpPassword', label: 'Senha do ERP' },
-    !editing && form.apiType === 'gateway' && !form.gwClientId.trim() && { key: 'gwClientId', label: 'client_id' },
-    !editing && form.apiType === 'gateway' && !form.gwClientSecret && { key: 'gwClientSecret', label: 'client_secret' },
-    !editing && form.apiType === 'gateway' && !form.gwToken && { key: 'gwToken', label: 'X-Token' },
-  ].filter(Boolean) as { key: string; label: string }[];
-  const invalid = (key: string) => (triedSave && missing.some((m) => m.key === key)) || undefined;
+  type Missing = { key: string; label: string; msg: string };
+  const missing: Missing[] = [
+    !form.name.trim() && { key: 'name', label: 'Nome', msg: 'Informe o nome do cliente.' },
+    !form.environment.trim() && {
+      key: 'environment',
+      label: 'Ambiente',
+      msg: envCustom ? 'Escreva o rótulo do ambiente.' : 'Escolha o ambiente antes de salvar.',
+    },
+    !/^https?:\/\/\S+/i.test(form.baseUrl.trim()) && {
+      key: 'baseUrl',
+      label: 'URL base',
+      msg: form.baseUrl.trim()
+        ? 'A URL precisa começar com http:// ou https://.'
+        : 'Informe a URL base do ERP.',
+    },
+    !editing && !form.erpUser.trim() && { key: 'erpUser', label: 'Usuário do ERP', msg: 'Informe o usuário do ERP.' },
+    !editing && !form.erpPassword && { key: 'erpPassword', label: 'Senha do ERP', msg: 'Informe a senha do ERP.' },
+    !editing && form.apiType === 'gateway' && !form.gwClientId.trim() && { key: 'gwClientId', label: 'client_id', msg: 'Informe o client_id.' },
+    !editing && form.apiType === 'gateway' && !form.gwClientSecret && { key: 'gwClientSecret', label: 'client_secret', msg: 'Informe o client_secret.' },
+    !editing && form.apiType === 'gateway' && !form.gwToken && { key: 'gwToken', label: 'X-Token', msg: 'Informe o X-Token.' },
+  ].filter(Boolean) as Missing[];
+  // erro de um campo (só depois da primeira tentativa de salvar; some ao corrigir)
+  const fieldError = (key: string) =>
+    triedSave ? missing.find((m) => m.key === key)?.msg : undefined;
+  const errId = (key: string) => `client-form-err-${key}`;
+  // atributos do input inválido: aria-invalid, aria-describedby e borda vermelha
+  const invalidProps = (key: string) =>
+    fieldError(key)
+      ? {
+          'aria-invalid': true as const,
+          'aria-describedby': errId(key),
+          style: { borderColor: colors.danger },
+        }
+      : {};
+  const errorText = (key: string) => {
+    const msg = fieldError(key);
+    return msg ? (
+      <span id={errId(key)} {...stylex.props(s.inlineErr)}>
+        {msg}
+      </span>
+    ) : null;
+  };
   // formulário com alterações: Voltar do navegador / trocar de tela pergunta antes
   useLeaveGuard(
     formOpen && JSON.stringify(form) !== snapshot.current,
@@ -463,7 +497,7 @@ export function Clients() {
       // leva o foco ao primeiro campo que falta (o resumo fica no rodapé)
       const first = missing[0].key;
       const el =
-        first === 'environment'
+        first === 'environment' && !envCustom
           ? envRef.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')
           : document.querySelector<HTMLElement>(`[data-field="${first}"]`);
       el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -606,7 +640,10 @@ export function Clients() {
           <>
             {(err || (triedSave && missing.length > 0)) && (
               <span {...stylex.props(s.footErr)} role="alert">
-                {err ?? `Preencha: ${missing.map((m) => m.label).join(', ')}.`}
+                {err ??
+                  (missing.length === 1
+                    ? 'Falta preencher 1 campo obrigatório.'
+                    : `Faltam ${missing.length} campos obrigatórios.`)}
               </span>
             )}
             <Button variant="primary" onClick={requestSave} disabled={busy}>
@@ -636,18 +673,21 @@ export function Clients() {
           {locateMsg && <Alert kind="ok">{locateMsg}</Alert>}
           <Section title="Identificação" desc="Como o cliente aparece no portal e no MCP.">
             <div {...stylex.props(s.formGrid)}>
-              <Field
-                label="Nome / empresa *"
-                hint="Nome do cliente ou empresa. Serve só para identificar este cadastro no portal."
-              >
-                <Input
-                  value={form.name}
-                  data-field="name"
-                  aria-invalid={invalid('name')}
-                  onChange={(e) => set('name', e.target.value)}
-                  placeholder="ex.: Zapi"
-                />
-              </Field>
+              <div {...stylex.props(s.fieldWrap)}>
+                <Field
+                  label="Nome / empresa *"
+                  hint="Nome do cliente ou empresa. Serve só para identificar este cadastro no portal."
+                >
+                  <Input
+                    value={form.name}
+                    data-field="name"
+                    {...invalidProps('name')}
+                    onChange={(e) => set('name', e.target.value)}
+                    placeholder="ex.: Zapi"
+                  />
+                </Field>
+                {errorText('name')}
+              </div>
               <div ref={envRef} {...stylex.props(s.envGroup)}>
                 <span {...stylex.props(s.envLabel)}>Ambiente *</span>
                 <div {...stylex.props(s.envRow)}>
@@ -696,7 +736,8 @@ export function Clients() {
                     value={form.environment}
                     onChange={(e) => set('environment', e.target.value)}
                     placeholder="ex.: producao-filial"
-                    aria-invalid={envMissing || undefined}
+                    data-field="environment"
+                    {...invalidProps('environment')}
                     autoFocus
                   />
                 </Field>
@@ -710,8 +751,8 @@ export function Clients() {
                 </span>
               )}
               {envMissing && (
-                <span {...stylex.props(s.fieldErr)} role="alert">
-                  Escolha o ambiente antes de salvar.
+                <span id={errId('environment')} {...stylex.props(s.fieldErr)}>
+                  {fieldError('environment')}
                 </span>
               )}
             </div>
@@ -723,7 +764,7 @@ export function Clients() {
             divider
           >
             <div {...stylex.props(s.formGrid)}>
-              <div {...stylex.props(s.full)}>
+              <div {...stylex.props(s.full, s.fieldWrap)}>
                 <Field
                   label="URL base do ERP *"
                   hint="Endereço do ERP terminando em /mge (ex.: https://erp.cliente.com.br/mge). É validado contra a credencial e a rede."
@@ -731,11 +772,12 @@ export function Clients() {
                   <Input
                     value={form.baseUrl}
                     data-field="baseUrl"
-                    aria-invalid={invalid('baseUrl')}
+                    {...invalidProps('baseUrl')}
                     onChange={(e) => set('baseUrl', e.target.value)}
                     placeholder="https://erp.cliente.com.br/mge"
                   />
                 </Field>
+                {errorText('baseUrl')}
               </div>
               <Field
                 label="Tipo de API"
@@ -792,66 +834,81 @@ export function Clients() {
             divider
           >
             <div {...stylex.props(s.formGrid)}>
-              <Field
-                label={editing ? 'Usuário do ERP' : 'Usuário do ERP *'}
-                hint="Usuário com que o MCP entra no ERP (ex.: SUP)."
-              >
-                <Input
-                  value={form.erpUser}
-                  data-field="erpUser"
-                  aria-invalid={invalid('erpUser')}
-                  onChange={(e) => set('erpUser', e.target.value)}
-                />
-              </Field>
-              <Field label={editing ? 'Senha do ERP' : 'Senha do ERP *'}>
-                <Input
-                  type="password"
-                  value={form.erpPassword}
-                  data-field="erpPassword"
-                  aria-invalid={invalid('erpPassword')}
-                  onChange={(e) => set('erpPassword', e.target.value)}
-                />
+              <div {...stylex.props(s.fieldWrap)}>
+                <Field
+                  label={editing ? 'Usuário do ERP' : 'Usuário do ERP *'}
+                  hint="Usuário com que o MCP entra no ERP (ex.: SUP)."
+                >
+                  <Input
+                    value={form.erpUser}
+                    data-field="erpUser"
+                    {...invalidProps('erpUser')}
+                    onChange={(e) => set('erpUser', e.target.value)}
+                  />
+                </Field>
+                {errorText('erpUser')}
+              </div>
+              <div {...stylex.props(s.fieldWrap)}>
+                <Field label={editing ? 'Senha do ERP' : 'Senha do ERP *'}>
+                  <Input
+                    type="password"
+                    value={form.erpPassword}
+                    data-field="erpPassword"
+                    {...invalidProps('erpPassword')}
+                    onChange={(e) => set('erpPassword', e.target.value)}
+                  />
+                </Field>
+                {errorText('erpPassword')}
                 <span {...stylex.props(s.fieldNote)}>
                   Guardada cifrada no cofre; a tela nunca mostra o valor de volta.
                 </span>
-              </Field>
+              </div>
               {form.apiType === 'gateway' && (
                 <>
-                  <Field
-                    label="client_id do Gateway"
-                    hint="Identificador do aplicativo no Autenticador (API Gateway) do ERP."
-                  >
-                    <Input
-                      value={form.gwClientId}
-                      data-field="gwClientId"
-                      aria-invalid={invalid('gwClientId')}
-                      onChange={(e) => set('gwClientId', e.target.value)}
-                    />
-                  </Field>
-                  <Field
-                    label="client_secret do Gateway"
-                    hint="Segredo do aplicativo no Autenticador. Guardado cifrado no cofre."
-                  >
-                    <Input
-                      type="password"
-                      value={form.gwClientSecret}
-                      data-field="gwClientSecret"
-                      aria-invalid={invalid('gwClientSecret')}
-                      onChange={(e) => set('gwClientSecret', e.target.value)}
-                    />
-                  </Field>
-                  <Field
-                    label="X-Token do Gateway"
-                    hint="Token emitido pelo Autenticador, enviado no cabeçalho das chamadas. Guardado cifrado."
-                  >
-                    <Input
-                      type="password"
-                      value={form.gwToken}
-                      data-field="gwToken"
-                      aria-invalid={invalid('gwToken')}
-                      onChange={(e) => set('gwToken', e.target.value)}
-                    />
-                  </Field>
+                  <div {...stylex.props(s.fieldWrap)}>
+                    <Field
+                      label="client_id do Gateway"
+                      hint="Identificador do aplicativo no Autenticador (API Gateway) do ERP."
+                    >
+                      <Input
+                        value={form.gwClientId}
+                        data-field="gwClientId"
+                        {...invalidProps('gwClientId')}
+                        onChange={(e) => set('gwClientId', e.target.value)}
+                      />
+                    </Field>
+                    {errorText('gwClientId')}
+                  </div>
+                  <div {...stylex.props(s.fieldWrap)}>
+                    <Field
+                      label="client_secret do Gateway"
+                      hint="Segredo do aplicativo no Autenticador. Guardado cifrado no cofre."
+                    >
+                      <Input
+                        type="password"
+                        value={form.gwClientSecret}
+                        data-field="gwClientSecret"
+                        {...invalidProps('gwClientSecret')}
+                        onChange={(e) => set('gwClientSecret', e.target.value)}
+                      />
+                    </Field>
+                    {errorText('gwClientSecret')}
+                  </div>
+                  <div {...stylex.props(s.fieldWrap)}>
+                    <Field
+                      label="X-Token do Gateway"
+                      hint="Token emitido pelo Autenticador, enviado no cabeçalho das chamadas. Guardado cifrado."
+                    >
+                      <Input
+                        type="password"
+                        value={form.gwToken}
+                        data-field="gwToken"
+                        {...invalidProps('gwToken')}
+                        onChange={(e) => set('gwToken', e.target.value)}
+                      />
+                    </Field>
+                    {errorText('gwToken')}
+                  </div>
                 </>
               )}
             </div>
