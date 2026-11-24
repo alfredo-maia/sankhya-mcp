@@ -61,22 +61,21 @@ prova de instalação ou compatibilidade com o ERP de cada cliente.
 
 ## Arquivo no Windows ou em outro runtime do cliente
 
-No Multica, prefira mge_modulo_upload_jar_local com caminhoArquivoCliente
-absoluto no runtime Windows/Linux do agente, codJar, codModulo e sha256Esperado
-revisado completo. O conector lê os bytes e transmite sem base64 na conversa.
-Omita confirm para dry-run. Não exige clone nem script manual. Se a ferramenta
-não estiver na lista, inicie nova execução/conexão MCP após atualizar o cadastro.
+No gateway (snkia-mcp, Multica e demais agentes remotos), use o link de uso único:
 
-Como alternativa para outros clientes, execute o cliente pelo
-terminal do agente. Ele lê o arquivo e faz a chamada MCP programaticamente.
-Código: https://github.com/alfredo-maia/sankhya-mcp/tree/fix/upload-jar-session
-Instale com npm ci nesse repositório e consulte:
+1. mge_modulo_preparar_upload_jar com codModulo, codJar, nomeArquivo e
+   sha256Esperado revisado completo. Retorna uploadId e um link que expira em
+   15 minutos, aceita um único envio e só vale para esta sessão e cliente.
+2. No terminal do runtime do agente, envie o arquivo com o comando retornado:
+       curl -sS --fail-with-body -X PUT --data-binary @"/caminho/modulo.jar" "<link>"
+   (no PowerShell use curl.exe). A resposta traz ok, bytes e sha256. O link
+   recusa bytes com SHA-256 diferente do revisado.
+3. mge_modulo_upload_jar com uploadId, codModulo, codJar, sha256Esperado e
+   classesEsperadas, sem conteudoBase64. Primeiro sem confirm (dry-run); depois
+   confirm=true quando a escrita estiver autorizada. Após o confirm o uploadId
+   é descartado; para reenviar, prepare outro link.
 
-    node scripts/upload-jar-client.js --help
-
-Use o Environment SNK_* já configurado para o agente. O script exige hash
-revisado completo e faz dry-run sem --confirm. Não exige copiar o JAR para
-uma pasta do servidor. Não imprima base64 ou credenciais no terminal.
+Nunca reconstrua o base64 do arquivo na conversa: textos longos se corrompem.
 
 Alternativa para clientes capazes de enviar os argumentos programaticamente:
 

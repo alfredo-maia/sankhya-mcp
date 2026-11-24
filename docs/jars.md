@@ -39,34 +39,23 @@ Exemplo de **dry-run** com arquivo já existente no servidor:
 
 Os IDs e o hash são ilustrativos. Não existe `confirm: true` nesse exemplo. O hash é conferido contra os bytes; divergência bloqueia inclusive o dry-run.
 
-## Arquivo no runtime do agente
+## Arquivo no runtime do agente (gateway)
 
-O conector local v2.0.0 publica `mge_modulo_upload_jar_local`. Ele lê o arquivo no runtime do agente e transmite os bytes, sem base64 na conversa.
+O gateway (`snkia-mcp`) não lê o disco do agente, e transcrever o base64 de um JAR na conversa corrompe o texto. Use o link de uso único:
 
-```json
-{
-  "caminhoArquivoCliente": "C:\\projeto\\build\\libs\\modulo.jar",
-  "codJar": 1,
-  "codModulo": 42,
-  "sha256Esperado": "SUBSTITUIR_PELO_SHA256_REVISADO_DE_64_HEX",
-  "classesEsperadas": ["br.exemplo.Botao", "br.exemplo.Evento"]
-}
-```
+1. `mge_modulo_preparar_upload_jar` com `codModulo`, `codJar`, `nomeArquivo` e `sha256Esperado` revisado. Retorna `uploadId` e um link que expira em 15 minutos, aceita um único envio e só vale para a sessão MCP e o cliente ativo que o prepararam.
+2. No terminal do agente:
 
-Como alternativa, o cliente programático lê o arquivo no computador do agente:
+   ```bash
+   curl -sS --fail-with-body -X PUT --data-binary @"/caminho/modulo.jar" "<link retornado>"
+   ```
 
-```bash
-node scripts/upload-jar-client.js --help
-node scripts/upload-jar-client.js --file /caminho/modulo.jar --profile PERFIL_APROVADO --cod-jar 1 --cod-modulo 42 --sha256 SHA256_REVISADO_COMPLETO --classes br.exemplo.Botao,br.exemplo.Evento
-```
+   No PowerShell, use `curl.exe`. A resposta traz `ok`, `bytes` e `sha256`. Bytes com SHA-256 diferente do revisado são recusados e o link é consumido.
+3. `mge_modulo_upload_jar` com `uploadId`, `codModulo`, `codJar`, `sha256Esperado` e `classesEsperadas`, sem `conteudoBase64`. Primeiro sem `confirm` (dry-run); depois `confirm: true` quando a escrita estiver autorizada. Após a chamada com `confirm` o `uploadId` é descartado.
 
-O perfil precisa existir no cadastro. As variáveis `SNK_*` correspondentes precisam estar disponíveis no processo. Sem `--confirm`, o script faz dry-run; `--confirm` só pode ser usado para a escrita autorizada no ambiente correto.
+Os bytes ficam só na memória do gateway e somem ao expirar, ao fechar a sessão ou após o `confirm`. O ponte local antiga (`mge_modulo_upload_jar_local`, conector v2.0.0) foi descontinuada junto com a integração legada.
 
-Ambos encaminham `classesEsperadas` ao servidor. O script aceita `--classes` com nomes separados por vírgulas ou com a opção repetida. Informe de 1 a 30 classes completas, revisadas e presentes no JAR; o ativador gerenciado exige essa informação. A omissão permanece compatível com perfis sem ativação gerenciada.
-
-Confira a descrição **Conector local v2.0.0** e o parâmetro `classesEsperadas` no schema da ferramenta. No Multica, o código pode estar embutido como `node -e` no `mcp_config` do agente: atualizar o repositório ou reiniciar somente o servidor MCP não modifica essa cópia. É preciso atualizar o cadastro e reconectar o MCP para renegociar as ferramentas. Uma sessão já iniciada pode conservar o schema anterior. Não copie base64 manualmente para resolver essa defasagem.
-
-Use o script da revisão que inclui `--classes` (branch de entrega `fix/gateway-write-cache` enquanto o PR #19 estiver em revisão). A branch histórica `fix/upload-jar-session` não contém essa integração.
+Como alternativa fora do Multica, `scripts/upload-jar-client.js` lê o arquivo e chama o gateway com `SNK_GATEWAY_URL` e `SNK_AGENT_TOKEN` (`--help` para as opções, inclusive `--classes`).
 
 ## Fluxo gerenciado
 
