@@ -643,25 +643,34 @@ const s2 = stylex.create({
   // position: relative segura filhos absolutos (ex.: srOnly) dentro da rolagem
   scroll: { position: 'relative', width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
   code: {
-    position: 'relative',
     backgroundColor: colors.surfaceAlt,
     border: `1px solid ${colors.border}`,
     borderRadius: 8,
-    padding: space.md,
-    paddingTop: 36,
-    overflowX: 'auto',
+    minWidth: 0,
   },
+  // barra acima do código: rótulo + Copiar (o botão nunca cobre o texto)
+  codeHead: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+    padding: `4px 6px 4px ${space.md}`,
+    borderBottom: `1px solid ${colors.border}`,
+  },
+  codeLabel: { fontSize: 13, fontWeight: 600, color: colors.textMuted, minWidth: 0 },
   pre: {
     margin: 0,
+    padding: space.md,
     fontFamily: fonts.mono,
     fontSize: 12.5,
     lineHeight: 1.55,
-    whiteSpace: 'pre',
+    // quebra a linha em vez de esconder: URL e token longos ficam visíveis no celular
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
   },
   copyBtn: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
+    flexShrink: 0,
+    marginLeft: 'auto',
     fontSize: 12,
     fontWeight: 700,
     padding: '4px 10px',
@@ -670,6 +679,8 @@ const s2 = stylex.create({
     backgroundColor: colors.surface,
     color: colors.text,
     cursor: 'pointer',
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
   },
 });
 
@@ -829,16 +840,30 @@ export function SecretOnce({
   );
 }
 
-export function CodeBlock({ text, onCopied }: { text: string; onCopied?: () => void }) {
+export function CodeBlock({
+  text,
+  label,
+  onCopied,
+}: {
+  text: string;
+  /** rótulo na barra acima do código, ex.: "Comando" ou o nome do arquivo */
+  label?: string;
+  onCopied?: () => void;
+}) {
   const { state, copy } = useCopy(onCopied);
   return (
     <div {...stylex.props(s2.code)}>
-      <button type="button" onClick={() => copy(text)} {...stylex.props(s2.copyBtn)}>
-        <span aria-live="polite">
-          {state === 'ok' ? <Copied /> : state === 'fail' ? 'Não copiou' : 'Copiar'}
-        </span>
-      </button>
-      <pre {...stylex.props(s2.pre)}>{text}</pre>
+      <div {...stylex.props(s2.codeHead)}>
+        {label && <span {...stylex.props(s2.codeLabel)}>{label}</span>}
+        <button type="button" onClick={() => copy(text)} {...stylex.props(s2.copyBtn)}>
+          <span aria-live="polite">
+            {state === 'ok' ? <Copied /> : state === 'fail' ? 'Não copiou' : 'Copiar'}
+          </span>
+        </button>
+      </div>
+      <pre {...stylex.props(s2.pre)}>
+        <code>{text}</code>
+      </pre>
     </div>
   );
 }
