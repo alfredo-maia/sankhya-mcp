@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
-import { api, ApiError, type VpnNetwork, type VpnType } from '../api';
+import { api, ApiError, type ClientPublic, type VpnNetwork, type VpnType } from '../api';
 import {
   Button,
   Input,
@@ -11,9 +11,11 @@ import {
   Status,
   ConfirmDialog,
   Drawer,
+  EnvBadge,
+  MenuButton,
   PageHeader,
+  relTime,
   ui,
-  vpnStatus,
 } from '../ui';
 
 const s = stylex.create({
@@ -38,7 +40,22 @@ const s = stylex.create({
   empty: { display: 'flex', alignItems: 'baseline', gap: space.sm, flexWrap: 'wrap', fontSize: 14, margin: 0 },
   emptyText: { color: colors.textMuted },
   textAction: { color: colors.primary },
+  checked: { fontSize: 13, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
+  actions: { display: 'flex', alignItems: 'center', gap: space.md },
+  usedBy: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: space.sm, rowGap: space.xs, fontSize: 13, color: colors.textMuted },
+  usedByItem: { display: 'inline-flex', alignItems: 'center', gap: 6, color: colors.text },
+  notes: { fontSize: 13, color: colors.textMuted, overflowWrap: 'anywhere' },
+  notesVal: { color: colors.text },
 });
+
+// Um estado só por rede: desligada vence o teste do túnel; sem endereço de
+// teste não há como saber se o túnel está no ar.
+function netState(n: VpnNetwork): { tone: 'ok' | 'err' | 'off'; label: string } {
+  if (!n.active) return { tone: 'off', label: 'Desligada' };
+  if (n.status === 'up') return { tone: 'ok', label: 'No ar' };
+  if (n.status === 'down') return { tone: 'err', label: 'Fora do ar' };
+  return { tone: 'off', label: 'Sem verificação' };
+}
 
 const TYPE_LABEL: Record<VpnType, string> = {
   'fortinet-ssl': 'FortiGate SSL-VPN',
@@ -56,8 +73,14 @@ const EMPTY = {
 
 export function VpnNetworks() {
   const [nets, setNets] = useState<VpnNetwork[]>([]);
+  const [clients, setClients] = useState<ClientPublic[]>([]);
+  // O status vem de um teste TCP feito pela API a cada listagem: a hora da
+  // última listagem bem-sucedida é a hora da verificação.
+  const [checkedAt, setCheckedAt] = useState<string | null>(null);
+  const [, setTick] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [form, setForm] = useState({ ...EMPTY });
+  const [editing, setEditing] = useState<VpnNetwork | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [tried, setTried] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
@@ -66,7 +89,13 @@ export function VpnNetworks() {
 
   async function load() {
     try {
-      setNets(await api.listVpn());
+      const [v, c] = await Promise.all([
+        api.listVpn(),
+        api.listClients().catch(() => [] as ClientPublic[]),
+      ]);
+      setNets(v);
+      setClients(c);
+      setCheckedAt(new Date().toISOString());
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Falha ao carregar redes VPN');
     } finally {
@@ -75,6 +104,8 @@ export function VpnNetworks() {
   }
   useEffect(() => {
     load();
+    const t = setInterval(() => setTick((x) => x + 1), 30_000);
+    return () => clearInterval(t);
   }, []);
 
   function set<K extends keyof typeof form>(k: K, v: (typeof form)[K]) {
@@ -82,7 +113,23 @@ export function VpnNetworks() {
   }
 
   function openForm() {
+    setEditing(null);
     setForm({ ...EMPTY });
+    setTried(false);
+    setFormErr(null);
+    setFormOpen(true);
+  }
+
+  function openEdit(n: VpnNetwork) {
+    setEditing(n);
+    setForm({
+      label: n.label,
+      type: n.type,
+      gateway: n.gateway,
+      subnets: n.subnets.join(', '),
+      probeTarget: n.probeTarget ?? '',
+      notes: n.notes ?? '',
+    });
     setTried(false);
     setFormErr(null);
     setFormOpen(true);
@@ -111,14 +158,28 @@ export function VpnNetworks() {
         gateway: form.gateway.trim(),
         subnets,
       };
-      if (form.probeTarget.trim()) dto.probeTarget = form.probeTarget.trim();
-      if (form.notes.trim()) dto.notes = form.notes.trim();
-      await api.createVpn(dto);
+      if (editing) {
+        // vazio limpa o campo na API (vira null)
+        dto.probeTarget = form.probeTarget.trim();
+        dto.notes = form.notes.trim();
+        await api.updateVpn(editing.id, dto);
+      } else {
+        if (form.probeTarget.trim()) dto.probeTarget = form.probeTarget.trim();
+        if (form.notes.trim()) dto.notes = form.notes.trim();
+        await api.createVpn(dto);
+      }
       setForm({ ...EMPTY });
       setFormOpen(false);
+      setEditing(null);
       await load();
     } catch (e) {
-      setFormErr(e instanceof ApiError ? e.message : 'Falha ao criar rede VPN');
+      setFormErr(
+        e instanceof ApiError
+          ? e.message
+          : editing
+            ? 'Falha ao salvar rede VPN'
+            : 'Falha ao criar rede VPN',
+      );
     } finally {
       setBusy(false);
     }
@@ -175,22 +236,31 @@ export function VpnNetworks() {
         <Card>
           <ul {...stylex.props(s.list)} aria-label="Redes VPN cadastradas">
             {nets.map((n) => {
-              const st = vpnStatus(n.status);
+              const st = netState(n);
+              const users = clients.filter((c) => c.vpnNetworkId === n.id);
               return (
                 <li key={n.id} {...stylex.props(s.item)}>
                   <div {...stylex.props(s.head)}>
                     <span {...stylex.props(s.name)}>{n.label}</span>
                     <span {...stylex.props(s.type)}>{TYPE_LABEL[n.type] ?? n.type}</span>
-                    <Status tone={st.tone ?? 'off'}>Túnel {st.label}</Status>
-                    {n.active ? <Status tone="ok">Ativa</Status> : <Status tone="off">Inativa</Status>}
+                    <Status tone={st.tone}>{st.label}</Status>
+                    {n.active && n.status && n.status !== 'unknown' && checkedAt && (
+                      <span {...stylex.props(s.checked)}>verificado {relTime(checkedAt)}</span>
+                    )}
                     <span {...stylex.props(s.spacer)} />
-                    <button
-                      type="button"
-                      onClick={() => setRemoving(n)}
-                      {...stylex.props(ui.textAction, ui.textActionDanger)}
-                    >
-                      Excluir
-                    </button>
+                    <span {...stylex.props(s.actions)}>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(n)}
+                        {...stylex.props(ui.textAction, s.textAction)}
+                      >
+                        Editar
+                      </button>
+                      <MenuButton
+                        ariaLabel={`Mais ações para ${n.label}`}
+                        actions={[{ label: 'Excluir rede', danger: true, onSelect: () => setRemoving(n) }]}
+                      />
+                    </span>
                   </div>
                   <div {...stylex.props(s.details)}>
                     <span>
@@ -205,7 +275,29 @@ export function VpnNetworks() {
                       </span>
                     )}
                   </div>
-                  {n.notes && <span {...stylex.props(ui.muted)}>{n.notes}</span>}
+                  <div {...stylex.props(s.usedBy)}>
+                    {users.length === 0 ? (
+                      <span>Nenhum cliente usa esta rede.</span>
+                    ) : (
+                      <>
+                        <span>Usada por:</span>
+                        {users.map((c, i) => (
+                          <span key={c.id} {...stylex.props(s.usedByItem)}>
+                            {c.name}
+                            <span>
+                              <EnvBadge environment={c.environment} />
+                              {i < users.length - 1 && <span aria-hidden="true">,</span>}
+                            </span>
+                          </span>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                  {n.notes && (
+                    <span {...stylex.props(s.notes)}>
+                      Observações: <span {...stylex.props(s.notesVal)}>{n.notes}</span>
+                    </span>
+                  )}
                 </li>
               );
             })}
@@ -216,7 +308,7 @@ export function VpnNetworks() {
       <Drawer
         open={formOpen}
         onClose={() => !busy && setFormOpen(false)}
-        title="Nova rede VPN"
+        title={editing ? `Editar rede ${editing.label}` : 'Nova rede VPN'}
         footer={
           <>
             {(formErr || (tried && missing.length > 0)) && (
@@ -225,7 +317,7 @@ export function VpnNetworks() {
               </span>
             )}
             <Button variant="primary" onClick={create} disabled={busy}>
-              {busy ? 'Salvando…' : 'Adicionar rede VPN'}
+              {busy ? 'Salvando…' : editing ? 'Salvar alterações' : 'Adicionar rede VPN'}
             </Button>
             <Button variant="ghost" onClick={() => setFormOpen(false)} disabled={busy}>
               Cancelar
