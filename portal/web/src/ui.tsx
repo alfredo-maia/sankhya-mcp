@@ -1194,6 +1194,11 @@ const d = stylex.create({
     marginTop: space.xs,
   },
   btnProd: { backgroundColor: colors.prod, color: colors.prodText, borderColor: 'transparent' },
+  btnDangerFill: {
+    backgroundColor: { default: colors.dangerFill, ':disabled': colors.disabledBg },
+    color: { default: colors.dangerFillText, ':disabled': colors.disabledText },
+    borderColor: { default: 'transparent', ':disabled': colors.border },
+  },
 });
 
 export function ConfirmDialog({
@@ -1250,13 +1255,19 @@ export function ConfirmDialog({
           </div>
         )}
         <div {...stylex.props(d.actions)}>
-          <Button ref={cancelRef} type="button" onClick={onCancel} disabled={busy}>
+          <Button
+            ref={cancelRef}
+            type="button"
+            variant={tone === 'danger' ? 'ghost' : 'default'}
+            onClick={onCancel}
+            disabled={busy}
+          >
             Cancelar
           </Button>
           <Button
             type="button"
-            variant={tone === 'danger' ? 'danger' : 'primary'}
-            xstyle={tone === 'prod' ? d.btnProd : undefined}
+            variant="primary"
+            xstyle={tone === 'prod' ? d.btnProd : tone === 'danger' ? d.btnDangerFill : undefined}
             onClick={onConfirm}
             disabled={busy}
           >
