@@ -76,6 +76,7 @@ const s = stylex.create({
     backgroundColor: colors.surface,
   },
   h: { display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  num: { fontVariantNumeric: 'tabular-nums' },
 });
 
 export function Trainings() {
@@ -163,6 +164,50 @@ export function Trainings() {
     );
   }
 
+  // Um item só (ou nenhum): sem árvore nem cartão em volta.
+  const single = episodes.length <= 1;
+  // A visão geral traz o próprio título; repetir o nome do episódio em cima
+  // dela vira migalha de pão do título.
+  const showTitle = !!selected && selected.kind !== 'overview';
+
+  const content = (
+    <div {...stylex.props(s.content)}>
+      {selected ? (
+        <>
+          {showTitle && (
+            <div {...stylex.props(s.h)}>
+              <strong {...stylex.props(ui.grow)}>{selected.title}</strong>
+              {selected.durationSec ? (
+                <span {...stylex.props(ui.muted, s.num)}>
+                  {Math.round(selected.durationSec)}s
+                </span>
+              ) : null}
+            </div>
+          )}
+          {showTitle && selected.desc && <span {...stylex.props(ui.muted)}>{selected.desc}</span>}
+
+          {selected.video ? (
+            videoUrl ? (
+              <video {...stylex.props(s.video)} src={videoUrl} controls playsInline />
+            ) : (
+              <div {...stylex.props(s.soon)}>
+                {loadingVideo ? 'Carregando vídeo…' : 'Vídeo indisponível'}
+              </div>
+            )
+          ) : null}
+
+          {selected.kind === 'overview' && <Guide />}
+        </>
+      ) : manifest && episodes.length === 0 ? (
+        <span {...stylex.props(ui.muted)}>Nenhum conteúdo disponível ainda.</span>
+      ) : manifest ? (
+        <Card>
+          <span {...stylex.props(ui.muted)}>Selecione um episódio na árvore.</span>
+        </Card>
+      ) : null}
+    </div>
+  );
+
   return (
     <div {...stylex.props(ui.stack)}>
       <PageHeader
@@ -170,6 +215,9 @@ export function Trainings() {
         lede="Como o portal e o MCP funcionam, governança e primeiros passos."
       />
       {err && <Alert kind="err">{err}</Alert>}
+      {single ? (
+        content
+      ) : (
       <div {...stylex.props(s.wrap)}>
         {/* árvore */}
         <Card>
@@ -218,38 +266,9 @@ export function Trainings() {
         </Card>
 
         {/* conteúdo */}
-        <div {...stylex.props(s.content)}>
-          {selected ? (
-            <>
-              <div {...stylex.props(s.h)}>
-                <strong {...stylex.props(ui.grow)}>{selected.title}</strong>
-                {selected.durationSec ? (
-                  <span {...stylex.props(ui.muted)}>
-                    {Math.round(selected.durationSec)}s
-                  </span>
-                ) : null}
-              </div>
-              {selected.desc && <span {...stylex.props(ui.muted)}>{selected.desc}</span>}
-
-              {selected.video ? (
-                videoUrl ? (
-                  <video {...stylex.props(s.video)} src={videoUrl} controls playsInline />
-                ) : (
-                  <div {...stylex.props(s.soon)}>
-                    {loadingVideo ? 'Carregando vídeo…' : 'Vídeo indisponível'}
-                  </div>
-                )
-              ) : null}
-
-              {selected.kind === 'overview' && <Guide />}
-            </>
-          ) : (
-            <Card>
-              <span {...stylex.props(ui.muted)}>Selecione um episódio na árvore.</span>
-            </Card>
-          )}
-        </div>
+        {content}
       </div>
+      )}
     </div>
   );
 }

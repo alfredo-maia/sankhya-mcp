@@ -23,9 +23,11 @@ import {
   EnvBadge,
   AccessBadge,
   MenuButton,
+  CopyButton,
   PageHeader,
   Segmented,
   roleLabel,
+  ROLE_LABEL,
   ui,
 } from '../ui';
 import { envLabel, isProductionEnv } from '../env';
@@ -37,8 +39,29 @@ const s = stylex.create({
   fieldErr: { fontSize: 13, color: colors.danger, fontWeight: 600 },
   footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
   roleHelp: { fontSize: 13, color: colors.textMuted, lineHeight: 1.45 },
-  access: { display: 'flex', flexWrap: 'wrap', gap: space.xs, alignItems: 'center', maxWidth: 420 },
-  accessItem: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13 },
+  // campo de papel e de senha: rótulo, controle e uma linha de apoio
+  formGroup: { display: 'flex', flexDirection: 'column', gap: space.xs },
+  formLabel: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
+  pwRow: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: space.md, rowGap: space.xs },
+  pwHint: { flex: '1 1 auto', fontSize: 13, color: colors.textMuted },
+  pwActions: { display: 'flex', alignItems: 'center', gap: space.sm },
+  // a escolha segmentada ocupa só a largura das opções
+  segWrap: { alignSelf: 'flex-start', maxWidth: '100%' },
+  // lista compacta de concessões: cliente + ambiente + nível, quebrando em linhas
+  access: {
+    listStyle: 'none',
+    margin: 0,
+    padding: 0,
+    display: 'flex',
+    flexWrap: 'wrap',
+    columnGap: space.md,
+    rowGap: space.xs,
+    alignItems: 'center',
+    maxWidth: 520,
+  },
+  accessItem: { display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, fontSize: 13, minWidth: 0 },
+  accessTags: { display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' },
+  accessMore: { fontSize: 13, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
   actions: { display: 'flex', gap: space.md, alignItems: 'center', justifyContent: 'flex-end', whiteSpace: 'nowrap' },
   // ação em texto na cor da marca (é ação, não rótulo)
   textAction: { color: colors.primary },
@@ -67,7 +90,7 @@ const s = stylex.create({
     padding: { default: space.sm, [MOBILE]: 0 },
     borderBottom: { default: `1px solid ${colors.border}`, [MOBILE]: 'none' },
   },
-  tdUser: { gridArea: 'user', minWidth: 0, overflowWrap: 'anywhere', fontWeight: { default: 400, [MOBILE]: 600 } },
+  tdUser: { gridArea: 'user', minWidth: 0, overflowWrap: 'normal', wordBreak: 'normal', fontWeight: { default: 400, [MOBILE]: 600 } },
   tdActions: { gridArea: 'actions' },
   tdRole: { gridArea: 'role' },
   tdStatus: { gridArea: 'status' },
@@ -90,6 +113,17 @@ const s = stylex.create({
 
 type Level = 'none' | 'read' | 'write';
 const LEVEL_LABEL: Record<Level, string> = { none: 'Sem acesso', read: 'Leitura', write: 'Escrita' };
+const ACCESS_SHOWN = 3;
+
+// nome de usuário só quebra depois de ponto, @ ou _ (nunca no meio de um trecho)
+function breakableName(name: string) {
+  return name.split(/(?<=[.@_])/).map((part, i) => (
+    <span key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </span>
+  ));
+}
 
 // Fato da API: só "admin" tem regra própria (gerencia tudo e tem escrita em
 // todos os clientes). Operador e leitor têm as mesmas permissões no portal;
@@ -103,6 +137,100 @@ const ROLE_HELP: Record<Role, string> = {
     'Gerencia clientes, usuários e concessões, e tem escrita em todos os clientes, inclusive produção, sem precisar de concessão.',
 };
 
+// Sem caracteres que se confundem ao ler ou ditar (0/O/o, 1/l/I).
+const PW_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789-_!@#$%*+=?';
+
+function generatePassword(length = 16) {
+  const out: string[] = [];
+  const buf = new Uint8Array(64);
+  // rejeição para não favorecer nenhum caractere
+  const limit = 256 - (256 % PW_ALPHABET.length);
+  while (out.length < length) {
+    crypto.getRandomValues(buf);
+    for (const b of buf) {
+      if (b < limit) out.push(PW_ALPHABET[b % PW_ALPHABET.length]);
+      if (out.length === length) break;
+    }
+  }
+  return out.join('');
+}
+
+/** Senha nova: rótulo, dica fixa, "Mostrar" e "Gerar senha" (com cópia). */
+function NewPasswordField({
+  id,
+  label,
+  value,
+  onChange,
+  onGenerate,
+  show,
+  onShowChange,
+  invalid,
+  onEnter,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  onGenerate: (v: string) => void;
+  show: boolean;
+  onShowChange: (v: boolean) => void;
+  invalid?: boolean;
+  onEnter?: () => void;
+}) {
+  const [generated, setGenerated] = useState<string | null>(null);
+  return (
+    <div {...stylex.props(s.formGroup)}>
+      <label htmlFor={id} {...stylex.props(s.formLabel)}>
+        {label}
+      </label>
+      <Input
+        id={id}
+        type={show ? 'text' : 'password'}
+        autoComplete="new-password"
+        spellCheck={false}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onEnter ? (e) => e.key === 'Enter' && onEnter() : undefined}
+        aria-describedby={`${id}-hint`}
+        aria-invalid={invalid || undefined}
+      />
+      <div {...stylex.props(s.pwRow)}>
+        <span id={`${id}-hint`} {...stylex.props(s.pwHint)}>
+          Mínimo de 8 caracteres.
+        </span>
+        <span {...stylex.props(s.pwActions)}>
+          <button
+            type="button"
+            aria-pressed={show}
+            onClick={() => onShowChange(!show)}
+            {...stylex.props(ui.textAction)}
+          >
+            Mostrar
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const v = generatePassword();
+              setGenerated(v);
+              onGenerate(v);
+              onShowChange(true);
+            }}
+            {...stylex.props(ui.textAction)}
+          >
+            Gerar senha
+          </button>
+        </span>
+      </div>
+      {generated !== null && generated === value && (
+        <div {...stylex.props(s.pwRow)}>
+          <span {...stylex.props(s.pwHint)}>Copie a senha para entregar à pessoa.</span>
+          <CopyButton value={value} label="Copiar senha" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Users({ meId }: { meId: string }) {
   const [users, setUsers] = useState<UserPublic[]>([]);
   const [clients, setClients] = useState<ClientPublic[]>([]);
@@ -112,6 +240,7 @@ export function Users({ meId }: { meId: string }) {
   const [username, setU] = useState('');
   const [password, setP] = useState('');
   const [role, setRole] = useState<Role>('leitor');
+  const [showPw, setShowPw] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -119,6 +248,7 @@ export function Users({ meId }: { meId: string }) {
   const [pw1, setPw1] = useState('');
   const [pw2, setPw2] = useState('');
   const [pwTried, setPwTried] = useState(false);
+  const [showPw1, setShowPw1] = useState(false);
   const [delUser, setDelUser] = useState<UserPublic | null>(null);
   const [toggleUser, setToggleUser] = useState<UserPublic | null>(null);
   const [confirmAdmin, setConfirmAdmin] = useState(false);
@@ -164,6 +294,7 @@ export function Users({ meId }: { meId: string }) {
     setU('');
     setP('');
     setRole('leitor');
+    setShowPw(false);
     setCreateOpen(true);
   }
 
@@ -222,6 +353,7 @@ export function Users({ meId }: { meId: string }) {
     setPw1('');
     setPw2('');
     setPwTried(false);
+    setShowPw1(false);
   }
 
   async function savePassword() {
@@ -329,6 +461,7 @@ export function Users({ meId }: { meId: string }) {
     <div {...stylex.props(s.grid)}>
       <PageHeader
         title="Usuários"
+        lede="Quem entra no portal e em quais clientes cada pessoa tem leitura ou escrita."
         actions={
           <Button variant="primary" onClick={openCreate}>
             Novo usuário
@@ -354,11 +487,19 @@ export function Users({ meId }: { meId: string }) {
             </thead>
             <tbody {...stylex.props(s.tbody)}>
               {users.map((u) => {
-                const gs = grantsByUser[u.id] ?? [];
+                // escrita em produção primeiro: é o que mais pesa se ficar escondido no "+N"
+                const weight = (g: GrantRecord) => {
+                  const c = clients.find((x) => x.id === g.clientId);
+                  const prod = c ? isProductionEnv(c.environment) : false;
+                  return (g.access === 'write' ? 2 : 0) + (prod ? 1 : 0);
+                };
+                const gs = [...(grantsByUser[u.id] ?? [])].sort((a, b) => weight(b) - weight(a));
+                const shown = gs.slice(0, ACCESS_SHOWN);
+                const hidden = gs.slice(ACCESS_SHOWN);
                 return (
                   <tr key={u.id} {...stylex.props(s.tr)}>
                     <td {...stylex.props(ui.td, s.td, s.tdUser)}>
-                      {u.username}
+                      {breakableName(u.username)}
                       {u.id === meId && <span {...stylex.props(ui.muted)}> (você)</span>}
                     </td>
                     <td {...stylex.props(ui.td, s.td, s.tdRole)}>
@@ -370,13 +511,31 @@ export function Users({ meId }: { meId: string }) {
                       ) : gs.length === 0 ? (
                         <span {...stylex.props(ui.muted)}>Nenhum cliente</span>
                       ) : (
-                        <span {...stylex.props(s.access)}>
-                          {gs.map((g) => (
-                            <span key={g.id} {...stylex.props(s.accessItem)}>
-                              {clientName(g.clientId)} <AccessBadge access={g.access} />
-                            </span>
-                          ))}
-                        </span>
+                        <ul {...stylex.props(s.access)}>
+                          {shown.map((g) => {
+                            const c = clients.find((x) => x.id === g.clientId);
+                            return (
+                              <li key={g.id} {...stylex.props(s.accessItem)}>
+                                {c ? c.name : 'cliente excluído'}
+                                <span {...stylex.props(s.accessTags)}>
+                                  {c && <EnvBadge environment={c.environment} />}
+                                  <AccessBadge access={g.access} />
+                                </span>
+                              </li>
+                            );
+                          })}
+                          {hidden.length > 0 && (
+                            <li
+                              {...stylex.props(s.accessMore)}
+                              title={hidden.map((g) => clientName(g.clientId)).join(', ')}
+                            >
+                              +{hidden.length}
+                              <span {...stylex.props(ui.srOnly)}>
+                                {hidden.length === 1 ? ' outro cliente' : ' outros clientes'}
+                              </span>
+                            </li>
+                          )}
+                        </ul>
                       )}
                     </td>
                     <td {...stylex.props(ui.td, s.td, s.tdStatus)}>
@@ -395,6 +554,7 @@ export function Users({ meId }: { meId: string }) {
                           </button>
                         )}
                         <MenuButton
+                          trigger="text"
                           ariaLabel={`Mais ações para ${u.username}`}
                           actions={[
                             { label: 'Trocar senha', onSelect: () => openPassword(u) },
@@ -442,29 +602,34 @@ export function Users({ meId }: { meId: string }) {
         <Field label="Usuário">
           <Input autoComplete="off" value={username} onChange={(e) => setU(e.target.value)} />
         </Field>
-        <Field label="Senha (mín. 8)">
-          <Input
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setP(e.target.value)}
-          />
-        </Field>
-        <Field label="Papel">
-          <select
-            value={role}
-            onChange={(e) => setRole(e.target.value as Role)}
-            aria-describedby="role-help"
-            {...stylex.props(ui.input)}
-          >
-            <option value="leitor">{roleLabel('leitor')}</option>
-            <option value="operador">{roleLabel('operador')}</option>
-            <option value="admin">{roleLabel('admin')}</option>
-          </select>
-        </Field>
-        <span id="role-help" {...stylex.props(s.roleHelp)}>
-          {ROLE_HELP[role]}
-        </span>
+        <NewPasswordField
+          id="new-user-password"
+          label="Senha"
+          value={password}
+          onChange={setP}
+          onGenerate={setP}
+          show={showPw}
+          onShowChange={setShowPw}
+        />
+        <div {...stylex.props(s.formGroup)}>
+          <span {...stylex.props(s.formLabel)}>
+            Papel
+          </span>
+          <div {...stylex.props(s.segWrap)}>
+            <Segmented<Role>
+              label="Papel"
+              value={role}
+              onChange={setRole}
+              items={(['leitor', 'operador', 'admin'] as const).map((r) => ({
+                id: r,
+                label: ROLE_LABEL[r],
+              }))}
+            />
+          </div>
+          <span id="role-help" {...stylex.props(s.roleHelp)} aria-live="polite">
+            {ROLE_HELP[role]}
+          </span>
+        </div>
       </Drawer>
 
       <Drawer
@@ -630,18 +795,22 @@ export function Users({ meId }: { meId: string }) {
         onConfirm={savePassword}
         onCancel={() => setPwUser(null)}
       >
-        <Field label="Nova senha (mín. 8 caracteres)">
-          <Input
-            type="password"
-            autoComplete="new-password"
-            value={pw1}
-            onChange={(e) => setPw1(e.target.value)}
-            aria-invalid={(pwTried && !!pwError) || undefined}
-          />
-        </Field>
+        <NewPasswordField
+          id="reset-password"
+          label="Nova senha"
+          value={pw1}
+          onChange={setPw1}
+          onGenerate={(v) => {
+            setPw1(v);
+            setPw2(v);
+          }}
+          show={showPw1}
+          onShowChange={setShowPw1}
+          invalid={pwTried && !!pwError}
+        />
         <Field label="Repita a nova senha">
           <Input
-            type="password"
+            type={showPw1 ? 'text' : 'password'}
             autoComplete="new-password"
             value={pw2}
             onChange={(e) => setPw2(e.target.value)}

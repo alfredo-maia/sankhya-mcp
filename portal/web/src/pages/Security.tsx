@@ -33,9 +33,21 @@ type Tab = 'api' | 'tests' | 'audit';
 const MOBILE = '@media (max-width: 640px)';
 
 const s = stylex.create({
-  tabsRow: { marginBottom: space.sm },
+  // abas + Atualizar numa linha só; no celular as abas rolam na horizontal
+  tabsRow: { display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
+  tabsScroll: {
+    flex: '0 1 auto',
+    minWidth: 0,
+    overflowX: 'auto',
+    scrollSnapType: 'x proximity',
+    scrollbarWidth: 'none',
+    '::-webkit-scrollbar': { display: 'none' },
+  },
+  // largura do conteúdo: a lista de abas não quebra linha dentro do rolador
+  tabsInner: { width: 'max-content' },
+  refresh: { marginLeft: 'auto', flexShrink: 0 },
   // medida de leitura: ~68 caracteres por linha
-  scope: { margin: `0 0 ${space.md}`, fontSize: 13, color: colors.textMuted, maxWidth: '68ch', lineHeight: 1.5 },
+  scope: { margin: `0 0 ${space.md}`, fontSize: 13, color: colors.textMuted, maxWidth: '68ch', lineHeight: 1.5, textWrap: 'pretty' },
   filters: {
     display: 'flex',
     gap: space.sm,
@@ -48,7 +60,7 @@ const s = stylex.create({
   filterText: { minWidth: 200, maxWidth: 260 },
   tokenTrunc: {
     display: 'inline-block',
-    maxWidth: { default: 240, [MOBILE]: 'none' },
+    maxWidth: { default: 260, [MOBILE]: 'none' },
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: { default: 'nowrap', [MOBILE]: 'normal' },
@@ -57,6 +69,22 @@ const s = stylex.create({
   // botões de texto precisam da cor explícita (button não herda)
   actLink: { color: colors.primary },
   actPlain: { color: colors.text },
+  // célula do token: nome em cima, etiquetas de acesso e motivo embaixo
+  tokenCell: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3 },
+  // nome de usuário longo não empurra a tabela
+  whoTrunc: {
+    display: 'inline-block',
+    maxWidth: 200,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    verticalAlign: 'bottom',
+  },
+  // rótulo da ação quebra em duas linhas quando a coluna aparece
+  actionCell: { whiteSpace: 'normal', minWidth: 150, maxWidth: 190 },
+  tagRow: { display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' },
+  // motivo de negado e detalhes soltos quebram linha em vez de alargar a tabela
+  detailText: { fontSize: 13, color: colors.textMuted, whiteSpace: 'normal', maxWidth: '36ch', lineHeight: 1.4 },
   check: { display: 'inline-flex', alignItems: 'center', gap: space.xs, fontSize: 14 },
   spacer: { flex: '1 1 0', minWidth: 0 },
   denied: { fontSize: 13.5, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
@@ -118,6 +146,15 @@ const ACTION_LABEL: Record<string, string> = {
 const RESULT_LABEL: Record<string, string> = { ok: 'Liberado', denied: 'Negado', error: 'Erro' };
 const RESULT_TONE: Record<string, 'ok' | 'warn' | 'err'> = { ok: 'ok', denied: 'warn', error: 'err' };
 
+// O que cada aba mostra, numa frase (vem do que o backend registra em cada coleção).
+const SCOPE: Record<Tab, string> = {
+  audit:
+    'Cada pedido de acesso de um agente pelo MCP: quem, quando, a qual cliente e se foi liberado ou negado; as gravações no ERP não aparecem aqui.',
+  tests:
+    'Cada teste de conexão com um cliente: o tipo de API, o resultado, a duração e quantas ferramentas passaram, falharam ou foram puladas.',
+  api: 'Toda chamada HTTP à API do portal, inclusive as recusadas: rota, status, duração, quem chamou e de qual IP.',
+};
+
 const AUDIT_FETCH = 2000; // o filtro roda no navegador sobre os eventos mais recentes
 const PAGE = 100;
 const DAY_MS = 86400_000;
@@ -127,27 +164,27 @@ const DAY_MS = 86400_000;
  * acesso, quantos clientes a consulta devolveu, por onde o agente entrou.
  * Negados já vêm em português (o motivo) e passam direto.
  */
-function eventDetail(e: AuditEvent): { access?: 'read' | 'write'; text: string } {
+function eventDetail(e: AuditEvent): { access?: 'read' | 'write'; tags: string[]; text: string } {
   const d = e.detail ?? '';
-  if (e.result !== 'ok') return { text: d || '—' };
+  if (e.result !== 'ok') return { tags: [], text: d || '—' };
   if (e.action === 'resolve') {
     const access = /access=write/.test(d) ? 'write' : /access=read/.test(d) ? 'read' : undefined;
-    const parts: string[] = [];
-    if (/teto=leitura/.test(d)) parts.push('token só de leitura');
-    if (/via=oauth/.test(d)) parts.push('via OAuth');
+    // etiquetas curtas ao lado do nível: por onde entrou e o teto do token
+    const tags: string[] = [];
+    if (/via=oauth/.test(d)) tags.push('OAuth');
+    if (/teto=leitura/.test(d)) tags.push('teto: leitura');
     const vpn = d.match(/vpn=(\S+)/)?.[1];
-    if (vpn) parts.push(`VPN ${vpn}`);
-    return { access, text: parts.join(' · ') };
+    return { access, tags, text: vpn ? `VPN ${vpn}` : '' };
   }
   if (e.action === 'my-clients') {
     const n = Number(d.match(/itens=(\d+)/)?.[1] ?? NaN);
-    return { text: Number.isFinite(n) ? `${n} ${n === 1 ? 'cliente liberado' : 'clientes liberados'}` : d };
+    return { tags: [], text: Number.isFinite(n) ? `${n} ${n === 1 ? 'cliente liberado' : 'clientes liberados'}` : d };
   }
   if (e.action === 'activator-nodes') {
     const n = d.match(/nós=(\d+)/)?.[1];
-    return { text: n ? `${n} ${n === '1' ? 'nó' : 'nós'}` : d };
+    return { tags: [], text: n ? `${n} ${n === '1' ? 'nó' : 'nós'}` : d };
   }
-  return { text: d || '—' };
+  return { tags: [], text: d || '—' };
 }
 
 /** "1 chamada", "2 chamadas": número com separador pt-BR e a palavra certa. */
@@ -318,6 +355,8 @@ export function Security() {
   }
 
   const page = filtered.slice(0, shown);
+  // a coluna Ação só aparece quando a página mistura ações diferentes
+  const mixedActions = new Set(page.map((e) => e.action)).size > 1;
 
   function resultEl(e: AuditEvent) {
     return <Status tone={RESULT_TONE[e.result] ?? 'err'}>{RESULT_LABEL[e.result] ?? e.result}</Status>;
@@ -333,11 +372,32 @@ export function Security() {
       <span {...stylex.props(s.muted)}>cliente excluído</span>
     );
   }
+  // nome do token + etiquetas curtas (nível, OAuth, teto) + motivo/detalhe;
+  // o texto bruto do evento fica no title
   function tokenEl(e: AuditEvent) {
+    const det = eventDetail(e);
     const line = tokenLine(e);
-    if (line) return <span {...stylex.props(s.tokenTrunc)} title={line}>{line}</span>;
-    if (e.tokenId) return <span {...stylex.props(s.muted)} title={e.tokenId}>token removido</span>;
-    return <span {...stylex.props(s.muted)}>—</span>;
+    const name = line ? (
+      <span {...stylex.props(s.tokenTrunc)} title={line}>{e.token?.name}</span>
+    ) : e.tokenId ? (
+      <span {...stylex.props(s.muted)} title={e.tokenId}>token removido</span>
+    ) : null;
+    const hasTags = !!det.access || det.tags.length > 0;
+    if (!name && !hasTags && !det.text) return <span {...stylex.props(s.muted)}>—</span>;
+    return (
+      <span {...stylex.props(s.tokenCell)} title={e.detail || undefined}>
+        {name}
+        {hasTags && (
+          <span {...stylex.props(s.tagRow)}>
+            {det.access && <AccessBadge access={det.access} />}
+            {det.tags.map((t) => (
+              <Badge key={t}>{t}</Badge>
+            ))}
+          </span>
+        )}
+        {det.text && <span {...stylex.props(s.detailText)}>{det.text}</span>}
+      </span>
+    );
   }
 
 
@@ -355,30 +415,32 @@ export function Security() {
             </>
           ) : undefined
         }
-        actions={
-          <Button variant="ghost" onClick={() => { void loadMeta(); void loadTab(); }}>
-            Atualizar
-          </Button>
-        }
       />
 
       <div {...stylex.props(s.tabsRow)}>
-        <Tabs<Tab>
-          label="Registros de segurança"
-          value={tab}
-          onChange={switchTab}
-          items={[
-            { id: 'audit', label: 'Acessos dos agentes' },
-            { id: 'tests', label: 'Testes de conexão' },
-            { id: 'api', label: 'Chamadas da API' },
-          ]}
-        />
+        <div {...stylex.props(s.tabsScroll)}>
+          <div {...stylex.props(s.tabsInner)}>
+            <Tabs<Tab>
+              label="Registros de segurança"
+              value={tab}
+              onChange={switchTab}
+              items={[
+                { id: 'audit', label: 'Acessos dos agentes' },
+                { id: 'tests', label: 'Testes de conexão' },
+                { id: 'api', label: 'Chamadas da API' },
+              ]}
+            />
+          </div>
+        </div>
+        <button
+          type="button"
+          {...stylex.props(ui.textAction, s.refresh)}
+          onClick={() => { void loadMeta(); void loadTab(); }}
+        >
+          Atualizar
+        </button>
       </div>
-      <p {...stylex.props(s.scope)}>
-        Aqui ficam os acessos ao portal e ao MCP: quem, quando e a qual cliente. As gravações
-        feitas no ERP não passam por esta tela; confirme no próprio ERP ou na resposta do agente,
-        que diz se a gravação foi feita ou só simulada.
-      </p>
+      <p {...stylex.props(s.scope)}>{SCOPE[tab]}</p>
 
       {err && <Alert kind="err">{err}</Alert>}
 
@@ -597,22 +659,20 @@ export function Security() {
                   <tr>
                     <th {...stylex.props(ui.th)}>Hora</th>
                     <th {...stylex.props(ui.th)}>Quem</th>
-                    <th {...stylex.props(ui.th)}>Ação</th>
+                    {mixedActions && <th {...stylex.props(ui.th)}>Ação</th>}
                     <th {...stylex.props(ui.th)}>Resultado</th>
                     <th {...stylex.props(ui.th)}>Cliente</th>
-                    <th {...stylex.props(ui.th)}>Token</th>
-                    <th {...stylex.props(ui.th)}>Detalhe</th>
+                    <th {...stylex.props(ui.th)}>Token e acesso</th>
                   </tr>
                 </thead>
                 <tbody>
                   {page.map((e, i) => {
-                    const det = eventDetail(e);
                     const newDay = i === 0 || dayKey(page[i - 1].at) !== dayKey(e.at);
                     return (
                       <Fragment key={e.id}>
                         {newDay && (
                           <tr>
-                            <th colSpan={7} scope="colgroup" {...stylex.props(s.dayRow)}>
+                            <th colSpan={mixedActions ? 6 : 5} scope="colgroup" {...stylex.props(s.dayRow)}>
                               {dayLabel(e.at, now)}
                             </th>
                           </tr>
@@ -622,20 +682,22 @@ export function Security() {
                             {hourMin(e.at)}
                           </td>
                           <td {...stylex.props(ui.td, s.cell)}>
-                            {userName(e.actorUserId) ?? <span {...stylex.props(s.muted)}>—</span>}
+                            {userName(e.actorUserId) ? (
+                              <span {...stylex.props(s.whoTrunc)} title={userName(e.actorUserId) ?? undefined}>
+                                {userName(e.actorUserId)}
+                              </span>
+                            ) : (
+                              <span {...stylex.props(s.muted)}>—</span>
+                            )}
                           </td>
-                          <td {...stylex.props(ui.td, s.cell)} title={e.action}>
-                            {ACTION_LABEL[e.action] ?? e.action}
-                          </td>
+                          {mixedActions && (
+                            <td {...stylex.props(ui.td, s.cell, s.actionCell)} title={e.action}>
+                              {ACTION_LABEL[e.action] ?? e.action}
+                            </td>
+                          )}
                           <td {...stylex.props(ui.td, s.cell)}>{resultEl(e)}</td>
                           <td {...stylex.props(ui.td, s.cell)}>{clientEl(e)}</td>
                           <td {...stylex.props(ui.td, s.cell)}>{tokenEl(e)}</td>
-                          <td {...stylex.props(ui.td, s.cell)}>
-                            <span {...stylex.props(s.clientCell)}>
-                              {det.access && <AccessBadge access={det.access} />}
-                              {det.text && <span {...stylex.props(s.muted)}>{det.text}</span>}
-                            </span>
-                          </td>
                         </tr>
                       </Fragment>
                     );
@@ -647,7 +709,6 @@ export function Security() {
 
           <ul {...stylex.props(s.narrow)} aria-label="Acessos dos agentes">
             {page.map((e, i) => {
-              const det = eventDetail(e);
               const newDay = i === 0 || dayKey(page[i - 1].at) !== dayKey(e.at);
               return (
                 <Fragment key={e.id}>
@@ -660,16 +721,11 @@ export function Security() {
                       </span>
                     </span>
                     <span>
-                      {userName(e.actorUserId) ?? 'Sem usuário'} · {ACTION_LABEL[e.action] ?? e.action}
+                      {userName(e.actorUserId) ?? 'Sem usuário'}
+                      {mixedActions && ` · ${ACTION_LABEL[e.action] ?? e.action}`}
                     </span>
                     {e.clientId && clientEl(e)}
-                    {(e.token || e.tokenId) && <span {...stylex.props(s.itemMeta)}>{tokenEl(e)}</span>}
-                    {(det.access || det.text) && (
-                      <span {...stylex.props(s.clientCell)}>
-                        {det.access && <AccessBadge access={det.access} />}
-                        {det.text && <span {...stylex.props(s.itemMeta)}>{det.text}</span>}
-                      </span>
-                    )}
+                    {(e.token || e.tokenId || e.detail) && <span {...stylex.props(s.itemMeta)}>{tokenEl(e)}</span>}
                   </li>
                 </Fragment>
               );

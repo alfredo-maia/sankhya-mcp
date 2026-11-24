@@ -45,6 +45,10 @@ export const colors = stylex.defineVars({
   successBg: { default: '#e8f6ee', [DARK]: '#13291d' },
   danger: { default: '#c53025', [DARK]: '#ff6b5e' },
   dangerBg: { default: '#fdeeec', [DARK]: '#33171a' },
+  // Preenchimento do botão de ação irreversível (confirmar revogar/descartar).
+  // Branco sobre ele: 5.5:1 no claro, 5.2:1 no escuro (o `danger` escuro é claro demais).
+  dangerFill: { default: '#c53025', [DARK]: '#c9372c' },
+  dangerFillText: { default: '#ffffff', [DARK]: '#ffffff' },
   // Atenção (não é erro): segredo mostrado uma vez, escrita habilitada, 4xx.
   // No escuro, o laranja de destaque do site DM.
   warn: { default: '#8a5300', [DARK]: '#ff9d00' },

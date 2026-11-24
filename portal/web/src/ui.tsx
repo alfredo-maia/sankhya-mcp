@@ -1,5 +1,5 @@
 import * as stylex from '@stylexjs/stylex';
-import { forwardRef, useEffect, useRef, useState } from 'react';
+import { Children, cloneElement, forwardRef, isValidElement, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { colors, fonts, space } from './tokens.stylex';
 import { isProductionEnv, envLabel, type Access } from './env';
@@ -59,9 +59,11 @@ const s = stylex.create({
     fontSize: 14,
     backgroundColor: colors.surface,
     color: colors.text,
+    // um só anel de foco: borda + 1px de sombra na cor de foco (2px, ≥ 3:1).
+    // Contorno transparente só aparece no modo de alto contraste do sistema.
     borderColor: { default: colors.borderStrong, ':focus': colors.focus },
-    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
-    outlineOffset: 1,
+    boxShadow: { default: 'none', ':focus': `0 0 0 1px ${colors.focus}` },
+    outline: { default: 'none', ':focus': '2px solid transparent' },
     '::placeholder': { color: colors.textMuted, opacity: 1 },
   },
   label: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
@@ -128,6 +130,18 @@ const s = stylex.create({
   alertErr: { color: colors.danger, backgroundColor: colors.dangerBg },
   alertOk: { color: colors.success, backgroundColor: colors.successBg },
   alertWarn: { color: colors.warn, backgroundColor: colors.warnBg },
+  // erro de carga: mensagem + ação de repetir na mesma faixa
+  loadErr: { display: 'flex', alignItems: 'center', gap: space.md, flexWrap: 'wrap' },
+  loadErrMsg: { flex: '1 1 240px', minWidth: 0 },
+  // bloco estático de espera (sem brilho nem pulsação)
+  skel: {
+    display: 'block',
+    height: 12,
+    maxWidth: '100%',
+    borderRadius: 4,
+    backgroundColor: colors.surfaceAlt,
+    boxShadow: `inset 0 0 0 1px ${colors.border}`,
+  },
 
   // Selo de ambiente: produção tem forma própria (canto reto + ícone + caixa
   // alta), não só cor — o estado precisa ser legível sem distinguir cores.
@@ -186,7 +200,7 @@ const s = stylex.create({
     borderLeft: { default: `1px solid ${colors.border}`, ':first-child': 'none' },
     padding: '6px 12px',
     fontSize: 13,
-    fontWeight: 600,
+    fontWeight: 500,
     cursor: 'pointer',
     whiteSpace: 'nowrap',
     backgroundColor: { default: 'transparent', ':hover': colors.surfaceAlt },
@@ -194,9 +208,25 @@ const s = stylex.create({
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: -2,
   },
-  segOn: { backgroundColor: { default: colors.text, ':hover': colors.text }, color: colors.surface },
-  segOnProd: { backgroundColor: { default: colors.prod, ':hover': colors.prod }, color: colors.prodText },
-  segOnWarn: { backgroundColor: { default: colors.warnBg, ':hover': colors.warnBg }, color: colors.warn },
+  // selecionado: fundo leve + contorno interno + peso 700 (não depende só da cor);
+  // preenchimento sólido fica reservado a produção
+  segOn: {
+    backgroundColor: { default: colors.primaryBg, ':hover': colors.primaryBg },
+    color: colors.text,
+    fontWeight: 700,
+    boxShadow: `inset 0 0 0 1px ${colors.primary}`,
+  },
+  segOnProd: {
+    backgroundColor: { default: colors.prod, ':hover': colors.prod },
+    color: colors.prodText,
+    fontWeight: 700,
+  },
+  segOnWarn: {
+    backgroundColor: { default: colors.warnBg, ':hover': colors.warnBg },
+    color: colors.warn,
+    fontWeight: 700,
+    boxShadow: `inset 0 0 0 1px ${colors.warn}`,
+  },
   // link com aparência de botão primário (navega, não executa ação)
   linkBtn: {
     display: 'inline-flex',
@@ -273,6 +303,7 @@ const s = stylex.create({
     color: colors.textMuted,
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: 1,
+    scrollSnapAlign: 'start',
   },
   tabOn: { backgroundColor: colors.surface, color: colors.text, boxShadow: colors.shadow },
   muted: { color: colors.textMuted, fontSize: 13 },
@@ -307,46 +338,14 @@ const s = stylex.create({
     alignItems: 'end',
   },
 
-  // Rótulo + dica (?)
-  labelRow: { display: 'inline-flex', alignItems: 'center', gap: 6 },
-  hintWrap: { position: 'relative', display: 'inline-flex', cursor: 'help' },
-  hintMark: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 15,
-    height: 15,
-    borderRadius: 999,
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surfaceAlt,
-    color: colors.textMuted,
-    fontSize: 10,
-    fontWeight: 700,
-    lineHeight: 1,
-    userSelect: 'none',
-  },
-  hintBubble: {
-    position: 'absolute',
-    bottom: 'calc(100% + 8px)',
-    left: 0,
-    zIndex: 20,
-    width: 260,
-    maxWidth: 'calc(100vw - 32px)',
-    padding: `${space.sm} ${space.md}`,
-    borderRadius: 8,
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    color: colors.text,
-    boxShadow: colors.shadow,
+  // Descrição do campo: linha discreta sob o controle, ligada por aria-describedby
+  hint: {
     fontSize: 12.5,
     fontWeight: 400,
-    lineHeight: 1.5,
-    whiteSpace: 'normal',
-    textTransform: 'none',
-    letterSpacing: 'normal',
+    lineHeight: 1.45,
+    color: colors.textMuted,
+    maxWidth: '68ch',
   },
-  // perto da borda direita a bolha abre para a esquerda
-  hintBubbleEnd: { left: 'auto', right: 0 },
 });
 
 type Variant = 'default' | 'primary' | 'danger' | 'ghost';
@@ -375,42 +374,37 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} {...stylex.props(s.input)} />;
 }
 
-/** Dica contextual: um "?" pequeno que abre uma nota ao passar o mouse/focar. */
-export function Hint({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  const [end, setEnd] = useState(false);
-  const ref = useRef<HTMLSpanElement>(null);
-  function show() {
-    const r = ref.current?.getBoundingClientRect();
-    // 260px de bolha + margem: sem espaço à direita, abre para a esquerda
-    setEnd(!!r && r.left + 276 > window.innerWidth);
-    setOpen(true);
-  }
+/** Descrição de um campo: texto discreto, sem botão nem foco extra no Tab. */
+export function Hint({ text, id }: { text: string; id?: string }) {
   return (
-    <span
-      ref={ref}
-      {...stylex.props(s.hintWrap)}
-      tabIndex={0}
-      role="button"
-      aria-expanded={open}
-      aria-label={`Ajuda: ${text}`}
-      onMouseEnter={show}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={show}
-      onBlur={() => setOpen(false)}
-      onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
-      onClick={(e) => e.preventDefault()}
-    >
-      <span {...stylex.props(s.hintMark)} aria-hidden="true">
-        ?
-      </span>
-      {open && (
-        <span {...stylex.props(s.hintBubble, end && s.hintBubbleEnd)} aria-hidden="true">
-          {text}
-        </span>
-      )}
+    <span id={id} {...stylex.props(s.hint)}>
+      {text}
     </span>
   );
+}
+
+const DESCRIBABLE = new Set<unknown>(['input', 'select', 'textarea', Input]);
+
+/** Liga `id` ao primeiro input/select/textarea dentro de `node` (somando ao aria-describedby existente). */
+function withDescribedBy(node: ReactNode, id: string): ReactNode {
+  let done = false;
+  function walk(n: ReactNode): ReactNode {
+    return Children.map(n, (child) => {
+      if (done || !isValidElement<{ children?: ReactNode; 'aria-describedby'?: string }>(child)) {
+        return child;
+      }
+      if (DESCRIBABLE.has(child.type)) {
+        done = true;
+        const prev = child.props['aria-describedby'];
+        return cloneElement(child, { 'aria-describedby': prev ? `${prev} ${id}` : id });
+      }
+      if (child.props.children == null) return child;
+      const inner = walk(child.props.children);
+      return done ? cloneElement(child, undefined, inner) : child;
+    });
+  }
+  const out = walk(node);
+  return done ? out : node;
 }
 
 export function Field({
@@ -422,14 +416,15 @@ export function Field({
   hint?: string;
   children: ReactNode;
 }) {
+  const hintId = useId();
   return (
-    <label {...stylex.props(s.field)}>
-      <span {...stylex.props(s.labelRow)}>
+    <div {...stylex.props(s.field)}>
+      <label {...stylex.props(s.field)}>
         <span {...stylex.props(s.label)}>{label}</span>
-        {hint && <Hint text={hint} />}
-      </span>
-      {children}
-    </label>
+        {hint ? withDescribedBy(children, hintId) : children}
+      </label>
+      {hint && <Hint id={hintId} text={hint} />}
+    </div>
   );
 }
 
@@ -610,6 +605,21 @@ export function Alert({
   );
 }
 
+/** Falha ao carregar uma lista: diz o que houve e oferece repetir. */
+export function LoadError({ message, onRetry }: { message: ReactNode; onRetry: () => void }) {
+  return (
+    <div {...stylex.props(s.alert, s.alertErr, s.loadErr)} role="alert">
+      <span {...stylex.props(s.loadErrMsg)}>{message}</span>
+      <Button onClick={onRetry}>Tentar de novo</Button>
+    </div>
+  );
+}
+
+/** Marcador de espera com o tamanho do conteúdo que vem (estático). */
+export function Skeleton({ width = '100%', height }: { width?: number | string; height?: number }) {
+  return <span {...stylex.props(s.skel)} style={{ width, height }} aria-hidden="true" />;
+}
+
 /**
  * Ambiente do cliente. Produção (mesma regra do MCP) ganha selo próprio;
  * rótulos livres reconhecidos como produção mostram o rótulo original junto.
@@ -643,25 +653,34 @@ const s2 = stylex.create({
   // position: relative segura filhos absolutos (ex.: srOnly) dentro da rolagem
   scroll: { position: 'relative', width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' },
   code: {
-    position: 'relative',
     backgroundColor: colors.surfaceAlt,
     border: `1px solid ${colors.border}`,
     borderRadius: 8,
-    padding: space.md,
-    paddingTop: 36,
-    overflowX: 'auto',
+    minWidth: 0,
   },
+  // barra acima do código: rótulo + Copiar (o botão nunca cobre o texto)
+  codeHead: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+    padding: `4px 6px 4px ${space.md}`,
+    borderBottom: `1px solid ${colors.border}`,
+  },
+  codeLabel: { fontSize: 13, fontWeight: 600, color: colors.textMuted, minWidth: 0 },
   pre: {
     margin: 0,
+    padding: space.md,
     fontFamily: fonts.mono,
     fontSize: 12.5,
     lineHeight: 1.55,
-    whiteSpace: 'pre',
+    // quebra a linha em vez de esconder: URL e token longos ficam visíveis no celular
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
   },
   copyBtn: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
+    flexShrink: 0,
+    marginLeft: 'auto',
     fontSize: 12,
     fontWeight: 700,
     padding: '4px 10px',
@@ -670,6 +689,8 @@ const s2 = stylex.create({
     backgroundColor: colors.surface,
     color: colors.text,
     cursor: 'pointer',
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
   },
 });
 
@@ -829,16 +850,30 @@ export function SecretOnce({
   );
 }
 
-export function CodeBlock({ text, onCopied }: { text: string; onCopied?: () => void }) {
+export function CodeBlock({
+  text,
+  label,
+  onCopied,
+}: {
+  text: string;
+  /** rótulo na barra acima do código, ex.: "Comando" ou o nome do arquivo */
+  label?: string;
+  onCopied?: () => void;
+}) {
   const { state, copy } = useCopy(onCopied);
   return (
     <div {...stylex.props(s2.code)}>
-      <button type="button" onClick={() => copy(text)} {...stylex.props(s2.copyBtn)}>
-        <span aria-live="polite">
-          {state === 'ok' ? <Copied /> : state === 'fail' ? 'Não copiou' : 'Copiar'}
-        </span>
-      </button>
-      <pre {...stylex.props(s2.pre)}>{text}</pre>
+      <div {...stylex.props(s2.codeHead)}>
+        {label && <span {...stylex.props(s2.codeLabel)}>{label}</span>}
+        <button type="button" onClick={() => copy(text)} {...stylex.props(s2.copyBtn)}>
+          <span aria-live="polite">
+            {state === 'ok' ? <Copied /> : state === 'fail' ? 'Não copiou' : 'Copiar'}
+          </span>
+        </button>
+      </div>
+      <pre {...stylex.props(s2.pre)}>
+        <code>{text}</code>
+      </pre>
     </div>
   );
 }
@@ -883,7 +918,7 @@ function unlockBodyScroll() {
   }
 }
 
-function useDialog(
+export function useDialog(
   open: boolean,
   panelRef: React.RefObject<HTMLElement>,
   onEscape: () => void,
@@ -1086,9 +1121,9 @@ export function Modal({
         aria-labelledby="modal-title"
       >
         <div {...stylex.props(m.header)}>
-          <h3 id="modal-title" {...stylex.props(m.title)}>
+          <h2 id="modal-title" {...stylex.props(m.title)}>
             {title}
-          </h3>
+          </h2>
           <CloseButton onClick={onClose} label="Fechar" />
         </div>
         <div {...stylex.props(m.body)}>{children}</div>
@@ -1127,9 +1162,9 @@ export function Drawer({
         aria-labelledby="drawer-title"
       >
         <div {...stylex.props(m.header)}>
-          <h3 id="drawer-title" {...stylex.props(m.title)}>
+          <h2 id="drawer-title" {...stylex.props(m.title)}>
             {title}
-          </h3>
+          </h2>
           <CloseButton onClick={onClose} label="Fechar painel" />
         </div>
         <div {...stylex.props(m.drawerBody)} data-drawer-body="">
@@ -1186,6 +1221,11 @@ const d = stylex.create({
     marginTop: space.xs,
   },
   btnProd: { backgroundColor: colors.prod, color: colors.prodText, borderColor: 'transparent' },
+  btnDangerFill: {
+    backgroundColor: { default: colors.dangerFill, ':disabled': colors.disabledBg },
+    color: { default: colors.dangerFillText, ':disabled': colors.disabledText },
+    borderColor: { default: 'transparent', ':disabled': colors.border },
+  },
 });
 
 export function ConfirmDialog({
@@ -1233,22 +1273,28 @@ export function ConfirmDialog({
         aria-labelledby="confirm-title"
         aria-describedby="confirm-body"
       >
-        <h3 id="confirm-title" {...stylex.props(d.title)}>
+        <h2 id="confirm-title" {...stylex.props(d.title)}>
           {title}
-        </h3>
+        </h2>
         {children && (
           <div id="confirm-body" {...stylex.props(d.body)}>
             {children}
           </div>
         )}
         <div {...stylex.props(d.actions)}>
-          <Button ref={cancelRef} type="button" onClick={onCancel} disabled={busy}>
+          <Button
+            ref={cancelRef}
+            type="button"
+            variant={tone === 'danger' ? 'ghost' : 'default'}
+            onClick={onCancel}
+            disabled={busy}
+          >
             Cancelar
           </Button>
           <Button
             type="button"
-            variant={tone === 'danger' ? 'danger' : 'primary'}
-            xstyle={tone === 'prod' ? d.btnProd : undefined}
+            variant="primary"
+            xstyle={tone === 'prod' ? d.btnProd : tone === 'danger' ? d.btnDangerFill : undefined}
             onClick={onConfirm}
             disabled={busy}
           >
@@ -1342,6 +1388,14 @@ export function vpnStatus(status: string | null | undefined): {
 const mn = stylex.create({
   wrap: { position: 'relative', display: 'inline-flex' },
   trigger: { whiteSpace: 'nowrap' },
+  // gatilho em texto (ação de linha): mesmo visual de ui.textAction, alvo ≥32px no celular
+  textTrigger: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    whiteSpace: 'nowrap',
+    minHeight: { default: null, '@media (max-width: 640px)': 32 },
+  },
   list: {
     position: 'absolute',
     top: 'calc(100% + 4px)',
@@ -1380,10 +1434,13 @@ export function MenuButton({
   label = 'Mais',
   ariaLabel,
   actions,
+  trigger = 'button',
 }: {
   label?: string;
   ariaLabel?: string;
   actions: MenuAction[];
+  /** 'text': gatilho só texto, como ui.textAction (ação em linha de tabela) */
+  trigger?: 'button' | 'text';
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -1426,19 +1483,33 @@ export function MenuButton({
 
   return (
     <div ref={wrapRef} {...stylex.props(mn.wrap)}>
-      <Button
-        ref={btnRef}
-        variant="ghost"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={ariaLabel}
-        xstyle={mn.trigger}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      {trigger === 'text' ? (
+        <button
+          ref={btnRef}
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={ariaLabel}
+          onClick={() => setOpen((v) => !v)}
+          {...stylex.props(ui.textAction, mn.textTrigger)}
+        >
           {label} <Icon name="chevron-down" size={12} />
-        </span>
-      </Button>
+        </button>
+      ) : (
+        <Button
+          ref={btnRef}
+          variant="ghost"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={ariaLabel}
+          xstyle={mn.trigger}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {label} <Icon name="chevron-down" size={12} />
+          </span>
+        </Button>
+      )}
       {open && (
         <ul ref={listRef} role="menu" onKeyDown={onKey} {...stylex.props(mn.list)}>
           {[...safe, ...danger].map((a, i) => (

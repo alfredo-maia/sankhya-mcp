@@ -30,6 +30,8 @@ import {
   PageHeader,
   Segmented,
   Status,
+  LoadError,
+  Skeleton,
   relTime,
   roleLabel,
   vpnStatus,
@@ -47,7 +49,12 @@ const s = stylex.create({
   nowrap: { whiteSpace: 'nowrap' },
   steps: { display: 'flex', flexDirection: 'column', gap: space.sm, margin: 0, paddingLeft: '1.1rem' },
   footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
-  search: { width: 300, maxWidth: '100%', '@media (max-width: 640px)': { width: '100%' } },
+  // no celular a busca vai para baixo do botão principal, em largura cheia
+  search: {
+    width: 300,
+    maxWidth: '100%',
+    '@media (max-width: 640px)': { width: '100%', order: 1 },
+  },
   modalActions: { display: 'flex', gap: space.sm, flexWrap: 'wrap', marginTop: space.md },
   envNote: {
     gridColumn: '1 / -1',
@@ -60,6 +67,9 @@ const s = stylex.create({
   },
   envNoteProd: { color: colors.prodInk, fontWeight: 600 },
   fieldErr: { gridColumn: '1 / -1', fontSize: 13, color: colors.danger, fontWeight: 600 },
+  // campo + mensagem de erro logo abaixo (fora do <label>, para não entrar no nome acessível)
+  fieldWrap: { display: 'flex', flexDirection: 'column', gap: space.xs, minWidth: 0 },
+  inlineErr: { fontSize: 13, fontWeight: 600, lineHeight: 1.4, color: colors.danger },
   url: { color: colors.textMuted },
   block: {
     display: 'flex',
@@ -81,6 +91,10 @@ const s = stylex.create({
   },
   grantList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' },
   grantName: { flex: '1 1 120px', minWidth: 0, overflowWrap: 'anywhere' },
+  // ação de texto na linha de acesso: alvo ≥32px no celular
+  grantAction: { minHeight: { default: null, '@media (max-width: 640px)': 32 } },
+  // enquanto grava: cinza, sem opacity
+  grantActionOff: { color: colors.textMuted, cursor: 'not-allowed', textDecorationLine: 'none' },
   grantRow: {
     flexWrap: 'wrap',
     display: 'flex',
@@ -207,6 +221,13 @@ const s = stylex.create({
     paddingLeft: { default: 36, '@media (max-width: 640px)': space.md },
     backgroundColor: colors.surfaceAlt,
   },
+  ledeSkel: { display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 4, paddingBottom: 4 },
+  skelRow: {
+    minHeight: 47,
+    boxSizing: 'border-box',
+    borderBottom: `1px solid ${colors.border}`,
+    ':last-child': { borderBottom: 'none' },
+  },
   detailHead: { display: 'flex', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
 });
 
@@ -270,6 +291,7 @@ export function Clients() {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [query, setQuery] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   // retrato do formulário ao abrir: fechar com mudanças pede confirmação
   const snapshot = useRef('');
 
@@ -284,17 +306,48 @@ export function Clients() {
   const [openId, setOpenId] = useState<string | null>(null);
   // Obrigatórios: identificação sempre; credenciais só no cadastro (na edição,
   // em branco = manter as atuais, que não voltam da API).
-  const missing: { key: string; label: string }[] = [
-    !form.name.trim() && { key: 'name', label: 'Nome' },
-    !form.environment.trim() && { key: 'environment', label: 'Ambiente' },
-    !/^https?:\/\/\S+/i.test(form.baseUrl.trim()) && { key: 'baseUrl', label: 'URL base (http:// ou https://)' },
-    !editing && !form.erpUser.trim() && { key: 'erpUser', label: 'Usuário do ERP' },
-    !editing && !form.erpPassword && { key: 'erpPassword', label: 'Senha do ERP' },
-    !editing && form.apiType === 'gateway' && !form.gwClientId.trim() && { key: 'gwClientId', label: 'client_id' },
-    !editing && form.apiType === 'gateway' && !form.gwClientSecret && { key: 'gwClientSecret', label: 'client_secret' },
-    !editing && form.apiType === 'gateway' && !form.gwToken && { key: 'gwToken', label: 'X-Token' },
-  ].filter(Boolean) as { key: string; label: string }[];
-  const invalid = (key: string) => (triedSave && missing.some((m) => m.key === key)) || undefined;
+  type Missing = { key: string; label: string; msg: string };
+  const missing: Missing[] = [
+    !form.name.trim() && { key: 'name', label: 'Nome', msg: 'Informe o nome do cliente.' },
+    !form.environment.trim() && {
+      key: 'environment',
+      label: 'Ambiente',
+      msg: envCustom ? 'Escreva o rótulo do ambiente.' : 'Escolha o ambiente antes de salvar.',
+    },
+    !/^https?:\/\/\S+/i.test(form.baseUrl.trim()) && {
+      key: 'baseUrl',
+      label: 'URL base',
+      msg: form.baseUrl.trim()
+        ? 'A URL precisa começar com http:// ou https://.'
+        : 'Informe a URL base do ERP.',
+    },
+    !editing && !form.erpUser.trim() && { key: 'erpUser', label: 'Usuário do ERP', msg: 'Informe o usuário do ERP.' },
+    !editing && !form.erpPassword && { key: 'erpPassword', label: 'Senha do ERP', msg: 'Informe a senha do ERP.' },
+    !editing && form.apiType === 'gateway' && !form.gwClientId.trim() && { key: 'gwClientId', label: 'client_id', msg: 'Informe o client_id.' },
+    !editing && form.apiType === 'gateway' && !form.gwClientSecret && { key: 'gwClientSecret', label: 'client_secret', msg: 'Informe o client_secret.' },
+    !editing && form.apiType === 'gateway' && !form.gwToken && { key: 'gwToken', label: 'X-Token', msg: 'Informe o X-Token.' },
+  ].filter(Boolean) as Missing[];
+  // erro de um campo (só depois da primeira tentativa de salvar; some ao corrigir)
+  const fieldError = (key: string) =>
+    triedSave ? missing.find((m) => m.key === key)?.msg : undefined;
+  const errId = (key: string) => `client-form-err-${key}`;
+  // atributos do input inválido: aria-invalid, aria-describedby e borda vermelha
+  const invalidProps = (key: string) =>
+    fieldError(key)
+      ? {
+          'aria-invalid': true as const,
+          'aria-describedby': errId(key),
+          style: { borderColor: colors.danger },
+        }
+      : {};
+  const errorText = (key: string) => {
+    const msg = fieldError(key);
+    return msg ? (
+      <span id={errId(key)} {...stylex.props(s.inlineErr)}>
+        {msg}
+      </span>
+    ) : null;
+  };
   // formulário com alterações: Voltar do navegador / trocar de tela pergunta antes
   useLeaveGuard(
     formOpen && JSON.stringify(form) !== snapshot.current,
@@ -361,6 +414,7 @@ export function Clients() {
   }
 
   async function load() {
+    setLoadErr(null);
     try {
       const [c, u, v] = await Promise.all([
         api.listClients(),
@@ -371,8 +425,9 @@ export function Clients() {
       setUsers(u);
       setVpns(v);
       setLoaded(true);
+      setLoadErr(null);
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Falha ao carregar');
+      setLoadErr(e instanceof ApiError ? e.message : 'Não foi possível carregar os clientes.');
     }
   }
   async function loadGrants() {
@@ -463,7 +518,7 @@ export function Clients() {
       // leva o foco ao primeiro campo que falta (o resumo fica no rodapé)
       const first = missing[0].key;
       const el =
-        first === 'environment'
+        first === 'environment' && !envCustom
           ? envRef.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')
           : document.querySelector<HTMLElement>(`[data-field="${first}"]`);
       el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -566,25 +621,34 @@ export function Clients() {
       <PageHeader
         title="Clientes"
         lede={
-          adminCount > 0
+          !loaded && !loadErr ? (
+            <span {...stylex.props(s.ledeSkel)} aria-hidden="true">
+              <Skeleton width="min(560px, 100%)" />
+              <Skeleton width="min(340px, 70%)" />
+            </span>
+          ) : adminCount > 0
             ? `${adminCount === 1 ? 'Há 1 administrador' : `Há ${adminCount} administradores`} com escrita em todos os clientes, inclusive produção, sem concessão. A coluna Acesso mostra só as demais pessoas.`
             : undefined
         }
         actions={
-          <>
-            <div {...stylex.props(s.search)}>
-              <Input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar por nome, ambiente ou URL"
-                aria-label="Buscar clientes"
-              />
-            </div>
-            <Button variant="primary" onClick={openNew}>
-              Novo cliente
-            </Button>
-          </>
+          // lista vazia: o estado vazio já traz o único botão principal
+          loaded && clients.length === 0 ? undefined : (
+            <>
+              <div {...stylex.props(s.search)}>
+                <Input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Buscar por nome, ambiente ou URL"
+                  aria-label="Buscar clientes"
+                  disabled={!!loadErr}
+                />
+              </div>
+              <Button variant="primary" onClick={openNew}>
+                Novo cliente
+              </Button>
+            </>
+          )
         }
       />
       {err && !formOpen && <Alert kind="err">{err}</Alert>}
@@ -606,7 +670,10 @@ export function Clients() {
           <>
             {(err || (triedSave && missing.length > 0)) && (
               <span {...stylex.props(s.footErr)} role="alert">
-                {err ?? `Preencha: ${missing.map((m) => m.label).join(', ')}.`}
+                {err ??
+                  (missing.length === 1
+                    ? 'Falta preencher 1 campo obrigatório.'
+                    : `Faltam ${missing.length} campos obrigatórios.`)}
               </span>
             )}
             <Button variant="primary" onClick={requestSave} disabled={busy}>
@@ -636,18 +703,21 @@ export function Clients() {
           {locateMsg && <Alert kind="ok">{locateMsg}</Alert>}
           <Section title="Identificação" desc="Como o cliente aparece no portal e no MCP.">
             <div {...stylex.props(s.formGrid)}>
-              <Field
-                label="Nome / empresa *"
-                hint="Nome do cliente ou empresa. Serve só para identificar este cadastro no portal."
-              >
-                <Input
-                  value={form.name}
-                  data-field="name"
-                  aria-invalid={invalid('name')}
-                  onChange={(e) => set('name', e.target.value)}
-                  placeholder="ex.: Zapi"
-                />
-              </Field>
+              <div {...stylex.props(s.fieldWrap)}>
+                <Field
+                  label="Nome / empresa *"
+                  hint="Nome do cliente ou empresa. Serve só para identificar este cadastro no portal."
+                >
+                  <Input
+                    value={form.name}
+                    data-field="name"
+                    {...invalidProps('name')}
+                    onChange={(e) => set('name', e.target.value)}
+                    placeholder="ex.: Zapi"
+                  />
+                </Field>
+                {errorText('name')}
+              </div>
               <div ref={envRef} {...stylex.props(s.envGroup)}>
                 <span {...stylex.props(s.envLabel)}>Ambiente *</span>
                 <div {...stylex.props(s.envRow)}>
@@ -696,7 +766,8 @@ export function Clients() {
                     value={form.environment}
                     onChange={(e) => set('environment', e.target.value)}
                     placeholder="ex.: producao-filial"
-                    aria-invalid={envMissing || undefined}
+                    data-field="environment"
+                    {...invalidProps('environment')}
                     autoFocus
                   />
                 </Field>
@@ -710,8 +781,8 @@ export function Clients() {
                 </span>
               )}
               {envMissing && (
-                <span {...stylex.props(s.fieldErr)} role="alert">
-                  Escolha o ambiente antes de salvar.
+                <span id={errId('environment')} {...stylex.props(s.fieldErr)}>
+                  {fieldError('environment')}
                 </span>
               )}
             </div>
@@ -723,7 +794,7 @@ export function Clients() {
             divider
           >
             <div {...stylex.props(s.formGrid)}>
-              <div {...stylex.props(s.full)}>
+              <div {...stylex.props(s.full, s.fieldWrap)}>
                 <Field
                   label="URL base do ERP *"
                   hint="Endereço do ERP terminando em /mge (ex.: https://erp.cliente.com.br/mge). É validado contra a credencial e a rede."
@@ -731,11 +802,12 @@ export function Clients() {
                   <Input
                     value={form.baseUrl}
                     data-field="baseUrl"
-                    aria-invalid={invalid('baseUrl')}
+                    {...invalidProps('baseUrl')}
                     onChange={(e) => set('baseUrl', e.target.value)}
                     placeholder="https://erp.cliente.com.br/mge"
                   />
                 </Field>
+                {errorText('baseUrl')}
               </div>
               <Field
                 label="Tipo de API"
@@ -792,66 +864,81 @@ export function Clients() {
             divider
           >
             <div {...stylex.props(s.formGrid)}>
-              <Field
-                label={editing ? 'Usuário do ERP' : 'Usuário do ERP *'}
-                hint="Usuário com que o MCP entra no ERP (ex.: SUP)."
-              >
-                <Input
-                  value={form.erpUser}
-                  data-field="erpUser"
-                  aria-invalid={invalid('erpUser')}
-                  onChange={(e) => set('erpUser', e.target.value)}
-                />
-              </Field>
-              <Field label={editing ? 'Senha do ERP' : 'Senha do ERP *'}>
-                <Input
-                  type="password"
-                  value={form.erpPassword}
-                  data-field="erpPassword"
-                  aria-invalid={invalid('erpPassword')}
-                  onChange={(e) => set('erpPassword', e.target.value)}
-                />
+              <div {...stylex.props(s.fieldWrap)}>
+                <Field
+                  label={editing ? 'Usuário do ERP' : 'Usuário do ERP *'}
+                  hint="Usuário com que o MCP entra no ERP (ex.: SUP)."
+                >
+                  <Input
+                    value={form.erpUser}
+                    data-field="erpUser"
+                    {...invalidProps('erpUser')}
+                    onChange={(e) => set('erpUser', e.target.value)}
+                  />
+                </Field>
+                {errorText('erpUser')}
+              </div>
+              <div {...stylex.props(s.fieldWrap)}>
+                <Field label={editing ? 'Senha do ERP' : 'Senha do ERP *'}>
+                  <Input
+                    type="password"
+                    value={form.erpPassword}
+                    data-field="erpPassword"
+                    {...invalidProps('erpPassword')}
+                    onChange={(e) => set('erpPassword', e.target.value)}
+                  />
+                </Field>
+                {errorText('erpPassword')}
                 <span {...stylex.props(s.fieldNote)}>
                   Guardada cifrada no cofre; a tela nunca mostra o valor de volta.
                 </span>
-              </Field>
+              </div>
               {form.apiType === 'gateway' && (
                 <>
-                  <Field
-                    label="client_id do Gateway"
-                    hint="Identificador do aplicativo no Autenticador (API Gateway) do ERP."
-                  >
-                    <Input
-                      value={form.gwClientId}
-                      data-field="gwClientId"
-                      aria-invalid={invalid('gwClientId')}
-                      onChange={(e) => set('gwClientId', e.target.value)}
-                    />
-                  </Field>
-                  <Field
-                    label="client_secret do Gateway"
-                    hint="Segredo do aplicativo no Autenticador. Guardado cifrado no cofre."
-                  >
-                    <Input
-                      type="password"
-                      value={form.gwClientSecret}
-                      data-field="gwClientSecret"
-                      aria-invalid={invalid('gwClientSecret')}
-                      onChange={(e) => set('gwClientSecret', e.target.value)}
-                    />
-                  </Field>
-                  <Field
-                    label="X-Token do Gateway"
-                    hint="Token emitido pelo Autenticador, enviado no cabeçalho das chamadas. Guardado cifrado."
-                  >
-                    <Input
-                      type="password"
-                      value={form.gwToken}
-                      data-field="gwToken"
-                      aria-invalid={invalid('gwToken')}
-                      onChange={(e) => set('gwToken', e.target.value)}
-                    />
-                  </Field>
+                  <div {...stylex.props(s.fieldWrap)}>
+                    <Field
+                      label="client_id do Gateway"
+                      hint="Identificador do aplicativo no Autenticador (API Gateway) do ERP."
+                    >
+                      <Input
+                        value={form.gwClientId}
+                        data-field="gwClientId"
+                        {...invalidProps('gwClientId')}
+                        onChange={(e) => set('gwClientId', e.target.value)}
+                      />
+                    </Field>
+                    {errorText('gwClientId')}
+                  </div>
+                  <div {...stylex.props(s.fieldWrap)}>
+                    <Field
+                      label="client_secret do Gateway"
+                      hint="Segredo do aplicativo no Autenticador. Guardado cifrado no cofre."
+                    >
+                      <Input
+                        type="password"
+                        value={form.gwClientSecret}
+                        data-field="gwClientSecret"
+                        {...invalidProps('gwClientSecret')}
+                        onChange={(e) => set('gwClientSecret', e.target.value)}
+                      />
+                    </Field>
+                    {errorText('gwClientSecret')}
+                  </div>
+                  <div {...stylex.props(s.fieldWrap)}>
+                    <Field
+                      label="X-Token do Gateway"
+                      hint="Token emitido pelo Autenticador, enviado no cabeçalho das chamadas. Guardado cifrado."
+                    >
+                      <Input
+                        type="password"
+                        value={form.gwToken}
+                        data-field="gwToken"
+                        {...invalidProps('gwToken')}
+                        onChange={(e) => set('gwToken', e.target.value)}
+                      />
+                    </Field>
+                    {errorText('gwToken')}
+                  </div>
                 </>
               )}
             </div>
@@ -993,7 +1080,39 @@ export function Clients() {
         </div>
       </Drawer>
 
-      {!loaded && !err && <span {...stylex.props(ui.muted)}>Carregando clientes…</span>}
+      {loadErr && <LoadError message={loadErr} onRetry={load} />}
+      {!loaded && !loadErr && (
+        <Card xstyle={s.listCard}>
+          <div aria-busy="true" aria-label="Carregando clientes" role="region">
+            <div {...stylex.props(s.cols, s.headRow)} aria-hidden="true">
+              <span>Cliente</span>
+              <span>Endereço</span>
+              <span>API</span>
+              <span>Banco</span>
+              <span>VPN</span>
+              <span>Acesso</span>
+              <span />
+            </div>
+            {[0, 1, 2].map((i) => (
+              <div key={i} {...stylex.props(s.cols, s.row, s.skelRow)} aria-hidden="true">
+                <span {...stylex.props(s.hostCell)}>
+                  <Skeleton width="60%" height={14} />
+                </span>
+                <span {...stylex.props(s.facts)}>
+                  <Skeleton width="80%" />
+                  <Skeleton width={40} />
+                  <Skeleton width={56} />
+                  <Skeleton width="60%" />
+                  <Skeleton width="75%" />
+                </span>
+                <span {...stylex.props(s.actCell)}>
+                  <Skeleton width={40} />
+                </span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
       {grantsErr && <Alert kind="err">{grantsErr}</Alert>}
       {visible.length > 0 && (
         <Card xstyle={s.listCard}>
@@ -1028,9 +1147,15 @@ export function Clients() {
       {loaded && clients.length > 0 && visible.length === 0 && (
         <Card>
           <div {...stylex.props(ui.stack)}>
-            <span>Nenhum cliente encontrado para “{query.trim()}”.</span>
+            <span>Nenhum cliente para “{query.trim()}”.</span>
             <div>
-              <Button onClick={() => setQuery('')}>Limpar busca</Button>
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                {...stylex.props(ui.textAction, s.actionInk)}
+              >
+                Limpar busca
+              </button>
             </div>
           </div>
         </Card>
@@ -1463,23 +1588,25 @@ function ClientRow({
                   <span {...stylex.props(s.grantName)}>{userName(g.userId)}</span>
                   <AccessBadge access={g.access} />
                   {/* botão e não select: setas do teclado num select gravavam sem querer */}
-                  <Button
-                    variant="ghost"
+                  <button
+                    type="button"
                     onClick={() => requestApply([g.userId], g.access === 'write' ? 'read' : 'write')}
                     disabled={grantBusy}
                     aria-label={`${
                       g.access === 'write' ? 'Rebaixar para só leitura' : 'Liberar escrita para'
                     } ${userName(g.userId)} em ${where}`}
+                    {...stylex.props(ui.textAction, s.actionInk, s.grantAction, grantBusy && s.grantActionOff)}
                   >
                     {g.access === 'write' ? 'Deixar só leitura' : 'Liberar escrita'}
-                  </Button>
-                  <Button
-                    variant="ghost"
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setRemoving(g)}
                     aria-label={`Remover acesso de ${userName(g.userId)} a ${where}`}
+                    {...stylex.props(ui.textAction, ui.textActionDanger, s.grantAction)}
                   >
                     Remover
-                  </Button>
+                  </button>
                 </li>
               ))}
             </ul>
