@@ -449,12 +449,15 @@ export function Connect() {
       setClients(live);
       setTokens(t);
       if (!selected && live.length > 0) {
-        // volta ao último cliente usado, se ainda estiver liberado
+        // Só pré-seleciona o último cliente usado neste navegador (se ainda
+        // liberado) ou o único cliente. Nunca o primeiro da lista: poderia ser
+        // produção sem a pessoa ter escolhido. Sem escolha, os passos 2+ esperam.
         const last = readLast().client;
-        const known = live.some((x) => x.id === last);
-        setSelected(known ? last! : live[0].id);
-        // pré-seleção sem escolha (primeira visita, vários clientes) fica aberta
-        if (known || live.length === 1) setClientPicked(true);
+        const pre = live.some((x) => x.id === last) ? last! : live.length === 1 ? live[0].id : '';
+        if (pre) {
+          setSelected(pre);
+          setClientPicked(true);
+        }
       }
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Falha ao carregar');
@@ -886,6 +889,7 @@ export function Connect() {
                     if (next === null) return;
                     e.preventDefault();
                     setAgent(PRIMARY_AGENTS[next]);
+                    setClientPicked(true);
                     (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
                   }}
                 >
@@ -901,6 +905,7 @@ export function Connect() {
                         tabIndex={on || (!PRIMARY_AGENTS.includes(agent as AgentId) && id === PRIMARY_AGENTS[0]) ? 0 : -1}
                         onClick={() => {
                           setAgent(id);
+                          setClientPicked(true);
                           setEditing(null);
                         }}
                         {...stylex.props(s.agentOpt, on && s.agentOn)}
@@ -915,6 +920,7 @@ export function Connect() {
                     onChange={(e) => {
                       if (!e.target.value) return;
                       setAgent(e.target.value as AgentId);
+                      setClientPicked(true);
                       setEditing(null);
                     }}
                     {...stylex.props(
