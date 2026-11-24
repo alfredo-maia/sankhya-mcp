@@ -72,6 +72,7 @@ export function Tokens() {
   const [showOld, setShowOld] = useState(false);
   const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
+  const [revoked, setRevoked] = useState<string | null>(null);
 
   // Alcance com o que importa: ambiente e se o token grava em cada cliente.
   // ro = token só de leitura: o selo de escrita da concessão não vale para ele
@@ -130,8 +131,10 @@ export function Tokens() {
   async function revoke() {
     if (!revoking) return;
     setRevokeBusy(true);
+    setRevoked(null);
     try {
       await api.revokeToken(revoking.id);
+      setRevoked(revoking.name);
       setRevoking(null);
       await load();
     } catch (e) {
@@ -197,6 +200,9 @@ export function Tokens() {
         }
       />
       {err && <Alert kind="err">{err}</Alert>}
+      {revoked && (
+        <Alert kind="ok">Token “{revoked}” revogado. O agente perdeu o acesso.</Alert>
+      )}
       {live.some(soon) && (
         <Alert kind="warn">
           {live.filter(soon).length === 1 ? 'Um token vence' : `${live.filter(soon).length} tokens vencem`}{' '}
@@ -218,7 +224,7 @@ export function Tokens() {
                 <thead>
                   <tr>
                     <th {...stylex.props(ui.th)}>Nome</th>
-                    <th {...stylex.props(ui.th)}>Alcança</th>
+                    <th {...stylex.props(ui.th)}>Alcance</th>
                     <th {...stylex.props(ui.th)}>Validade</th>
                     <th {...stylex.props(ui.th)}>Último uso</th>
                     <th {...stylex.props(ui.th)}>Estado</th>
