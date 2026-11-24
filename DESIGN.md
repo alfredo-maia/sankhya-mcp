@@ -104,9 +104,9 @@ components:
 
 ## Overview
 
-**Creative North Star: "A sala de controle da DM"**
+**Creative North Star: "A sala de controle sob a água"**
 
-O portal é uma ferramenta de trabalho (modo Operate): consultores da DM e equipes de TI de clientes entram, liberam acesso, geram um token e voltam para o agente. A identidade vem do site da DM Tech (dmtecnologia.com.br): teal da marca sobre grafite quase preto e a fonte Work Sans. No portal ela aparece contida. O neon, o brilho e os degradês do site ficam no logotipo; a interface é sóbria, densa e legível, e a cor da marca marca só ação, foco e seleção.
+O portal é uma ferramenta de trabalho (modo Operate): consultores da DM e equipes de TI de clientes entram, liberam acesso, geram um token e voltam para o agente. A identidade vem do site da DM Tech (dmtecnologia.com.br): teal da marca sobre grafite quase preto e a fonte Work Sans. No portal ela vira **vidro líquido**: um fundo de água com manchas teal, ciano e menta que derivam devagar, e por cima lâminas de vidro translúcido com desfoque (barras, cartões, diálogos, menus) com um reflexo de luz na borda superior. O efeito é de material, não de enfeite: cada lâmina tem opacidade calculada para o texto manter AA sobre o ponto mais saturado da água. O neon do site fica só no logotipo; a cor da marca marca ação, foco e seleção.
 
 Os dois temas seguem o sistema operacional. O escuro usa os fundos do próprio site da DM; o claro é papel frio com o mesmo teal escurecido, porque o teal da marca (#4fd1c5) não tem contraste sobre branco.
 
@@ -114,7 +114,8 @@ Os dois temas seguem o sistema operacional. O escuro usa os fundos do próprio s
 - Uma cor de marca (teal), usada com parcimônia: botão principal, foco, item ativo, opção escolhida.
 - Estados de risco (produção, escrita, erro) têm cor **e** forma/texto; nunca só cor.
 - Contraste WCAG AA conferido em cada par de uso, nos dois temas.
-- Transparência só onde ela é o efeito (véu e sombras).
+- Vidro líquido sobre água; campos de texto e conteúdo de leitura em superfície sólida.
+- Quem pede menos transparência (`prefers-reduced-transparency`) recebe superfícies sólidas; quem pede menos movimento recebe a água parada.
 
 ## Colors
 
@@ -142,6 +143,15 @@ Teal DM sobre neutros grafite (escuro) ou papel frio (claro). Todas as cores viv
 
 **A regra da cor própria.** Estado desativado usa `disabledBg`/`disabledText` (≥ 3:1), nunca `opacity`. Opacidade faz o contraste depender do que está atrás.
 
+### Água e vidro
+- **Água** (`waterA` teal, `waterB` ciano, `waterC` menta/teal profundo): três manchas radiais de 72vmax em `WaterBackdrop` (`portal/web/src/water.tsx`), derivando em 38/46/54s, só `transform`. Claro: .36/.24/.28; escuro: .24/.14/.32.
+- **Vidro** (`glass`, .62 claro / .60 escuro): barra lateral e barra superior.
+- **Vidro forte** (`glassStrong`, .72 / .70): cartões, modais, gaveta, confirmações, menus.
+- **Borda** (`glassBorder`) e **reflexo** (`glassSheen`, `inset 0 1px 0` branco a .9 / .07).
+- **Desfoque** (`glassBlur`): `blur(22px) saturate(170%)`; véus com `blur(3px)`.
+
+**A regra da lâmina calculada.** Uma superfície nova sobre a água só entra com a opacidade conferida: texto ≥ 4.5:1 sobre o pior ponto (manchas sobrepostas no máximo). `textMuted` foi escurecido (#4a5361) e clareado no escuro (#b0bccc) por isso.
+
 ## Typography
 
 **Fonte:** Work Sans (a do site da DM), variável 400–800, servida pelo próprio portal (`/fonts/work-sans-latin.woff2`), com `system-ui` de reserva.
@@ -162,14 +172,14 @@ Barra lateral fixa de navegação (agrupada em "Meu acesso" e "Administração")
 
 ## Elevation & Depth
 
-Quase plano: profundidade por camadas tonais (`bg` → `surface` → `surfaceAlt`) e bordas finas. Sombras só sinalizam que algo flutua acima do resto.
+Profundidade por material: água ao fundo, vidro por cima, conteúdo sólido (campos, blocos de código, chips) dentro do vidro. Toda lâmina soma `glassSheen` (luz na borda de cima) à sua sombra de elevação.
 
 ### Shadow Vocabulary
 - **shadow** (`0 1px 3px rgba(16,24,40,.08), 0 1px 2px rgba(16,24,40,.06)`): cartões e aba ativa.
 - **shadowMenu** (`0 8px 24px rgba(16,24,40,.14)`): menus suspensos.
 - **shadowDrawer** (`-12px 0 40px rgba(16,24,40,.18)`): gaveta lateral.
 - **shadowModal** (`0 18px 48px rgba(16,24,40,.24)`): modais e confirmações.
-- **overlay** (`rgba(8,10,15,.5)` / `rgba(0,0,0,.65)`): véu atrás de modal, gaveta e menu do celular.
+- **overlay** (`rgba(8,24,30,.42)` / `rgba(0,0,0,.6)` + `blur(3px)`): véu atrás de modal, gaveta e menu do celular.
 
 No escuro, as sombras usam preto puro com mais opacidade, para continuarem visíveis sobre grafite.
 
@@ -181,7 +191,7 @@ Cantos suaves e consistentes: 8px em controles, 10px em cartões, 12px em modais
 
 ### Buttons
 - **Shape:** 8px, padding 8px 16px, 600/14px.
-- **Primary:** fundo `primary`, texto `primaryText`.
+- **Primary:** degradê líquido `primaryFill` (claro `#0d7a71 → #0b6b8c`, ≥ 5:1 com branco; escuro `#64ffda → #4fd1c5 → #38bdf8` com `#04201d`), reflexo `inset 0 1px 0 rgba(255,255,255,.28)`. Desativado volta ao chapado neutro.
 - **Secondary:** fundo `surfaceAlt` com borda `border`. **Ghost:** transparente com borda. **Danger:** texto `danger`, transparente.
 - **Hover / Focus:** `brightness(.92)` no hover (só habilitado); contorno de 2px `focus` com afastamento de 2px.
 - **Disabled:** `disabledBg` + `disabledText`, cursor `not-allowed`.
@@ -191,7 +201,7 @@ Cantos suaves e consistentes: 8px em controles, 10px em cartões, 12px em modais
 - **Selected:** contorno `focus` reforçado (inset 1px) + fundo `primaryBg`. Nunca preenchimento sólido, que competiria com o selo de produção.
 
 ### Cards
-- **Corner:** 10px. **Background:** `surface`. **Border:** `border`. **Shadow:** `shadow`. **Padding:** 24px.
+- **Corner:** 10px. **Background:** `glassStrong` + `glassBlur`. **Border:** `glassBorder`. **Shadow:** `glassSheen` + `shadow`. **Padding:** 24px.
 
 ### Inputs
 - **Style:** borda `borderStrong`, fundo `surface`, 8px.
@@ -199,7 +209,8 @@ Cantos suaves e consistentes: 8px em controles, 10px em cartões, 12px em modais
 
 ### Navigation
 - Itens 600/14px em `textMuted`; hover `surfaceAlt`.
-- **Active:** fundo `primaryBg`, texto `text` em 700 e filete teal de 3px à esquerda (`inset 3px 0 0 primary`).
+- **Active:** gota de vidro tingida: fundo `primaryBg`, contorno teal inteiro de 1px e reflexo `glassSheen`; texto `text` em 700. Nada de filete em um lado só.
+- Barra lateral e superior são `glass` com desfoque; no celular a lateral vira gaveta em `glassStrong`.
 
 ### Marca DM
 - Componente `DmMark` (`portal/web/src/brand.tsx`): monograma DM do site, traço em degradê menta → ciano sobre ladrilho grafite (#080a0f) com cantos de 22%. 32px na lateral, 24px no celular, 40px no login. Ao lado, "Sankhya MCP" com "DM Tech" em `textMuted`. O mesmo desenho é o favicon.
@@ -214,10 +225,13 @@ Cantos suaves e consistentes: 8px em controles, 10px em cartões, 12px em modais
 - **Do** usar `primary` (#0d7a71 claro / #4fd1c5 escuro) para ação, foco e seleção, e mais nada.
 - **Do** dar a todo estado de risco um rótulo ou ícone além da cor.
 - **Do** usar `overlay` e `shadowMenu`/`shadowDrawer`/`shadowModal` para camadas flutuantes.
+- **Do** renderizar modal, gaveta e confirmação via portal no `<body>`: `backdrop-filter` num ancestral prende `position: fixed`.
 
 ### Don't:
 - **Don't** usar o teal da marca (#4fd1c5) como fundo de botão ou texto no tema claro: 1.8:1 sobre branco.
 - **Don't** levar o brilho neon, os degradês e o laranja de destaque do site para controles do portal; eles ficam no logotipo e na comunicação de marketing.
 - **Don't** usar `opacity` para desativar ou esmaecer controles; use `disabledBg`/`disabledText`.
 - **Don't** escrever `rgba(...)` ou `box-shadow` soltos em componentes.
+- **Don't** pôr campos de texto, código ou tabelas densas direto sobre a água sem lâmina; nem baixar a opacidade do vidro sem refazer a conta de contraste.
+- **Don't** animar o desfoque ou a água com nada além de `transform`.
 - **Don't** redesenhar o monograma DM; use `DmMark`.

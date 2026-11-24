@@ -6,6 +6,7 @@ import './base.css';
 import { colors, fonts } from './tokens.stylex';
 import { AuthProvider } from './auth';
 import { App } from './App';
+import { WaterBackdrop } from './water';
 
 // Estilos globais mínimos (reset + fundo/cor conforme tema).
 const g = stylex.create({
@@ -31,6 +32,7 @@ document.body.style.margin = '0';
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AuthProvider>
+      <WaterBackdrop />
       <App />
     </AuthProvider>
   </StrictMode>,
