@@ -42,6 +42,17 @@ import {
     ROUTING_TOOLS,
 } from './core/client-router.js';
 import { READ_TOOLS } from './core/tool-policy.js';
+import {
+    createJarUploadStore,
+    prepareToolDef,
+    withUploadIdArg,
+    prepareText,
+    publicBaseFor,
+    uploadUrl,
+    PREPARE_TOOL,
+    UPLOAD_TOOL,
+    UPLOAD_PATH,
+} from './core/jar-upload.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_JS = path.join(__dirname, "index.js");
@@ -89,6 +100,52 @@ async function getUpstreamClient(agentAccess) {
 
 // ───────────────────────── Express app ─────────────────────────
 const app = express();
+
+// Upload de JAR por link de uso único (ver core/jar-upload.js). Registrado
+// antes do parser JSON: o corpo são os bytes crus do arquivo. O segredo do
+// link é a autorização; ele só existe para a sessão MCP que o preparou.
+const jarUploads = createJarUploadStore();
+setInterval(() => jarUploads.sweep(), 60 * 1000).unref();
+
+function handleJarUpload(req, res) {
+    const begun = jarUploads.beginReceive(req.params.secret);
+    if (!begun.slot) return res.status(begun.status).json(begun.body);
+    const slot = begun.slot;
+    const tooLarge = () => res.status(413).set('Connection', 'close').json({ erro: 'arquivo_grande',
+        mensagem: `JAR acima de ${MAX_JAR_BYTES} bytes. Link consumido; nada foi guardado.` });
+    if (Number(req.headers['content-length']) > MAX_JAR_BYTES) {
+        jarUploads.abortReceive(slot);
+        req.resume();
+        return tooLarge();
+    }
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    req.on('data', (chunk) => {
+        if (done) return;
+        size += chunk.length;
+        if (size > MAX_JAR_BYTES) {
+            done = true;
+            chunks.length = 0;
+            jarUploads.abortReceive(slot);
+            tooLarge();
+            return;
+        }
+        chunks.push(chunk);
+    });
+    req.on('end', () => {
+        if (done) return;
+        done = true;
+        const r = jarUploads.finishReceive(slot, Buffer.concat(chunks));
+        console.error(`[gateway] upload de JAR ${slot.uploadId} (${slot.clientName}, módulo ${slot.codModulo}): HTTP ${r.status}, ${size} bytes`);
+        res.status(r.status).json(r.body);
+    });
+    req.on('error', () => { if (!done) { done = true; jarUploads.abortReceive(slot); } });
+    req.on('close', () => { if (!done) { done = true; jarUploads.abortReceive(slot); } });
+}
+app.put(`${UPLOAD_PATH}/:secret`, handleJarUpload);
+app.post(`${UPLOAD_PATH}/:secret`, handleJarUpload);
+
 app.use(express.json({ limit: HTTP_BODY_LIMIT }));
 app.use((error, _req, res, next) => {
     if (error.type !== "entity.too.large") return next(error);
@@ -137,6 +194,7 @@ function textResult(text, isError = false) {
 
 // ctx: { mode:'single', agentAccess } | { mode:'multi', router }
 async function buildMcpServerFor(ctx) {
+    ctx.uploadOwner = randomUUID(); // slots de upload pertencem a esta sessão
     let instructions;
     if (ctx.mode === 'multi') {
         // O toolset é idêntico por cliente: um filho de catálogo basta p/ metadados.
@@ -174,9 +232,16 @@ async function buildMcpServerFor(ctx) {
     });
 
     server.setRequestHandler(ListToolsRequestSchema, async () => {
-        if (ctx.mode !== 'multi') return ctx._upstream.listTools();
+        const withUpload = (list) => {
+            const tools = list.map(withUploadIdArg);
+            return tools.some((def) => def.name === UPLOAD_TOOL) ? [prepareToolDef(), ...tools] : tools;
+        };
+        if (ctx.mode !== 'multi') {
+            const listed = await ctx._upstream.listTools();
+            return { ...listed, tools: withUpload(listed.tools) };
+        }
         const cat = await ctx.router.catalogChild();
-        const base = cat ? (await cat.listTools()).tools : [];
+        const base = cat ? withUpload((await cat.listTools()).tools) : [];
         // Ferramentas de escrita ganham o arg `cliente` (eco do alvo); leitura, não.
         const tools = base.map((def) => (READ_TOOLS.has(def.name) ? def : injectClienteArg(def)));
         return { tools: [...routingToolDefs(), ...tools] };
@@ -185,6 +250,29 @@ async function buildMcpServerFor(ctx) {
     // loginBlocked só faz sentido no single (1 credencial). No multi, cada
     // cliente tem seu filho; anotamos o contexto por chamada.
     let loginBlocked;
+
+    // Link de uso único e troca uploadId → bytes. `upstream` é o filho do
+    // cliente ativo; `clientKey` identifica cliente + acesso.
+    async function handleUpload(name, args, upstream, clientKey, clientName) {
+        if (name === PREPARE_TOOL) {
+            const { tools } = await upstream.listTools();
+            if (!tools.some((t) => t.name === UPLOAD_TOOL)) {
+                return textResult('ALERTA_UPLOAD_JAR: este acesso não permite gravar JAR (somente leitura). Nenhum link preparado.', true);
+            }
+            const r = jarUploads.prepare({ ...args, owner: ctx.uploadOwner, clientKey, clientName });
+            if (!r.ok) return textResult(r.text, true);
+            return textResult(prepareText({ uploadId: r.uploadId, url: uploadUrl(ctx.publicBase, r.secret),
+                expiresAt: r.expiresAt, nomeArquivo: args.nomeArquivo, clientName }));
+        }
+        const r = jarUploads.resolveArgs(args, { owner: ctx.uploadOwner, clientKey });
+        if (!r.ok) return textResult(r.text, true);
+        try {
+            return await upstream.callTool({ name, arguments: r.args }, undefined, { timeout: 300000 });
+        } finally {
+            if (r.args.confirm === true) jarUploads.consume(args.uploadId);
+        }
+    }
+    const isUploadCall = (name, args) => name === PREPARE_TOOL || (name === UPLOAD_TOOL && args.uploadId !== undefined);
 
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const name = request.params.name;
@@ -207,7 +295,9 @@ async function buildMcpServerFor(ctx) {
                 if (!chk.ok) return textResult(chk.text, true);
             }
             const { cliente, ...fwd } = args; // remove o eco de roteamento antes de encaminhar
-            const result = await router.activeUpstream().callTool({ name, arguments: fwd });
+            const result = isUploadCall(name, fwd)
+                ? await handleUpload(name, fwd, router.activeUpstream(), router.activeAccessKey(), router.activeName())
+                : await router.activeUpstream().callTool({ name, arguments: fwd });
             const p = router.activeProfile() || {};
             const context = `MCP=portal:${router.activeName()}; empresa=${p.company}; ambiente=${p.environment}; URL=${p.url}; usuário=${p.user}`;
             if (result.isError) return { ...result, content: [{ type: 'text', text: context }, ...result.content] };
@@ -221,7 +311,9 @@ async function buildMcpServerFor(ctx) {
         if (name === 'mge_mobile_login' && Object.keys(args).length) {
             return { isError: true, content: [{ type: 'text', text: 'Use somente as credenciais já configuradas no portal; não informe usuário ou senha nos argumentos.' }] };
         }
-        const result = await upstream.callTool({ name, arguments: args });
+        const result = isUploadCall(name, args)
+            ? await handleUpload(name, args, upstream, agentAccess.key, agentAccess.name)
+            : await upstream.callTool({ name, arguments: args });
         const { name: accName, profile } = agentAccess;
         const detail = JSON.stringify(result);
         const context = `MCP=${accName}; empresa=${profile.company}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}`;
@@ -239,6 +331,12 @@ async function buildMcpServerFor(ctx) {
 //  - ?profile=<clientId> (token de agente)     → single, preso ao cliente;
 //  - token de agente sem ?profile / OAuth amplo → multi (selecionar_cliente).
 async function openContext(req) {
+    const ctx = await openRouting(req);
+    ctx.publicBase = publicBaseFor(req);
+    return ctx;
+}
+
+async function openRouting(req) {
     const ensureChild = async (aa) => (await getUpstreamClient(aa)).client;
     const { kind, token } = req.identity;
 
@@ -290,6 +388,7 @@ app.post("/mcp", auth, async (req, res) => {
         });
 
         transport.onclose = () => {
+            jarUploads.dropOwner(ctx.uploadOwner);
             if (transport.sessionId) sessions.delete(transport.sessionId);
         };
 

@@ -139,6 +139,46 @@ try {
     assert.ok(!okTarget.isError, textOf(okTarget));
     assert.equal(JSON.parse(okTarget.content[0].text).dryRun, true);
 
+    // ── Upload de JAR por link de uso único (multi-cliente) ──
+    const jar = Buffer.from('PK\x03\x04 jar sintético do gateway');
+    const jarSha = createHash('sha256').update(jar).digest('hex');
+    const jarClasses = ['br.exemplo.Botao'];
+    const prepTool = multiTools.find(t => t.name === 'mge_modulo_preparar_upload_jar');
+    assert.ok(prepTool?.inputSchema.required.includes('cliente'), 'preparo exige o cliente no multi');
+    assert.ok(multiTools.find(t => t.name === 'mge_modulo_upload_jar').inputSchema.properties.uploadId);
+    const prepArgs = { cliente: 'Social', codModulo: 42, codJar: 1, nomeArquivo: 'modulo.jar', sha256Esperado: jarSha };
+    const prepWrong = await multi.callTool({ name: 'mge_modulo_preparar_upload_jar', arguments: { ...prepArgs, cliente: 'Mota' } });
+    assert.equal(prepWrong.isError, true);
+    const prep = await multi.callTool({ name: 'mge_modulo_preparar_upload_jar', arguments: prepArgs });
+    assert.ok(!prep.isError, textOf(prep));
+    const link = textOf(prep).match(/"(http:\/\/[^"]+\/upload\/jar\/[^"]+)"/)[1];
+    const uploadId = textOf(prep).match(/uploadId: (jarup_[a-f0-9]+)/)[1];
+    const uploadArgs = { cliente: 'Social', uploadId, codModulo: 42, codJar: 1, sha256Esperado: jarSha, classesEsperadas: jarClasses };
+    const early = await multi.callTool({ name: 'mge_modulo_upload_jar', arguments: uploadArgs });
+    assert.match(textOf(early), /ainda não foi enviado/);
+    const put = await fetch(link, { method: 'PUT', body: jar, headers: { 'Content-Type': 'application/java-archive' } });
+    assert.equal(put.status, 200, await put.clone().text());
+    assert.equal((await put.json()).sha256, jarSha);
+    assert.equal((await fetch(link, { method: 'PUT', body: jar })).status, 404, 'link de uso único');
+    const otherSession = await connect(WRITER);
+    await otherSession.callTool({ name: 'sankhya_selecionar_cliente', arguments: { cliente: 'Social' } });
+    const stolen = await otherSession.callTool({ name: 'mge_modulo_upload_jar', arguments: uploadArgs });
+    assert.match(textOf(stolen), /outra sessão/, 'uploadId não vale em outra sessão');
+    const dryUpload = await multi.callTool({ name: 'mge_modulo_upload_jar', arguments: uploadArgs });
+    assert.ok(!dryUpload.isError, textOf(dryUpload));
+    const dryJar = JSON.parse(dryUpload.content[0].text);
+    assert.equal(dryJar.dryRun, true);
+    assert.equal(dryJar.wouldSend.bytes, jar.length);
+    assert.equal(dryJar.wouldSend.sha256, jarSha);
+    assert.equal(dryJar.wouldSend.nomeArquivo, 'modulo.jar');
+    assert.deepEqual(dryJar.wouldSend.ativacaoGerenciada.classesEsperadas, jarClasses);
+    // Hash divergente: link consumido, nada guardado.
+    const prep2 = await multi.callTool({ name: 'mge_modulo_preparar_upload_jar', arguments: { ...prepArgs, codJar: 2 } });
+    const link2 = textOf(prep2).match(/"(http:\/\/[^"]+\/upload\/jar\/[^"]+)"/)[1];
+    assert.equal((await fetch(link2, { method: 'PUT', body: Buffer.from('outro') })).status, 422);
+    // Token só de leitura não recebe a ferramenta de preparo.
+    assert.ok(!(await read.listTools()).tools.some(t => t.name === 'mge_modulo_preparar_upload_jar'));
+
     // ── Sessão presa ao token que a abriu ──
     const opened = await initialize({ Authorization: `Bearer ${READER}` });
     assert.equal(opened.status, 200);

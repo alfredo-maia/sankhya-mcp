@@ -167,8 +167,8 @@ await withServer('true', async (c) => {
     assert.equal(c.getInstructions(), SERVER_INSTRUCTIONS);
     const nomes = new Set((await c.listTools()).tools.map(t => t.name));
     const citadas = new Set([...(Object.values(GUIAS).join('\n') + SERVER_INSTRUCTIONS).matchAll(/\bmge_[a-z0-9_]+\*?/g)].map(m => m[0]).filter(n => !n.endsWith('*')));
-    // mge_modulo_upload_jar_local é acrescentada pela ponte do Multica (agent-env-bridge.cjs), no lado do agente.
-    for (const n of citadas) assert.ok(nomes.has(n) || n === 'mge_modulo_upload_jar_local', `guia cita ferramenta inexistente: ${n}`);
+    // mge_modulo_preparar_upload_jar é acrescentada pelo gateway HTTP (core/jar-upload.js), não pelo servidor stdio.
+    for (const n of citadas) assert.ok(nomes.has(n) || n === 'mge_modulo_preparar_upload_jar', `guia cita ferramenta inexistente: ${n}`);
     const res = (await c.listResources()).resources.map(r => r.uri);
     for (const t of TEMAS) assert.ok(res.includes(`sankhya://guides/construtor-telas/${t}`), t);
     for (const t of crud) assert.ok(nomes.has(t.definition.name), t.definition.name);

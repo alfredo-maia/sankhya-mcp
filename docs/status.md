@@ -34,7 +34,7 @@ Os cenários previstos são Social com cluster e RM com nó único. A configura�
 ## Limites conhecidos antes de habilitar o ativador
 
 1. A seleção agora usa o perfil completo e confere a URL. Cada ambiente ainda precisa ter seu cadastro preenchido e habilitado; consulte [configuração](configuration.md#seleção-por-perfil-e-url). Esse cadastro não confirma o estado do registro no ERP.
-2. O conector local v2.0.0 e o script com `--classes` encaminham as classes ao fluxo gerenciado. Cópias embutidas no cadastro dos agentes precisam ser atualizadas e reconectadas; ver [JARs](jars.md).
+2. O link de uso único do gateway (`mge_modulo_preparar_upload_jar` + `uploadId`) e o script com `--classes` encaminham as classes ao fluxo gerenciado; ver [JARs](jars.md).
 3. O processador Java é registrado em memória e exige novo registro após reinício. Não há hook automático de inicialização.
 4. O acesso privado ao classloader depende da versão do ERP e falha explicitamente quando incompatível.
 5. DMEXE, campo de texto grande, suporte XML e gerador de chaves precisam existir na versão do cliente. O Oracle passou por compilação dos cinco blocos sem executá-los. SQL Server ainda exige homologação real.

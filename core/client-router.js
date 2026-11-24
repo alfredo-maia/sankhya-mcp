@@ -178,6 +178,9 @@ export function createClientRouter({ identity, who, ensureChild }) {
         activeName() {
             return active?.item?.name || null;
         },
+        activeAccessKey() {
+            return active?.agentAccess?.key || null;
+        },
 
         requireActive() {
             if (!active) {
