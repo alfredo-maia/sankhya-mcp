@@ -30,6 +30,8 @@ import {
   PageHeader,
   Segmented,
   Status,
+  LoadError,
+  Skeleton,
   relTime,
   roleLabel,
   vpnStatus,
@@ -207,6 +209,13 @@ const s = stylex.create({
     paddingLeft: { default: 36, '@media (max-width: 640px)': space.md },
     backgroundColor: colors.surfaceAlt,
   },
+  ledeSkel: { display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 4, paddingBottom: 4 },
+  skelRow: {
+    minHeight: 47,
+    boxSizing: 'border-box',
+    borderBottom: `1px solid ${colors.border}`,
+    ':last-child': { borderBottom: 'none' },
+  },
   detailHead: { display: 'flex', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
 });
 
@@ -270,6 +279,7 @@ export function Clients() {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [query, setQuery] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   // retrato do formulário ao abrir: fechar com mudanças pede confirmação
   const snapshot = useRef('');
 
@@ -361,6 +371,7 @@ export function Clients() {
   }
 
   async function load() {
+    setLoadErr(null);
     try {
       const [c, u, v] = await Promise.all([
         api.listClients(),
@@ -371,8 +382,9 @@ export function Clients() {
       setUsers(u);
       setVpns(v);
       setLoaded(true);
+      setLoadErr(null);
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Falha ao carregar');
+      setLoadErr(e instanceof ApiError ? e.message : 'Não foi possível carregar os clientes.');
     }
   }
   async function loadGrants() {
@@ -566,7 +578,12 @@ export function Clients() {
       <PageHeader
         title="Clientes"
         lede={
-          adminCount > 0
+          !loaded && !loadErr ? (
+            <span {...stylex.props(s.ledeSkel)} aria-hidden="true">
+              <Skeleton width="min(560px, 100%)" />
+              <Skeleton width="min(340px, 70%)" />
+            </span>
+          ) : adminCount > 0
             ? `${adminCount === 1 ? 'Há 1 administrador' : `Há ${adminCount} administradores`} com escrita em todos os clientes, inclusive produção, sem concessão. A coluna Acesso mostra só as demais pessoas.`
             : undefined
         }
@@ -579,6 +596,7 @@ export function Clients() {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Buscar por nome, ambiente ou URL"
                 aria-label="Buscar clientes"
+                disabled={!!loadErr}
               />
             </div>
             <Button variant="primary" onClick={openNew}>
@@ -993,7 +1011,39 @@ export function Clients() {
         </div>
       </Drawer>
 
-      {!loaded && !err && <span {...stylex.props(ui.muted)}>Carregando clientes…</span>}
+      {loadErr && <LoadError message={loadErr} onRetry={load} />}
+      {!loaded && !loadErr && (
+        <Card xstyle={s.listCard}>
+          <div aria-busy="true" aria-label="Carregando clientes" role="region">
+            <div {...stylex.props(s.cols, s.headRow)} aria-hidden="true">
+              <span>Cliente</span>
+              <span>Endereço</span>
+              <span>API</span>
+              <span>Banco</span>
+              <span>VPN</span>
+              <span>Acesso</span>
+              <span />
+            </div>
+            {[0, 1, 2].map((i) => (
+              <div key={i} {...stylex.props(s.cols, s.row, s.skelRow)} aria-hidden="true">
+                <span {...stylex.props(s.hostCell)}>
+                  <Skeleton width="60%" height={14} />
+                </span>
+                <span {...stylex.props(s.facts)}>
+                  <Skeleton width="80%" />
+                  <Skeleton width={40} />
+                  <Skeleton width={56} />
+                  <Skeleton width="60%" />
+                  <Skeleton width="75%" />
+                </span>
+                <span {...stylex.props(s.actCell)}>
+                  <Skeleton width={40} />
+                </span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
       {grantsErr && <Alert kind="err">{grantsErr}</Alert>}
       {visible.length > 0 && (
         <Card xstyle={s.listCard}>
