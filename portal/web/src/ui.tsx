@@ -186,7 +186,7 @@ const s = stylex.create({
     borderLeft: { default: `1px solid ${colors.border}`, ':first-child': 'none' },
     padding: '6px 12px',
     fontSize: 13,
-    fontWeight: 600,
+    fontWeight: 500,
     cursor: 'pointer',
     whiteSpace: 'nowrap',
     backgroundColor: { default: 'transparent', ':hover': colors.surfaceAlt },
@@ -194,9 +194,25 @@ const s = stylex.create({
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: -2,
   },
-  segOn: { backgroundColor: { default: colors.text, ':hover': colors.text }, color: colors.surface },
-  segOnProd: { backgroundColor: { default: colors.prod, ':hover': colors.prod }, color: colors.prodText },
-  segOnWarn: { backgroundColor: { default: colors.warnBg, ':hover': colors.warnBg }, color: colors.warn },
+  // selecionado: fundo leve + contorno interno + peso 700 (não depende só da cor);
+  // preenchimento sólido fica reservado a produção
+  segOn: {
+    backgroundColor: { default: colors.primaryBg, ':hover': colors.primaryBg },
+    color: colors.text,
+    fontWeight: 700,
+    boxShadow: `inset 0 0 0 1px ${colors.primary}`,
+  },
+  segOnProd: {
+    backgroundColor: { default: colors.prod, ':hover': colors.prod },
+    color: colors.prodText,
+    fontWeight: 700,
+  },
+  segOnWarn: {
+    backgroundColor: { default: colors.warnBg, ':hover': colors.warnBg },
+    color: colors.warn,
+    fontWeight: 700,
+    boxShadow: `inset 0 0 0 1px ${colors.warn}`,
+  },
   // link com aparência de botão primário (navega, não executa ação)
   linkBtn: {
     display: 'inline-flex',
