@@ -81,17 +81,20 @@ const s = stylex.create({
   summaryEdit: { marginLeft: 'auto', color: colors.primary },
   compact: { paddingTop: space.md, paddingBottom: space.md },
   chips: { display: 'flex', flexWrap: 'wrap', gap: space.sm },
+  // mesma forma das opções de agente (agentOpt): retângulo 8px, nada de pílula
   chip: {
     padding: `${space.sm} ${space.md}`,
-    borderRadius: 999,
+    borderRadius: 8,
     border: `1px solid ${colors.borderStrong}`,
-    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
-    outlineOffset: 2,
     backgroundColor: colors.surface,
     color: colors.text,
-    cursor: 'pointer',
+    fontFamily: 'inherit',
     fontSize: 14,
     fontWeight: 600,
+    cursor: 'pointer',
+    minHeight: 40,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
   },
   // selecionado por contorno + fundo leve da marca (cheio brigaria com o selo de produção)
   chipActive: {
