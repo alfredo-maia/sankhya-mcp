@@ -11,7 +11,7 @@ import { ClientsService } from '../clients/clients.service';
 import { VpnService } from '../vpn/vpn.service';
 import { AuditService } from '../audit/audit.service';
 import { OauthService } from '../oauth/oauth.service';
-import { Access } from '../grants/grant.types';
+import { Access, capAccess } from '../grants/grant.types';
 import {
   ActivatorConfig,
   ApiType,
@@ -107,7 +107,13 @@ export class InternalService {
       throw new ForbiddenException('cliente fora do escopo do token');
     }
 
-    return this.resolveForUser(token.userId, clientId, token.id, 'agent-token');
+    return this.resolveForUser(
+      token.userId,
+      clientId,
+      token.id,
+      'agent-token',
+      token.maxAccess ?? null,
+    );
   }
 
   /**
@@ -142,7 +148,7 @@ export class InternalService {
         'token amplo exige cliente selecionado (selecionar_cliente)',
       );
     }
-    return this.resolveForUser(id.userId, id.clientId, id.tokenId, 'oauth');
+    return this.resolveForUser(id.userId, id.clientId, id.tokenId, 'oauth', id.maxAccess);
   }
 
   /**
@@ -180,7 +186,13 @@ export class InternalService {
         'cliente selecionado difere do cliente autorizado neste token',
       );
     }
-    return this.resolveForUser(id.userId, selectedClientId, id.tokenId, 'oauth');
+    return this.resolveForUser(
+      id.userId,
+      selectedClientId,
+      id.tokenId,
+      'oauth',
+      id.maxAccess,
+    );
   }
 
   /**
@@ -196,17 +208,23 @@ export class InternalService {
     let userId: string;
     let scopeClientIds: string[] | null = null; // escopo do token de agente
     let pinnedClientId: string | null | undefined; // OAuth fixo (string) / amplo (null)
+    let cap: Access | null = null; // teto de acesso do token ('read')
+    let tokenId: string | null = null; // para a auditoria mostrar qual token
 
     if (agentToken) {
       const t = await this.tokens.verifyAndTouch(agentToken);
       if (!t) throw new UnauthorizedException('token de agente inválido ou expirado');
       userId = t.userId;
       scopeClientIds = t.clientIds ?? null;
+      cap = t.maxAccess ?? null;
+      tokenId = t.id;
     } else if (oauthToken) {
       const id = await this.oauth.verifyAccessToken(oauthToken);
       if (!id) throw new UnauthorizedException('token OAuth inválido ou expirado');
       userId = id.userId;
       pinnedClientId = id.clientId; // pode ser null (amplo)
+      cap = id.maxAccess;
+      tokenId = id.tokenId;
     } else {
       throw new UnauthorizedException('informe agentToken ou oauthToken');
     }
@@ -236,7 +254,7 @@ export class InternalService {
         name: c.name,
         environment: c.environment,
         apiType: c.apiType,
-        access: isAdmin ? 'write' : byClient!.get(c.id)!,
+        access: capAccess(isAdmin ? 'write' : byClient!.get(c.id)!, cap),
         isProduction: isProductionEnv(c.environment),
       }));
 
@@ -247,7 +265,7 @@ export class InternalService {
 
     await this.audit.log({
       actorUserId: userId,
-      tokenId: null,
+      tokenId,
       clientId: null,
       action: 'my-clients',
       result: 'ok',
@@ -262,6 +280,7 @@ export class InternalService {
     clientId: string,
     tokenId: string,
     via: 'agent-token' | 'oauth',
+    cap: Access | null = null,
   ): Promise<ResolveResult> {
     const user = await this.users.findById(userId);
     if (!user || !user.active) {
@@ -291,6 +310,9 @@ export class InternalService {
       });
       throw new ForbiddenException('sem concessão para este cliente');
     }
+
+    // teto do token: um token só de leitura nunca recebe escrita
+    access = capAccess(access, cap);
 
     const client = await this.clients.findRecord(clientId);
     if (!client || !client.active) {
@@ -324,7 +346,7 @@ export class InternalService {
       clientId,
       action: 'resolve',
       result: 'ok',
-      detail: `apiType=${client.apiType} access=${access} via=${via}${vpnNetwork ? ` vpn=${vpnNetwork}` : ''}`,
+      detail: `apiType=${client.apiType} access=${access}${cap === 'read' ? ' teto=leitura' : ''} via=${via}${vpnNetwork ? ` vpn=${vpnNetwork}` : ''}`,
     });
 
     return {

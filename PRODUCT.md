@@ -27,7 +27,7 @@ All four of these are true, and future work should keep them visible:
 
 1. **Secrets never reach the agent.** The portal's own vault (envelope AES-256-GCM, master key only on the host) holds passwords and Gateway keys. The agent config contains only the MCP URL and a token. The MCP fetches secrets just in time. Secrets are write-only in the UI.
 2. **Multi-client per session.** One token covers several granted clients and environments. The client is chosen inside the session (`selecionar_cliente`), and a write lock applies.
-3. **Safe writes to the ERP.** The activator adds a backup, a check of the written file, per-node confirmation, resume and rollback. Writing to any client, production included, requires an explicit write grant in the portal; there is no separate default lock on production (since PR #35, the grant is the only write control), so the portal's confirmation before granting write on production is the main safeguard.
+3. **Safe writes to the ERP.** The activator adds a backup, a check of the written file, per-node confirmation, resume and rollback. Writing to any client, production included, requires an explicit write grant in the portal; there is no separate default lock on production (since PR #35, the grant is the only write control), so the portal's confirmation before granting write on production is the main safeguard. A token (or OAuth connector) can sit below the grant: read-only even where the person has write, and the portal suggests read-only by default when production write is in reach.
 4. **Any MCP agent.** Codex, Claude (Desktop/Code), Cursor and Antigravity connect with the same token and a per-agent config snippet.
 
 ## Operating Context

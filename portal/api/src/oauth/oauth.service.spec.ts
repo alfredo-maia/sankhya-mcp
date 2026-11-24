@@ -92,6 +92,7 @@ describe('OauthService', () => {
       userId: 'user-1',
       clientId: 'client-abc',
       tokenId: expect.any(String),
+      maxAccess: null,
     });
   });
 
@@ -117,6 +118,7 @@ describe('OauthService', () => {
       userId: 'admin-1',
       clientId: null,
       tokenId: expect.any(String),
+      maxAccess: null,
     });
   });
 
@@ -233,6 +235,45 @@ describe('OauthService', () => {
     // o access antigo continua válido até expirar (rotação só do refresh/registro),
     // mas o registro antigo foi desativado → o access antigo não valida mais.
     expect(await oauth.verifyAccessToken(first.access_token)).toBeNull();
+  });
+
+  it('teto de leitura no consentimento sobrevive ao code e ao refresh', async () => {
+    const clientId = await registerClient();
+    const reqId = await authReq(clientId);
+    const { redirectTo } = await oauth.decide(
+      reqId,
+      { sub: 'u', role: 'admin' },
+      'c',
+      true,
+      'read',
+    );
+    const first = await oauth.token({
+      grant_type: 'authorization_code',
+      code: codeFromRedirect(redirectTo)!,
+      code_verifier: VERIFIER,
+      redirect_uri: REDIRECT,
+      client_id: clientId,
+    });
+    expect((await oauth.verifyAccessToken(first.access_token))?.maxAccess).toBe('read');
+    const refreshed = await oauth.token({
+      grant_type: 'refresh_token',
+      refresh_token: first.refresh_token,
+    });
+    expect((await oauth.verifyAccessToken(refreshed.access_token))?.maxAccess).toBe('read');
+  });
+
+  it('sem teto no consentimento → maxAccess null (segue a concessão)', async () => {
+    const clientId = await registerClient();
+    const reqId = await authReq(clientId);
+    const { redirectTo } = await oauth.decide(reqId, { sub: 'u', role: 'admin' }, 'c', true);
+    const t = await oauth.token({
+      grant_type: 'authorization_code',
+      code: codeFromRedirect(redirectTo)!,
+      code_verifier: VERIFIER,
+      redirect_uri: REDIRECT,
+      client_id: clientId,
+    });
+    expect((await oauth.verifyAccessToken(t.access_token))?.maxAccess).toBeNull();
   });
 
   it('client_id desconhecido no authorize → invalid_client', async () => {

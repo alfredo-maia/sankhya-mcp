@@ -28,6 +28,8 @@ export interface OauthCodeRecord {
   // cliente Sankhya escolhido no consentimento; null = "todos os meus clientes"
   // (escopo amplo opt-in: o cliente-alvo é escolhido na sessão via selecionar_cliente).
   targetClientId: string | null;
+  /** Teto escolhido no consentimento: 'read' = só leitura; null = segue a concessão. */
+  maxAccess?: 'read' | null;
   redirectUri: string;
   codeChallenge: string;
   scope: string;
@@ -42,6 +44,7 @@ export interface OauthTokenRecord {
   oauthClientId: string;
   userId: string;
   targetClientId: string | null; // null = "todos os meus clientes" (escopo amplo)
+  maxAccess?: 'read' | null;
   accessHash: string;
   refreshHash: string;
   accessExpiresAt: string;
@@ -64,4 +67,6 @@ export interface OauthIdentity {
   userId: string;
   clientId: string | null; // targetClientId; null = token amplo (escolher na sessão)
   tokenId: string;
+  /** Teto do token ('read') ou null (segue a concessão). */
+  maxAccess: 'read' | null;
 }

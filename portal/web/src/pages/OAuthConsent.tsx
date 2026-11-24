@@ -4,6 +4,7 @@ import { colors, space } from '../tokens.stylex';
 import { api, ApiError, type MyClient, type OAuthPending } from '../api';
 import { Button, Card, Alert, EnvBadge, AccessBadge, ConfirmDialog, ui } from '../ui';
 import { isProductionEnv } from '../env';
+import { useAuth } from '../auth';
 
 const s = stylex.create({
   center: {
@@ -29,6 +30,20 @@ const s = stylex.create({
   optOn: { borderColor: colors.focus, boxShadow: `inset 0 0 0 1px ${colors.focus}`, backgroundColor: colors.surfaceAlt },
   optText: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 },
   actions: { display: 'flex', gap: space.sm, justifyContent: 'space-between', flexWrap: 'wrap' },
+  who: { fontSize: 13, color: colors.textMuted },
+  switchBtn: {
+    appearance: 'none',
+    border: 'none',
+    padding: 0,
+    background: 'none',
+    color: colors.primary,
+    textDecoration: 'underline',
+    cursor: 'pointer',
+    fontSize: 13,
+    borderRadius: 4,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
+  },
 });
 
 const ALL = '__ALL__';
@@ -40,6 +55,9 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmProd, setConfirmProd] = useState(false);
+  // nível do conector: null = padrão (só leitura quando alcança escrita em produção)
+  const [accessChoice, setAccessChoice] = useState<'read' | 'write' | null>(null);
+  const { user, logout } = useAuth();
 
   useEffect(() => {
     (async () => {
@@ -63,14 +81,14 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
   const chosen = clients.find((c) => c.id === clientId);
   // a concessão é a única trava de escrita: confirmar quando o conector
   // passa a poder gravar em produção (mesma regra do Conectar)
-  const reachWriteProd = allSelected
-    ? writeProdAll
-    : chosen && chosen.access === 'write' && isProductionEnv(chosen.environment)
-      ? [chosen]
-      : [];
+  const reachWrite = allSelected ? writeAll : chosen && chosen.access === 'write' ? [chosen] : [];
+  const reachWriteProd = reachWrite.filter((c) => isProductionEnv(c.environment));
+  // o conector pode ficar abaixo da concessão (só leitura); padrão seguro em produção
+  const connAccess: 'read' | 'write' =
+    reachWrite.length === 0 ? 'read' : accessChoice ?? (reachWriteProd.length > 0 ? 'read' : 'write');
 
   function requestApprove() {
-    if (reachWriteProd.length > 0) setConfirmProd(true);
+    if (connAccess === 'write' && reachWriteProd.length > 0) setConfirmProd(true);
     else decide(true);
   }
 
@@ -84,6 +102,7 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
         approve && !allSelected ? clientId : '',
         approve,
         approve && allSelected,
+        connAccess,
       );
       window.location.href = redirectTo;
     } catch (e) {
@@ -97,7 +116,15 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
       <div {...stylex.props(s.box)}>
         <Card>
           <div {...stylex.props(ui.stack)}>
-            <h2 {...stylex.props(s.title)}>Autorizar conexão</h2>
+            <h1 {...stylex.props(s.title)}>Autorizar conexão</h1>
+            {user && (
+              <span {...stylex.props(s.who)}>
+                Entrou como <strong>{user.username}</strong>.{' '}
+                <button type="button" onClick={logout} {...stylex.props(s.switchBtn)}>
+                  Não é você? Sair
+                </button>
+              </span>
+            )}
 
             {err && <Alert kind="err">{err}</Alert>}
 
@@ -155,9 +182,46 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
                         </span>
                       </label>
                     )}
-                    <span {...stylex.props(ui.muted)}>
-                      Leitura ou escrita segue a sua concessão em cada cliente.
-                    </span>
+                  </fieldset>
+                )}
+
+                {reachWrite.length > 0 && (
+                  <fieldset {...stylex.props(s.set)}>
+                    <legend {...stylex.props(s.legend)}>O que o conector pode fazer?</legend>
+                    <label {...stylex.props(s.opt, connAccess === 'read' && s.optOn)}>
+                      <input
+                        type="radio"
+                        name="oauth-access"
+                        checked={connAccess === 'read'}
+                        onChange={() => setAccessChoice('read')}
+                      />
+                      <span {...stylex.props(s.optText)}>
+                        <strong>Só leitura{reachWriteProd.length > 0 ? ' (recomendado)' : ''}</strong>
+                        <span {...stylex.props(ui.muted)}>
+                          Consulta dicionário, telas e dados. Não grava, mesmo onde você tem escrita.
+                        </span>
+                      </span>
+                    </label>
+                    <label {...stylex.props(s.opt, connAccess === 'write' && s.optOn)}>
+                      <input
+                        type="radio"
+                        name="oauth-access"
+                        checked={connAccess === 'write'}
+                        onChange={() => setAccessChoice('write')}
+                      />
+                      <span {...stylex.props(s.optText)}>
+                        <span {...stylex.props(ui.rowWrap)}>
+                          <strong>Leitura e escrita</strong>
+                          <AccessBadge access="write" />
+                        </span>
+                        <span {...stylex.props(ui.muted)}>
+                          Grava onde você tem escrita
+                          {reachWriteProd.length > 0
+                            ? `, inclusive em produção (${reachWriteProd.map((c) => c.name).join(', ')}).`
+                            : '.'}
+                        </span>
+                      </span>
+                    </label>
                   </fieldset>
                 )}
 

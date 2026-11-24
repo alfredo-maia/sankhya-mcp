@@ -56,7 +56,11 @@ const s = stylex.create({
     cursor: 'pointer',
     textAlign: 'left',
     width: '100%',
+    position: 'relative',
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: -2,
   },
+  soonTag: { fontSize: 11, color: colors.textMuted, flexShrink: 0, fontWeight: 400 },
   epActive: { backgroundColor: colors.surfaceAlt, color: colors.text, fontWeight: 600 },
   epName: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   dot: { width: 7, height: 7, borderRadius: 999, flexShrink: 0 },
@@ -144,7 +148,7 @@ export function Trainings() {
   if (err && !manifest) {
     return (
       <div {...stylex.props(ui.stack)}>
-        <h2 {...stylex.props(ui.h2)}>Documentação</h2>
+        <h1 {...stylex.props(ui.h1)}>Documentação</h1>
         <Alert kind="err">{err}</Alert>
       </div>
     );
@@ -152,7 +156,7 @@ export function Trainings() {
 
   return (
     <div {...stylex.props(ui.stack)}>
-      <h2 {...stylex.props(ui.h2)}>Documentação &amp; treinamentos</h2>
+      <h1 {...stylex.props(ui.h1)}>Documentação</h1>
       {err && <Alert kind="err">{err}</Alert>}
       <div {...stylex.props(s.wrap)}>
         {/* árvore */}
@@ -163,10 +167,12 @@ export function Trainings() {
               return (
                 <div key={cat.id} {...stylex.props(s.cat)}>
                   <button
+                    type="button"
+                    aria-expanded={open}
                     {...stylex.props(s.catBtn)}
                     onClick={() => setCollapsed((c) => ({ ...c, [cat.id]: open }))}
                   >
-                    <span>{open ? '▾' : '▸'}</span>
+                    <span aria-hidden="true">{open ? '▾' : '▸'}</span>
                     <span>{cat.title}</span>
                   </button>
                   {open &&
@@ -175,11 +181,20 @@ export function Trainings() {
                       return (
                         <button
                           key={ep.id}
+                          type="button"
+                          aria-current={ep.id === selId ? 'true' : undefined}
                           {...stylex.props(s.ep, ep.id === selId && s.epActive)}
                           onClick={() => setSelId(ep.id)}
                         >
-                          <span {...stylex.props(s.dot, ready ? s.dotReady : s.dotSoon)} />
+                          <span
+                            aria-hidden="true"
+                            {...stylex.props(s.dot, ready ? s.dotReady : s.dotSoon)}
+                          />
                           <span {...stylex.props(s.epName)}>{ep.title}</span>
+                          {/* o ponto colorido não basta: o estado vai em texto */}
+                          <span {...stylex.props(ready ? ui.srOnly : s.soonTag)}>
+                            {ready ? 'disponível' : 'em breve'}
+                          </span>
                         </button>
                       );
                     })}
@@ -217,7 +232,7 @@ export function Trainings() {
                   </div>
                 )
               ) : (
-                <div {...stylex.props(s.soon)}>Episódio em produção — em breve.</div>
+                <div {...stylex.props(s.soon)}>Vídeo em gravação — disponível em breve.</div>
               )}
 
               {selected.kind === 'overview' && <Guide />}

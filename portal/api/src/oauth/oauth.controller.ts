@@ -82,6 +82,8 @@ export class OauthController {
       clientId?: string;
       allClients?: boolean;
       approve?: boolean;
+      /** 'read' = conector só de leitura; omitido/'write' segue a concessão. */
+      access?: string;
     },
   ): Promise<{ redirectTo: string }> {
     // allClients=true → escopo amplo (null): o alvo é escolhido na sessão.
@@ -92,6 +94,7 @@ export class OauthController {
       { sub: user.sub, role: user.role },
       target,
       body?.approve === true,
+      body?.access === 'read' ? 'read' : null,
     );
   }
 

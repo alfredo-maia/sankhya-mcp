@@ -89,7 +89,7 @@ export function VpnNetworks() {
 
   return (
     <div {...stylex.props(s.grid)}>
-      <h2 {...stylex.props(ui.h2)}>Redes VPN</h2>
+      <h1 {...stylex.props(ui.h1)}>Redes VPN</h1>
       <Card>
         <div {...stylex.props(ui.stack)}>
           <span {...stylex.props(ui.muted)}>

@@ -2,7 +2,18 @@ import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { space } from '../tokens.stylex';
 import { api, ApiError, type AgentTokenPublic, type MyClient } from '../api';
-import { Button, Card, Alert, Badge, Scroll, ConfirmDialog, EnvBadge, AccessBadge, ui } from '../ui';
+import {
+  Button,
+  Card,
+  Alert,
+  Badge,
+  Scroll,
+  ConfirmDialog,
+  EnvBadge,
+  AccessBadge,
+  relTime,
+  ui,
+} from '../ui';
 import { isProductionEnv } from '../env';
 
 /**
@@ -21,6 +32,13 @@ const s = stylex.create({
 
 type Status = 'ativo' | 'expirado' | 'revogado';
 
+// vence em até 7 dias: avisar antes de o agente parar de funcionar
+function soon(t: AgentTokenPublic): boolean {
+  if (!t.expiresAt) return false;
+  const left = Date.parse(t.expiresAt) - Date.now();
+  return left > 0 && left <= 7 * 86400_000;
+}
+
 function statusOf(t: AgentTokenPublic): Status {
   if (!t.active) return 'revogado';
   if (t.expiresAt && Date.parse(t.expiresAt) <= Date.now()) return 'expirado';
@@ -37,7 +55,8 @@ export function Tokens() {
   const [revokeBusy, setRevokeBusy] = useState(false);
 
   // Alcance com o que importa: ambiente e se o token grava em cada cliente.
-  function scopeCell(ids: string[] | null) {
+  // ro = token só de leitura: o selo de escrita da concessão não vale para ele
+  function scopeCell(ids: string[] | null, ro: boolean) {
     if (!ids) {
       const live = clients.filter((c) => c.active !== false);
       const w = live.filter((c) => c.access === 'write');
@@ -47,7 +66,9 @@ export function Tokens() {
           <span>Todos os meus clientes</span>
           <span {...stylex.props(ui.muted)}>
             inclui os concedidos depois
-            {w.length > 0
+            {ro
+              ? ' · só leitura em todos'
+              : w.length > 0
               ? ` · escrita em ${w.length}${wp.length > 0 ? `, ${wp.length} de produção` : ''}`
               : ' · só leitura hoje'}
           </span>
@@ -60,7 +81,8 @@ export function Tokens() {
           const c = clients.find((x) => x.id === id);
           return c ? (
             <span key={id} {...stylex.props(ui.rowWrap)}>
-              {c.name} <EnvBadge environment={c.environment} /> <AccessBadge access={c.access} />
+              {c.name} <EnvBadge environment={c.environment} />{' '}
+              <AccessBadge access={ro ? 'read' : c.access} />
             </span>
           ) : (
             <span key={id} {...stylex.props(ui.muted)}>
@@ -108,7 +130,7 @@ export function Tokens() {
   return (
     <div {...stylex.props(s.grid)}>
       <div {...stylex.props(s.head)}>
-        <h2 {...stylex.props(ui.h2, s.headTitle)}>Meus tokens de agente</h2>
+        <h1 {...stylex.props(ui.h1, s.headTitle)}>Meus tokens de agente</h1>
         <a href="#/conectar" {...stylex.props(ui.linkBtn)}>
           Gerar token em Conectar
         </a>
@@ -118,6 +140,12 @@ export function Tokens() {
         configurado com ele perde o acesso na hora.
       </p>
       {err && <Alert kind="err">{err}</Alert>}
+      {live.some(soon) && (
+        <Alert kind="warn">
+          {live.filter(soon).length === 1 ? 'Um token vence' : `${live.filter(soon).length} tokens vencem`}{' '}
+          nos próximos 7 dias. Gere outro em Conectar e troque no agente antes que ele pare.
+        </Alert>
+      )}
 
       <Card>
         <div {...stylex.props(ui.stack)}>
@@ -147,19 +175,27 @@ export function Tokens() {
                   return (
                     <tr key={t.id}>
                       <td {...stylex.props(ui.td, s.nameCell)}>{t.name}</td>
-                      <td {...stylex.props(ui.td)}>{scopeCell(t.clientIds)}</td>
+                      <td {...stylex.props(ui.td)}>{scopeCell(t.clientIds, t.maxAccess === 'read')}</td>
                       <td {...stylex.props(ui.td)}>
-                        {t.expiresAt
-                          ? new Date(t.expiresAt).toLocaleDateString('pt-BR')
-                          : 'sem validade'}
+                        <span {...stylex.props(s.reach)}>
+                          {t.expiresAt
+                            ? new Date(t.expiresAt).toLocaleDateString('pt-BR')
+                            : 'sem validade'}
+                          {st === 'ativo' && soon(t) && <Badge tone="warn">vence em breve</Badge>}
+                        </span>
                       </td>
                       <td {...stylex.props(ui.td)}>
-                        {t.lastUsedAt
-                          ? new Date(t.lastUsedAt).toLocaleString('pt-BR')
-                          : 'nunca usado'}
+                        {t.lastUsedAt ? (
+                          <span title={new Date(t.lastUsedAt).toLocaleString('pt-BR')}>
+                            {relTime(t.lastUsedAt)}
+                          </span>
+                        ) : (
+                          'nunca usado'
+                        )}
                       </td>
                       <td {...stylex.props(ui.td)}>
-                        <Badge tone={st === 'ativo' ? 'ok' : 'off'}>{st}</Badge>
+                        {/* expirado = venceu sozinho (atenção); revogado = desligado por alguém */}
+                        <Badge tone={st === 'ativo' ? 'ok' : st === 'expirado' ? 'warn' : 'off'}>{st}</Badge>
                       </td>
                       <td {...stylex.props(ui.td)}>
                         {st === 'ativo' && (

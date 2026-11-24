@@ -1,5 +1,6 @@
 import {
   IsArray,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -21,6 +22,11 @@ export class CreateTokenDto {
   @IsArray()
   @IsUUID('4', { each: true })
   clientIds?: string[];
+
+  /** Opcional: 'read' cria um token só de leitura mesmo com concessão de escrita. */
+  @IsOptional()
+  @IsIn(['read', 'write'])
+  access?: 'read' | 'write';
 
   @IsOptional()
   @IsInt()

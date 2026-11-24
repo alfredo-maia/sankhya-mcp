@@ -39,7 +39,7 @@ export function Activator() {
 
   return (
     <div {...stylex.props(s.grid)}>
-      <h2 {...stylex.props(ui.h2)}>Ativador do ERP</h2>
+      <h1 {...stylex.props(ui.h1)}>Ativador do ERP</h1>
       {err && <Alert kind="err">{err}</Alert>}
 
       <Card>

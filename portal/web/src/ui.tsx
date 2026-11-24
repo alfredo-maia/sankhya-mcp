@@ -2,7 +2,7 @@ import * as stylex from '@stylexjs/stylex';
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { colors, space } from './tokens.stylex';
 import { isProductionEnv, envLabel, type Access } from './env';
-import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes } from 'react';
+import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 const s = stylex.create({
   card: {
@@ -44,7 +44,8 @@ const s = stylex.create({
     color: colors.danger,
     borderColor: colors.border,
   },
-  btnGhost: { backgroundColor: 'transparent', borderColor: 'transparent' },
+  // secundário: sem fundo, mas com contorno leve para não parecer texto solto
+  btnGhost: { backgroundColor: 'transparent', borderColor: colors.border },
 
   input: {
     width: '100%',
@@ -143,6 +144,8 @@ const s = stylex.create({
   badgeIcon: { width: 12, height: 12, flexShrink: 0 },
 
   h2: { fontSize: 20, fontWeight: 700, margin: 0 },
+  // título de página (h1): mesmo peso visual do h2 antigo
+  h1: { fontSize: 20, fontWeight: 700, margin: 0 },
   // link com aparência de botão primário (navega, não executa ação)
   linkBtn: {
     display: 'inline-flex',
@@ -254,7 +257,7 @@ const s = stylex.create({
     left: 0,
     zIndex: 20,
     width: 260,
-    maxWidth: '70vw',
+    maxWidth: 'calc(100vw - 32px)',
     padding: `${space.sm} ${space.md}`,
     borderRadius: 8,
     border: `1px solid ${colors.border}`,
@@ -268,6 +271,8 @@ const s = stylex.create({
     textTransform: 'none',
     letterSpacing: 'normal',
   },
+  // perto da borda direita a bolha abre para a esquerda
+  hintBubbleEnd: { left: 'auto', right: 0 },
 });
 
 type Variant = 'default' | 'primary' | 'danger' | 'ghost';
@@ -299,22 +304,37 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
 /** Dica contextual: um "?" pequeno que abre uma nota ao passar o mouse/focar. */
 export function Hint({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
+  const [end, setEnd] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  function show() {
+    const r = ref.current?.getBoundingClientRect();
+    // 260px de bolha + margem: sem espaço à direita, abre para a esquerda
+    setEnd(!!r && r.left + 276 > window.innerWidth);
+    setOpen(true);
+  }
   return (
     <span
+      ref={ref}
       {...stylex.props(s.hintWrap)}
       tabIndex={0}
-      role="note"
-      aria-label={text}
-      onMouseEnter={() => setOpen(true)}
+      role="button"
+      aria-expanded={open}
+      aria-label={`Ajuda: ${text}`}
+      onMouseEnter={show}
       onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
+      onFocus={show}
       onBlur={() => setOpen(false)}
+      onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
       onClick={(e) => e.preventDefault()}
     >
       <span {...stylex.props(s.hintMark)} aria-hidden="true">
         ?
       </span>
-      {open && <span {...stylex.props(s.hintBubble)}>{text}</span>}
+      {open && (
+        <span {...stylex.props(s.hintBubble, end && s.hintBubbleEnd)} aria-hidden="true">
+          {text}
+        </span>
+      )}
     </span>
   );
 }
@@ -662,7 +682,7 @@ export function CodeBlock({ text, onCopied }: { text: string; onCopied?: () => v
     <div {...stylex.props(s2.code)}>
       <button type="button" onClick={() => copy(text)} {...stylex.props(s2.copyBtn)}>
         <span aria-live="polite">
-          {state === 'ok' ? '✓ copiado' : state === 'fail' ? 'não copiou' : 'copiar'}
+          {state === 'ok' ? '✓ Copiado' : state === 'fail' ? 'Não copiou' : 'Copiar'}
         </span>
       </button>
       <pre {...stylex.props(s2.pre)}>{text}</pre>
@@ -1157,6 +1177,150 @@ export function vpnStatus(status: string | null | undefined): {
   if (status === 'up') return { tone: 'ok', label: 'no ar' };
   if (status === 'down') return { tone: 'err', label: 'fora do ar' };
   return { tone: undefined, label: 'sem verificação' };
+}
+
+// ───────────────────────── Menu "Mais" ─────────────────────────
+// Ações secundárias de uma linha: um botão abre a lista; setas navegam,
+// Esc fecha e devolve o foco, clique fora fecha.
+const mn = stylex.create({
+  wrap: { position: 'relative', display: 'inline-flex' },
+  trigger: { whiteSpace: 'nowrap' },
+  list: {
+    position: 'absolute',
+    top: 'calc(100% + 4px)',
+    right: 0,
+    zIndex: 30,
+    minWidth: 180,
+    margin: 0,
+    padding: 4,
+    listStyle: 'none',
+    backgroundColor: colors.surface,
+    border: `1px solid ${colors.border}`,
+    borderRadius: 8,
+    boxShadow: '0 8px 24px rgba(0,0,0,.18)',
+  },
+  item: {
+    appearance: 'none',
+    display: 'block',
+    width: '100%',
+    textAlign: 'left',
+    border: 'none',
+    borderRadius: 6,
+    padding: `${space.sm} ${space.md}`,
+    fontSize: 14,
+    backgroundColor: { default: 'transparent', ':hover': colors.surfaceAlt, ':focus-visible': colors.surfaceAlt },
+    color: colors.text,
+    cursor: 'pointer',
+    outline: 'none',
+  },
+  itemDanger: { color: colors.danger },
+  sep: { height: 1, margin: '4px 0', backgroundColor: colors.border },
+});
+
+export type MenuAction = { label: string; onSelect: () => void; danger?: boolean };
+
+export function MenuButton({
+  label = 'Mais',
+  ariaLabel,
+  actions,
+}: {
+  label?: string;
+  ariaLabel?: string;
+  actions: MenuAction[];
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    listRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    const onDown = (e: MouseEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  function onKey(e: ReactKeyboardEvent) {
+    const items = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? []);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      btnRef.current?.focus();
+      return;
+    }
+    if (e.key === 'Tab') {
+      setOpen(false);
+      return;
+    }
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = arrowIndex(e, i, items.length);
+    if (next === null) return;
+    e.preventDefault();
+    items[next]?.focus();
+  }
+
+  // perigosas por último, separadas
+  const safe = actions.filter((a) => !a.danger);
+  const danger = actions.filter((a) => a.danger);
+
+  return (
+    <div ref={wrapRef} {...stylex.props(mn.wrap)}>
+      <Button
+        ref={btnRef}
+        variant="ghost"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        xstyle={mn.trigger}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {label} ▾
+      </Button>
+      {open && (
+        <ul ref={listRef} role="menu" onKeyDown={onKey} {...stylex.props(mn.list)}>
+          {[...safe, ...danger].map((a, i) => (
+            <li key={a.label} role="none">
+              {a.danger && i === safe.length && safe.length > 0 && (
+                <div role="separator" {...stylex.props(mn.sep)} />
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                onClick={() => {
+                  setOpen(false);
+                  btnRef.current?.focus();
+                  a.onSelect();
+                }}
+                {...stylex.props(mn.item, a.danger && mn.itemDanger)}
+              >
+                {a.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** "há 3 min" para leitura rápida; o horário completo vai no title. */
+export function relTime(at: string, now = Date.now()): string {
+  const t = Date.parse(at);
+  if (isNaN(t)) return at;
+  const s = Math.round((now - t) / 1000);
+  if (s < 45) return 'agora';
+  const m = Math.round(s / 60);
+  if (m < 60) return `há ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.round(h / 24);
+  if (d < 7) return d === 1 ? 'ontem' : `há ${d} dias`;
+  return new Date(t).toLocaleDateString('pt-BR');
 }
 
 export const ui = s;

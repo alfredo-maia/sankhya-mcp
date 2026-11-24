@@ -1,3 +1,5 @@
+import { Access } from '../grants/grant.types';
+
 export interface AgentTokenRecord {
   id: string;
   userId: string;
@@ -5,6 +7,8 @@ export interface AgentTokenRecord {
   secretHash: string;
   /** Restrição opcional a um subconjunto de clientes (null = todos os concedidos). */
   clientIds: string[] | null;
+  /** Teto de acesso: 'read' = só leitura mesmo com concessão de escrita; null = segue a concessão. */
+  maxAccess?: Access | null;
   expiresAt: string | null;
   active: boolean;
   createdAt: string;
@@ -17,6 +21,7 @@ export interface AgentTokenPublic {
   userId: string;
   name: string;
   clientIds: string[] | null;
+  maxAccess: Access | null;
   expiresAt: string | null;
   active: boolean;
   createdAt: string;
@@ -25,5 +30,5 @@ export interface AgentTokenPublic {
 
 export function toTokenPublic(t: AgentTokenRecord): AgentTokenPublic {
   const { secretHash: _omit, ...pub } = t;
-  return pub;
+  return { ...pub, maxAccess: t.maxAccess ?? null };
 }
