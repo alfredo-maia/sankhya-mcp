@@ -199,8 +199,14 @@ export function buildSnippet(agent: AgentId, c: SnippetCtx): string {
   if (agent === 'claude-code') {
     // Claude Code: add-json aceita o objeto HTTP completo com headers
     // (docs: code.claude.com/docs/en/mcp).
-    const cfg = JSON.stringify({ type: 'http', url: u, headers });
-    return `claude mcp add-json ${name} '${cfg}'`;
+    // Legível: continuação de linha e JSON indentado dentro de aspas simples
+    // (o shell preserva as quebras; o JSON continua válido). Uma ' no JSON
+    // vira '\'' para não fechar a aspa.
+    const cfg = JSON.stringify({ type: 'http', url: u, headers }, null, 2)
+      .replace(/'/g, `'\\''`)
+      .split('\n')
+      .join('\n  ');
+    return `claude mcp add-json ${name} \\\n  '${cfg}'`;
   }
 
   if (agent === 'antigravity') {

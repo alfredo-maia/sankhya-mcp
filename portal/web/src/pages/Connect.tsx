@@ -1085,9 +1085,9 @@ export function Connect() {
               </p>
 
               {agentInfo.id === 'codex' && (
-                <CopyField
+                <CodeBlock
                   label="No terminal"
-                  value={`export ${CODEX_TOKEN_ENV}="${plaintext}"`}
+                  text={`export ${CODEX_TOKEN_ENV}="${plaintext}"`}
                   onCopied={() => setKeyCopied(true)}
                 />
               )}
@@ -1095,7 +1095,11 @@ export function Connect() {
               {(agentInfo.kind === 'json' ||
                 agentInfo.kind === 'toml' ||
                 agentInfo.kind === 'cli') && (
-                <CodeBlock text={snippet} onCopied={() => setKeyCopied(true)} />
+                <CodeBlock
+                  label={agentInfo.kind === 'cli' ? 'Comando' : 'Configuração'}
+                  text={snippet}
+                  onCopied={() => setKeyCopied(true)}
+                />
               )}
 
               {agentInfo.kind === 'ui-headers' && (
@@ -1117,7 +1121,7 @@ export function Connect() {
               )}
 
               {VERIFY_CMD[agentInfo.id] && (
-                <CopyField label="Para conferir" value={VERIFY_CMD[agentInfo.id]!} />
+                <CodeBlock label="Para conferir" text={VERIFY_CMD[agentInfo.id]!} />
               )}
 
               <span {...stylex.props(ui.muted)}>
