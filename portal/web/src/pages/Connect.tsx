@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
 import {
@@ -18,7 +18,6 @@ import {
   type AgentId,
 } from '../connect';
 import {
-  Button,
   Card,
   Alert,
   CodeBlock,
@@ -28,33 +27,59 @@ import {
   AccessBadge,
   ConfirmDialog,
   CopyButton,
-  SecretOnce,
+  PageHeader,
+  Button,
   arrowIndex,
   ui,
 } from '../ui';
 import { useLeaveGuard } from '../leave-guard';
 import { envLabel, isProductionEnv } from '../env';
-import { ConnectIllustration } from './connect-illustrations';
 
 const MOBILE = '@media (max-width: 640px)';
 
 const s = stylex.create({
-  grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
+  grid: { display: 'grid', gap: space.md, gridTemplateColumns: 'minmax(0, 1fr)' },
   step: { display: 'flex', gap: space.md, alignItems: 'flex-start' },
+  // numeral simples, não um círculo de stepper; a cor da marca só no passo ativo
   num: {
     flexShrink: 0,
-    width: 30,
-    height: 30,
-    borderRadius: 999,
-    display: 'grid',
-    placeItems: 'center',
-    fontWeight: 800,
-    fontSize: 14,
-    backgroundColor: colors.primary,
-    color: colors.primaryText,
+    width: 18,
+    fontWeight: 700,
+    fontSize: 16,
+    lineHeight: 1.35,
+    fontVariantNumeric: 'tabular-nums',
+    color: colors.textMuted,
   },
+  numOn: { color: colors.primary },
   stepBody: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: space.sm },
-  stepTitle: { fontWeight: 700, fontSize: 16 },
+  stepTitle: {
+    fontWeight: 700,
+    fontSize: 16,
+    lineHeight: 1.35,
+    margin: 0,
+    outline: 'none',
+    scrollMarginTop: space.lg,
+  },
+  // passo concluído: uma linha com a escolha e "Alterar"
+  summary: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.md,
+    flexWrap: 'wrap',
+    rowGap: space.xs,
+  },
+  summaryLabel: { fontWeight: 600, fontSize: 15, margin: 0, color: colors.textMuted },
+  summaryValue: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.sm,
+    flexWrap: 'wrap',
+    fontSize: 15,
+    fontWeight: 600,
+    minWidth: 0,
+  },
+  summaryEdit: { marginLeft: 'auto', color: colors.primary },
+  compact: { paddingTop: space.md, paddingBottom: space.md },
   chips: { display: 'flex', flexWrap: 'wrap', gap: space.sm },
   chip: {
     padding: `${space.sm} ${space.md}`,
@@ -81,6 +106,7 @@ const s = stylex.create({
     border: `1px solid ${colors.borderStrong}`,
     backgroundColor: colors.surface,
     color: colors.text,
+    fontFamily: 'inherit',
     fontSize: 14,
     fontWeight: 600,
     cursor: 'pointer',
@@ -93,7 +119,8 @@ const s = stylex.create({
     boxShadow: `inset 0 0 0 1px ${colors.focus}`,
     backgroundColor: colors.primaryBg,
   },
-  agentSelect: { width: 'auto', minWidth: 180, minHeight: 40 },
+  // "Outro agente" com a mesma cara das outras opções: é uma escolha par
+  agentSelect: { minWidth: 200, paddingRight: space.sm },
   waitNote: {
     fontSize: 13,
     color: colors.textMuted,
@@ -122,6 +149,7 @@ const s = stylex.create({
   scopeOn: { borderColor: colors.focus, backgroundColor: colors.primaryBg },
   scopeText: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 },
   opts: { fontSize: 14 },
+  optsBody: { display: 'flex', flexDirection: 'column', gap: space.sm },
   optsSummary: {
     cursor: 'pointer',
     color: colors.textMuted,
@@ -139,6 +167,45 @@ const s = stylex.create({
     justifyContent: 'start',
     [MOBILE]: { gridTemplateColumns: '1fr' },
   },
+  // segredo mostrado uma vez: o token e "Copiar token" numa linha só
+  secret: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.sm,
+    padding: space.md,
+    borderRadius: 8,
+    border: `1px solid ${colors.warn}`,
+    backgroundColor: colors.warnBg,
+  },
+  secretDone: { borderColor: colors.border, backgroundColor: colors.surfaceAlt },
+  secretHead: { color: colors.warn, fontSize: 14, lineHeight: 1.45 },
+  secretRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.sm,
+    [MOBILE]: { flexDirection: 'column', alignItems: 'stretch' },
+  },
+  secretVal: {
+    flex: 1,
+    minWidth: 0,
+    display: 'block',
+    padding: `${space.sm} ${space.md}`,
+    borderRadius: 6,
+    backgroundColor: colors.surface,
+    border: `1px solid ${colors.borderStrong}`,
+    color: colors.text,
+    userSelect: 'all',
+    overflowWrap: 'anywhere',
+  },
+  copied: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    color: colors.success,
+    fontSize: 14,
+    fontWeight: 600,
+  },
+  check: { width: 16, height: 16, flexShrink: 0 },
   copyField: {
     display: 'flex',
     alignItems: 'center',
@@ -149,16 +216,15 @@ const s = stylex.create({
     backgroundColor: colors.surfaceAlt,
   },
   copyLabel: {
-    fontSize: 11,
-    fontWeight: 700,
-    textTransform: 'uppercase',
-    letterSpacing: '.03em',
+    fontSize: 13,
+    fontWeight: 600,
     color: colors.textMuted,
     flexShrink: 0,
     minWidth: 92,
   },
   copyVal: { flex: 1, minWidth: 0, overflowX: 'auto', whiteSpace: 'nowrap' },
   olSteps: { margin: 0, paddingLeft: space.lg, display: 'flex', flexDirection: 'column', gap: space.xs, fontSize: 14 },
+  lead: { fontSize: 14, lineHeight: 1.5, margin: 0 },
 });
 
 function CopyField({
@@ -175,6 +241,52 @@ function CopyField({
       <span {...stylex.props(s.copyLabel)}>{label}</span>
       <code {...stylex.props(ui.mono, s.copyVal)}>{value}</code>
       <CopyButton value={value} label="Copiar" variant="ghost" onCopied={onCopied} />
+    </div>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true" {...stylex.props(s.check)}>
+      <path
+        d="M4 10.5l4 4 8-9"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** Passo concluído recolhido numa linha: "1  Cliente  Zapi [Produção]   Alterar". */
+function StepSummary({
+  n,
+  label,
+  children,
+  editLabel,
+  onEdit,
+}: {
+  n: number;
+  label: string;
+  children: ReactNode;
+  editLabel: string;
+  onEdit: () => void;
+}) {
+  return (
+    <div {...stylex.props(s.summary)}>
+      <span {...stylex.props(s.num)}>{n}</span>
+      <h2 {...stylex.props(s.summaryLabel)}>{label}</h2>
+      <span {...stylex.props(s.summaryValue)}>{children}</span>
+      <button
+        type="button"
+        onClick={onEdit}
+        aria-label={editLabel}
+        {...stylex.props(ui.textAction, s.summaryEdit)}
+      >
+        Alterar
+      </button>
     </div>
   );
 }
@@ -203,7 +315,7 @@ function writeLast(patch: { client?: string; agent?: AgentId }) {
   }
 }
 
-const norm = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const norm = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 const EXPIRY_LABEL: Record<string, string> = {
   '': 'sem validade',
@@ -215,10 +327,30 @@ const EXPIRY_LABEL: Record<string, string> = {
 // os mais usados ficam à vista; o resto vai no seletor "Outro agente"
 const PRIMARY_AGENTS: AgentId[] = ['claude-code', 'codex', 'claude-desktop', 'cursor'];
 
+// comando para conferir a conexão, para os agentes que têm um (ver notas em connect.ts)
+const VERIFY_CMD: Partial<Record<AgentId, string>> = {
+  'claude-code': 'claude mcp list',
+  codex: 'codex mcp list',
+  gemini: 'gemini mcp list',
+};
+
+const reducedMotion = () => {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+};
+
 export function Connect() {
   const [clients, setClients] = useState<MyClient[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [tokens, setTokens] = useState<AgentTokenPublic[]>([]);
   const [selected, setSelected] = useState<string>('');
+  // o cliente foi escolhido (agora ou numa visita anterior), não só pré-selecionado
+  const [clientPicked, setClientPicked] = useState(false);
+  // passo concluído reaberto por "Alterar"
+  const [editing, setEditing] = useState<1 | 2 | null>(null);
   // sem agente pré-escolhido: o nome do token nasce do agente certo
   // último agente usado neste navegador (conveniência; nada sensível)
   const [agent, setAgentState] = useState<AgentId | ''>(() => readLast().agent ?? '');
@@ -228,6 +360,7 @@ export function Connect() {
     writeLast({ agent: id });
   }
   const [createdAgent, setCreatedAgent] = useState<AgentId | ''>('');
+  const [createdName, setCreatedName] = useState('');
   // validade padrão de 90 dias: token sem validade só por escolha explícita
   const [expiry, setExpiry] = useState<'' | '30' | '90' | '365'>('90');
   const [confirmWrite, setConfirmWrite] = useState(false);
@@ -246,6 +379,7 @@ export function Connect() {
   const [firstUse, setFirstUse] = useState<
     { state: 'waiting' } | { state: 'ok'; at: string } | { state: 'timeout' } | null
   >(null);
+  const heads = useRef<Record<number, HTMLHeadingElement | null>>({});
 
   const unsavedKey = !!plaintext && !keyCopied;
   useLeaveGuard(
@@ -314,10 +448,15 @@ export function Connect() {
       if (!selected && live.length > 0) {
         // volta ao último cliente usado, se ainda estiver liberado
         const last = readLast().client;
-        setSelected(live.some((x) => x.id === last) ? last! : live[0].id);
+        const known = live.some((x) => x.id === last);
+        setSelected(known ? last! : live[0].id);
+        // pré-seleção sem escolha (primeira visita, vários clientes) fica aberta
+        if (known || live.length === 1) setClientPicked(true);
       }
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Falha ao carregar');
+    } finally {
+      setLoaded(true);
     }
   }
   useEffect(() => {
@@ -390,6 +529,37 @@ export function Connect() {
   const cfgScope: Scope = plaintext ? createdScope : effScope;
   const cfgClientId = cfgScope === 'all' ? null : (client?.id ?? null);
 
+  // Qual passo está aberto e em foco. Passos concluídos viram uma linha.
+  const step1Open = !client || !clientPicked || editing === 1;
+  const step2Open = !!client && (!agentInfo || editing === 2);
+  const active: '1' | '2' | '3' | '3s' | '4' = step1Open
+    ? '1'
+    : step2Open
+      ? '2'
+      : !plaintext || isOauth
+        ? '3'
+        : keyCopied
+          ? '4'
+          : '3s';
+
+  // Ao mudar de passo, o foco vai para o título do passo que ficou ativo
+  // (nunca no carregamento da página).
+  const prevActive = useRef<string | null>(null);
+  useEffect(() => {
+    if (!loaded) return;
+    const prev = prevActive.current;
+    prevActive.current = active;
+    if (prev === null || prev === active) return;
+    const n = active === '3s' ? 3 : Number(active);
+    const el = heads.current[n];
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    (el.closest('section') ?? el).scrollIntoView({
+      behavior: reducedMotion() ? 'auto' : 'smooth',
+      block: n === 4 ? 'start' : 'nearest',
+    });
+  }, [active, loaded]);
+
   function requestGen() {
     if (tokenAccess === 'write' && reachWriteProd.length > 0) setConfirmWrite(true);
     else genKey();
@@ -415,6 +585,7 @@ export function Connect() {
       setCreatedId(res.token.id);
       setCreatedScope(effScope);
       setCreatedAgent(agent);
+      setCreatedName(keyName);
       setKeyCopied(false);
       await load();
     } catch (e) {
@@ -433,154 +604,334 @@ export function Connect() {
       })
     : '';
 
+  const num = (n: number, on: boolean) => (
+    <span {...stylex.props(s.num, on && s.numOn)} aria-hidden="true">
+      {n}
+    </span>
+  );
+  const title = (n: number, text: ReactNode, id?: string) => (
+    <h2
+      id={id}
+      tabIndex={-1}
+      ref={(el) => {
+        heads.current[n] = el;
+      }}
+      {...stylex.props(s.stepTitle)}
+    >
+      <span {...stylex.props(ui.srOnly)}>Passo {n}: </span>
+      {text}
+    </h2>
+  );
+
+  // alcance, nível e validade: aberto antes de gerar; recolhido depois
+  const tokenOptions = client && agentInfo && !isOauth && (
+    <>
+      {multi && (
+        <fieldset {...stylex.props(s.scopeSet)}>
+          <legend {...stylex.props(s.scopeLegend)}>O que este token alcança?</legend>
+          <label {...stylex.props(s.scopeOpt, effScope === 'one' && s.scopeOn)}>
+            <input
+              type="radio"
+              name="scope"
+              checked={effScope === 'one'}
+              onChange={() => setScope('one')}
+            />
+            <span {...stylex.props(s.scopeText)}>
+              <span {...stylex.props(ui.rowWrap)}>
+                <strong>Só {client.name}</strong>
+                <EnvBadge environment={client.environment} />
+              </span>
+              <span {...stylex.props(ui.muted)}>
+                O agente sempre opera neste cliente. Mais seguro.
+              </span>
+            </span>
+          </label>
+          <label {...stylex.props(s.scopeOpt, effScope === 'all' && s.scopeOn)}>
+            <input
+              type="radio"
+              name="scope"
+              checked={effScope === 'all'}
+              onChange={() => setScope('all')}
+            />
+            <span {...stylex.props(s.scopeText)}>
+              <strong>Todos os meus clientes ({clients.length})</strong>
+              <span {...stylex.props(ui.muted)}>
+                O agente escolhe o cliente em cada sessão e não grava sem um cliente
+                escolhido. Vale também para clientes concedidos depois.{' '}
+                {writeAll.length === 0
+                  ? 'Só leitura em todos.'
+                  : `Escrita em ${writeAll.length} ${
+                      writeAll.length === 1 ? 'cliente' : 'clientes'
+                    }${
+                      writeProdAll.length > 0
+                        ? `, ${writeProdAll.length} de produção`
+                        : ''
+                    }.`}
+              </span>
+            </span>
+          </label>
+        </fieldset>
+      )}
+      {reachWrite.length > 0 && (
+        <fieldset {...stylex.props(s.scopeSet)}>
+          <legend {...stylex.props(s.scopeLegend)}>O que este token pode fazer?</legend>
+          <label {...stylex.props(s.scopeOpt, tokenAccess === 'read' && s.scopeOn)}>
+            <input
+              type="radio"
+              name="token-access"
+              checked={tokenAccess === 'read'}
+              onChange={() => setAccessChoice('read')}
+            />
+            <span {...stylex.props(s.scopeText)}>
+              <span {...stylex.props(ui.rowWrap)}>
+                <strong>Só leitura</strong>
+                {reachWriteProd.length > 0 && <span {...stylex.props(ui.muted)}>recomendado</span>}
+              </span>
+              <span {...stylex.props(ui.muted)}>
+                Consulta dicionário, telas e dados. Não grava, mesmo onde você tem escrita.
+              </span>
+            </span>
+          </label>
+          <label {...stylex.props(s.scopeOpt, tokenAccess === 'write' && s.scopeOn)}>
+            <input
+              type="radio"
+              name="token-access"
+              checked={tokenAccess === 'write'}
+              onChange={() => setAccessChoice('write')}
+            />
+            <span {...stylex.props(s.scopeText)}>
+              <span {...stylex.props(ui.rowWrap)}>
+                <strong>Leitura e escrita</strong>
+                <AccessBadge access="write" />
+              </span>
+              <span {...stylex.props(ui.muted)}>
+                Grava onde você tem escrita
+                {reachWriteProd.length > 0
+                  ? `, inclusive em produção (${reachWriteProd.map((c) => c.name).join(', ')}).`
+                  : '.'}
+              </span>
+            </span>
+          </label>
+        </fieldset>
+      )}
+      <details {...stylex.props(s.opts)}>
+        <summary {...stylex.props(s.optsSummary)}>
+          Opções: validade {EXPIRY_LABEL[expiry]}
+          {agentName.trim() ? `, apelido “${agentName.trim()}”` : ''}
+        </summary>
+        <div {...stylex.props(s.nameRow)}>
+          <Field label="Apelido (opcional)">
+            <Input
+              value={agentName}
+              onChange={(e) => setAgentName(e.target.value)}
+              placeholder="ex.: notebook, servidor de CI"
+              maxLength={40}
+            />
+          </Field>
+          <Field label="Validade">
+            <select
+              value={expiry}
+              onChange={(e) => setExpiry(e.target.value as typeof expiry)}
+              {...stylex.props(ui.input)}
+            >
+              <option value="30">30 dias</option>
+              <option value="90">90 dias</option>
+              <option value="365">1 ano</option>
+              <option value="">Sem validade</option>
+            </select>
+          </Field>
+        </div>
+      </details>
+    </>
+  );
+
+  const agentMismatch = !!plaintext && !!createdAgent && !!agent && createdAgent !== agent && (
+    <Alert kind="warn">
+      O token gerado está com o nome de {AGENTS.find((a) => a.id === createdAgent)?.label}. Ele
+      funciona aqui também, mas para os nomes baterem na hora de revogar, gere outro token para
+      este agente.
+    </Alert>
+  );
+
   return (
     <div {...stylex.props(s.grid)}>
-      <h1 {...stylex.props(ui.h1)}>Conectar seu agente</h1>
-      <p {...stylex.props(ui.muted)}>
-        {agentInfo?.kind === 'oauth'
-          ? 'Em 3 passos: escolha o cliente e o agente e autorize pelo portal.'
-          : 'Em 4 passos: escolha o cliente e o agente, gere o token e cole a configuração no agente.'}
-      </p>
+      <PageHeader
+        title="Conectar seu agente"
+        lede={
+          agentInfo?.kind === 'oauth'
+            ? 'Em 3 passos: escolha o cliente e o agente e autorize pelo portal.'
+            : 'Em 4 passos: escolha o cliente e o agente, gere o token e cole a configuração no agente.'
+        }
+      />
       {err && <Alert kind="err">{err}</Alert>}
 
       {/* passo 1: cliente */}
-      <Card>
-        <div {...stylex.props(s.step)}>
-          <div {...stylex.props(s.num)}>1</div>
-          <div {...stylex.props(s.stepBody)}>
-            <span {...stylex.props(s.stepTitle)}>Escolha o cliente</span>
-            {clients.length === 0 ? (
-              <span {...stylex.props(ui.muted)}>
-                Nenhum cliente liberado para você ainda. Peça a quem administra o portal para
-                conceder acesso a um cliente; ele aparece aqui na próxima vez que abrir esta tela.
-              </span>
-            ) : (
-              <>
-                {clients.length > 6 && (
-                  <Input
-                    type="search"
-                    value={clientQuery}
-                    onChange={(e) => setClientQuery(e.target.value)}
-                    placeholder="Buscar cliente por nome ou ambiente"
-                    aria-label="Buscar cliente"
-                  />
-                )}
-                {!mixedAccess && (
-                  <span {...stylex.props(ui.muted)}>
-                    {clients[0].access === 'write'
-                      ? 'Você tem escrita em todos estes clientes. No passo 3 dá para gerar um token só de leitura.'
-                      : 'Você tem só leitura nestes clientes.'}
-                  </span>
-                )}
-                <div
-                  {...stylex.props(s.chips)}
-                  role="radiogroup"
-                  aria-label="Cliente"
-                  onKeyDown={(e) => {
-                    const i = shownClients.findIndex((c) => c.id === selected);
-                    const next = arrowIndex(e, i, shownClients.length);
-                    if (next === null) return;
-                    e.preventDefault();
-                    pickClient(shownClients[next].id);
-                    (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
-                  }}
-                >
-                  {shownClients.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected === c.id}
-                      tabIndex={selected === c.id || (!shownClients.some((x) => x.id === selected) && c === shownClients[0]) ? 0 : -1}
-                      onClick={() => pickClient(c.id)}
-                      {...stylex.props(s.chip, selected === c.id && s.chipActive)}
-                    >
-                      {c.name} <EnvBadge environment={c.environment} />
-                      {mixedAccess && (
-                        <>
-                          {' '}
-                          <AccessBadge access={c.access} />
-                        </>
-                      )}
-                    </button>
-                  ))}
-                  {shownClients.length === 0 && (
-                    <span {...stylex.props(ui.muted)}>Nenhum cliente encontrado.</span>
+      <Card xstyle={!step1Open && client ? s.compact : undefined}>
+        {!step1Open && client ? (
+          <StepSummary
+            n={1}
+            label="Cliente"
+            editLabel="Alterar cliente"
+            onEdit={() => setEditing(1)}
+          >
+            {client.name} <EnvBadge environment={client.environment} />
+            {mixedAccess && <AccessBadge access={client.access} />}
+          </StepSummary>
+        ) : (
+          <div {...stylex.props(s.step)}>
+            {num(1, active === '1')}
+            <div {...stylex.props(s.stepBody)}>
+              {title(1, 'Escolha o cliente')}
+              {!loaded ? null : clients.length === 0 ? (
+                <span {...stylex.props(ui.muted)}>
+                  Nenhum cliente liberado para você ainda. Peça a quem administra o portal para
+                  conceder acesso a um cliente; ele aparece aqui na próxima vez que abrir esta tela.
+                </span>
+              ) : (
+                <>
+                  {clients.length > 6 && (
+                    <Input
+                      type="search"
+                      value={clientQuery}
+                      onChange={(e) => setClientQuery(e.target.value)}
+                      placeholder="Buscar cliente por nome ou ambiente"
+                      aria-label="Buscar cliente"
+                    />
                   )}
-                </div>
-              </>
-            )}
+                  {!mixedAccess && (
+                    <span {...stylex.props(ui.muted)}>
+                      {clients[0].access === 'write'
+                        ? 'Você tem escrita em todos estes clientes. No passo 3 dá para gerar um token só de leitura.'
+                        : 'Você tem só leitura nestes clientes.'}
+                    </span>
+                  )}
+                  <div
+                    {...stylex.props(s.chips)}
+                    role="radiogroup"
+                    aria-label="Cliente"
+                    onKeyDown={(e) => {
+                      const i = shownClients.findIndex((c) => c.id === selected);
+                      const next = arrowIndex(e, i, shownClients.length);
+                      if (next === null) return;
+                      e.preventDefault();
+                      pickClient(shownClients[next].id);
+                      (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
+                    }}
+                  >
+                    {shownClients.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected === c.id}
+                        tabIndex={selected === c.id || (!shownClients.some((x) => x.id === selected) && c === shownClients[0]) ? 0 : -1}
+                        onClick={() => {
+                          pickClient(c.id);
+                          setClientPicked(true);
+                          setEditing(null);
+                        }}
+                        {...stylex.props(s.chip, selected === c.id && s.chipActive)}
+                      >
+                        {c.name} <EnvBadge environment={c.environment} />
+                        {mixedAccess && (
+                          <>
+                            {' '}
+                            <AccessBadge access={c.access} />
+                          </>
+                        )}
+                      </button>
+                    ))}
+                    {shownClients.length === 0 && (
+                      <span {...stylex.props(ui.muted)}>Nenhum cliente encontrado.</span>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </Card>
 
       {/* passo 2: agente (antes do token: é ele que dá nome ao token) */}
       {client && (
-        <Card>
-          <div {...stylex.props(s.step)}>
-            <div {...stylex.props(s.num)}>2</div>
+        <Card xstyle={!step2Open && agentInfo ? s.compact : undefined}>
+          {!step2Open && agentInfo ? (
             <div {...stylex.props(s.stepBody)}>
-              <span {...stylex.props(s.stepTitle)} id="agent-label">
-                Qual agente vai usar?
-              </span>
-              <div
-                {...stylex.props(s.agentRow)}
-                role="radiogroup"
-                aria-labelledby="agent-label"
-                onKeyDown={(e) => {
-                  if ((e.target as HTMLElement).tagName === 'SELECT') return;
-                  const i = PRIMARY_AGENTS.findIndex((id) => id === agent);
-                  const next = arrowIndex(e, i, PRIMARY_AGENTS.length);
-                  if (next === null) return;
-                  e.preventDefault();
-                  setAgent(PRIMARY_AGENTS[next]);
-                  (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
-                }}
+              <StepSummary
+                n={2}
+                label="Agente"
+                editLabel="Alterar agente"
+                onEdit={() => setEditing(2)}
               >
-                {PRIMARY_AGENTS.map((id) => {
-                  const a = AGENTS.find((x) => x.id === id)!;
-                  const on = agent === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      tabIndex={on || (!PRIMARY_AGENTS.includes(agent as AgentId) && id === PRIMARY_AGENTS[0]) ? 0 : -1}
-                      onClick={() => setAgent(id)}
-                      {...stylex.props(s.agentOpt, on && s.agentOn)}
-                    >
-                      {a.label}
-                    </button>
-                  );
-                })}
-                <select
-                  aria-label="Outro agente"
-                  value={agent && !PRIMARY_AGENTS.includes(agent) ? agent : ''}
-                  onChange={(e) => e.target.value && setAgent(e.target.value as AgentId)}
-                  {...stylex.props(
-                    ui.input,
-                    s.agentSelect,
-                    !!agent && !PRIMARY_AGENTS.includes(agent) && s.agentOn,
-                  )}
-                >
-                  <option value="">Outro agente (ChatGPT, Gemini…)</option>
-                  {AGENTS.filter((a) => !PRIMARY_AGENTS.includes(a.id)).map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {plaintext && createdAgent && agent && createdAgent !== agent && (
-                <Alert kind="warn">
-                  O token gerado está com o nome de{' '}
-                  {AGENTS.find((a) => a.id === createdAgent)?.label}. Ele funciona aqui também, mas
-                  para os nomes baterem na hora de revogar, gere outro token para este agente.
-                </Alert>
-              )}
+                {agentInfo.label}
+              </StepSummary>
+              {agentMismatch}
             </div>
-          </div>
+          ) : (
+            <div {...stylex.props(s.step)}>
+              {num(2, active === '2')}
+              <div {...stylex.props(s.stepBody)}>
+                {title(2, 'Qual agente vai usar?', 'agent-label')}
+                <div
+                  {...stylex.props(s.agentRow)}
+                  role="radiogroup"
+                  aria-labelledby="agent-label"
+                  onKeyDown={(e) => {
+                    if ((e.target as HTMLElement).tagName === 'SELECT') return;
+                    const i = PRIMARY_AGENTS.findIndex((id) => id === agent);
+                    const next = arrowIndex(e, i, PRIMARY_AGENTS.length);
+                    if (next === null) return;
+                    e.preventDefault();
+                    setAgent(PRIMARY_AGENTS[next]);
+                    (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
+                  }}
+                >
+                  {PRIMARY_AGENTS.map((id) => {
+                    const a = AGENTS.find((x) => x.id === id)!;
+                    const on = agent === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        tabIndex={on || (!PRIMARY_AGENTS.includes(agent as AgentId) && id === PRIMARY_AGENTS[0]) ? 0 : -1}
+                        onClick={() => {
+                          setAgent(id);
+                          setEditing(null);
+                        }}
+                        {...stylex.props(s.agentOpt, on && s.agentOn)}
+                      >
+                        {a.label}
+                      </button>
+                    );
+                  })}
+                  <select
+                    aria-label="Outro agente"
+                    value={agent && !PRIMARY_AGENTS.includes(agent) ? agent : ''}
+                    onChange={(e) => {
+                      if (!e.target.value) return;
+                      setAgent(e.target.value as AgentId);
+                      setEditing(null);
+                    }}
+                    {...stylex.props(
+                      s.agentOpt,
+                      s.agentSelect,
+                      !!agent && !PRIMARY_AGENTS.includes(agent) && s.agentOn,
+                    )}
+                  >
+                    <option value="">Outro agente (ChatGPT, Gemini…)</option>
+                    {AGENTS.filter((a) => !PRIMARY_AGENTS.includes(a.id)).map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {agentMismatch}
+              </div>
+            </div>
+          )}
         </Card>
       )}
 
@@ -588,11 +939,11 @@ export function Connect() {
       {client && agentInfo && (
         <Card>
           <div {...stylex.props(s.step)}>
-            <div {...stylex.props(s.num)}>3</div>
+            {num(3, active === '3' || active === '3s')}
             <div {...stylex.props(s.stepBody)}>
               {isOauth ? (
                 <>
-                  <span {...stylex.props(s.stepTitle)}>Autorize pelo portal</span>
+                  {title(3, 'Autorize pelo portal')}
                   <span {...stylex.props(ui.muted)}>
                     O {agentInfo.label} entra por OAuth: não precisa de token de agente. Você autoriza
                     no portal e escolhe ali o cliente (ou todos).
@@ -613,208 +964,118 @@ export function Connect() {
                   </ol>
                   <span {...stylex.props(ui.muted)}>Requer o servidor OAuth do portal ativo.</span>
                 </>
-              ) : (
+              ) : !plaintext ? (
                 <>
-                  <span {...stylex.props(s.stepTitle)}>Gere o token de agente</span>
+                  {title(3, 'Gere o token de agente')}
                   <span {...stylex.props(ui.muted)}>
                     O token é pessoal: identifica você no MCP e só alcança clientes concedidos a
                     você. Um por agente, para revogar um sem derrubar os outros.
                   </span>
-                  {multi && (
-                    <fieldset {...stylex.props(s.scopeSet)}>
-                      <legend {...stylex.props(s.scopeLegend)}>O que este token alcança?</legend>
-                      <label {...stylex.props(s.scopeOpt, effScope === 'one' && s.scopeOn)}>
-                        <input
-                          type="radio"
-                          name="scope"
-                          checked={effScope === 'one'}
-                          onChange={() => setScope('one')}
-                        />
-                        <span {...stylex.props(s.scopeText)}>
-                          <span {...stylex.props(ui.rowWrap)}>
-                            <strong>Só {client.name}</strong>
-                            <EnvBadge environment={client.environment} />
-                          </span>
-                          <span {...stylex.props(ui.muted)}>
-                            O agente sempre opera neste cliente. Mais seguro.
-                          </span>
-                        </span>
-                      </label>
-                      <label {...stylex.props(s.scopeOpt, effScope === 'all' && s.scopeOn)}>
-                        <input
-                          type="radio"
-                          name="scope"
-                          checked={effScope === 'all'}
-                          onChange={() => setScope('all')}
-                        />
-                        <span {...stylex.props(s.scopeText)}>
-                          <strong>Todos os meus clientes ({clients.length})</strong>
-                          <span {...stylex.props(ui.muted)}>
-                            O agente escolhe o cliente em cada sessão e não grava sem um cliente
-                            escolhido. Vale também para clientes concedidos depois.{' '}
-                            {writeAll.length === 0
-                              ? 'Só leitura em todos.'
-                              : `Escrita em ${writeAll.length} ${
-                                  writeAll.length === 1 ? 'cliente' : 'clientes'
-                                }${
-                                  writeProdAll.length > 0
-                                    ? `, ${writeProdAll.length} de produção`
-                                    : ''
-                                }.`}
-                          </span>
-                        </span>
-                      </label>
-                    </fieldset>
-                  )}
-                  {reachWrite.length > 0 && (
-                    <fieldset {...stylex.props(s.scopeSet)}>
-                      <legend {...stylex.props(s.scopeLegend)}>O que este token pode fazer?</legend>
-                      <label {...stylex.props(s.scopeOpt, tokenAccess === 'read' && s.scopeOn)}>
-                        <input
-                          type="radio"
-                          name="token-access"
-                          checked={tokenAccess === 'read'}
-                          onChange={() => setAccessChoice('read')}
-                        />
-                        <span {...stylex.props(s.scopeText)}>
-                          <span {...stylex.props(ui.rowWrap)}>
-                            <strong>Só leitura</strong>
-                            {reachWriteProd.length > 0 && <span {...stylex.props(ui.muted)}>recomendado</span>}
-                          </span>
-                          <span {...stylex.props(ui.muted)}>
-                            Consulta dicionário, telas e dados. Não grava, mesmo onde você tem escrita.
-                          </span>
-                        </span>
-                      </label>
-                      <label {...stylex.props(s.scopeOpt, tokenAccess === 'write' && s.scopeOn)}>
-                        <input
-                          type="radio"
-                          name="token-access"
-                          checked={tokenAccess === 'write'}
-                          onChange={() => setAccessChoice('write')}
-                        />
-                        <span {...stylex.props(s.scopeText)}>
-                          <span {...stylex.props(ui.rowWrap)}>
-                            <strong>Leitura e escrita</strong>
-                            <AccessBadge access="write" />
-                          </span>
-                          <span {...stylex.props(ui.muted)}>
-                            Grava onde você tem escrita
-                            {reachWriteProd.length > 0
-                              ? `, inclusive em produção (${reachWriteProd.map((c) => c.name).join(', ')}).`
-                              : '.'}
-                          </span>
-                        </span>
-                      </label>
-                    </fieldset>
-                  )}
-                  <details {...stylex.props(s.opts)}>
-                    <summary {...stylex.props(s.optsSummary)}>
-                      Opções: validade {EXPIRY_LABEL[expiry]}
-                      {agentName.trim() ? `, apelido “${agentName.trim()}”` : ''}
-                    </summary>
-                    <div {...stylex.props(s.nameRow)}>
-                      <Field label="Apelido (opcional)">
-                        <Input
-                          value={agentName}
-                          onChange={(e) => setAgentName(e.target.value)}
-                          placeholder="ex.: notebook, servidor de CI"
-                          maxLength={40}
-                        />
-                      </Field>
-                      <Field label="Validade">
-                        <select
-                          value={expiry}
-                          onChange={(e) => setExpiry(e.target.value as typeof expiry)}
-                          {...stylex.props(ui.input)}
-                        >
-                          <option value="30">30 dias</option>
-                          <option value="90">90 dias</option>
-                          <option value="365">1 ano</option>
-                          <option value="">Sem validade</option>
-                        </select>
-                      </Field>
-                    </div>
-                  </details>
+                  {tokenOptions}
                   <div>
                     <Button variant="primary" onClick={() => guarded(requestGen)} disabled={busy}>
-                      {busy ? 'Gerando…' : plaintext ? 'Gerar outro token' : 'Gerar token'}
+                      {busy ? 'Gerando…' : 'Gerar token'}
                     </Button>
                   </div>
                   <span {...stylex.props(ui.muted)}>
-                    {plaintext ? 'Nome do próximo token' : 'Nome do token'}: <strong>{keyName}</strong>
+                    Nome do token: <strong>{keyName}</strong>
                   </span>
-                  {plaintext && createdScope !== effScope && (
+                  {dupName && (
                     <Alert kind="warn">
-                      O token abaixo alcança{' '}
+                      Já existe um token ativo com esse nome. Dê um apelido (em Opções) ou revogue o
+                      antigo em Meus tokens, para não confundir os dois.
+                    </Alert>
+                  )}
+                </>
+              ) : (
+                <>
+                  {title(3, keyCopied ? 'Token copiado' : 'Copie o token')}
+                  <div {...stylex.props(s.secret, keyCopied && s.secretDone)}>
+                    {!keyCopied && (
+                      <span {...stylex.props(s.secretHead)}>
+                        <strong>Copie agora:</strong> o token aparece só esta vez. Se perder, revogue
+                        e gere outro.
+                      </span>
+                    )}
+                    <div {...stylex.props(s.secretRow)}>
+                      <code {...stylex.props(ui.mono, s.secretVal)}>{plaintext}</code>
+                      <CopyButton
+                        value={plaintext}
+                        label="Copiar token"
+                        variant={keyCopied ? undefined : 'primary'}
+                        onCopied={() => setKeyCopied(true)}
+                      />
+                    </div>
+                    {keyCopied && (
+                      <span {...stylex.props(s.copied)} role="status">
+                        <CheckIcon />
+                        Copiado. Guarde em local seguro.
+                      </span>
+                    )}
+                  </div>
+                  <span {...stylex.props(ui.muted)}>
+                    Nome: <strong>{createdName}</strong>
+                  </span>
+                  {createdScope !== effScope && (
+                    <Alert kind="warn">
+                      O token acima alcança{' '}
                       {createdScope === 'all' ? 'todos os seus clientes' : `só ${client.name}`}, e a
                       configuração do passo 4 segue ele. Para{' '}
                       {effScope === 'all' ? 'todos os clientes' : `só ${client.name}`}, gere outro
                       token.
                     </Alert>
                   )}
-                  {dupName && !plaintext && (
-                    <Alert kind="warn">
-                      Já existe um token ativo com esse nome. Dê um apelido (em Opções) ou revogue o
-                      antigo em Meus tokens, para não confundir os dois.
-                    </Alert>
-                  )}
-
-                  {plaintext && (
-                    <SecretOnce
-                      value={plaintext}
-                      noun="o token"
-                      copied={keyCopied}
-                      onCopied={() => setKeyCopied(true)}
-                    />
-                  )}
-
-                  {clientTokens.length > 0 && (
-                    <span {...stylex.props(ui.muted)}>
-                      Você tem {clientTokens.length}{' '}
-                      {clientTokens.length === 1 ? 'token ativo que alcança' : 'tokens ativos que alcançam'}{' '}
-                      {client.name}.{' '}
-                      <a href="#/tokens" {...stylex.props(ui.link)}>
-                        Ver e revogar em Meus tokens
-                      </a>
-                    </span>
-                  )}
+                  <details {...stylex.props(s.opts)}>
+                    <summary {...stylex.props(s.optsSummary)}>
+                      Alcance e validade do próximo token
+                    </summary>
+                    <div {...stylex.props(s.optsBody)}>
+                      {tokenOptions}
+                      <span {...stylex.props(ui.muted)}>
+                        Nome do próximo token: <strong>{keyName}</strong>
+                      </span>
+                    </div>
+                  </details>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => guarded(requestGen)}
+                      disabled={busy}
+                      {...stylex.props(ui.textAction, s.summaryEdit)}
+                    >
+                      {busy ? 'Gerando…' : 'Gerar outro token'}
+                    </button>
+                  </div>
                 </>
+              )}
+
+              {clientTokens.length > 0 && (
+                <span {...stylex.props(ui.muted)}>
+                  Você tem {clientTokens.length}{' '}
+                  {clientTokens.length === 1 ? 'token ativo que alcança' : 'tokens ativos que alcançam'}{' '}
+                  {client.name}.{' '}
+                  <a href="#/tokens" {...stylex.props(ui.link)}>
+                    Ver e revogar em Meus tokens
+                  </a>
+                </span>
               )}
             </div>
           </div>
         </Card>
       )}
 
-      {/* passo 4: configuração do agente escolhido */}
-      {client && agentInfo && !isOauth && (
+      {/* passo 4: configuração do agente escolhido (só depois de gerar o token) */}
+      {client && agentInfo && !isOauth && plaintext && (
         <Card>
           <div {...stylex.props(s.step)}>
-            <div {...stylex.props(s.num)}>4</div>
+            {num(4, active === '4')}
             <div {...stylex.props(s.stepBody)}>
-              <span {...stylex.props(s.stepTitle)}>Configure o {agentInfo.label}</span>
-              <span {...stylex.props(ui.muted)}>
-                Nome do servidor no agente:{' '}
-                <code {...stylex.props(ui.mono)}>
-                  {cfgClientId ? serverName(client.environment, client.name) : serverName(null)}
-                </code>
-                {cfgClientId ? ' (um por cliente, para não misturar).' : ' (escolhe o cliente na sessão).'}
-              </span>
-
-              <span {...stylex.props(ui.muted)}>
+              {title(4, `Configure o ${agentInfo.label}`)}
+              <p {...stylex.props(s.lead)}>
                 Onde colar: <strong>{agentInfo.file}</strong>. {agentInfo.note}
-              </span>
+              </p>
 
-              <ConnectIllustration label={agentInfo.label} kind={agentInfo.kind} />
-
-              {!plaintext && (
-                <span {...stylex.props(s.waitNote)}>
-                  A configuração aparece aqui depois que você gerar o token no passo 3: assim você
-                  não cola no agente um trecho que ainda não funciona.
-                </span>
-              )}
-
-              {plaintext && agentInfo.id === 'codex' && (
+              {agentInfo.id === 'codex' && (
                 <CopyField
                   label="No terminal"
                   value={`export ${CODEX_TOKEN_ENV}="${plaintext}"`}
@@ -822,14 +1083,13 @@ export function Connect() {
                 />
               )}
 
-              {plaintext &&
-                (agentInfo.kind === 'json' ||
+              {(agentInfo.kind === 'json' ||
                 agentInfo.kind === 'toml' ||
                 agentInfo.kind === 'cli') && (
-                <CodeBlock text={snippet} onCopied={plaintext ? () => setKeyCopied(true) : undefined} />
+                <CodeBlock text={snippet} onCopied={() => setKeyCopied(true)} />
               )}
 
-              {plaintext && agentInfo.kind === 'ui-headers' && (
+              {agentInfo.kind === 'ui-headers' && (
                 <div {...stylex.props(ui.stack)}>
                   <CopyField label="URL" value={endpointUrl(cfgClientId)} />
                   {headerPairs({
@@ -841,13 +1101,24 @@ export function Connect() {
                       key={h.name}
                       label={h.name}
                       value={h.value}
-                      onCopied={
-                        plaintext && h.value.includes(plaintext) ? () => setKeyCopied(true) : undefined
-                      }
+                      onCopied={h.value.includes(plaintext) ? () => setKeyCopied(true) : undefined}
                     />
                   ))}
                 </div>
               )}
+
+              {VERIFY_CMD[agentInfo.id] && (
+                <CopyField label="Para conferir" value={VERIFY_CMD[agentInfo.id]!} />
+              )}
+
+              <span {...stylex.props(ui.muted)}>
+                Nome do servidor no agente:{' '}
+                <code {...stylex.props(ui.mono)}>
+                  {cfgClientId ? serverName(client.environment, client.name) : serverName(null)}
+                </code>
+                {cfgClientId ? ' (um por cliente, para não misturar).' : ' (escolhe o cliente na sessão).'}{' '}
+                Endpoint: <span {...stylex.props(ui.mono)}>{endpointUrl(cfgClientId)}</span>
+              </span>
 
               {firstUse?.state === 'waiting' && (
                 <span {...stylex.props(s.waitNote)} role="status">
@@ -872,10 +1143,6 @@ export function Connect() {
                   ainda falhar, revogue este token em Meus tokens e gere outro.
                 </Alert>
               )}
-
-              <span {...stylex.props(ui.muted)}>
-                Endpoint: <span {...stylex.props(ui.mono)}>{endpointUrl(cfgClientId)}</span>
-              </span>
             </div>
           </div>
         </Card>

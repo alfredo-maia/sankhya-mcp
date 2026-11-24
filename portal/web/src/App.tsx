@@ -12,7 +12,7 @@ import { VpnNetworks } from './pages/VpnNetworks';
 import { Activator } from './pages/Activator';
 import { Trainings } from './pages/Trainings';
 import { OAuthConsent } from './pages/OAuthConsent';
-import { Button, Badge, ConfirmDialog, roleLabel, ui } from './ui';
+import { Button, ConfirmDialog, roleLabel, ui } from './ui';
 import { clearLeaveGuard, leaveGuardMessage } from './leave-guard';
 import { DmMark } from './brand';
 
@@ -29,9 +29,8 @@ const s = stylex.create({
     width: 236,
     flexShrink: 0,
     boxSizing: 'border-box',
-    borderRight: `1px solid ${colors.glassBorder}`,
-    backgroundColor: { default: colors.glass, [NARROW]: colors.glassStrong },
-    backdropFilter: colors.glassBlur,
+    borderRight: `1px solid ${colors.border}`,
+    backgroundColor: { default: colors.bg, [NARROW]: colors.surface },
     padding: space.md,
     position: 'sticky',
     top: 0,
@@ -91,23 +90,47 @@ const s = stylex.create({
     outlineOffset: -2,
     backgroundColor: { default: 'transparent', ':hover': colors.surfaceAlt },
   },
-  // ativo: gota de vidro tingida de teal (contorno inteiro + reflexo), não só a cor
+  // ativo: fundo neutro + texto cheio; a cor da marca fica para ações
   navActive: {
-    backgroundColor: colors.primaryBg,
+    backgroundColor: { default: colors.surfaceAlt, ':hover': colors.surfaceAlt },
     color: colors.text,
     fontWeight: 700,
-    boxShadow: `${colors.glassSheen}, inset 0 0 0 1px ${colors.primary}`,
   },
 
-  content: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' },
-  topbar: {
+  // pé da barra lateral: quem está logado e Sair
+  userFoot: {
+    marginTop: 'auto',
     display: 'flex',
     alignItems: 'center',
     gap: space.sm,
+    paddingTop: space.md,
+    borderTop: `1px solid ${colors.border}`,
+  },
+  avatar: {
+    width: 32,
+    height: 32,
+    flexShrink: 0,
+    borderRadius: 8,
+    display: 'grid',
+    placeItems: 'center',
+    backgroundColor: colors.surfaceAlt,
+    border: `1px solid ${colors.border}`,
+    fontWeight: 700,
+    fontSize: 14,
+    textTransform: 'uppercase',
+  },
+  userMeta: { display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1, lineHeight: 1.3 },
+  userRole: { fontSize: 12, color: colors.textMuted },
+
+  content: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' },
+  // a barra de cima só existe no celular (menu + marca)
+  topbar: {
+    display: { default: 'none', [NARROW]: 'flex' },
+    alignItems: 'center',
+    gap: space.sm,
     padding: `${space.sm} ${space.lg}`,
-    borderBottom: `1px solid ${colors.glassBorder}`,
-    backgroundColor: colors.glass,
-    backdropFilter: colors.glassBlur,
+    borderBottom: `1px solid ${colors.border}`,
+    backgroundColor: colors.bg,
     position: 'sticky',
     top: 0,
     zIndex: 10,
@@ -134,22 +157,18 @@ const s = stylex.create({
     fontWeight: 800,
     [NARROW]: { display: 'inline-flex', alignItems: 'center', gap: space.sm },
   },
-  spacer: { flex: 1 },
-  // no celular a barra só tem espaço para menu, marca e Sair
-  wideOnly: { [NARROW]: { display: 'none' } },
   userName: {
-    maxWidth: 200,
+    fontSize: 13,
+    fontWeight: 600,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
-    [NARROW]: { display: 'none' },
   },
 
   overlay: {
     position: 'fixed',
     inset: 0,
     backgroundColor: colors.overlay,
-    backdropFilter: 'blur(3px)',
     zIndex: 40,
   },
 
@@ -335,6 +354,20 @@ export function App() {
             </div>
           ))}
         </nav>
+        <div {...stylex.props(s.userFoot)}>
+          <span {...stylex.props(s.avatar)} aria-hidden="true">
+            {(user.name || user.username).trim().charAt(0)}
+          </span>
+          <span {...stylex.props(s.userMeta)}>
+            <span {...stylex.props(s.userName)} title={user.username}>
+              {user.username}
+            </span>
+            <span {...stylex.props(s.userRole)}>{roleLabel(user.role)}</span>
+          </span>
+          <Button variant="ghost" onClick={() => leave(logout)}>
+            Sair
+          </Button>
+        </div>
       </aside>
 
       <div {...stylex.props(s.content)}>
@@ -358,16 +391,6 @@ export function App() {
             <DmMark size={24} />
             Sankhya MCP
           </span>
-          <span {...stylex.props(s.spacer)} />
-          <span {...stylex.props(s.wideOnly)}>
-            <Badge>{roleLabel(user.role)}</Badge>
-          </span>
-          <span {...stylex.props(ui.muted, s.userName)} title={user.username}>
-            {user.username}
-          </span>
-          <Button variant="ghost" onClick={() => leave(logout)}>
-            Sair
-          </Button>
         </header>
 
         <main {...stylex.props(s.main)}>

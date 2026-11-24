@@ -7,7 +7,7 @@ import {
   type TrainingEpisode,
   type TrainingManifest,
 } from '../api';
-import { Card, Badge, Alert, ui } from '../ui';
+import { Card, Alert, PageHeader, ui } from '../ui';
 import { Guide } from './Guide';
 
 const NARROW = '@media (max-width: 820px)';
@@ -63,9 +63,6 @@ const s = stylex.create({
   soonTag: { fontSize: 11, color: colors.textMuted, flexShrink: 0, fontWeight: 400 },
   epActive: { backgroundColor: colors.surfaceAlt, color: colors.text, fontWeight: 600 },
   epName: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  dot: { width: 7, height: 7, borderRadius: 999, flexShrink: 0 },
-  dotReady: { backgroundColor: colors.success },
-  dotSoon: { backgroundColor: colors.border },
 
   content: { display: 'flex', flexDirection: 'column', gap: space.md },
   video: { width: '100%', borderRadius: space.radius, border: `1px solid ${colors.border}`, backgroundColor: '#000', display: 'block' },
@@ -93,7 +90,19 @@ export function Trainings() {
   useEffect(() => {
     api
       .trainingManifest()
-      .then((m) => {
+      .then((raw) => {
+        // só entra o que já pode ser lido ou assistido; "em breve" fica fora
+        const m: TrainingManifest = {
+          ...raw,
+          categories: raw.categories
+            .map((c) => ({
+              ...c,
+              episodes: c.episodes.filter(
+                (e) => e.kind === 'overview' || (e.status === 'pronto' && !!e.video),
+              ),
+            }))
+            .filter((c) => c.episodes.length > 0),
+        };
         setManifest(m);
         const first = m.categories
           .flatMap((c) => c.episodes)
@@ -148,7 +157,7 @@ export function Trainings() {
   if (err && !manifest) {
     return (
       <div {...stylex.props(ui.stack)}>
-        <h1 {...stylex.props(ui.h1)}>Documentação</h1>
+        <PageHeader title="Documentação" />
         <Alert kind="err">{err}</Alert>
       </div>
     );
@@ -156,7 +165,10 @@ export function Trainings() {
 
   return (
     <div {...stylex.props(ui.stack)}>
-      <h1 {...stylex.props(ui.h1)}>Documentação</h1>
+      <PageHeader
+        title="Documentação"
+        lede="Como o portal e o MCP funcionam, governança e primeiros passos."
+      />
       {err && <Alert kind="err">{err}</Alert>}
       <div {...stylex.props(s.wrap)}>
         {/* árvore */}
@@ -172,7 +184,15 @@ export function Trainings() {
                     {...stylex.props(s.catBtn)}
                     onClick={() => setCollapsed((c) => ({ ...c, [cat.id]: open }))}
                   >
-                    <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+                    <svg
+                    aria-hidden="true"
+                    viewBox="0 0 12 12"
+                    width="12"
+                    height="12"
+                    style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}
+                  >
+                    <path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                     <span>{cat.title}</span>
                   </button>
                   {open &&
@@ -186,15 +206,8 @@ export function Trainings() {
                           {...stylex.props(s.ep, ep.id === selId && s.epActive)}
                           onClick={() => setSelId(ep.id)}
                         >
-                          <span
-                            aria-hidden="true"
-                            {...stylex.props(s.dot, ready ? s.dotReady : s.dotSoon)}
-                          />
                           <span {...stylex.props(s.epName)}>{ep.title}</span>
-                          {/* o ponto colorido não basta: o estado vai em texto */}
-                          <span {...stylex.props(ready ? ui.srOnly : s.soonTag)}>
-                            {ready ? 'disponível' : 'em breve'}
-                          </span>
+                          {ready && <span {...stylex.props(s.soonTag)}>vídeo</span>}
                         </button>
                       );
                     })}
@@ -210,11 +223,6 @@ export function Trainings() {
             <>
               <div {...stylex.props(s.h)}>
                 <strong {...stylex.props(ui.grow)}>{selected.title}</strong>
-                {selected.status === 'pronto' && selected.video ? (
-                  <Badge tone="ok">disponível</Badge>
-                ) : (
-                  <Badge>em breve</Badge>
-                )}
                 {selected.durationSec ? (
                   <span {...stylex.props(ui.muted)}>
                     {Math.round(selected.durationSec)}s
@@ -231,9 +239,7 @@ export function Trainings() {
                     {loadingVideo ? 'Carregando vídeo…' : 'Vídeo indisponível'}
                   </div>
                 )
-              ) : (
-                <div {...stylex.props(s.soon)}>Vídeo em gravação — disponível em breve.</div>
-              )}
+              ) : null}
 
               {selected.kind === 'overview' && <Guide />}
             </>

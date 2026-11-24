@@ -20,7 +20,7 @@ const MOBILE = '@media (max-width: 640px)';
 const s = stylex.create({
   wrap: { display: 'flex', flexDirection: 'column', gap: space.xl },
   header: { display: 'flex', flexDirection: 'column', gap: space.xs },
-  lead: { color: colors.textMuted, fontSize: 14, maxWidth: 720, lineHeight: 1.5 },
+  lead: { color: colors.textMuted, fontSize: 14, maxWidth: '68ch', lineHeight: 1.5 },
 
   flow: {
     display: 'flex',
@@ -46,19 +46,15 @@ const s = stylex.create({
   cardHi: { backgroundColor: colors.surfaceAlt, borderColor: colors.primary },
   title: { fontWeight: 700, fontSize: 16, color: colors.text },
   sub: { color: colors.textMuted, fontSize: 13, maxWidth: 560, lineHeight: 1.45 },
-  tag: {
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '.04em',
-    textTransform: 'uppercase',
-    color: colors.primary,
-  },
+  tag: { fontSize: 12, fontWeight: 600, color: colors.textMuted },
 
+  // ligação entre etapas: um traço fino, sem glifo
   arrow: {
-    textAlign: 'center',
-    color: colors.textMuted,
-    fontSize: 18,
-    padding: `${space.xs} 0`,
+    width: 1,
+    height: 20,
+    marginLeft: 'auto',
+    marginRight: 'auto',
+    backgroundColor: colors.borderStrong,
   },
   row2: {
     display: 'grid',
@@ -108,7 +104,7 @@ function Stage({
   );
 }
 
-const Arrow = () => <div {...stylex.props(s.arrow)}>↓</div>;
+const Arrow = () => <div aria-hidden="true" {...stylex.props(s.arrow)} />;
 
 export function Guide() {
   return (

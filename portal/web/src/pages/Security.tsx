@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, fonts, space } from '../tokens.stylex';
 import {
@@ -18,9 +18,10 @@ import {
   Alert,
   Badge,
   Tabs,
+  PageHeader,
+  Status,
   EnvBadge,
   AccessBadge,
-  relTime,
   roleLabel,
   ui,
 } from '../ui';
@@ -29,45 +30,42 @@ import { ApiError } from '../api';
 
 type Tab = 'api' | 'tests' | 'audit';
 
+const MOBILE = '@media (max-width: 640px)';
+
 const s = stylex.create({
-  head: {
+  tabsRow: { marginBottom: space.sm },
+  // medida de leitura: ~68 caracteres por linha
+  scope: { margin: `0 0 ${space.md}`, fontSize: 13, color: colors.textMuted, maxWidth: '68ch', lineHeight: 1.5 },
+  filters: {
     display: 'flex',
-    alignItems: 'baseline',
-    gap: space.md,
+    gap: space.sm,
     flexWrap: 'wrap',
+    alignItems: 'center',
     marginBottom: space.md,
   },
-  retention: { fontSize: 13, color: colors.textMuted },
-  spacer: { flex: 1 },
-  tabsRow: { marginBottom: space.sm },
-  scope: { margin: `0 0 ${space.md}`, fontSize: 13, color: colors.textMuted, maxWidth: 760, lineHeight: 1.5 },
-  filters: { display: 'flex', gap: space.sm, flexWrap: 'wrap', marginBottom: space.md },
-  // filtros usam o mesmo campo do resto do portal (ui.input), só sem largura total
-  filter: { width: 'auto', minWidth: 160, maxWidth: '100%' },
-  check: { display: 'inline-flex', alignItems: 'center', gap: space.xs, fontSize: 14 },
-  sumBtn: {
-    appearance: 'none',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: space.sm,
-    padding: `${space.sm} ${space.md}`,
-    borderRadius: 8,
-    border: `1px solid ${colors.warn}`,
-    backgroundColor: colors.warnBg,
-    color: colors.warn,
-    fontSize: 14,
-    fontWeight: 600,
-    cursor: 'pointer',
-    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
-    outlineOffset: 2,
+  // filtros compactos: mesmo campo do portal (ui.input), largura do conteúdo
+  filter: { width: 'auto', maxWidth: { default: 190, [MOBILE]: '100%' }, paddingBlock: 6, paddingInline: 10, fontSize: 13.5 },
+  filterText: { minWidth: 200, maxWidth: 260 },
+  tokenTrunc: {
+    display: 'inline-block',
+    maxWidth: { default: 240, [MOBILE]: 'none' },
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: { default: 'nowrap', [MOBILE]: 'normal' },
+    verticalAlign: 'bottom',
   },
-  sumOk: { fontSize: 14, color: colors.textMuted },
-  summary: { display: 'flex', gap: space.sm, alignItems: 'center', flexWrap: 'wrap', marginBottom: space.md },
-  tokenCell: { display: 'flex', flexDirection: 'column', gap: 2, whiteSpace: 'normal', minWidth: 160 },
-  clientCell: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' },
+  // botões de texto precisam da cor explícita (button não herda)
+  actLink: { color: colors.primary },
+  actPlain: { color: colors.text },
+  check: { display: 'inline-flex', alignItems: 'center', gap: space.xs, fontSize: 14 },
+  spacer: { flex: '1 1 0', minWidth: 0 },
+  denied: { fontSize: 13.5, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
+  deniedOn: { color: colors.text },
+  clientCell: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'nowrap' },
   more: { marginTop: space.sm },
-  cell: { whiteSpace: 'nowrap', verticalAlign: 'top' },
-  mono: { fontFamily: fonts.mono, fontSize: 12.5 },
+  cell: { whiteSpace: 'nowrap', verticalAlign: 'middle' },
+  num: { fontVariantNumeric: 'tabular-nums' },
+  mono: { fontFamily: fonts.mono, fontSize: 12.5, fontVariantNumeric: 'tabular-nums' },
   path: {
     fontFamily: fonts.mono,
     fontSize: 12.5,
@@ -78,7 +76,37 @@ const s = stylex.create({
   },
   muted: { color: colors.textMuted },
   empty: { padding: space.lg, textAlign: 'center', color: colors.textMuted },
-  count: { fontSize: 12, color: colors.textMuted, marginTop: space.sm },
+  count: { fontSize: 12, color: colors.textMuted, marginTop: space.sm, fontVariantNumeric: 'tabular-nums' },
+  // cabeçalho de dia dentro da tabela de acessos
+  dayRow: {
+    textAlign: 'left',
+    fontSize: 13,
+    fontWeight: 600,
+    color: colors.textMuted,
+    padding: `${space.md} ${space.sm} ${space.xs}`,
+    borderBottom: `1px solid ${colors.border}`,
+  },
+  // tabela no desktop; lista empilhada no celular
+  wide: { display: { default: 'block', [MOBILE]: 'none' } },
+  narrow: { display: { default: 'none', [MOBILE]: 'block' }, listStyle: 'none', margin: 0, padding: 0 },
+  dayItem: {
+    fontSize: 13,
+    fontWeight: 600,
+    color: colors.textMuted,
+    paddingTop: space.md,
+    paddingBottom: space.xs,
+    borderBottom: `1px solid ${colors.border}`,
+  },
+  item: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 4,
+    paddingBlock: space.sm,
+    borderBottom: `1px solid ${colors.border}`,
+    fontSize: 14,
+  },
+  itemTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },
+  itemMeta: { fontSize: 13, color: colors.textMuted },
 });
 
 // Ações registradas pelo portal (internal.service): só acessos, não escritas no ERP.
@@ -87,7 +115,8 @@ const ACTION_LABEL: Record<string, string> = {
   'my-clients': 'Agente consultou os clientes liberados',
   'activator-nodes': 'Ativador registrou os nós do ERP',
 };
-const RESULT_LABEL: Record<string, string> = { ok: 'liberado', denied: 'negado', error: 'erro' };
+const RESULT_LABEL: Record<string, string> = { ok: 'Liberado', denied: 'Negado', error: 'Erro' };
+const RESULT_TONE: Record<string, 'ok' | 'warn' | 'err'> = { ok: 'ok', denied: 'warn', error: 'err' };
 
 const AUDIT_FETCH = 2000; // o filtro roda no navegador sobre os eventos mais recentes
 const PAGE = 100;
@@ -119,6 +148,44 @@ function eventDetail(e: AuditEvent): { access?: 'read' | 'write'; text: string }
     return { text: n ? `${n} ${n === '1' ? 'nó' : 'nós'}` : d };
   }
   return { text: d || '—' };
+}
+
+/** "1 chamada", "2 chamadas": número com separador pt-BR e a palavra certa. */
+function plural(n: number, one: string, many: string): string {
+  return `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
+}
+
+function dayKey(at: string): string {
+  const d = new Date(at);
+  return isNaN(d.getTime()) ? at : `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+/** Rótulo do dia: Hoje, Ontem ou "23 de nov." (com ano se não for o atual). */
+function dayLabel(at: string, now: number): string {
+  const d = new Date(at);
+  if (isNaN(d.getTime())) return at;
+  const today = new Date(now);
+  const yest = new Date(now - DAY_MS);
+  if (dayKey(at) === dayKey(today.toISOString())) return 'Hoje';
+  if (dayKey(at) === dayKey(yest.toISOString())) return 'Ontem';
+  return d.toLocaleDateString('pt-BR', {
+    day: 'numeric',
+    month: 'short',
+    ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}),
+  });
+}
+
+function hourMin(at: string): string {
+  const d = new Date(at);
+  return isNaN(d.getTime()) ? at : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+/** Token numa linha só: "ChatGPT · OAuth · só leitura". */
+function tokenLine(e: AuditEvent): string | null {
+  if (!e.token) return null;
+  return [e.token.name, e.token.kind === 'oauth' ? 'OAuth' : 'token de agente', e.token.readOnly ? 'só leitura' : null]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 function fmt(at: string): string {
@@ -250,21 +317,50 @@ export function Security() {
     void loadTab(t);
   }
 
+  const page = filtered.slice(0, shown);
+
+  function resultEl(e: AuditEvent) {
+    return <Status tone={RESULT_TONE[e.result] ?? 'err'}>{RESULT_LABEL[e.result] ?? e.result}</Status>;
+  }
+  function clientEl(e: AuditEvent) {
+    if (!e.clientId) return <span {...stylex.props(s.muted)}>—</span>;
+    const c = clientById.get(e.clientId);
+    return c ? (
+      <span {...stylex.props(s.clientCell)}>
+        {c.name} <EnvBadge environment={c.environment} />
+      </span>
+    ) : (
+      <span {...stylex.props(s.muted)}>cliente excluído</span>
+    );
+  }
+  function tokenEl(e: AuditEvent) {
+    const line = tokenLine(e);
+    if (line) return <span {...stylex.props(s.tokenTrunc)} title={line}>{line}</span>;
+    if (e.tokenId) return <span {...stylex.props(s.muted)} title={e.tokenId}>token removido</span>;
+    return <span {...stylex.props(s.muted)}>—</span>;
+  }
+
+
   return (
     <div>
-      <div {...stylex.props(s.head)}>
-        <h1 {...stylex.props(ui.h1)}>Segurança</h1>
-        {retention && (
-          <span {...stylex.props(s.retention)}>
-            Retenção {retention.days} dias · {retention.counts.apiLog} chamadas ·{' '}
-            {retention.counts.audit} eventos · {retention.counts.tests} testes
-          </span>
-        )}
-        <span {...stylex.props(s.spacer)} />
-        <Button variant="ghost" onClick={() => { void loadMeta(); void loadTab(); }}>
-          Atualizar
-        </Button>
-      </div>
+      <PageHeader
+        title="Segurança"
+        lede={
+          retention ? (
+            <>
+              Registros guardados por {plural(retention.days, 'dia', 'dias')}:{' '}
+              {plural(retention.counts.apiLog, 'chamada', 'chamadas')},{' '}
+              {plural(retention.counts.audit, 'evento', 'eventos')} e{' '}
+              {plural(retention.counts.tests, 'teste', 'testes')}.
+            </>
+          ) : undefined
+        }
+        actions={
+          <Button variant="ghost" onClick={() => { void loadMeta(); void loadTab(); }}>
+            Atualizar
+          </Button>
+        }
+      />
 
       <div {...stylex.props(s.tabsRow)}>
         <Tabs<Tab>
@@ -280,8 +376,8 @@ export function Security() {
       </div>
       <p {...stylex.props(s.scope)}>
         Aqui ficam os acessos ao portal e ao MCP: quem, quando e a qual cliente. As gravações
-        feitas no ERP não passam por esta tela; confirme no próprio ERP ou na resposta do agente
-        (gravadoNoBanco, dryRun).
+        feitas no ERP não passam por esta tela; confirme no próprio ERP ou na resposta do agente,
+        que diz se a gravação foi feita ou só simulada.
       </p>
 
       {err && <Alert kind="err">{err}</Alert>}
@@ -303,7 +399,7 @@ export function Security() {
               <option value="5">5xx (servidor)</option>
             </select>
             <input
-              {...stylex.props(ui.input, s.filter)}
+              {...stylex.props(ui.input, s.filter, s.filterText)}
               placeholder="Buscar rota (ex. /oauth)"
               aria-label="Buscar rota"
               value={q}
@@ -351,7 +447,7 @@ export function Security() {
           </Scroll>
           {loading && <div {...stylex.props(s.empty)} role="status">Carregando chamadas…</div>}
           {!loading && apiRows.length === 0 && <div {...stylex.props(s.empty)}>Sem chamadas registradas.</div>}
-          <div {...stylex.props(s.count)}>{apiRows.length} linhas (máx. 300)</div>
+          <div {...stylex.props(s.count)}>{plural(apiRows.length, 'linha', 'linhas')} (máx. 300)</div>
         </Card>
       )}
 
@@ -366,7 +462,7 @@ export function Security() {
                   <th {...stylex.props(ui.th)}>Tipo</th>
                   <th {...stylex.props(ui.th)}>Resultado</th>
                   <th {...stylex.props(ui.th)}>Duração</th>
-                  <th {...stylex.props(ui.th)}>Ferramentas (ok/falha/skip)</th>
+                  <th {...stylex.props(ui.th)}>Ferramentas (ok/falha/puladas)</th>
                 </tr>
               </thead>
               <tbody>
@@ -400,28 +496,12 @@ export function Security() {
           </Scroll>
           {loading && <div {...stylex.props(s.empty)} role="status">Carregando testes…</div>}
           {!loading && tests.history.length === 0 && <div {...stylex.props(s.empty)}>Nenhum teste registrado.</div>}
-          <div {...stylex.props(s.count)}>{tests.history.length} testes (máx. 300)</div>
+          <div {...stylex.props(s.count)}>{plural(tests.history.length, 'teste', 'testes')} (máx. 300)</div>
         </Card>
       )}
 
       {tab === 'audit' && (
         <Card>
-          <div {...stylex.props(s.summary)}>
-            {denied24 > 0 ? (
-              <button
-                type="button"
-                {...stylex.props(s.sumBtn)}
-                onClick={() => {
-                  setFResult('denied');
-                  setShown(PAGE);
-                }}
-              >
-                {denied24} {denied24 === 1 ? 'acesso negado' : 'acessos negados'} nas últimas 24 h · ver
-              </button>
-            ) : (
-              <span {...stylex.props(s.sumOk)}>Nenhum acesso negado nas últimas 24 h.</span>
-            )}
-          </div>
           <div {...stylex.props(s.filters)}>
             <select
               {...stylex.props(ui.input, s.filter)}
@@ -481,86 +561,121 @@ export function Security() {
               Só produção
             </label>
             {anyFilter && (
-              <Button variant="ghost" onClick={clearFilters}>
+              <button type="button" {...stylex.props(ui.textAction, s.actPlain)} onClick={clearFilters}>
                 Limpar filtros
-              </Button>
+              </button>
             )}
+            <span {...stylex.props(s.spacer)} />
+            {/* negados nas últimas 24 h: texto + atalho que liga o filtro de resultado */}
+            <span {...stylex.props(s.denied, denied24 > 0 && s.deniedOn)}>
+              {denied24 > 0
+                ? `${plural(denied24, 'negado', 'negados')} em 24 h`
+                : 'Nenhum acesso negado em 24 h'}
+              {denied24 > 0 && fResult !== 'denied' && (
+                <>
+                  {' · '}
+                  <button
+                    type="button"
+                    {...stylex.props(ui.textAction, s.actLink)}
+                    aria-label="Ver só os acessos negados"
+                    onClick={() => {
+                      setFResult('denied');
+                      setShown(PAGE);
+                    }}
+                  >
+                    Ver
+                  </button>
+                </>
+              )}
+            </span>
           </div>
-          <Scroll>
-            <table {...stylex.props(ui.table)}>
-              <thead>
-                <tr>
-                  <th {...stylex.props(ui.th)}>Quando</th>
-                  <th {...stylex.props(ui.th)}>Quem</th>
-                  <th {...stylex.props(ui.th)}>Ação</th>
-                  <th {...stylex.props(ui.th)}>Resultado</th>
-                  <th {...stylex.props(ui.th)}>Cliente</th>
-                  <th {...stylex.props(ui.th)}>Token</th>
-                  <th {...stylex.props(ui.th)}>Detalhe</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.slice(0, shown).map((e) => {
-                  const c = e.clientId ? clientById.get(e.clientId) : undefined;
-                  const det = eventDetail(e);
-                  return (
-                    <tr key={e.id}>
-                      <td {...stylex.props(ui.td, s.cell)} title={fmt(e.at)}>
-                        {relTime(e.at, now)}
-                      </td>
-                      <td {...stylex.props(ui.td, s.cell)}>
-                        {userName(e.actorUserId) ?? <span {...stylex.props(s.muted)}>—</span>}
-                      </td>
-                      <td {...stylex.props(ui.td, s.cell)} title={e.action}>
-                        {ACTION_LABEL[e.action] ?? e.action}
-                      </td>
-                      <td {...stylex.props(ui.td, s.cell)}>
-                        <Badge tone={e.result === 'ok' ? 'ok' : e.result === 'denied' ? 'warn' : 'err'}>
-                          {RESULT_LABEL[e.result] ?? e.result}
-                        </Badge>
-                      </td>
-                      <td {...stylex.props(ui.td, s.cell)}>
-                        {e.clientId ? (
-                          c ? (
+
+          <div {...stylex.props(s.wide)}>
+            <Scroll>
+              <table {...stylex.props(ui.table)}>
+                <thead>
+                  <tr>
+                    <th {...stylex.props(ui.th)}>Hora</th>
+                    <th {...stylex.props(ui.th)}>Quem</th>
+                    <th {...stylex.props(ui.th)}>Ação</th>
+                    <th {...stylex.props(ui.th)}>Resultado</th>
+                    <th {...stylex.props(ui.th)}>Cliente</th>
+                    <th {...stylex.props(ui.th)}>Token</th>
+                    <th {...stylex.props(ui.th)}>Detalhe</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {page.map((e, i) => {
+                    const det = eventDetail(e);
+                    const newDay = i === 0 || dayKey(page[i - 1].at) !== dayKey(e.at);
+                    return (
+                      <Fragment key={e.id}>
+                        {newDay && (
+                          <tr>
+                            <th colSpan={7} scope="colgroup" {...stylex.props(s.dayRow)}>
+                              {dayLabel(e.at, now)}
+                            </th>
+                          </tr>
+                        )}
+                        <tr>
+                          <td {...stylex.props(ui.td, s.cell, s.num)} title={fmt(e.at)}>
+                            {hourMin(e.at)}
+                          </td>
+                          <td {...stylex.props(ui.td, s.cell)}>
+                            {userName(e.actorUserId) ?? <span {...stylex.props(s.muted)}>—</span>}
+                          </td>
+                          <td {...stylex.props(ui.td, s.cell)} title={e.action}>
+                            {ACTION_LABEL[e.action] ?? e.action}
+                          </td>
+                          <td {...stylex.props(ui.td, s.cell)}>{resultEl(e)}</td>
+                          <td {...stylex.props(ui.td, s.cell)}>{clientEl(e)}</td>
+                          <td {...stylex.props(ui.td, s.cell)}>{tokenEl(e)}</td>
+                          <td {...stylex.props(ui.td, s.cell)}>
                             <span {...stylex.props(s.clientCell)}>
-                              {c.name} <EnvBadge environment={c.environment} />
+                              {det.access && <AccessBadge access={det.access} />}
+                              {det.text && <span {...stylex.props(s.muted)}>{det.text}</span>}
                             </span>
-                          ) : (
-                            <span {...stylex.props(s.muted)}>cliente excluído</span>
-                          )
-                        ) : (
-                          <span {...stylex.props(s.muted)}>—</span>
-                        )}
-                      </td>
-                      <td {...stylex.props(ui.td)}>
-                        {e.token ? (
-                          <span {...stylex.props(s.tokenCell)} title={e.tokenId ?? undefined}>
-                            <span>{e.token.name}</span>
-                            <span {...stylex.props(s.muted)}>
-                              {e.token.kind === 'oauth' ? 'conector OAuth' : 'token de agente'}
-                              {e.token.readOnly ? ' · só leitura' : ''}
-                            </span>
-                          </span>
-                        ) : e.tokenId ? (
-                          <span {...stylex.props(s.muted)} title={e.tokenId}>
-                            token removido
-                          </span>
-                        ) : (
-                          <span {...stylex.props(s.muted)}>—</span>
-                        )}
-                      </td>
-                      <td {...stylex.props(ui.td, s.cell)}>
-                        <span {...stylex.props(s.clientCell)}>
-                          {det.access && <AccessBadge access={det.access} />}
-                          {det.text && <span {...stylex.props(s.muted)}>{det.text}</span>}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </Scroll>
+                          </td>
+                        </tr>
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </Scroll>
+          </div>
+
+          <ul {...stylex.props(s.narrow)} aria-label="Acessos dos agentes">
+            {page.map((e, i) => {
+              const det = eventDetail(e);
+              const newDay = i === 0 || dayKey(page[i - 1].at) !== dayKey(e.at);
+              return (
+                <Fragment key={e.id}>
+                  {newDay && <li {...stylex.props(s.dayItem)}>{dayLabel(e.at, now)}</li>}
+                  <li {...stylex.props(s.item)}>
+                    <span {...stylex.props(s.itemTop)}>
+                      {resultEl(e)}
+                      <span {...stylex.props(s.itemMeta, s.num)} title={fmt(e.at)}>
+                        {hourMin(e.at)}
+                      </span>
+                    </span>
+                    <span>
+                      {userName(e.actorUserId) ?? 'Sem usuário'} · {ACTION_LABEL[e.action] ?? e.action}
+                    </span>
+                    {e.clientId && clientEl(e)}
+                    {(e.token || e.tokenId) && <span {...stylex.props(s.itemMeta)}>{tokenEl(e)}</span>}
+                    {(det.access || det.text) && (
+                      <span {...stylex.props(s.clientCell)}>
+                        {det.access && <AccessBadge access={det.access} />}
+                        {det.text && <span {...stylex.props(s.itemMeta)}>{det.text}</span>}
+                      </span>
+                    )}
+                  </li>
+                </Fragment>
+              );
+            })}
+          </ul>
+
           {loading && <div {...stylex.props(s.empty)} role="status">Carregando eventos…</div>}
           {!loading && filtered.length === 0 && (
             <div {...stylex.props(s.empty)}>
@@ -573,9 +688,10 @@ export function Security() {
             </div>
           )}
           <div {...stylex.props(s.count)}>
-            {Math.min(shown, filtered.length)} de {filtered.length}
-            {anyFilter ? ` (filtrados de ${events.length})` : ''} eventos
-            {events.length >= AUDIT_FETCH ? ` · mostrando os ${AUDIT_FETCH} mais recentes` : ''}
+            {Math.min(shown, filtered.length).toLocaleString('pt-BR')} de{' '}
+            {plural(filtered.length, 'evento', 'eventos')}
+            {anyFilter ? ` (filtrados de ${events.length.toLocaleString('pt-BR')})` : ''}
+            {events.length >= AUDIT_FETCH ? ` · mostrando os ${AUDIT_FETCH.toLocaleString('pt-BR')} mais recentes` : ''}
           </div>
         </Card>
       )}

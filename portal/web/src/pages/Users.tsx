@@ -23,29 +23,73 @@ import {
   EnvBadge,
   AccessBadge,
   MenuButton,
+  PageHeader,
+  Segmented,
   roleLabel,
   ui,
 } from '../ui';
 import { envLabel, isProductionEnv } from '../env';
 
+const MOBILE = '@media (max-width: 640px)';
+
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
   fieldErr: { fontSize: 13, color: colors.danger, fontWeight: 600 },
-  form: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-    gap: space.md,
-    alignItems: 'start',
-  },
+  footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
   roleHelp: { fontSize: 13, color: colors.textMuted, lineHeight: 1.45 },
   access: { display: 'flex', flexWrap: 'wrap', gap: space.xs, alignItems: 'center', maxWidth: 420 },
   accessItem: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13 },
+  actions: { display: 'flex', gap: space.md, alignItems: 'center', justifyContent: 'flex-end', whiteSpace: 'nowrap' },
+  // ação em texto na cor da marca (é ação, não rótulo)
+  textAction: { color: colors.primary },
+  // celular: cada linha vira um bloco empilhado, com as ações sempre à vista
+  thead: {
+    position: { default: 'static', [MOBILE]: 'absolute' },
+    width: { default: 'auto', [MOBILE]: 1 },
+    height: { default: 'auto', [MOBILE]: 1 },
+    overflow: { default: 'visible', [MOBILE]: 'hidden' },
+    clip: { default: 'auto', [MOBILE]: 'rect(0,0,0,0)' },
+  },
+  tbody: { display: { default: 'table-row-group', [MOBILE]: 'block' } },
+  tr: {
+    display: { default: 'table-row', [MOBILE]: 'grid' },
+    gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+    gridTemplateAreas: '"user user actions" "role status status" "access access access"',
+    alignItems: 'center',
+    columnGap: space.sm,
+    rowGap: space.xs,
+    paddingTop: { default: 0, [MOBILE]: space.md },
+    paddingBottom: { default: 0, [MOBILE]: space.md },
+    borderBottom: { default: 'none', [MOBILE]: `1px solid ${colors.border}` },
+  },
+  td: {
+    display: { default: 'table-cell', [MOBILE]: 'block' },
+    padding: { default: space.sm, [MOBILE]: 0 },
+    borderBottom: { default: `1px solid ${colors.border}`, [MOBILE]: 'none' },
+  },
+  tdUser: { gridArea: 'user', minWidth: 0, overflowWrap: 'anywhere', fontWeight: { default: 400, [MOBILE]: 600 } },
+  tdActions: { gridArea: 'actions' },
+  tdRole: { gridArea: 'role' },
+  tdStatus: { gridArea: 'status' },
+  tdAccess: { gridArea: 'access' },
+  // gaveta de acessos: uma linha por cliente, nível escolhido na própria linha
   pickList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' },
-  pickName: { flex: 1, minWidth: 0, overflowWrap: 'anywhere' },
-  pickItem: { display: 'flex', alignItems: 'center', gap: space.sm, borderBottom: `1px solid ${colors.border}` },
-  pickLabel: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: space.sm, padding: `${space.sm} 0`, fontSize: 14, cursor: 'pointer', flexWrap: 'wrap' },
-  actions: { display: 'flex', gap: space.sm, alignItems: 'center', justifyContent: 'flex-end', whiteSpace: 'nowrap' },
+  pickItem: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: space.sm,
+    padding: `${space.sm} 0`,
+    borderBottom: `1px solid ${colors.border}`,
+  },
+  pickHead: { flex: '1 1 160px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 },
+  pickNameRow: { display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap', fontSize: 14 },
+  pickName: { overflowWrap: 'anywhere' },
+  pickWas: { fontSize: 12.5, color: colors.textMuted },
 });
+
+type Level = 'none' | 'read' | 'write';
+const LEVEL_LABEL: Record<Level, string> = { none: 'Sem acesso', read: 'Leitura', write: 'Escrita' };
 
 // Fato da API: só "admin" tem regra própria (gerencia tudo e tem escrita em
 // todos os clientes). Operador e leitor têm as mesmas permissões no portal;
@@ -63,6 +107,8 @@ export function Users({ meId }: { meId: string }) {
   const [users, setUsers] = useState<UserPublic[]>([]);
   const [clients, setClients] = useState<ClientPublic[]>([]);
   const [grantsByUser, setGrantsByUser] = useState<Record<string, GrantRecord[]>>({});
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createErr, setCreateErr] = useState<string | null>(null);
   const [username, setU] = useState('');
   const [password, setP] = useState('');
   const [role, setRole] = useState<Role>('leitor');
@@ -77,12 +123,11 @@ export function Users({ meId }: { meId: string }) {
   const [toggleUser, setToggleUser] = useState<UserPublic | null>(null);
   const [confirmAdmin, setConfirmAdmin] = useState(false);
   const [dlgBusy, setDlgBusy] = useState(false);
-  // concessão em lote: um usuário, vários clientes
+  // acessos de um usuário: nível por cliente, alterações salvas de uma vez
   const [grantFor, setGrantFor] = useState<UserPublic | null>(null);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [bulkAccess, setBulkAccess] = useState<'read' | 'write'>('read');
-  const [confirmBulkProd, setConfirmBulkProd] = useState(false);
-  const [removeGrant, setRemoveGrant] = useState<GrantRecord | null>(null);
+  const [staged, setStaged] = useState<Record<string, Level>>({});
+  const [grantErr, setGrantErr] = useState<string | null>(null);
+  const [confirmSave, setConfirmSave] = useState<'prod' | 'remove' | null>(null);
 
   const pwError =
     pw1.length < 8
@@ -113,6 +158,15 @@ export function Users({ meId }: { meId: string }) {
     load();
   }, []);
 
+  function openCreate() {
+    setNotice(null);
+    setCreateErr(null);
+    setU('');
+    setP('');
+    setRole('leitor');
+    setCreateOpen(true);
+  }
+
   function requestCreate() {
     if (role === 'admin') setConfirmAdmin(true);
     else create();
@@ -120,11 +174,13 @@ export function Users({ meId }: { meId: string }) {
 
   async function create() {
     setConfirmAdmin(false);
+    setCreateErr(null);
     setErr(null);
     setNotice(null);
     setBusy(true);
     try {
       const created = await api.createUser({ username: username.trim(), password, role });
+      setCreateOpen(false);
       setU('');
       setP('');
       setRole('leitor');
@@ -137,7 +193,7 @@ export function Users({ meId }: { meId: string }) {
         setNotice(`Usuário ${username.trim()} criado como ${roleLabel(role)}.`);
       }
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Não foi possível criar o usuário.');
+      setCreateErr(e instanceof ApiError ? e.message : 'Não foi possível criar o usuário.');
     } finally {
       setBusy(false);
     }
@@ -203,73 +259,66 @@ export function Users({ meId }: { meId: string }) {
 
   function openGrant(u: UserPublic) {
     setNotice(null);
+    setGrantErr(null);
     setGrantFor(u);
-    setPicked(new Set());
-    setBulkAccess('read');
+    setStaged({});
   }
 
   const activeClients = clients.filter((c) => c.active);
-  const pickedProd = activeClients.filter((c) => picked.has(c.id) && isProductionEnv(c.environment));
+  const currentGrants = grantFor ? grantsByUser[grantFor.id] ?? [] : [];
+  const currentOf = (clientId: string) => currentGrants.find((g) => g.clientId === clientId);
+  const currentLevel = (clientId: string): Level => currentOf(clientId)?.access ?? 'none';
+  const levelOf = (clientId: string): Level => staged[clientId] ?? currentLevel(clientId);
 
-  // escolher "Só leitura" num cliente onde a pessoa já grava é um rebaixamento
-  const downgrades =
-    grantFor && bulkAccess === 'read'
-      ? activeClients.filter(
-          (c) =>
-            picked.has(c.id) &&
-            (grantsByUser[grantFor.id] ?? []).some((g) => g.clientId === c.id && g.access === 'write'),
-        )
-      : [];
+  // só o que difere do que está gravado vira chamada à API
+  const changes = activeClients
+    .filter((c) => levelOf(c.id) !== currentLevel(c.id))
+    .map((c) => ({ client: c, from: currentLevel(c.id), to: levelOf(c.id), grant: currentOf(c.id) }));
+  const prodWrites = changes.filter((x) => x.to === 'write' && isProductionEnv(x.client.environment));
+  const removals = changes.filter((x) => x.to === 'none');
+  // tirar escrita de quem já grava é um rebaixamento
+  const downgrades = changes.filter((x) => x.from === 'write' && x.to === 'read');
 
-  async function confirmRemoveGrant() {
-    if (!removeGrant || !grantFor) return;
-    setDlgBusy(true);
-    try {
-      await api.deleteGrant(removeGrant.id);
-      setNotice(`${grantFor.username} não tem mais acesso a ${clientName(removeGrant.clientId)}.`);
-      setRemoveGrant(null);
-      await load();
-    } catch (e) {
-      setRemoveGrant(null);
-      setErr(e instanceof ApiError ? e.message : 'Não foi possível remover o acesso.');
-    } finally {
-      setDlgBusy(false);
-    }
+  function requestSave() {
+    if (changes.length === 0) return;
+    if (prodWrites.length > 0) setConfirmSave('prod');
+    else if (removals.length > 0) setConfirmSave('remove');
+    else saveGrants();
   }
 
-  function requestBulk() {
-    if (picked.size === 0) return;
-    if (bulkAccess === 'write' && pickedProd.length > 0) setConfirmBulkProd(true);
-    else bulkGrant();
-  }
-
-  async function bulkGrant() {
+  async function saveGrants() {
     if (!grantFor) return;
-    setConfirmBulkProd(false);
+    setConfirmSave(null);
+    setGrantErr(null);
     setDlgBusy(true);
     const done: string[] = [];
     try {
-      // a API faz upsert: conceder de novo só ajusta o nível de acesso
-      for (const id of picked) {
-        await api.createGrant(grantFor.id, id, bulkAccess);
-        done.push(id);
+      for (const x of changes) {
+        if (x.to === 'none') {
+          if (x.grant) await api.deleteGrant(x.grant.id);
+        } else {
+          // a API faz upsert: conceder de novo só ajusta o nível de acesso
+          await api.createGrant(grantFor.id, x.client.id, x.to);
+        }
+        done.push(x.client.id);
       }
-      setNotice(
-        `${grantFor.username} recebeu ${bulkAccess === 'write' ? 'leitura e escrita' : 'só leitura'} em ${picked.size} ${
-          picked.size === 1 ? 'cliente' : 'clientes'
-        }.`,
-      );
+      const granted = changes.length - removals.length;
+      const parts = [
+        granted > 0 ? `${granted} ${granted === 1 ? 'cliente concedido ou alterado' : 'clientes concedidos ou alterados'}` : null,
+        removals.length > 0 ? `${removals.length} ${removals.length === 1 ? 'acesso removido' : 'acessos removidos'}` : null,
+      ].filter(Boolean);
+      setNotice(`Acessos de ${grantFor.username} salvos: ${parts.join(', ')}.`);
       setGrantFor(null);
+      setStaged({});
       await load();
     } catch (e) {
       const why = e instanceof ApiError ? e.message : 'falha de conexão';
-      // diz o que já foi aplicado: a concessão é upsert, repetir é seguro
-      setErr(
+      // diz o que já foi aplicado; o resto continua pendente na gaveta
+      setGrantErr(
         done.length > 0
-          ? `Parou no meio: ${why} Já aplicado: ${done.map(clientName).join(', ')}. Os demais ficaram como estavam; tente de novo.`
+          ? `Parou no meio: ${why} Já aplicado: ${done.map(clientName).join(', ')}. Os demais continuam pendentes; tente de novo.`
           : why,
       );
-      setPicked((prev) => new Set([...prev].filter((id) => !done.includes(id))));
       await load();
     } finally {
       setDlgBusy(false);
@@ -278,50 +327,21 @@ export function Users({ meId }: { meId: string }) {
 
   return (
     <div {...stylex.props(s.grid)}>
-      <h1 {...stylex.props(ui.h1)}>Usuários</h1>
+      <PageHeader
+        title="Usuários"
+        actions={
+          <Button variant="primary" onClick={openCreate}>
+            Novo usuário
+          </Button>
+        }
+      />
       {err && <Alert kind="err">{err}</Alert>}
       {notice && <Alert kind="ok">{notice}</Alert>}
 
       <Card>
-        <div {...stylex.props(ui.stack)}>
-          <strong>Novo usuário</strong>
-          <div {...stylex.props(s.form)}>
-            <Field label="Usuário">
-              <Input value={username} onChange={(e) => setU(e.target.value)} />
-            </Field>
-            <Field label="Senha (mín. 8)">
-              <Input type="password" value={password} onChange={(e) => setP(e.target.value)} />
-            </Field>
-            <div {...stylex.props(ui.stack)}>
-              <Field label="Papel">
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as Role)}
-                  aria-describedby="role-help"
-                  {...stylex.props(ui.input)}
-                >
-                  <option value="leitor">{roleLabel('leitor')}</option>
-                  <option value="operador">{roleLabel('operador')}</option>
-                  <option value="admin">{roleLabel('admin')}</option>
-                </select>
-              </Field>
-              <span id="role-help" {...stylex.props(s.roleHelp)}>
-                {ROLE_HELP[role]}
-              </span>
-            </div>
-          </div>
-          <div>
-            <Button variant="primary" onClick={requestCreate} disabled={busy}>
-              {busy ? 'Salvando…' : 'Cadastrar'}
-            </Button>
-          </div>
-        </div>
-      </Card>
-
-      <Card>
         <Scroll>
           <table {...stylex.props(ui.table)}>
-            <thead>
+            <thead {...stylex.props(s.thead)}>
               <tr>
                 <th {...stylex.props(ui.th)}>Usuário</th>
                 <th {...stylex.props(ui.th)}>Papel</th>
@@ -332,19 +352,19 @@ export function Users({ meId }: { meId: string }) {
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody {...stylex.props(s.tbody)}>
               {users.map((u) => {
                 const gs = grantsByUser[u.id] ?? [];
                 return (
-                  <tr key={u.id}>
-                    <td {...stylex.props(ui.td)}>
+                  <tr key={u.id} {...stylex.props(s.tr)}>
+                    <td {...stylex.props(ui.td, s.td, s.tdUser)}>
                       {u.username}
                       {u.id === meId && <span {...stylex.props(ui.muted)}> (você)</span>}
                     </td>
-                    <td {...stylex.props(ui.td)}>
+                    <td {...stylex.props(ui.td, s.td, s.tdRole)}>
                       <Badge>{roleLabel(u.role)}</Badge>
                     </td>
-                    <td {...stylex.props(ui.td)}>
+                    <td {...stylex.props(ui.td, s.td, s.tdAccess)}>
                       {u.role === 'admin' ? (
                         <span {...stylex.props(ui.muted)}>Todos os clientes, com escrita</span>
                       ) : gs.length === 0 ? (
@@ -359,14 +379,20 @@ export function Users({ meId }: { meId: string }) {
                         </span>
                       )}
                     </td>
-                    <td {...stylex.props(ui.td)}>
+                    <td {...stylex.props(ui.td, s.td, s.tdStatus)}>
                       {u.active ? <Status tone="ok">Ativo</Status> : <Status tone="off">Inativo</Status>}
                     </td>
-                    <td {...stylex.props(ui.td)}>
+                    <td {...stylex.props(ui.td, s.td, s.tdActions)}>
                       {/* uma ação à vista; as demais (e a destrutiva) no menu */}
                       <span {...stylex.props(s.actions)}>
                         {u.role !== 'admin' && (
-                          <Button onClick={() => openGrant(u)}>Acessos</Button>
+                          <button
+                            type="button"
+                            onClick={() => openGrant(u)}
+                            {...stylex.props(ui.textAction, s.textAction)}
+                          >
+                            Acessos
+                          </button>
                         )}
                         <MenuButton
                           ariaLabel={`Mais ações para ${u.username}`}
@@ -394,77 +420,116 @@ export function Users({ meId }: { meId: string }) {
       </Card>
 
       <Drawer
-        open={grantFor !== null}
-        onClose={() => !dlgBusy && setGrantFor(null)}
-        title={grantFor ? `Acessos de ${grantFor.username}` : 'Acessos'}
+        open={createOpen}
+        onClose={() => !busy && setCreateOpen(false)}
+        title="Novo usuário"
         footer={
           <>
-            <Button variant="primary" onClick={requestBulk} disabled={dlgBusy || picked.size === 0}>
-              {dlgBusy
-                ? 'Concedendo…'
-                : picked.size === 0
-                  ? 'Escolha os clientes'
-                  : `Conceder em ${picked.size} ${picked.size === 1 ? 'cliente' : 'clientes'}`}
+            {createErr && (
+              <span {...stylex.props(s.footErr)} role="alert">
+                {createErr}
+              </span>
+            )}
+            <Button variant="primary" onClick={requestCreate} disabled={busy}>
+              {busy ? 'Salvando…' : 'Cadastrar'}
             </Button>
-            <Button variant="ghost" onClick={() => setGrantFor(null)} disabled={dlgBusy}>
+            <Button variant="ghost" onClick={() => setCreateOpen(false)} disabled={busy}>
               Cancelar
             </Button>
           </>
         }
       >
-        <Field label="Nível de acesso">
+        <Field label="Usuário">
+          <Input autoComplete="off" value={username} onChange={(e) => setU(e.target.value)} />
+        </Field>
+        <Field label="Senha (mín. 8)">
+          <Input
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setP(e.target.value)}
+          />
+        </Field>
+        <Field label="Papel">
           <select
-            value={bulkAccess}
-            onChange={(e) => setBulkAccess(e.target.value as 'read' | 'write')}
+            value={role}
+            onChange={(e) => setRole(e.target.value as Role)}
+            aria-describedby="role-help"
             {...stylex.props(ui.input)}
           >
-            <option value="read">Só leitura</option>
-            <option value="write">Leitura e escrita</option>
+            <option value="leitor">{roleLabel('leitor')}</option>
+            <option value="operador">{roleLabel('operador')}</option>
+            <option value="admin">{roleLabel('admin')}</option>
           </select>
         </Field>
-        <span {...stylex.props(ui.muted)}>
-          Marque os clientes para conceder ou mudar o nível. Os que já têm acesso mostram o nível
-          atual e podem ser removidos.
+        <span id="role-help" {...stylex.props(s.roleHelp)}>
+          {ROLE_HELP[role]}
         </span>
+      </Drawer>
+
+      <Drawer
+        open={grantFor !== null}
+        onClose={() => !dlgBusy && setGrantFor(null)}
+        title={grantFor ? `Acessos de ${grantFor.username}` : 'Acessos'}
+        footer={
+          <>
+            <Button variant="primary" onClick={requestSave} disabled={dlgBusy || changes.length === 0}>
+              {dlgBusy ? 'Salvando…' : 'Salvar acessos'}
+            </Button>
+            <Button variant="ghost" onClick={() => setGrantFor(null)} disabled={dlgBusy}>
+              Cancelar
+            </Button>
+            <span {...stylex.props(ui.muted)} aria-live="polite">
+              {changes.length === 0
+                ? 'Nenhuma alteração'
+                : `${changes.length} ${changes.length === 1 ? 'alteração pendente' : 'alterações pendentes'}`}
+            </span>
+          </>
+        }
+      >
+        <span {...stylex.props(ui.muted)}>
+          Escolha o nível em cada cliente. Nada muda até você salvar.
+        </span>
+        {grantErr && <Alert kind="err">{grantErr}</Alert>}
         {downgrades.length > 0 && (
           <Alert kind="warn">
-            Rebaixa para só leitura: <strong>{downgrades.map((c) => c.name).join(', ')}</strong>. Os
-            agentes dessa pessoa deixam de gravar nesses clientes.
+            Rebaixa para só leitura: <strong>{downgrades.map((x) => x.client.name).join(', ')}</strong>.
+            Os agentes dessa pessoa deixam de gravar nesses clientes.
           </Alert>
         )}
         <ul {...stylex.props(s.pickList)}>
           {activeClients.map((c) => {
-            const current = grantFor
-              ? (grantsByUser[grantFor.id] ?? []).find((g) => g.clientId === c.id)
-              : undefined;
+            const prod = isProductionEnv(c.environment);
+            const was = currentLevel(c.id);
+            const now = levelOf(c.id);
             return (
               <li key={c.id} {...stylex.props(s.pickItem)}>
-                <label {...stylex.props(s.pickLabel)}>
-                  <input
-                    type="checkbox"
-                    checked={picked.has(c.id)}
-                    onChange={() =>
-                      setPicked((prev) => {
-                        const next = new Set(prev);
-                        next.has(c.id) ? next.delete(c.id) : next.add(c.id);
-                        return next;
-                      })
-                    }
-                  />
-                  <span {...stylex.props(s.pickName)}>{c.name}</span>
-                  <EnvBadge environment={c.environment} />
-                  {current && <AccessBadge access={current.access} />}
-                </label>
-                {current && (
-                  <Button
-                    variant="ghost"
-                    onClick={() => setRemoveGrant(current)}
-                    disabled={dlgBusy}
-                    aria-label={`Remover acesso de ${grantFor?.username} a ${c.name}`}
-                  >
-                    Remover
-                  </Button>
-                )}
+                <div {...stylex.props(s.pickHead)}>
+                  <span {...stylex.props(s.pickNameRow)}>
+                    <span {...stylex.props(s.pickName)}>{c.name}</span>
+                    <EnvBadge environment={c.environment} />
+                  </span>
+                  {now !== was && (
+                    <span {...stylex.props(s.pickWas)}>Antes: {LEVEL_LABEL[was]}</span>
+                  )}
+                </div>
+                <Segmented<Level>
+                  label={`Acesso de ${grantFor?.username ?? ''} a ${c.name}`}
+                  value={now}
+                  onChange={(v) =>
+                    setStaged((prev) => {
+                      const next = { ...prev };
+                      if (v === was) delete next[c.id];
+                      else next[c.id] = v;
+                      return next;
+                    })
+                  }
+                  items={[
+                    { id: 'none', label: LEVEL_LABEL.none },
+                    { id: 'read', label: LEVEL_LABEL.read },
+                    { id: 'write', label: LEVEL_LABEL.write, tone: prod ? 'prod' : 'warn' },
+                  ]}
+                />
               </li>
             );
           })}
@@ -477,38 +542,47 @@ export function Users({ meId }: { meId: string }) {
       </Drawer>
 
       <ConfirmDialog
-        open={confirmBulkProd}
+        open={confirmSave === 'prod'}
         tone="prod"
         title={grantFor ? `Liberar escrita em produção para ${grantFor.username}?` : 'Liberar escrita?'}
         confirmLabel="Conceder escrita em produção"
         busy={dlgBusy}
-        onConfirm={bulkGrant}
-        onCancel={() => setConfirmBulkProd(false)}
+        onConfirm={saveGrants}
+        onCancel={() => setConfirmSave(null)}
       >
         <span>
-          Inclui <strong>{pickedProd.map((c) => c.name).join(', ')}</strong> (produção). Os agentes
-          dessa pessoa poderão subir JARs e alterar botões, eventos e campos nesses ERPs.
+          Inclui <strong>{prodWrites.map((x) => x.client.name).join(', ')}</strong> (produção). Os
+          agentes dessa pessoa poderão subir JARs e alterar botões, eventos e campos nesses ERPs.
         </span>
         <Alert kind="warn">
           Esta concessão é a única trava: com ela, os agentes gravam direto no ERP. O portal
           registra os acessos, não as gravações.
         </Alert>
+        {removals.length > 0 && (
+          <span>
+            Também remove o acesso a{' '}
+            <strong>{removals.map((x) => clientName(x.client.id)).join(', ')}</strong>.
+          </span>
+        )}
       </ConfirmDialog>
 
       <ConfirmDialog
-        open={removeGrant !== null}
+        open={confirmSave === 'remove'}
         tone="danger"
         title={
-          removeGrant && grantFor
-            ? `Remover o acesso de ${grantFor.username} a ${clientName(removeGrant.clientId)}?`
+          grantFor
+            ? `Remover o acesso de ${grantFor.username} a ${removals.map((x) => clientName(x.client.id)).join(', ')}?`
             : 'Remover acesso?'
         }
         confirmLabel="Remover acesso"
         busy={dlgBusy}
-        onConfirm={confirmRemoveGrant}
-        onCancel={() => setRemoveGrant(null)}
+        onConfirm={saveGrants}
+        onCancel={() => setConfirmSave(null)}
       >
-        <span>Os agentes dessa pessoa deixam de acessar este cliente na próxima chamada.</span>
+        <span>
+          Os agentes dessa pessoa deixam de acessar{' '}
+          {removals.length === 1 ? 'este cliente' : 'estes clientes'} na próxima chamada.
+        </span>
       </ConfirmDialog>
 
       <ConfirmDialog
