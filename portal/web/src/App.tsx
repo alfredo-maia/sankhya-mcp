@@ -174,12 +174,14 @@ const s = stylex.create({
 
   main: {
     padding: space.lg,
-    maxWidth: 1040,
     width: '100%',
-    margin: '0 auto',
     boxSizing: 'border-box',
     [NARROW]: { padding: space.md },
   },
+  // Largura por tipo de tela, alinhada à esquerda junto da barra lateral:
+  // tabelas ganham espaço, formulários e texto mantêm uma medida legível.
+  mainData: { maxWidth: 1280 },
+  mainProse: { maxWidth: 880 },
   center: { minHeight: '100vh', display: 'grid', placeItems: 'center' },
 });
 
@@ -192,6 +194,9 @@ type View =
   | 'vpn'
   | 'activator'
   | 'security';
+
+// Telas de tabela ficam mais largas; as de formulário e texto, mais estreitas.
+const DATA_VIEWS: View[] = ['clients', 'security', 'users', 'tokens'];
 
 // Rotas por hash: F5 mantém a tela, Voltar funciona e dá para mandar o link.
 // Hash (e não path) para não depender de fallback no nginx nem colidir com
@@ -393,7 +398,12 @@ export function App() {
           </span>
         </header>
 
-        <main {...stylex.props(s.main)}>
+        <main
+          {...stylex.props(
+            s.main,
+            DATA_VIEWS.includes(current) ? s.mainData : s.mainProse,
+          )}
+        >
           {current === 'connect' && <Connect />}
           {current === 'trainings' && <Trainings />}
           {current === 'tokens' && <Tokens />}
