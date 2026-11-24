@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, fonts, space } from './../tokens.stylex';
 import { ui, roleLabel } from '../ui';
@@ -13,202 +12,159 @@ function hostOf(url: string): string {
   }
 }
 const MCP_HOST = hostOf(MCP_URL);
-const PORTAL_HOST = typeof window !== 'undefined' ? window.location.host : 'portal';
-
-const MOBILE = '@media (max-width: 640px)';
+// Não há URL do portal configurada: vem do próprio navegador, e some quando
+// é máquina local (localhost não diz nada a quem lê).
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
+const PORTAL_HOST =
+  typeof window !== 'undefined' && !LOCAL_HOSTS.includes(window.location.hostname)
+    ? window.location.host
+    : null;
 
 const s = stylex.create({
-  wrap: { display: 'flex', flexDirection: 'column', gap: space.xl },
-  header: { display: 'flex', flexDirection: 'column', gap: space.xs },
-  lead: { color: colors.textMuted, fontSize: 14, maxWidth: '68ch', lineHeight: 1.5 },
+  wrap: { display: 'flex', flexDirection: 'column', gap: space.xl, maxWidth: '68ch' },
+  section: { display: 'flex', flexDirection: 'column', gap: space.md },
+  lead: { color: colors.textMuted, fontSize: 14, lineHeight: 1.55, margin: 0 },
 
-  flow: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: space.xs,
-    maxWidth: 760,
-    width: '100%',
-    marginLeft: 'auto',
-    marginRight: 'auto',
+  // fluxo: lista ordenada; número à esquerda e um traço fino até a próxima etapa
+  flow: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' },
+  step: { display: 'grid', gridTemplateColumns: '24px 1fr', columnGap: space.md },
+  rail: { display: 'flex', flexDirection: 'column', alignItems: 'center' },
+  num: {
+    fontSize: 13,
+    fontWeight: 600,
+    color: colors.textMuted,
+    fontVariantNumeric: 'tabular-nums',
+    lineHeight: '22px',
   },
-  card: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: 14,
-    backgroundColor: colors.surface,
-    boxShadow: colors.shadow,
-    padding: space.lg,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 6,
-    textAlign: 'center',
-  },
-  cardHi: { backgroundColor: colors.surfaceAlt, borderColor: colors.primary },
-  title: { fontWeight: 700, fontSize: 16, color: colors.text },
-  sub: { color: colors.textMuted, fontSize: 13, maxWidth: 560, lineHeight: 1.45 },
-  tag: { fontSize: 12, fontWeight: 600, color: colors.textMuted },
-
-  // ligação entre etapas: um traço fino, sem glifo
-  arrow: {
+  line: {
     width: 1,
-    height: 20,
-    marginLeft: 'auto',
-    marginRight: 'auto',
-    backgroundColor: colors.borderStrong,
+    flexGrow: 1,
+    minHeight: space.md,
+    backgroundColor: colors.border,
+    marginTop: space.xs,
+    marginBottom: space.xs,
   },
-  row2: {
-    display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
-    gap: space.md,
-    [MOBILE]: { gridTemplateColumns: '1fr' },
-  },
+  body: { display: 'flex', flexDirection: 'column', gap: 2, paddingBottom: space.lg, minWidth: 0 },
+  bodyLast: { paddingBottom: 0 },
+  name: { fontWeight: 600, fontSize: 15, color: colors.text, lineHeight: '22px' },
+  text: { color: colors.textMuted, fontSize: 14, lineHeight: 1.55, margin: 0 },
+  host: { fontFamily: fonts.mono, fontSize: 13, color: colors.text, overflowWrap: 'anywhere' },
 
-  grid3: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-    gap: space.md,
-  },
-  mini: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: 12,
-    backgroundColor: colors.surface,
-    padding: space.md,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-  },
-  miniTitle: { fontWeight: 700, fontSize: 14, display: 'flex', gap: space.xs, alignItems: 'center' },
-  miniSub: { color: colors.textMuted, fontSize: 13, lineHeight: 1.45 },
+  dl: { margin: 0, display: 'flex', flexDirection: 'column', gap: space.md },
+  dt: { fontWeight: 600, fontSize: 14, color: colors.text },
+  dd: { margin: 0, color: colors.textMuted, fontSize: 14, lineHeight: 1.55 },
 
   steps: { margin: 0, paddingLeft: space.lg, color: colors.textMuted, fontSize: 14, lineHeight: 1.7 },
-  mono: { fontFamily: fonts.mono, color: colors.text },
 });
 
-function Stage({
-  title,
-  sub,
-  tag,
-  hi,
-}: {
-  title: string;
-  sub: ReactNode;
-  tag?: string;
-  hi?: boolean;
-}) {
-  return (
-    <div {...stylex.props(s.card, hi && s.cardHi)}>
-      {tag && <span {...stylex.props(s.tag)}>{tag}</span>}
-      <span {...stylex.props(s.title)}>{title}</span>
-      <span {...stylex.props(s.sub)}>{sub}</span>
-    </div>
-  );
-}
+type Step = { name: string; text: string; host?: string | null };
 
-const Arrow = () => <div aria-hidden="true" {...stylex.props(s.arrow)} />;
+const FLOW: Step[] = [
+  {
+    name: 'Seu agente',
+    text:
+      'Claude Code, Codex, Claude, Cursor, Gemini ou ChatGPT chamam o MCP com o token de agente no header Authorization, ou por OAuth no ChatGPT.',
+  },
+  {
+    name: 'MCP Sankhya',
+    text:
+      'Recebe a chamada da tool, valida o token e pede a credencial ao portal. Nunca armazena segredo.',
+    host: MCP_HOST,
+  },
+  {
+    name: 'Portal e cofre',
+    text:
+      'Resolve quem chama, a concessão e o cliente/ambiente, e devolve os segredos, cifrados em repouso com AES-256-GCM. Toda resolução é auditada.',
+    host: PORTAL_HOST,
+  },
+  {
+    name: 'ERP do cliente',
+    text:
+      'Executa a chamada pela URL pública do ERP ou, para clientes só em LAN, por VPN FortiGate (um teste TCP antes evita bloquear a conta). Leitura sempre; escrita só com concessão de escrita (administradores têm em todos os clientes) e token que não seja só de leitura.',
+  },
+];
 
 export function Guide() {
   return (
     <div {...stylex.props(s.wrap)}>
-      <div {...stylex.props(s.header)}>
+      <section {...stylex.props(s.section)}>
         <h2 {...stylex.props(ui.h2)}>Como o Sankhya MCP funciona</h2>
         <p {...stylex.props(s.lead)}>
           Um único servidor MCP conecta assistentes de IA ao Sankhya ERP de vários
           clientes, sem expor senha a ninguém: o portal guarda os segredos
-          cifrados e decide quem acessa o quê. Abaixo, o caminho de uma chamada.
+          cifrados e decide quem acessa o quê. O caminho de uma chamada:
         </p>
-      </div>
+        <ol {...stylex.props(s.flow)}>
+          {FLOW.map((st, i) => {
+            const last = i === FLOW.length - 1;
+            return (
+              <li key={st.name} {...stylex.props(s.step)}>
+                <div aria-hidden="true" {...stylex.props(s.rail)}>
+                  <span {...stylex.props(s.num)}>{i + 1}</span>
+                  {!last && <span {...stylex.props(s.line)} />}
+                </div>
+                <div {...stylex.props(s.body, last && s.bodyLast)}>
+                  <span {...stylex.props(s.name)}>{st.name}</span>
+                  <p {...stylex.props(s.text)}>{st.text}</p>
+                  {st.host && <span {...stylex.props(s.host)}>{st.host}</span>}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
 
-      {/* Fluxo principal */}
-      <div {...stylex.props(s.flow)}>
-        <Stage
-          tag="Origem"
-          title="Cliente de IA"
-          sub="Claude Code · Codex · Claude · Cursor · Gemini · ChatGPT. Conecta ao MCP pelo header Authorization com o token de agente, ou por OAuth no ChatGPT."
-        />
-        <Arrow />
-        <Stage
-          tag="Resource Server"
-          title={`MCP — ${MCP_HOST}`}
-          sub="Recebe a chamada da tool, valida o token e pede a credencial ao portal. Nunca armazena segredo."
-        />
-        <Arrow />
-        <Stage
-          tag="Authorization Server + Cofre"
-          title={`Portal — ${PORTAL_HOST}`}
-          hi
-          sub="Resolve identidade → concessão (RBAC) → cliente/ambiente e devolve os segredos, cifrados em repouso com AES-256-GCM. Toda resolução é auditada."
-        />
-        <Arrow />
-        <div {...stylex.props(s.row2)}>
-          <Stage
-            title="Acesso direto"
-            sub="URL pública do ERP — a maioria dos clientes."
-          />
-          <Stage
-            title="Via VPN FortiGate"
-            sub="Clientes só em LAN (192.168.x): túnel no host. Preflight TCP evita bloquear a conta."
-          />
-        </div>
-        <Arrow />
-        <Stage
-          tag="Destino"
-          title="Sankhya ERP"
-          sub="Executa a chamada: leitura sempre; escrita quando a concessão é de escrita (administradores têm escrita em todos os clientes) e o token não é só de leitura."
-        />
-      </div>
+      <section {...stylex.props(s.section)}>
+        <h2 {...stylex.props(ui.h2)}>Governança e segurança</h2>
+        <dl {...stylex.props(s.dl)}>
+          <div>
+            <dt {...stylex.props(s.dt)}>Controle de acesso</dt>
+            <dd {...stylex.props(s.dd)}>
+              Papéis {roleLabel('admin')}, {roleLabel('operador')} e {roleLabel('leitor')}, e
+              concessões por cliente (leitura ou escrita). Quem administra libera; cada pessoa só vê o
+              que lhe foi concedido. Um token pode ficar abaixo da concessão: só leitura.
+            </dd>
+          </div>
+          <div>
+            <dt {...stylex.props(s.dt)}>Auditoria</dt>
+            <dd {...stylex.props(s.dd)}>
+              Acessos ao portal e ao MCP (quem, quando, qual cliente, com qual token) e histórico dos
+              testes de conexão, na aba <strong>Segurança</strong>. As gravações no ERP não ficam
+              aqui: confira no próprio ERP. Nenhum segredo é gravado.
+            </dd>
+          </div>
+          <div>
+            <dt {...stylex.props(s.dt)}>Retenção</dt>
+            <dd {...stylex.props(s.dd)}>
+              Limpeza automática a cada 24 h, mantendo 30 dias de logs e auditoria.
+            </dd>
+          </div>
+        </dl>
+      </section>
 
-      {/* Governança & segurança */}
-      <div {...stylex.props(s.header)}>
-        <h2 {...stylex.props(ui.h2)}>Governança & segurança</h2>
-      </div>
-      <div {...stylex.props(s.grid3)}>
-        <div {...stylex.props(s.mini)}>
-          <span {...stylex.props(s.miniTitle)}>Controle de acesso</span>
-          <span {...stylex.props(s.miniSub)}>
-            Papéis {roleLabel('admin')}, {roleLabel('operador')} e {roleLabel('leitor')}, e
-            concessões por cliente (leitura ou escrita). Quem administra libera; cada pessoa só vê o
-            que lhe foi concedido. Um token pode ficar abaixo da concessão: só leitura.
-          </span>
-        </div>
-        <div {...stylex.props(s.mini)}>
-          <span {...stylex.props(s.miniTitle)}>Auditoria</span>
-          <span {...stylex.props(s.miniSub)}>
-            Acessos ao portal e ao MCP (quem, quando, qual cliente, com qual token) e histórico dos
-            testes de conexão, na aba <strong>Segurança</strong>. As gravações no ERP
-            não ficam aqui: confira no próprio ERP. Nenhum segredo é gravado.
-          </span>
-        </div>
-        <div {...stylex.props(s.mini)}>
-          <span {...stylex.props(s.miniTitle)}>Retenção</span>
-          <span {...stylex.props(s.miniSub)}>
-            Limpeza automática a cada 24 h, mantendo 30 dias de logs e auditoria.
-          </span>
-        </div>
-      </div>
-
-      {/* Primeiros passos */}
-      <div {...stylex.props(s.header)}>
+      <section {...stylex.props(s.section)}>
         <h2 {...stylex.props(ui.h2)}>Primeiros passos</h2>
-      </div>
-      <ol {...stylex.props(s.steps)}>
-        <li>
-          <strong>Clientes</strong> (admin): cadastre a empresa/ambiente com a URL
-          e as credenciais do ERP — guardadas no cofre.
-        </li>
-        <li>
-          <strong>Usuários</strong> (admin): crie o usuário; o painel de acessos abre em
-          seguida para conceder leitura ou escrita em cada cliente. Também dá para conceder pelo
-          card do cliente, em <strong>Clientes</strong>.
-        </li>
-        <li>
-          <strong>Conectar</strong>: escolha o cliente e o agente, gere o token (só leitura,
-          se o agente só vai consultar) ou use OAuth, e cole a configuração no agente.
-        </li>
-        <li>
-          <strong>Testar</strong>: na aba Clientes, valide a conexão — um de cada
-          vez para endpoints externos.
-        </li>
-      </ol>
+        <ol {...stylex.props(s.steps)}>
+          <li>
+            Em <a href="#/clientes" {...stylex.props(ui.link)}>Clientes</a> (admin), cadastre a
+            empresa/ambiente com a URL e as credenciais do ERP, guardadas no cofre.
+          </li>
+          <li>
+            Em <a href="#/usuarios" {...stylex.props(ui.link)}>Usuários</a> (admin), crie o
+            usuário; o painel de acessos abre em seguida para conceder leitura ou escrita em cada
+            cliente.
+          </li>
+          <li>
+            Em <a href="#/conectar" {...stylex.props(ui.link)}>Conectar</a>, escolha o cliente e o
+            agente, gere o token (só leitura, se o agente só vai consultar) ou use OAuth, e cole a
+            configuração no agente.
+          </li>
+          <li>
+            Em <a href="#/clientes" {...stylex.props(ui.link)}>Clientes</a>, teste a conexão, um
+            de cada vez para endpoints externos.
+          </li>
+        </ol>
+      </section>
     </div>
   );
 }
