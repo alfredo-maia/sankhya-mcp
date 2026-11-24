@@ -23,9 +23,11 @@ import {
   EnvBadge,
   AccessBadge,
   MenuButton,
+  CopyButton,
   PageHeader,
   Segmented,
   roleLabel,
+  ROLE_LABEL,
   ui,
 } from '../ui';
 import { envLabel, isProductionEnv } from '../env';
@@ -37,6 +39,14 @@ const s = stylex.create({
   fieldErr: { fontSize: 13, color: colors.danger, fontWeight: 600 },
   footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
   roleHelp: { fontSize: 13, color: colors.textMuted, lineHeight: 1.45 },
+  // campo de papel e de senha: rótulo, controle e uma linha de apoio
+  formGroup: { display: 'flex', flexDirection: 'column', gap: space.xs },
+  formLabel: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
+  pwRow: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: space.md, rowGap: space.xs },
+  pwHint: { flex: '1 1 auto', fontSize: 13, color: colors.textMuted },
+  pwActions: { display: 'flex', alignItems: 'center', gap: space.sm },
+  // a escolha segmentada ocupa só a largura das opções
+  segWrap: { alignSelf: 'flex-start', maxWidth: '100%' },
   access: { display: 'flex', flexWrap: 'wrap', gap: space.xs, alignItems: 'center', maxWidth: 420 },
   accessItem: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13 },
   actions: { display: 'flex', gap: space.md, alignItems: 'center', justifyContent: 'flex-end', whiteSpace: 'nowrap' },
@@ -103,6 +113,100 @@ const ROLE_HELP: Record<Role, string> = {
     'Gerencia clientes, usuários e concessões, e tem escrita em todos os clientes, inclusive produção, sem precisar de concessão.',
 };
 
+// Sem caracteres que se confundem ao ler ou ditar (0/O/o, 1/l/I).
+const PW_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789-_!@#$%*+=?';
+
+function generatePassword(length = 16) {
+  const out: string[] = [];
+  const buf = new Uint8Array(64);
+  // rejeição para não favorecer nenhum caractere
+  const limit = 256 - (256 % PW_ALPHABET.length);
+  while (out.length < length) {
+    crypto.getRandomValues(buf);
+    for (const b of buf) {
+      if (b < limit) out.push(PW_ALPHABET[b % PW_ALPHABET.length]);
+      if (out.length === length) break;
+    }
+  }
+  return out.join('');
+}
+
+/** Senha nova: rótulo, dica fixa, "Mostrar" e "Gerar senha" (com cópia). */
+function NewPasswordField({
+  id,
+  label,
+  value,
+  onChange,
+  onGenerate,
+  show,
+  onShowChange,
+  invalid,
+  onEnter,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  onGenerate: (v: string) => void;
+  show: boolean;
+  onShowChange: (v: boolean) => void;
+  invalid?: boolean;
+  onEnter?: () => void;
+}) {
+  const [generated, setGenerated] = useState<string | null>(null);
+  return (
+    <div {...stylex.props(s.formGroup)}>
+      <label htmlFor={id} {...stylex.props(s.formLabel)}>
+        {label}
+      </label>
+      <Input
+        id={id}
+        type={show ? 'text' : 'password'}
+        autoComplete="new-password"
+        spellCheck={false}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onEnter ? (e) => e.key === 'Enter' && onEnter() : undefined}
+        aria-describedby={`${id}-hint`}
+        aria-invalid={invalid || undefined}
+      />
+      <div {...stylex.props(s.pwRow)}>
+        <span id={`${id}-hint`} {...stylex.props(s.pwHint)}>
+          Mínimo de 8 caracteres.
+        </span>
+        <span {...stylex.props(s.pwActions)}>
+          <button
+            type="button"
+            aria-pressed={show}
+            onClick={() => onShowChange(!show)}
+            {...stylex.props(ui.textAction)}
+          >
+            Mostrar
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const v = generatePassword();
+              setGenerated(v);
+              onGenerate(v);
+              onShowChange(true);
+            }}
+            {...stylex.props(ui.textAction)}
+          >
+            Gerar senha
+          </button>
+        </span>
+      </div>
+      {generated !== null && generated === value && (
+        <div {...stylex.props(s.pwRow)}>
+          <span {...stylex.props(s.pwHint)}>Copie a senha para entregar à pessoa.</span>
+          <CopyButton value={value} label="Copiar senha" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Users({ meId }: { meId: string }) {
   const [users, setUsers] = useState<UserPublic[]>([]);
   const [clients, setClients] = useState<ClientPublic[]>([]);
@@ -112,6 +216,7 @@ export function Users({ meId }: { meId: string }) {
   const [username, setU] = useState('');
   const [password, setP] = useState('');
   const [role, setRole] = useState<Role>('leitor');
+  const [showPw, setShowPw] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -119,6 +224,7 @@ export function Users({ meId }: { meId: string }) {
   const [pw1, setPw1] = useState('');
   const [pw2, setPw2] = useState('');
   const [pwTried, setPwTried] = useState(false);
+  const [showPw1, setShowPw1] = useState(false);
   const [delUser, setDelUser] = useState<UserPublic | null>(null);
   const [toggleUser, setToggleUser] = useState<UserPublic | null>(null);
   const [confirmAdmin, setConfirmAdmin] = useState(false);
@@ -164,6 +270,7 @@ export function Users({ meId }: { meId: string }) {
     setU('');
     setP('');
     setRole('leitor');
+    setShowPw(false);
     setCreateOpen(true);
   }
 
@@ -222,6 +329,7 @@ export function Users({ meId }: { meId: string }) {
     setPw1('');
     setPw2('');
     setPwTried(false);
+    setShowPw1(false);
   }
 
   async function savePassword() {
@@ -442,29 +550,34 @@ export function Users({ meId }: { meId: string }) {
         <Field label="Usuário">
           <Input autoComplete="off" value={username} onChange={(e) => setU(e.target.value)} />
         </Field>
-        <Field label="Senha (mín. 8)">
-          <Input
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setP(e.target.value)}
-          />
-        </Field>
-        <Field label="Papel">
-          <select
-            value={role}
-            onChange={(e) => setRole(e.target.value as Role)}
-            aria-describedby="role-help"
-            {...stylex.props(ui.input)}
-          >
-            <option value="leitor">{roleLabel('leitor')}</option>
-            <option value="operador">{roleLabel('operador')}</option>
-            <option value="admin">{roleLabel('admin')}</option>
-          </select>
-        </Field>
-        <span id="role-help" {...stylex.props(s.roleHelp)}>
-          {ROLE_HELP[role]}
-        </span>
+        <NewPasswordField
+          id="new-user-password"
+          label="Senha"
+          value={password}
+          onChange={setP}
+          onGenerate={setP}
+          show={showPw}
+          onShowChange={setShowPw}
+        />
+        <div {...stylex.props(s.formGroup)}>
+          <span {...stylex.props(s.formLabel)}>
+            Papel
+          </span>
+          <div {...stylex.props(s.segWrap)}>
+            <Segmented<Role>
+              label="Papel"
+              value={role}
+              onChange={setRole}
+              items={(['leitor', 'operador', 'admin'] as const).map((r) => ({
+                id: r,
+                label: ROLE_LABEL[r],
+              }))}
+            />
+          </div>
+          <span id="role-help" {...stylex.props(s.roleHelp)} aria-live="polite">
+            {ROLE_HELP[role]}
+          </span>
+        </div>
       </Drawer>
 
       <Drawer
@@ -630,18 +743,22 @@ export function Users({ meId }: { meId: string }) {
         onConfirm={savePassword}
         onCancel={() => setPwUser(null)}
       >
-        <Field label="Nova senha (mín. 8 caracteres)">
-          <Input
-            type="password"
-            autoComplete="new-password"
-            value={pw1}
-            onChange={(e) => setPw1(e.target.value)}
-            aria-invalid={(pwTried && !!pwError) || undefined}
-          />
-        </Field>
+        <NewPasswordField
+          id="reset-password"
+          label="Nova senha"
+          value={pw1}
+          onChange={setPw1}
+          onGenerate={(v) => {
+            setPw1(v);
+            setPw2(v);
+          }}
+          show={showPw1}
+          onShowChange={setShowPw1}
+          invalid={pwTried && !!pwError}
+        />
         <Field label="Repita a nova senha">
           <Input
-            type="password"
+            type={showPw1 ? 'text' : 'password'}
             autoComplete="new-password"
             value={pw2}
             onChange={(e) => setPw2(e.target.value)}
