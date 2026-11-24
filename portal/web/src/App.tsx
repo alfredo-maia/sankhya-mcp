@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from './tokens.stylex';
 import { useAuth } from './auth';
@@ -12,7 +12,7 @@ import { VpnNetworks } from './pages/VpnNetworks';
 import { Activator } from './pages/Activator';
 import { Trainings } from './pages/Trainings';
 import { OAuthConsent } from './pages/OAuthConsent';
-import { Button, ConfirmDialog, roleLabel, ui } from './ui';
+import { Button, ConfirmDialog, roleLabel, ui, useDialog } from './ui';
 import { clearLeaveGuard, leaveGuardMessage } from './leave-guard';
 import { DmMark } from './brand';
 
@@ -50,7 +50,11 @@ const s = stylex.create({
       boxShadow: colors.shadow,
     },
   },
-  sidebarOpen: { [NARROW]: { transform: 'translateX(0)', visibility: 'visible' } },
+  // ao abrir, visible vale já no 1º quadro (sem transição de visibility), senão
+  // o foco inicial na gaveta falha
+  sidebarOpen: {
+    [NARROW]: { transform: 'translateX(0)', visibility: 'visible', transition: 'transform .22s ease' },
+  },
 
   brandRow: {
     display: 'flex',
@@ -249,14 +253,26 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // gaveta do celular fecha com Esc
+  // gaveta do celular: foco vai para o link da tela atual, Tab fica preso no
+  // menu, Esc fecha e o foco volta para o botão do menu (mesma lógica dos diálogos)
+  const asideRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // conteúdo atrás da gaveta fica inerte (layout effect: sai antes do foco voltar
+  // ao botão do menu, que mora nesse conteúdo)
+  useLayoutEffect(() => {
+    contentRef.current?.toggleAttribute('inert', menuOpen);
+  }, [menuOpen]);
+  useDialog(menuOpen, asideRef, () => setMenuOpen(false), undefined, 'nav a[aria-current="page"]');
+  // ao alargar a janela com a gaveta aberta, fecha (no desktop o conteúdo nunca fica inerte)
   useEffect(() => {
     if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
+    const mq = window.matchMedia('(max-width: 820px)');
+    const onChange = () => {
+      if (!mq.matches) setMenuOpen(false);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
   }, [menuOpen]);
 
   if (loading) {
@@ -320,7 +336,7 @@ export function App() {
         <div {...stylex.props(s.overlay)} onClick={() => setMenuOpen(false)} />
       )}
 
-      <aside {...stylex.props(s.sidebar, menuOpen && s.sidebarOpen)}>
+      <aside ref={asideRef} {...stylex.props(s.sidebar, menuOpen && s.sidebarOpen)}>
         <div {...stylex.props(s.brandRow)}>
           <DmMark size={32} />
           <span {...stylex.props(s.brand)}>
@@ -370,7 +386,11 @@ export function App() {
         </div>
       </aside>
 
-      <div {...stylex.props(s.content)}>
+      <div
+        {...stylex.props(s.content)}
+        ref={contentRef}
+        aria-hidden={menuOpen ? true : undefined}
+      >
         <header {...stylex.props(s.topbar)}>
           <button
             {...stylex.props(s.hamburger)}
