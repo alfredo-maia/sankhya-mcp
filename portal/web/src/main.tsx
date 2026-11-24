@@ -15,6 +15,11 @@ const g = stylex.create({
     fontFamily: fonts.sans,
     // rádios, checkboxes e barras nativas na cor da marca
     accentColor: colors.primary,
+    // controles nativos (listas de select, checkboxes, autofill) seguem o tema
+    colorScheme: 'light dark',
+    // barra de rolagem fina: polegar borderStrong sobre o fundo
+    scrollbarColor: `${colors.borderStrong} ${colors.bg}`,
+    scrollbarWidth: 'thin',
     fontSize: 15,
     lineHeight: 1.5,
   },

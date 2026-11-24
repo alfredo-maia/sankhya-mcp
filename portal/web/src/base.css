@@ -18,3 +18,36 @@ textarea {
   src: url('/fonts/work-sans-latin.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
+
+/* Seleção e autofill fora do StyleX (pseudo-elementos globais). As cores
+   repetem os tokens de tokens.stylex.ts; mudou lá, mude aqui.
+   Seleção: primary + primaryText (≥ 4.5:1 nos dois temas).
+   Autofill: surface + text, sem o amarelo/azul do navegador. */
+::selection {
+  background-color: #0d7a71; /* colors.primary */
+  color: #ffffff; /* colors.primaryText */
+}
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+select:-webkit-autofill,
+textarea:-webkit-autofill {
+  -webkit-text-fill-color: #14191f; /* colors.text */
+  caret-color: #14191f;
+  box-shadow: 0 0 0 1000px #ffffff inset; /* colors.surface */
+}
+@media (prefers-color-scheme: dark) {
+  ::selection {
+    background-color: #4fd1c5;
+    color: #04201d;
+  }
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  select:-webkit-autofill,
+  textarea:-webkit-autofill {
+    -webkit-text-fill-color: #e8edf3;
+    caret-color: #e8edf3;
+    box-shadow: 0 0 0 1000px #0f131a inset;
+  }
+}
