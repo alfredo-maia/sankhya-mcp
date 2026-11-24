@@ -33,9 +33,21 @@ type Tab = 'api' | 'tests' | 'audit';
 const MOBILE = '@media (max-width: 640px)';
 
 const s = stylex.create({
-  tabsRow: { marginBottom: space.sm },
+  // abas + Atualizar numa linha só; no celular as abas rolam na horizontal
+  tabsRow: { display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
+  tabsScroll: {
+    flex: '0 1 auto',
+    minWidth: 0,
+    overflowX: 'auto',
+    scrollSnapType: 'x proximity',
+    scrollbarWidth: 'none',
+    '::-webkit-scrollbar': { display: 'none' },
+  },
+  // largura do conteúdo: a lista de abas não quebra linha dentro do rolador
+  tabsInner: { width: 'max-content' },
+  refresh: { marginLeft: 'auto', flexShrink: 0 },
   // medida de leitura: ~68 caracteres por linha
-  scope: { margin: `0 0 ${space.md}`, fontSize: 13, color: colors.textMuted, maxWidth: '68ch', lineHeight: 1.5 },
+  scope: { margin: `0 0 ${space.md}`, fontSize: 13, color: colors.textMuted, maxWidth: '68ch', lineHeight: 1.5, textWrap: 'pretty' },
   filters: {
     display: 'flex',
     gap: space.sm,
@@ -117,6 +129,15 @@ const ACTION_LABEL: Record<string, string> = {
 };
 const RESULT_LABEL: Record<string, string> = { ok: 'Liberado', denied: 'Negado', error: 'Erro' };
 const RESULT_TONE: Record<string, 'ok' | 'warn' | 'err'> = { ok: 'ok', denied: 'warn', error: 'err' };
+
+// O que cada aba mostra, numa frase (vem do que o backend registra em cada coleção).
+const SCOPE: Record<Tab, string> = {
+  audit:
+    'Cada pedido de acesso de um agente pelo MCP: quem, quando, a qual cliente e se foi liberado ou negado; as gravações no ERP não aparecem aqui.',
+  tests:
+    'Cada teste de conexão com um cliente: o tipo de API, o resultado, a duração e quantas ferramentas passaram, falharam ou foram puladas.',
+  api: 'Toda chamada HTTP à API do portal, inclusive as recusadas: rota, status, duração, quem chamou e de qual IP.',
+};
 
 const AUDIT_FETCH = 2000; // o filtro roda no navegador sobre os eventos mais recentes
 const PAGE = 100;
@@ -355,30 +376,32 @@ export function Security() {
             </>
           ) : undefined
         }
-        actions={
-          <Button variant="ghost" onClick={() => { void loadMeta(); void loadTab(); }}>
-            Atualizar
-          </Button>
-        }
       />
 
       <div {...stylex.props(s.tabsRow)}>
-        <Tabs<Tab>
-          label="Registros de segurança"
-          value={tab}
-          onChange={switchTab}
-          items={[
-            { id: 'audit', label: 'Acessos dos agentes' },
-            { id: 'tests', label: 'Testes de conexão' },
-            { id: 'api', label: 'Chamadas da API' },
-          ]}
-        />
+        <div {...stylex.props(s.tabsScroll)}>
+          <div {...stylex.props(s.tabsInner)}>
+            <Tabs<Tab>
+              label="Registros de segurança"
+              value={tab}
+              onChange={switchTab}
+              items={[
+                { id: 'audit', label: 'Acessos dos agentes' },
+                { id: 'tests', label: 'Testes de conexão' },
+                { id: 'api', label: 'Chamadas da API' },
+              ]}
+            />
+          </div>
+        </div>
+        <button
+          type="button"
+          {...stylex.props(ui.textAction, s.refresh)}
+          onClick={() => { void loadMeta(); void loadTab(); }}
+        >
+          Atualizar
+        </button>
       </div>
-      <p {...stylex.props(s.scope)}>
-        Aqui ficam os acessos ao portal e ao MCP: quem, quando e a qual cliente. As gravações
-        feitas no ERP não passam por esta tela; confirme no próprio ERP ou na resposta do agente,
-        que diz se a gravação foi feita ou só simulada.
-      </p>
+      <p {...stylex.props(s.scope)}>{SCOPE[tab]}</p>
 
       {err && <Alert kind="err">{err}</Alert>}
 

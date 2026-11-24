@@ -301,6 +301,7 @@ const s = stylex.create({
     color: colors.textMuted,
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: 1,
+    scrollSnapAlign: 'start',
   },
   tabOn: { backgroundColor: colors.surface, color: colors.text, boxShadow: colors.shadow },
   muted: { color: colors.textMuted, fontSize: 13 },
