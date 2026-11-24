@@ -128,6 +128,18 @@ const s = stylex.create({
   alertErr: { color: colors.danger, backgroundColor: colors.dangerBg },
   alertOk: { color: colors.success, backgroundColor: colors.successBg },
   alertWarn: { color: colors.warn, backgroundColor: colors.warnBg },
+  // erro de carga: mensagem + ação de repetir na mesma faixa
+  loadErr: { display: 'flex', alignItems: 'center', gap: space.md, flexWrap: 'wrap' },
+  loadErrMsg: { flex: '1 1 240px', minWidth: 0 },
+  // bloco estático de espera (sem brilho nem pulsação)
+  skel: {
+    display: 'block',
+    height: 12,
+    maxWidth: '100%',
+    borderRadius: 4,
+    backgroundColor: colors.surfaceAlt,
+    boxShadow: `inset 0 0 0 1px ${colors.border}`,
+  },
 
   // Selo de ambiente: produção tem forma própria (canto reto + ícone + caixa
   // alta), não só cor — o estado precisa ser legível sem distinguir cores.
@@ -608,6 +620,21 @@ export function Alert({
       {children}
     </div>
   );
+}
+
+/** Falha ao carregar uma lista: diz o que houve e oferece repetir. */
+export function LoadError({ message, onRetry }: { message: ReactNode; onRetry: () => void }) {
+  return (
+    <div {...stylex.props(s.alert, s.alertErr, s.loadErr)} role="alert">
+      <span {...stylex.props(s.loadErrMsg)}>{message}</span>
+      <Button onClick={onRetry}>Tentar de novo</Button>
+    </div>
+  );
+}
+
+/** Marcador de espera com o tamanho do conteúdo que vem (estático). */
+export function Skeleton({ width = '100%', height }: { width?: number | string; height?: number }) {
+  return <span {...stylex.props(s.skel)} style={{ width, height }} aria-hidden="true" />;
 }
 
 /**
