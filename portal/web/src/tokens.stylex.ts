@@ -57,6 +57,8 @@ export const colors = stylex.defineVars({
   // Produção: o estado de maior risco do produto; sempre com forma + texto.
   prod: { default: '#a3261b', [DARK]: '#ff9187' },
   prodBg: { default: '#fdecea', [DARK]: '#3a1916' },
+  // texto sobre o selo cheio de produção (7:1 no claro, 8:1 no escuro)
+  prodText: { default: '#ffffff', [DARK]: '#2a0d0b' },
 
   // Vidro líquido: superfícies translúcidas com desfoque sobre o fundo de água.
   // Opacidade mínima calculada para manter AA no pior ponto do fundo.
@@ -86,12 +88,6 @@ export const colors = stylex.defineVars({
   waterA: { default: 'rgba(79,209,197,.36)', [DARK]: 'rgba(79,209,197,.24)' },
   waterB: { default: 'rgba(0,191,255,.24)', [DARK]: 'rgba(0,191,255,.14)' },
   waterC: { default: 'rgba(100,255,218,.28)', [DARK]: 'rgba(13,122,113,.32)' },
-  // botão principal: degradê líquido teal → azul-petróleo (≥ 5:1 em todo o trecho)
-  primaryFill: {
-    default: 'linear-gradient(135deg, #0d7a71 0%, #0b6b8c 100%)',
-    [DARK]: 'linear-gradient(135deg, #64ffda 0%, #4fd1c5 45%, #38bdf8 100%)',
-  },
-
   // véu atrás de modal, gaveta e menu lateral do celular
   overlay: { default: 'rgba(8,24,30,.42)', [DARK]: 'rgba(0,0,0,.6)' },
 

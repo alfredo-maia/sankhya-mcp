@@ -773,7 +773,10 @@ export function Connect() {
                     <span {...stylex.props(ui.muted)}>
                       Você tem {clientTokens.length}{' '}
                       {clientTokens.length === 1 ? 'token ativo que alcança' : 'tokens ativos que alcançam'}{' '}
-                      {client.name}. <a href="#/tokens">Ver e revogar em Meus tokens</a>.
+                      {client.name}.{' '}
+                      <a href="#/tokens" {...stylex.props(ui.link)}>
+                        Ver e revogar em Meus tokens
+                      </a>
                     </span>
                   )}
                 </>
