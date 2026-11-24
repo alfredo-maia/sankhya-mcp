@@ -126,12 +126,18 @@ export function Users({ meId }: { meId: string }) {
     setNotice(null);
     setBusy(true);
     try {
-      await api.createUser({ username: username.trim(), password, role });
-      setNotice(`Usuário ${username.trim()} criado como ${roleLabel(role)}.`);
+      const created = await api.createUser({ username: username.trim(), password, role });
       setU('');
       setP('');
       setRole('leitor');
       await load();
+      if (created && created.role !== 'admin') {
+        // cadastrar → conceder: o próximo passo natural já abre
+        openGrant(created); // limpa o aviso; por isso vem antes do setNotice
+        setNotice(`Usuário ${created.username} criado. Escolha agora os clientes que essa pessoa pode acessar.`);
+      } else {
+        setNotice(`Usuário ${username.trim()} criado como ${roleLabel(role)}.`);
+      }
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Não foi possível criar o usuário.');
     } finally {

@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as stylex from '@stylexjs/stylex';
 import './stylex.css';
+import './base.css';
 import { colors } from './tokens.stylex';
 import { AuthProvider } from './auth';
 import { App } from './App';

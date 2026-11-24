@@ -28,6 +28,7 @@ import {
   ConfirmDialog,
   CopyButton,
   SecretOnce,
+  arrowIndex,
   ui,
 } from '../ui';
 import { useLeaveGuard } from '../leave-guard';
@@ -183,6 +184,26 @@ const LEGACY_SERVER_TOKEN_KEY = 'smcp_server_token';
 
 type Scope = 'one' | 'all';
 
+// Último cliente/agente usados neste navegador: só conveniência. Leitura e
+// escrita protegidas (modo privado ou armazenamento bloqueado não quebram).
+const LAST_KEY = 'smcp_connect_last';
+function readLast(): { client?: string; agent?: AgentId } {
+  try {
+    return JSON.parse(localStorage.getItem(LAST_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+function writeLast(patch: { client?: string; agent?: AgentId }) {
+  try {
+    localStorage.setItem(LAST_KEY, JSON.stringify({ ...readLast(), ...patch }));
+  } catch {
+    /* ignore */
+  }
+}
+
+const norm = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 const EXPIRY_LABEL: Record<string, string> = {
   '': 'sem validade',
   '30': '30 dias',
@@ -198,7 +219,13 @@ export function Connect() {
   const [tokens, setTokens] = useState<AgentTokenPublic[]>([]);
   const [selected, setSelected] = useState<string>('');
   // sem agente pré-escolhido: o nome do token nasce do agente certo
-  const [agent, setAgent] = useState<AgentId | ''>('');
+  // último agente usado neste navegador (conveniência; nada sensível)
+  const [agent, setAgentState] = useState<AgentId | ''>(() => readLast().agent ?? '');
+  const [clientQuery, setClientQuery] = useState('');
+  function setAgent(id: AgentId) {
+    setAgentState(id);
+    writeLast({ agent: id });
+  }
   const [createdAgent, setCreatedAgent] = useState<AgentId | ''>('');
   // validade padrão de 90 dias: token sem validade só por escolha explícita
   const [expiry, setExpiry] = useState<'' | '30' | '90' | '365'>('90');
@@ -278,9 +305,14 @@ export function Connect() {
     try {
       const [c, t] = await Promise.all([api.myClients(), api.listTokens()]);
       // admin recebe todos os clientes, inclusive inativos: só os ativos conectam
-      setClients(c.filter((x) => x.active !== false));
+      const live = c.filter((x) => x.active !== false);
+      setClients(live);
       setTokens(t);
-      if (!selected && c.length > 0) setSelected(c[0].id);
+      if (!selected && live.length > 0) {
+        // volta ao último cliente usado, se ainda estiver liberado
+        const last = readLast().client;
+        setSelected(live.some((x) => x.id === last) ? last! : live[0].id);
+      }
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Falha ao carregar');
     }
@@ -296,6 +328,19 @@ export function Connect() {
   }, []);
 
   const client = clients.find((c) => c.id === selected) || null;
+  const qn = norm(clientQuery.trim());
+  const shownClients = qn
+    ? clients.filter((c) => norm(`${c.name} ${c.environment} ${envLabel(c.environment)}`).includes(qn))
+    : clients;
+
+  function pickClient(id: string) {
+    if (id === selected) return;
+    guarded(() => {
+      discardKey();
+      setSelected(id);
+      writeLast({ client: id });
+    });
+  }
 
   // tokens ativos que alcançam ESTE cliente (só ele ou todos os clientes)
   const clientTokens = useMemo(
@@ -379,7 +424,9 @@ export function Connect() {
     <div {...stylex.props(s.grid)}>
       <h2 {...stylex.props(ui.h2)}>Conectar seu agente</h2>
       <p {...stylex.props(ui.muted)}>
-        Em 4 passos: escolha o cliente e o agente, gere o token e cole a configuração no agente.
+        {agentInfo?.kind === 'oauth'
+          ? 'Em 3 passos: escolha o cliente e o agente e autorize pelo portal.'
+          : 'Em 4 passos: escolha o cliente e o agente, gere o token e cole a configuração no agente.'}
       </p>
       {err && <Alert kind="err">{err}</Alert>}
 
@@ -395,24 +442,47 @@ export function Connect() {
                 conceder acesso a um cliente; ele aparece aqui na próxima vez que abrir esta tela.
               </span>
             ) : (
-              <div {...stylex.props(s.chips)}>
-                {clients.map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => {
-                      if (c.id === selected) return;
-                      guarded(() => {
-                        discardKey();
-                        setSelected(c.id);
-                      });
-                    }}
-                    aria-pressed={selected === c.id}
-                    {...stylex.props(s.chip, selected === c.id && s.chipActive)}
-                  >
-                    {c.name} <EnvBadge environment={c.environment} /> <AccessBadge access={c.access} />
-                  </button>
-                ))}
-              </div>
+              <>
+                {clients.length > 6 && (
+                  <Input
+                    type="search"
+                    value={clientQuery}
+                    onChange={(e) => setClientQuery(e.target.value)}
+                    placeholder="Buscar cliente por nome ou ambiente"
+                    aria-label="Buscar cliente"
+                  />
+                )}
+                <div
+                  {...stylex.props(s.chips)}
+                  role="radiogroup"
+                  aria-label="Cliente"
+                  onKeyDown={(e) => {
+                    const i = shownClients.findIndex((c) => c.id === selected);
+                    const next = arrowIndex(e, i, shownClients.length);
+                    if (next === null) return;
+                    e.preventDefault();
+                    pickClient(shownClients[next].id);
+                    (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
+                  }}
+                >
+                  {shownClients.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected === c.id}
+                      tabIndex={selected === c.id || (!shownClients.some((x) => x.id === selected) && c === shownClients[0]) ? 0 : -1}
+                      onClick={() => pickClient(c.id)}
+                      {...stylex.props(s.chip, selected === c.id && s.chipActive)}
+                    >
+                      {c.name} <EnvBadge environment={c.environment} /> <AccessBadge access={c.access} />
+                    </button>
+                  ))}
+                  {shownClients.length === 0 && (
+                    <span {...stylex.props(ui.muted)}>Nenhum cliente encontrado.</span>
+                  )}
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -427,7 +497,20 @@ export function Connect() {
               <span {...stylex.props(s.stepTitle)} id="agent-label">
                 Qual agente vai usar?
               </span>
-              <div {...stylex.props(s.agentRow)} role="radiogroup" aria-labelledby="agent-label">
+              <div
+                {...stylex.props(s.agentRow)}
+                role="radiogroup"
+                aria-labelledby="agent-label"
+                onKeyDown={(e) => {
+                  if ((e.target as HTMLElement).tagName === 'SELECT') return;
+                  const i = PRIMARY_AGENTS.findIndex((id) => id === agent);
+                  const next = arrowIndex(e, i, PRIMARY_AGENTS.length);
+                  if (next === null) return;
+                  e.preventDefault();
+                  setAgent(PRIMARY_AGENTS[next]);
+                  (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
+                }}
+              >
                 {PRIMARY_AGENTS.map((id) => {
                   const a = AGENTS.find((x) => x.id === id)!;
                   const on = agent === id;
@@ -437,6 +520,7 @@ export function Connect() {
                       type="button"
                       role="radio"
                       aria-checked={on}
+                      tabIndex={on || (!PRIMARY_AGENTS.includes(agent as AgentId) && id === PRIMARY_AGENTS[0]) ? 0 : -1}
                       onClick={() => setAgent(id)}
                       {...stylex.props(s.agentOpt, on && s.agentOn)}
                     >
@@ -704,9 +788,9 @@ export function Connect() {
               )}
               {firstUse?.state === 'timeout' && (
                 <Alert kind="warn">
-                  Nenhuma chamada com este token em 10 minutos. Confira se o token está no header
-                  Authorization (Bearer), se a configuração foi salva no lugar certo e reinicie o
-                  agente. Se ainda falhar, revogue este token e gere outro.
+                  Nenhuma chamada com este token em 10 minutos. Confira se colou a configuração
+                  inteira, com o token completo, no lugar indicado acima, e reinicie o agente. Se
+                  ainda falhar, revogue este token em Meus tokens e gere outro.
                 </Alert>
               )}
 
@@ -731,7 +815,7 @@ export function Connect() {
         <span>
           Com este token, o agente pode gravar no ERP de{' '}
           <strong>{reachWriteProd.map((c) => c.name).join(', ')}</strong>
-          {reachWriteProd.length === 1 ? ' (produção)' : ' (produção)'}: subir JARs, alterar botões,
+          {' '}(produção): subir JARs, alterar botões,
           eventos e campos.
         </span>
         <Alert kind="warn">

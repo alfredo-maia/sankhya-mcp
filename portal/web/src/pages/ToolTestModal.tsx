@@ -152,7 +152,7 @@ export function ToolTestModal({
   const hasData = tools.length > 0 || steps.length > 0;
 
   return (
-    <Modal open={open} onClose={onClose} title={`conexão · ${clientName}`}>
+    <Modal open={open} onClose={onClose} title={`Teste de conexão · ${clientName}`}>
       {testing && (
         <div {...stylex.props(s.scanning)}>
           <span {...stylex.props(ui.mono)}>▸</span> validando credenciais e sondando
@@ -171,13 +171,13 @@ export function ToolTestModal({
         <div {...stylex.props(s.tiles)}>
           <div {...stylex.props(s.tile)}>
             <span {...stylex.props(s.tileNum, ok ? s.okc : s.failc)}>
-              {ok ? 'OK' : 'FALHA'}
+              {ok ? 'ok' : 'falhou'}
             </span>
             <span {...stylex.props(s.tileLbl)}>conexão · {apiType}</span>
           </div>
           <div {...stylex.props(s.tile)}>
             <span {...stylex.props(s.tileNum, s.okc)}>{summary.ok}</span>
-            <span {...stylex.props(s.tileLbl)}>tools disponíveis</span>
+            <span {...stylex.props(s.tileLbl)}>ferramentas disponíveis</span>
           </div>
           <div {...stylex.props(s.tile)}>
             <span {...stylex.props(s.tileNum, summary.fail ? s.failc : undefined)}>
@@ -260,7 +260,7 @@ export function ToolTestModal({
                 </span>
                 <span {...stylex.props(s.grow)}>{fmt(h.at)}</span>
                 <span {...stylex.props(ui.muted)}>
-                  {h.result.summary.ok}/{h.result.summary.total} tools ·{' '}
+                  {h.result.summary.ok}/{h.result.summary.total} ferramentas ·{' '}
                   {(h.durationMs / 1000).toFixed(1)}s
                 </span>
               </div>

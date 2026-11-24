@@ -1,0 +1,9 @@
+/* Controles nativos não herdam a fonte da página por padrão (o botão
+   "Entrar" saía noutra fonte). Um reset mínimo, fora do StyleX. */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  letter-spacing: inherit;
+}

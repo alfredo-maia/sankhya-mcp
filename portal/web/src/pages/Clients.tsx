@@ -32,16 +32,19 @@ import {
   ui,
 } from '../ui';
 import { ToolTestModal } from './ToolTestModal';
+import { useLeaveGuard } from '../leave-guard';
 
 type LocatableClass = 'McpRelayAction' | 'ModuleActivationAction';
 
 const s = stylex.create({
-  grid: { display: 'grid', gap: space.lg },
+  grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
   locateRow: { display: 'flex', gap: space.sm, alignItems: 'stretch' },
   grow: { flex: 1, minWidth: 0 },
   nowrap: { whiteSpace: 'nowrap' },
   steps: { display: 'flex', flexDirection: 'column', gap: space.sm, margin: 0, paddingLeft: '1.1rem' },
   head: { display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  savedCard: { borderColor: colors.focus, outline: `2px solid ${colors.focus}`, outlineOffset: 2 },
+  footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
   headTitle: { flex: '1 1 auto', marginRight: space.sm },
   search: { flex: '0 1 320px', minWidth: 200 },
   modalActions: { display: 'flex', gap: space.sm, flexWrap: 'wrap', marginTop: space.md },
@@ -65,8 +68,22 @@ const s = stylex.create({
     borderTop: `1px solid ${colors.border}`,
   },
   blockTitle: { fontSize: 14, fontWeight: 700 },
+  levelSelect: { width: 'auto', minWidth: 160, padding: `4px ${space.sm}`, fontSize: 13 },
+  pickRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: `${space.sm} 0`,
+    borderBottom: `1px solid ${colors.border}`,
+    fontSize: 14,
+    cursor: 'pointer',
+  },
   grantList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' },
+  // título do card ocupa a linha no celular; os botões descem em vez de cobrir os selos
+  cardTitle: { flex: '1 1 240px', minWidth: 0 },
+  grantName: { flex: '1 1 120px', minWidth: 0, overflowWrap: 'anywhere' },
   grantRow: {
+    flexWrap: 'wrap',
     display: 'flex',
     alignItems: 'center',
     gap: space.sm,
@@ -161,6 +178,26 @@ export function Clients() {
 
   const envIsProd = isProductionEnv(form.environment);
   const envMissing = triedSave && !form.environment.trim();
+  const [notice, setNotice] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  // Obrigatórios: identificação sempre; credenciais só no cadastro (na edição,
+  // em branco = manter as atuais, que não voltam da API).
+  const missing: { key: string; label: string }[] = [
+    !form.name.trim() && { key: 'name', label: 'Nome' },
+    !form.environment.trim() && { key: 'environment', label: 'Ambiente' },
+    !/^https?:\/\/\S+/i.test(form.baseUrl.trim()) && { key: 'baseUrl', label: 'URL base (http:// ou https://)' },
+    !editing && !form.erpUser.trim() && { key: 'erpUser', label: 'Usuário do ERP' },
+    !editing && !form.erpPassword && { key: 'erpPassword', label: 'Senha do ERP' },
+    !editing && form.apiType === 'gateway' && !form.gwClientId.trim() && { key: 'gwClientId', label: 'client_id' },
+    !editing && form.apiType === 'gateway' && !form.gwClientSecret && { key: 'gwClientSecret', label: 'client_secret' },
+    !editing && form.apiType === 'gateway' && !form.gwToken && { key: 'gwToken', label: 'X-Token' },
+  ].filter(Boolean) as { key: string; label: string }[];
+  const invalid = (key: string) => (triedSave && missing.some((m) => m.key === key)) || undefined;
+  // formulário com alterações: Voltar do navegador / trocar de tela pergunta antes
+  useLeaveGuard(
+    formOpen && JSON.stringify(form) !== snapshot.current,
+    'O formulário do cliente tem alterações não salvas. Sair mesmo assim?',
+  );
   const norm = (v: string) =>
     v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const q = norm(query.trim());
@@ -305,10 +342,15 @@ export function Clients() {
 
   function requestSave() {
     setTriedSave(true);
-    if (!form.environment.trim()) {
-      // o erro fica no topo do formulário: leva o foco até ele
-      envRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      envRef.current?.focus({ preventScroll: true });
+    if (missing.length > 0) {
+      // leva o foco ao primeiro campo que falta (o resumo fica no rodapé)
+      const first = missing[0].key;
+      const el =
+        first === 'environment'
+          ? envRef.current
+          : document.querySelector<HTMLElement>(`[data-field="${first}"]`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus({ preventScroll: true });
       return;
     }
     if (enablingActivator) {
@@ -356,8 +398,15 @@ export function Clients() {
         if (!editing || form.gwClientSecret) dto.gwClientSecret = form.gwClientSecret;
         if (!editing || form.gwToken) dto.gwToken = form.gwToken;
       }
-      if (editing) await api.updateClient(editing.id, dto);
-      else await api.createClient(dto);
+      const saved = editing
+        ? await api.updateClient(editing.id, dto)
+        : await api.createClient(dto);
+      setNotice(
+        editing
+          ? `Alterações em ${saved.name} salvas.`
+          : `Cliente ${saved.name} cadastrado. Agora conceda acesso a quem vai conectar agentes a ele.`,
+      );
+      setSavedId(saved.id);
       setForm({ ...EMPTY });
       setEditing(null);
       setEnvCustom(false);
@@ -369,8 +418,8 @@ export function Clients() {
         e instanceof ApiError
           ? e.message
           : editing
-            ? 'Falha ao salvar alterações'
-            : 'Falha ao criar cliente',
+            ? 'Não foi possível salvar as alterações.'
+            : 'Não foi possível cadastrar o cliente.',
       );
     } finally {
       setBusy(false);
@@ -411,6 +460,7 @@ export function Clients() {
         </Button>
       </div>
       {err && !formOpen && <Alert kind="err">{err}</Alert>}
+      {notice && !formOpen && <Alert kind="ok">{notice}</Alert>}
 
       <Drawer
         open={formOpen}
@@ -426,6 +476,11 @@ export function Clients() {
         }
         footer={
           <>
+            {(err || (triedSave && missing.length > 0)) && (
+              <span {...stylex.props(s.footErr)} role="alert">
+                {err ?? `Preencha: ${missing.map((m) => m.label).join(', ')}.`}
+              </span>
+            )}
             <Button variant="primary" onClick={requestSave} disabled={busy}>
               {busy ? 'Salvando…' : editing ? 'Salvar alterações' : 'Cadastrar cliente'}
             </Button>
@@ -444,7 +499,10 @@ export function Clients() {
         }
       >
         <div {...stylex.props(ui.stack)}>
-          {err && <Alert kind="err">{err}</Alert>}
+          <span {...stylex.props(ui.muted)}>
+            Campos com * são obrigatórios
+            {editing ? '; na edição, segredos em branco mantêm os atuais.' : '.'}
+          </span>
           {editing && (
             <span {...stylex.props(ui.muted)}>
               Deixe os campos de senha/segredo em branco para manter os atuais (eles
@@ -457,17 +515,19 @@ export function Clients() {
             desc="Como o portal identifica o cliente e por onde o MCP alcança o ERP."
           >
             <Field
-              label="Nome / empresa"
+              label="Nome / empresa *"
               hint="Nome do cliente ou empresa. Serve só para identificar este cadastro no portal."
             >
               <Input
                 value={form.name}
+                data-field="name"
+                aria-invalid={invalid('name')}
                 onChange={(e) => set('name', e.target.value)}
                 placeholder="ex.: Zapi"
               />
             </Field>
             <Field
-              label="Ambiente"
+              label="Ambiente *"
               hint="Produção marca o cliente em todo o portal e no MCP, e pede confirmação antes de conceder escrita ou ligar o ativador. Use “Outro rótulo” só se precisar de um nome próprio (ex.: produção filial SP)."
             >
               <select
@@ -522,11 +582,13 @@ export function Clients() {
               </span>
             )}
             <Field
-              label="URL base do ERP"
+              label="URL base do ERP *"
               hint="Endereço do ERP terminando em /mge (ex.: https://erp.cliente.com.br/mge). É validado contra a credencial e a rede."
             >
               <Input
                 value={form.baseUrl}
+                data-field="baseUrl"
+                aria-invalid={invalid('baseUrl')}
                 onChange={(e) => set('baseUrl', e.target.value)}
                 placeholder="https://erp.cliente.com.br/mge"
               />
@@ -582,16 +644,26 @@ export function Clients() {
                 <option value="sqlserver">SQL Server</option>
               </select>
             </Field>
-            <Field label="Usuário do ERP" hint="Usuário com que o MCP entra no ERP (ex.: SUP).">
-              <Input value={form.erpUser} onChange={(e) => set('erpUser', e.target.value)} />
+            <Field
+              label={editing ? 'Usuário do ERP' : 'Usuário do ERP *'}
+              hint="Usuário com que o MCP entra no ERP (ex.: SUP)."
+            >
+              <Input
+                value={form.erpUser}
+                data-field="erpUser"
+                aria-invalid={invalid('erpUser')}
+                onChange={(e) => set('erpUser', e.target.value)}
+              />
             </Field>
             <Field
-              label="Senha do ERP"
+              label={editing ? 'Senha do ERP' : 'Senha do ERP *'}
               hint="Senha desse usuário. Guardada cifrada no cofre; a tela nunca mostra o valor de volta."
             >
               <Input
                 type="password"
                 value={form.erpPassword}
+                data-field="erpPassword"
+                aria-invalid={invalid('erpPassword')}
                 onChange={(e) => set('erpPassword', e.target.value)}
               />
             </Field>
@@ -603,6 +675,8 @@ export function Clients() {
                 >
                   <Input
                     value={form.gwClientId}
+                    data-field="gwClientId"
+                    aria-invalid={invalid('gwClientId')}
                     onChange={(e) => set('gwClientId', e.target.value)}
                   />
                 </Field>
@@ -613,6 +687,8 @@ export function Clients() {
                   <Input
                     type="password"
                     value={form.gwClientSecret}
+                    data-field="gwClientSecret"
+                    aria-invalid={invalid('gwClientSecret')}
                     onChange={(e) => set('gwClientSecret', e.target.value)}
                   />
                 </Field>
@@ -623,6 +699,8 @@ export function Clients() {
                   <Input
                     type="password"
                     value={form.gwToken}
+                    data-field="gwToken"
+                    aria-invalid={invalid('gwToken')}
                     onChange={(e) => set('gwToken', e.target.value)}
                   />
                 </Field>
@@ -766,6 +844,7 @@ export function Clients() {
           users={users}
           vpns={vpns}
           editing={editing?.id === c.id}
+          highlight={savedId === c.id}
           onEdit={() => startEdit(c)}
           onChanged={load}
         />
@@ -930,6 +1009,7 @@ function ClientCard({
   users,
   vpns,
   editing,
+  highlight,
   onEdit,
   onChanged,
 }: {
@@ -937,6 +1017,7 @@ function ClientCard({
   users: UserPublic[];
   vpns: VpnNetwork[];
   editing: boolean;
+  highlight?: boolean;
   onEdit: () => void;
   onChanged: () => void;
 }) {
@@ -944,8 +1025,6 @@ function ClientCard({
     ? vpns.find((v) => v.id === client.vpnNetworkId)
     : undefined;
   const [grants, setGrants] = useState<GrantRecord[]>([]);
-  const [userId, setUserId] = useState('');
-  const [access, setAccess] = useState<'read' | 'write'>('read');
   const [err, setErr] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [live, setLive] = useState<TestResult | null>(null);
@@ -967,41 +1046,57 @@ function ClientCard({
   const userName = (id: string) => users.find((u) => u.id === id)?.username ?? id;
   const isProd = isProductionEnv(client.environment);
   const where = `${client.name} · ${envLabel(client.environment)}`;
-  const [confirmGrant, setConfirmGrant] = useState(false);
   const [removing, setRemoving] = useState<GrantRecord | null>(null);
   const [grantBusy, setGrantBusy] = useState(false);
+  // recém-salvo: rola até o card e destaca, para o fim do cadastro ser visível
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (highlight) cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [highlight]);
+  // concessão unificada: painel "cliente → pessoas" (o mesmo padrão de Usuários)
   const [granting, setGranting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulkAccess, setBulkAccess] = useState<'read' | 'write'>('read');
+  const [pendingGrant, setPendingGrant] = useState<{ userIds: string[]; access: 'read' | 'write' } | null>(null);
+  // admin tem escrita implícita em todos os clientes (backend): mostrar aqui
+  const admins = users.filter((u) => u.role === 'admin' && u.active);
+  const grantable = users.filter((u) => u.role !== 'admin' && u.active);
 
-  function requestGrant() {
-    if (!userId) return;
-    // Escrita em produção é o estado de maior risco: confirma nomeando
-    // usuário, cliente e ambiente.
-    if (access === 'write' && isProd) {
-      setConfirmGrant(true);
-      return;
-    }
-    grant();
+  /** Escrita em produção passa por confirmação nomeando pessoas e cliente. */
+  function requestApply(userIds: string[], acc: 'read' | 'write') {
+    if (userIds.length === 0) return;
+    if (acc === 'write' && isProd) setPendingGrant({ userIds, access: acc });
+    else applyGrant(userIds, acc);
   }
 
-  async function grant() {
-    if (!userId) return;
+  async function applyGrant(userIds: string[], acc: 'read' | 'write') {
+    setPendingGrant(null);
     setErr(null);
     setGrantBusy(true);
+    const done: string[] = [];
     try {
-      await api.createGrant(userId, client.id, access);
-      setUserId('');
-      setAccess('read');
-      setConfirmGrant(false);
+      // a API faz upsert: conceder de novo só ajusta o nível
+      for (const id of userIds) {
+        await api.createGrant(id, client.id, acc);
+        done.push(id);
+      }
       setGranting(false);
+      setPicked(new Set());
       await loadGrants();
       onChanged();
     } catch (e) {
-      setConfirmGrant(false);
-      setErr(e instanceof ApiError ? e.message : 'Falha ao conceder');
+      const msg = e instanceof ApiError ? e.message : 'Não foi possível conceder o acesso.';
+      setErr(
+        done.length > 0
+          ? `${msg} Já concedido para: ${done.map(userName).join(', ')}.`
+          : msg,
+      );
+      await loadGrants();
     } finally {
       setGrantBusy(false);
     }
   }
+
   async function ungrant() {
     if (!removing) return;
     setGrantBusy(true);
@@ -1042,11 +1137,12 @@ function ClientCard({
   }
 
   return (
-    <Card>
+    <div ref={cardRef}>
+    <Card xstyle={highlight ? s.savedCard : undefined}>
       <div {...stylex.props(ui.stack)}>
         {/* identidade e saúde: só o que pede atenção vira selo */}
         <div {...stylex.props(ui.rowWrap)}>
-          <strong {...stylex.props(ui.grow, ui.rowWrap)}>
+          <strong {...stylex.props(ui.rowWrap, s.cardTitle)}>
             {client.name} <EnvBadge environment={client.environment} />
             {!client.active && <Badge tone="off">inativo</Badge>}
             {vpn && vpn.status === 'down' && <Badge tone="err">VPN {vpn.label} fora do ar</Badge>}
@@ -1077,20 +1173,47 @@ function ClientCard({
             <span {...stylex.props(s.blockTitle, ui.grow)}>
               Acesso{grants.length > 0 ? ` (${grants.length})` : ''}
             </span>
-            {!granting && (
-              <Button variant="ghost" onClick={() => setGranting(true)}>
-                Conceder acesso
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setPicked(new Set());
+                setBulkAccess('read');
+                setGranting(true);
+              }}
+            >
+              Conceder acesso
+            </Button>
           </div>
+          {admins.length > 0 && (
+            <div {...stylex.props(s.grantRow)}>
+              <span {...stylex.props(ui.grow)}>
+                Administradores ({admins.length}){' '}
+                <span {...stylex.props(ui.muted)}>· escrita implícita em todos os clientes</span>
+              </span>
+              <AccessBadge access="write" />
+            </div>
+          )}
           {grants.length === 0 ? (
-            <span {...stylex.props(ui.muted)}>Ninguém tem acesso a este cliente ainda.</span>
+            <span {...stylex.props(ui.muted)}>
+              {admins.length > 0
+                ? 'Nenhuma outra pessoa tem acesso a este cliente.'
+                : 'Ninguém tem acesso a este cliente ainda.'}
+            </span>
           ) : (
             <ul {...stylex.props(s.grantList)}>
               {grants.map((g) => (
                 <li key={g.id} {...stylex.props(s.grantRow)}>
-                  <span {...stylex.props(ui.grow)}>{userName(g.userId)}</span>
-                  <AccessBadge access={g.access} />
+                  <span {...stylex.props(s.grantName)}>{userName(g.userId)}</span>
+                  <select
+                    value={g.access}
+                    onChange={(e) => requestApply([g.userId], e.target.value as 'read' | 'write')}
+                    disabled={grantBusy}
+                    aria-label={`Nível de acesso de ${userName(g.userId)} a ${where}`}
+                    {...stylex.props(ui.input, s.levelSelect)}
+                  >
+                    <option value="read">Só leitura</option>
+                    <option value="write">Leitura e escrita</option>
+                  </select>
                   <Button
                     variant="ghost"
                     onClick={() => setRemoving(g)}
@@ -1102,50 +1225,83 @@ function ClientCard({
               ))}
             </ul>
           )}
-          {granting && (
-            <div {...stylex.props(ui.rowWrap)}>
-              <select
-                value={userId}
-                onChange={(e) => setUserId(e.target.value)}
-                aria-label={`Usuário que recebe acesso a ${where}`}
-                {...stylex.props(ui.input)}
-                style={{ maxWidth: 220 }}
-              >
-                <option value="">Escolha o usuário…</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.username} ({roleLabel(u.role)})
-                  </option>
-                ))}
-              </select>
-              <select
-                value={access}
-                onChange={(e) => setAccess(e.target.value as 'read' | 'write')}
-                aria-label="Nível de acesso"
-                {...stylex.props(ui.input)}
-                style={{ maxWidth: 220 }}
-              >
-                <option value="read">Só leitura</option>
-                <option value="write">
-                  {isProd ? 'Leitura e escrita (produção)' : 'Leitura e escrita'}
-                </option>
-              </select>
-              <Button variant="primary" onClick={requestGrant} disabled={!userId || grantBusy}>
-                Conceder
-              </Button>
+        </div>
+
+        <Drawer
+          open={granting}
+          onClose={() => !grantBusy && setGranting(false)}
+          title={
+            <span {...stylex.props(ui.rowWrap)}>
+              Conceder acesso a {client.name} <EnvBadge environment={client.environment} />
+            </span>
+          }
+          footer={
+            <>
               <Button
-                variant="ghost"
-                onClick={() => {
-                  setGranting(false);
-                  setUserId('');
-                  setAccess('read');
-                }}
+                variant="primary"
+                onClick={() => requestApply([...picked], bulkAccess)}
+                disabled={grantBusy || picked.size === 0}
               >
+                {grantBusy
+                  ? 'Concedendo…'
+                  : picked.size === 0
+                    ? 'Escolha as pessoas'
+                    : `Conceder a ${picked.size} ${picked.size === 1 ? 'pessoa' : 'pessoas'}`}
+              </Button>
+              <Button variant="ghost" onClick={() => setGranting(false)} disabled={grantBusy}>
                 Cancelar
               </Button>
-            </div>
-          )}
-        </div>
+            </>
+          }
+        >
+          <Field label="Nível de acesso">
+            <select
+              value={bulkAccess}
+              onChange={(e) => setBulkAccess(e.target.value as 'read' | 'write')}
+              {...stylex.props(ui.input)}
+            >
+              <option value="read">Só leitura</option>
+              <option value="write">{isProd ? 'Leitura e escrita (produção)' : 'Leitura e escrita'}</option>
+            </select>
+          </Field>
+          <span {...stylex.props(ui.muted)}>
+            Quem já tem acesso fica com o nível escolhido aqui. Administradores não aparecem: já
+            têm escrita em todos os clientes.
+          </span>
+          <ul {...stylex.props(s.grantList)}>
+            {grantable.map((u) => {
+              const current = grants.find((g) => g.userId === u.id);
+              return (
+                <li key={u.id}>
+                  <label {...stylex.props(s.pickRow)}>
+                    <input
+                      type="checkbox"
+                      checked={picked.has(u.id)}
+                      onChange={() =>
+                        setPicked((prev) => {
+                          const next = new Set(prev);
+                          next.has(u.id) ? next.delete(u.id) : next.add(u.id);
+                          return next;
+                        })
+                      }
+                    />
+                    <span {...stylex.props(ui.grow)}>
+                      {u.username} <span {...stylex.props(ui.muted)}>({roleLabel(u.role)})</span>
+                    </span>
+                    {current && <AccessBadge access={current.access} />}
+                  </label>
+                </li>
+              );
+            })}
+            {grantable.length === 0 && (
+              <li>
+                <span {...stylex.props(ui.muted)}>
+                  Nenhuma pessoa ativa sem papel de administrador. Crie usuários em Usuários.
+                </span>
+              </li>
+            )}
+          </ul>
+        </Drawer>
 
         {/* configuração técnica: recolhida, em linguagem clara */}
         <details {...stylex.props(s.tech)}>
@@ -1200,26 +1356,28 @@ function ClientCard({
         </details>
 
         <ConfirmDialog
-          open={confirmGrant}
+          open={pendingGrant !== null}
           tone="prod"
-          title={`Liberar escrita em produção para ${userName(userId)}?`}
+          title={
+            pendingGrant
+              ? `Liberar escrita em produção para ${pendingGrant.userIds.map(userName).join(', ')}?`
+              : ''
+          }
           confirmLabel="Conceder escrita em produção"
           busy={grantBusy}
-          onConfirm={grant}
-          onCancel={() => setConfirmGrant(false)}
+          onConfirm={() => pendingGrant && applyGrant(pendingGrant.userIds, pendingGrant.access)}
+          onCancel={() => setPendingGrant(null)}
         >
           <span>
-            <strong>{userName(userId)}</strong> poderá, pelo agente, gravar no ERP de{' '}
-            <strong>{where}</strong>: subir JARs, alterar botões, eventos e campos.
+            {pendingGrant && pendingGrant.userIds.length === 1 ? 'Essa pessoa poderá' : 'Essas pessoas poderão'},
+            pelo agente, gravar no ERP de <strong>{where}</strong>: subir JARs, alterar botões,
+            eventos e campos.
           </span>
           <Alert kind="warn">
             Ambiente de <strong>produção</strong>, e esta concessão é a única trava: com ela, os
-            agentes dessa pessoa gravam direto no ERP. O portal registra os acessos, não as
-            gravações.
+            agentes gravam direto no ERP. O portal registra os acessos, não as gravações.
           </Alert>
-          <span {...stylex.props(ui.muted)}>
-            Para só consultar, cancele e escolha “Só leitura”.
-          </span>
+          <span {...stylex.props(ui.muted)}>Para só consultar, cancele e escolha “Só leitura”.</span>
         </ConfirmDialog>
 
         <ConfirmDialog
@@ -1241,5 +1399,6 @@ function ClientCard({
         </ConfirmDialog>
       </div>
     </Card>
+    </div>
   );
 }
