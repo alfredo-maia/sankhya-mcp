@@ -10,6 +10,15 @@ import type {
   ClientTestRecord,
   ClientToolSnapshot,
 } from '../clients/clients.service';
+import type { AgentTokenRecord } from '../tokens/token.types';
+import type { OauthClientRecord, OauthTokenRecord } from '../oauth/oauth.types';
+
+/** Token de um evento, legível: nome dado pela pessoa ou nome do conector. */
+interface AuditTokenInfo {
+  kind: 'agent' | 'oauth';
+  name: string;
+  readOnly: boolean;
+}
 
 const TESTS = 'client_tests';
 const SNAPSHOTS = 'client_tool_snapshots';
@@ -50,9 +59,31 @@ export class AuditController {
     });
   }
 
+  /**
+   * Eventos de auditoria com o token identificado pelo nome que a pessoa deu
+   * (token de agente) ou pelo conector OAuth — o id cru não diz nada a quem lê.
+   */
   @Get('events')
   async events(@Query('limit') limit?: string) {
-    return this.audit.recent(num(limit) ?? 200);
+    const [rows, agentTokens, oauthTokens, oauthClients] = await Promise.all([
+      this.audit.recent(Math.min(num(limit) ?? 200, 5000)),
+      this.store.readAll<AgentTokenRecord>('agent_tokens'),
+      this.store.readAll<OauthTokenRecord>('oauth_tokens'),
+      this.store.readAll<OauthClientRecord>('oauth_clients'),
+    ]);
+    const connector = new Map(oauthClients.map((c) => [c.id, c.clientName]));
+    const tokens = new Map<string, AuditTokenInfo>();
+    for (const t of agentTokens) {
+      tokens.set(t.id, { kind: 'agent', name: t.name, readOnly: t.maxAccess === 'read' });
+    }
+    for (const t of oauthTokens) {
+      tokens.set(t.id, {
+        kind: 'oauth',
+        name: connector.get(t.oauthClientId) ?? 'conector OAuth',
+        readOnly: t.maxAccess === 'read',
+      });
+    }
+    return rows.map((r) => ({ ...r, token: r.tokenId ? tokens.get(r.tokenId) ?? null : null }));
   }
 
   /** Histórico de testes de TODOS os clientes + snapshots atuais. */

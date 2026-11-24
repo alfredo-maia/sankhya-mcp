@@ -52,6 +52,7 @@ export class TokensController {
       userId: user.sub,
       name: dto.name,
       clientIds: dto.clientIds ?? null,
+      maxAccess: dto.access ?? null,
       expiresInDays: dto.expiresInDays ?? null,
     });
   }

@@ -1,7 +1,19 @@
 import type { ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from './../tokens.stylex';
-import { ui } from '../ui';
+import { ui, roleLabel } from '../ui';
+import { MCP_URL } from '../connect';
+
+// hosts reais desta instalação (não fixos no texto)
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+const MCP_HOST = hostOf(MCP_URL);
+const PORTAL_HOST = typeof window !== 'undefined' ? window.location.host : 'portal';
 
 const MOBILE = '@media (max-width: 640px)';
 
@@ -32,7 +44,6 @@ const s = stylex.create({
     textAlign: 'center',
   },
   cardHi: { backgroundColor: colors.surfaceAlt, borderColor: colors.primary },
-  icon: { fontSize: 26, lineHeight: 1 },
   title: { fontWeight: 700, fontSize: 16, color: colors.text },
   sub: { color: colors.textMuted, fontSize: 13, maxWidth: 560, lineHeight: 1.45 },
   tag: {
@@ -78,13 +89,11 @@ const s = stylex.create({
 });
 
 function Stage({
-  icon,
   title,
   sub,
   tag,
   hi,
 }: {
-  icon: string;
   title: string;
   sub: ReactNode;
   tag?: string;
@@ -92,7 +101,6 @@ function Stage({
 }) {
   return (
     <div {...stylex.props(s.card, hi && s.cardHi)}>
-      <span {...stylex.props(s.icon)}>{icon}</span>
       {tag && <span {...stylex.props(s.tag)}>{tag}</span>}
       <span {...stylex.props(s.title)}>{title}</span>
       <span {...stylex.props(s.sub)}>{sub}</span>
@@ -117,45 +125,39 @@ export function Guide() {
       {/* Fluxo principal */}
       <div {...stylex.props(s.flow)}>
         <Stage
-          icon="🤖"
           tag="Origem"
           title="Cliente de IA"
           sub="Claude Code · Codex · Claude · Cursor · Gemini · ChatGPT. Conecta ao MCP pelo header Authorization com o token de agente, ou por OAuth no ChatGPT."
         />
         <Arrow />
         <Stage
-          icon="🔌"
           tag="Resource Server"
-          title="MCP — sankhya-mcp.aponta.cloud"
+          title={`MCP — ${MCP_HOST}`}
           sub="Recebe a chamada da tool, valida o token e pede a credencial ao portal. Nunca armazena segredo."
         />
         <Arrow />
         <Stage
-          icon="🔐"
           tag="Authorization Server + Cofre"
-          title="Portal — snkia.aponta.cloud"
+          title={`Portal — ${PORTAL_HOST}`}
           hi
           sub="Resolve identidade → concessão (RBAC) → cliente/ambiente e devolve os segredos, cifrados em repouso com AES-256-GCM. Toda resolução é auditada."
         />
         <Arrow />
         <div {...stylex.props(s.row2)}>
           <Stage
-            icon="🌐"
             title="Acesso direto"
             sub="URL pública do ERP — a maioria dos clientes."
           />
           <Stage
-            icon="🛡️"
             title="Via VPN FortiGate"
             sub="Clientes só em LAN (192.168.x): túnel no host. Preflight TCP evita bloquear a conta."
           />
         </div>
         <Arrow />
         <Stage
-          icon="🗄️"
           tag="Destino"
           title="Sankhya ERP"
-          sub="Executa a chamada: leitura sempre; escrita quando a concessão é de escrita (administradores têm escrita em todos os clientes)."
+          sub="Executa a chamada: leitura sempre; escrita quando a concessão é de escrita (administradores têm escrita em todos os clientes) e o token não é só de leitura."
         />
       </div>
 
@@ -165,23 +167,23 @@ export function Guide() {
       </div>
       <div {...stylex.props(s.grid3)}>
         <div {...stylex.props(s.mini)}>
-          <span {...stylex.props(s.miniTitle)}>👥 Controle de acesso</span>
+          <span {...stylex.props(s.miniTitle)}>Controle de acesso</span>
           <span {...stylex.props(s.miniSub)}>
-            Papéis admin, operador e leitor, e concessões por cliente/ambiente
-            (leitura ou escrita). O admin libera; o usuário só vê o que lhe foi
-            concedido.
+            Papéis {roleLabel('admin')}, {roleLabel('operador')} e {roleLabel('leitor')}, e
+            concessões por cliente (leitura ou escrita). Quem administra libera; cada pessoa só vê o
+            que lhe foi concedido. Um token pode ficar abaixo da concessão: só leitura.
           </span>
         </div>
         <div {...stylex.props(s.mini)}>
-          <span {...stylex.props(s.miniTitle)}>📋 Auditoria</span>
+          <span {...stylex.props(s.miniTitle)}>Auditoria</span>
           <span {...stylex.props(s.miniSub)}>
-            Acessos ao portal e ao MCP (quem, quando, qual cliente) e histórico dos
+            Acessos ao portal e ao MCP (quem, quando, qual cliente, com qual token) e histórico dos
             testes de conexão, na aba <strong>Segurança</strong>. As gravações no ERP
             não ficam aqui: confira no próprio ERP. Nenhum segredo é gravado.
           </span>
         </div>
         <div {...stylex.props(s.mini)}>
-          <span {...stylex.props(s.miniTitle)}>🧹 Retenção</span>
+          <span {...stylex.props(s.miniTitle)}>Retenção</span>
           <span {...stylex.props(s.miniSub)}>
             Limpeza automática a cada 24 h, mantendo 30 dias de logs e auditoria.
           </span>
@@ -198,12 +200,13 @@ export function Guide() {
           e as credenciais do ERP — guardadas no cofre.
         </li>
         <li>
-          <strong>Usuários</strong> (admin): crie o usuário. Depois, em{' '}
-          <strong>Clientes</strong>, conceda leitura ou escrita em cada cliente.
+          <strong>Usuários</strong> (admin): crie o usuário; o painel de acessos abre em
+          seguida para conceder leitura ou escrita em cada cliente. Também dá para conceder pelo
+          card do cliente, em <strong>Clientes</strong>.
         </li>
         <li>
-          <strong>Conectar</strong>: gere o token de agente ou use OAuth e cole a
-          configuração no seu assistente (aba <span {...stylex.props(s.mono)}>Conectar</span>).
+          <strong>Conectar</strong>: escolha o cliente e o agente, gere o token (só leitura,
+          se o agente só vai consultar) ou use OAuth, e cole a configuração no agente.
         </li>
         <li>
           <strong>Testar</strong>: na aba Clientes, valide a conexão — um de cada

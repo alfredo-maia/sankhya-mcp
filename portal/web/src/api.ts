@@ -201,6 +201,8 @@ export interface AuditEvent {
   action: string;
   result: 'ok' | 'denied' | 'error';
   detail?: string;
+  /** Token identificado: nome dado pela pessoa (agente) ou nome do conector (OAuth). */
+  token?: { kind: 'agent' | 'oauth'; name: string; readOnly: boolean } | null;
 }
 
 export interface AllTests {
@@ -237,6 +239,8 @@ export interface AgentTokenPublic {
   userId: string;
   name: string;
   clientIds: string[] | null;
+  /** 'read' = token só de leitura (teto); null = segue a concessão. */
+  maxAccess?: 'read' | null;
   expiresAt: string | null;
   active: boolean;
   createdAt: string;
@@ -369,12 +373,14 @@ export const api = {
     clientId: string,
     approve: boolean,
     allClients = false,
+    access: 'read' | 'write' = 'write',
   ) =>
     req<{ redirectTo: string }>('POST', '/oauth/authorize/decision', {
       requestId,
       clientId,
       allClients,
       approve,
+      access,
     }),
 
   // me
@@ -384,6 +390,7 @@ export const api = {
     name: string;
     clientIds?: string[];
     expiresInDays?: number;
+    access?: 'read' | 'write';
   }) => req<CreatedToken>('POST', '/me/tokens', dto),
   revokeToken: (id: string) => req<void>('DELETE', `/me/tokens/${id}`),
 

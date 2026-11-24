@@ -21,6 +21,7 @@ import {
   Drawer,
   EnvBadge,
   AccessBadge,
+  MenuButton,
   roleLabel,
   ui,
 } from '../ui';
@@ -39,15 +40,10 @@ const s = stylex.create({
   access: { display: 'flex', flexWrap: 'wrap', gap: space.xs, alignItems: 'center', maxWidth: 420 },
   accessItem: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13 },
   pickList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' },
-  pickRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: space.sm,
-    padding: `${space.sm} 0`,
-    borderBottom: `1px solid ${colors.border}`,
-    fontSize: 14,
-    cursor: 'pointer',
-  },
+  pickName: { flex: 1, minWidth: 0, overflowWrap: 'anywhere' },
+  pickItem: { display: 'flex', alignItems: 'center', gap: space.sm, borderBottom: `1px solid ${colors.border}` },
+  pickLabel: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: space.sm, padding: `${space.sm} 0`, fontSize: 14, cursor: 'pointer', flexWrap: 'wrap' },
+  actions: { display: 'flex', gap: space.sm, alignItems: 'center', justifyContent: 'flex-end', whiteSpace: 'nowrap' },
 });
 
 // Fato da API: só "admin" tem regra própria (gerencia tudo e tem escrita em
@@ -85,6 +81,7 @@ export function Users({ meId }: { meId: string }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [bulkAccess, setBulkAccess] = useState<'read' | 'write'>('read');
   const [confirmBulkProd, setConfirmBulkProd] = useState(false);
+  const [removeGrant, setRemoveGrant] = useState<GrantRecord | null>(null);
 
   const pwError =
     pw1.length < 8
@@ -213,6 +210,32 @@ export function Users({ meId }: { meId: string }) {
   const activeClients = clients.filter((c) => c.active);
   const pickedProd = activeClients.filter((c) => picked.has(c.id) && isProductionEnv(c.environment));
 
+  // escolher "Só leitura" num cliente onde a pessoa já grava é um rebaixamento
+  const downgrades =
+    grantFor && bulkAccess === 'read'
+      ? activeClients.filter(
+          (c) =>
+            picked.has(c.id) &&
+            (grantsByUser[grantFor.id] ?? []).some((g) => g.clientId === c.id && g.access === 'write'),
+        )
+      : [];
+
+  async function confirmRemoveGrant() {
+    if (!removeGrant || !grantFor) return;
+    setDlgBusy(true);
+    try {
+      await api.deleteGrant(removeGrant.id);
+      setNotice(`${grantFor.username} não tem mais acesso a ${clientName(removeGrant.clientId)}.`);
+      setRemoveGrant(null);
+      await load();
+    } catch (e) {
+      setRemoveGrant(null);
+      setErr(e instanceof ApiError ? e.message : 'Não foi possível remover o acesso.');
+    } finally {
+      setDlgBusy(false);
+    }
+  }
+
   function requestBulk() {
     if (picked.size === 0) return;
     if (bulkAccess === 'write' && pickedProd.length > 0) setConfirmBulkProd(true);
@@ -223,9 +246,13 @@ export function Users({ meId }: { meId: string }) {
     if (!grantFor) return;
     setConfirmBulkProd(false);
     setDlgBusy(true);
+    const done: string[] = [];
     try {
       // a API faz upsert: conceder de novo só ajusta o nível de acesso
-      for (const id of picked) await api.createGrant(grantFor.id, id, bulkAccess);
+      for (const id of picked) {
+        await api.createGrant(grantFor.id, id, bulkAccess);
+        done.push(id);
+      }
       setNotice(
         `${grantFor.username} recebeu ${bulkAccess === 'write' ? 'leitura e escrita' : 'só leitura'} em ${picked.size} ${
           picked.size === 1 ? 'cliente' : 'clientes'
@@ -234,7 +261,15 @@ export function Users({ meId }: { meId: string }) {
       setGrantFor(null);
       await load();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Não foi possível conceder o acesso.');
+      const why = e instanceof ApiError ? e.message : 'falha de conexão';
+      // diz o que já foi aplicado: a concessão é upsert, repetir é seguro
+      setErr(
+        done.length > 0
+          ? `Parou no meio (${why}). Já aplicado: ${done.map(clientName).join(', ')}. Os demais ficaram como estavam; tente de novo.`
+          : `Não foi possível conceder o acesso (${why}).`,
+      );
+      setPicked((prev) => new Set([...prev].filter((id) => !done.includes(id))));
+      await load();
     } finally {
       setDlgBusy(false);
     }
@@ -242,7 +277,7 @@ export function Users({ meId }: { meId: string }) {
 
   return (
     <div {...stylex.props(s.grid)}>
-      <h2 {...stylex.props(ui.h2)}>Usuários</h2>
+      <h1 {...stylex.props(ui.h1)}>Usuários</h1>
       {err && <Alert kind="err">{err}</Alert>}
       {notice && <Alert kind="ok">{notice}</Alert>}
 
@@ -327,23 +362,26 @@ export function Users({ meId }: { meId: string }) {
                       {u.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="off">inativo</Badge>}
                     </td>
                     <td {...stylex.props(ui.td)}>
-                      <span {...stylex.props(ui.rowWrap)}>
+                      {/* uma ação à vista; as demais (e a destrutiva) no menu */}
+                      <span {...stylex.props(s.actions)}>
                         {u.role !== 'admin' && (
-                          <Button onClick={() => openGrant(u)}>Conceder acesso</Button>
+                          <Button onClick={() => openGrant(u)}>Acessos</Button>
                         )}
-                        <Button variant="ghost" onClick={() => openPassword(u)}>
-                          Trocar senha
-                        </Button>
-                        {u.id !== meId && (
-                          <>
-                            <Button variant="ghost" onClick={() => setToggleUser(u)}>
-                              {u.active ? 'Desativar' : 'Ativar'}
-                            </Button>
-                            <Button variant="danger" onClick={() => setDelUser(u)}>
-                              Excluir
-                            </Button>
-                          </>
-                        )}
+                        <MenuButton
+                          ariaLabel={`Mais ações para ${u.username}`}
+                          actions={[
+                            { label: 'Trocar senha', onSelect: () => openPassword(u) },
+                            ...(u.id !== meId
+                              ? [
+                                  {
+                                    label: u.active ? 'Desativar' : 'Reativar',
+                                    onSelect: () => setToggleUser(u),
+                                  },
+                                  { label: 'Excluir usuário', danger: true, onSelect: () => setDelUser(u) },
+                                ]
+                              : []),
+                          ]}
+                        />
                       </span>
                     </td>
                   </tr>
@@ -357,7 +395,7 @@ export function Users({ meId }: { meId: string }) {
       <Drawer
         open={grantFor !== null}
         onClose={() => !dlgBusy && setGrantFor(null)}
-        title={grantFor ? `Conceder acesso a ${grantFor.username}` : 'Conceder acesso'}
+        title={grantFor ? `Acessos de ${grantFor.username}` : 'Acessos'}
         footer={
           <>
             <Button variant="primary" onClick={requestBulk} disabled={dlgBusy || picked.size === 0}>
@@ -384,16 +422,23 @@ export function Users({ meId }: { meId: string }) {
           </select>
         </Field>
         <span {...stylex.props(ui.muted)}>
-          Clientes que já têm concessão para esta pessoa ficam com o nível escolhido aqui.
+          Marque os clientes para conceder ou mudar o nível. Os que já têm acesso mostram o nível
+          atual e podem ser removidos.
         </span>
+        {downgrades.length > 0 && (
+          <Alert kind="warn">
+            Rebaixa para só leitura: <strong>{downgrades.map((c) => c.name).join(', ')}</strong>. Os
+            agentes dessa pessoa deixam de gravar nesses clientes.
+          </Alert>
+        )}
         <ul {...stylex.props(s.pickList)}>
           {activeClients.map((c) => {
             const current = grantFor
               ? (grantsByUser[grantFor.id] ?? []).find((g) => g.clientId === c.id)
               : undefined;
             return (
-              <li key={c.id}>
-                <label {...stylex.props(s.pickRow)}>
+              <li key={c.id} {...stylex.props(s.pickItem)}>
+                <label {...stylex.props(s.pickLabel)}>
                   <input
                     type="checkbox"
                     checked={picked.has(c.id)}
@@ -405,10 +450,20 @@ export function Users({ meId }: { meId: string }) {
                       })
                     }
                   />
-                  <span {...stylex.props(ui.grow)}>{c.name}</span>
+                  <span {...stylex.props(s.pickName)}>{c.name}</span>
                   <EnvBadge environment={c.environment} />
                   {current && <AccessBadge access={current.access} />}
                 </label>
+                {current && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => setRemoveGrant(current)}
+                    disabled={dlgBusy}
+                    aria-label={`Remover acesso de ${grantFor?.username} a ${c.name}`}
+                  >
+                    Remover
+                  </Button>
+                )}
               </li>
             );
           })}
@@ -440,8 +495,24 @@ export function Users({ meId }: { meId: string }) {
       </ConfirmDialog>
 
       <ConfirmDialog
+        open={removeGrant !== null}
+        tone="danger"
+        title={
+          removeGrant && grantFor
+            ? `Remover o acesso de ${grantFor.username} a ${clientName(removeGrant.clientId)}?`
+            : 'Remover acesso?'
+        }
+        confirmLabel="Remover acesso"
+        busy={dlgBusy}
+        onConfirm={confirmRemoveGrant}
+        onCancel={() => setRemoveGrant(null)}
+      >
+        <span>Os agentes dessa pessoa deixam de acessar este cliente na próxima chamada.</span>
+      </ConfirmDialog>
+
+      <ConfirmDialog
         open={confirmAdmin}
-        tone="prod"
+        tone="primary"
         title={`Criar ${username.trim() || 'este usuário'} como Administrador?`}
         confirmLabel="Criar administrador"
         busy={busy}

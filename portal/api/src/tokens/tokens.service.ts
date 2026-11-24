@@ -18,6 +18,8 @@ export interface CreateTokenInput {
   userId: string;
   name: string;
   clientIds?: string[] | null;
+  /** 'read' = teto de leitura; demais valores seguem a concessão. */
+  maxAccess?: 'read' | 'write' | null;
   expiresInDays?: number | null;
 }
 
@@ -44,6 +46,7 @@ export class TokensService {
       secretHash: hashSecret(nt.secret),
       clientIds:
         input.clientIds && input.clientIds.length > 0 ? input.clientIds : null,
+      maxAccess: input.maxAccess === 'read' ? 'read' : null,
       expiresAt,
       active: true,
       createdAt: now.toISOString(),

@@ -197,6 +197,35 @@ describe('InternalService.resolve', () => {
     expect(blob).not.toContain('s3nha');
     expect(blob).not.toContain('xtok');
   });
+
+  it('token só de leitura rebaixa a escrita do admin (resolve e my-clients)', async () => {
+    const admin = await users.create({
+      username: 'admin-ro',
+      password: 'admin-forte1',
+      role: 'admin',
+    });
+    const ro = (await tokens.create({ userId: admin.id, name: 'ro', maxAccess: 'read' }))
+      .plaintext;
+    const res = await internal.resolve(ro, clientId);
+    expect(res.access).toBe('read');
+    const mine = await internal.myClients(ro);
+    expect(mine.clients.every((c) => c.access === 'read')).toBe(true);
+    // 'write' explícito não eleva nada: segue a concessão (admin = write)
+    const rw = (await tokens.create({ userId: admin.id, name: 'rw', maxAccess: 'write' }))
+      .plaintext;
+    expect((await internal.resolve(rw, clientId)).access).toBe('write');
+  });
+
+  it('teto de leitura nunca eleva uma concessão inexistente', async () => {
+    const op = await users.create({
+      username: 'sem-grant',
+      password: 'senhaforte1',
+      role: 'operador',
+    });
+    const ro = (await tokens.create({ userId: op.id, name: 'ro', maxAccess: 'read' }))
+      .plaintext;
+    await expect(internal.resolve(ro, clientId)).rejects.toBeInstanceOf(ForbiddenException);
+  });
 });
 
 // ───────────── Roteamento multi-cliente: myClients + OAuth por cliente ─────────────

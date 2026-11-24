@@ -197,6 +197,8 @@ export class OauthService {
     // null = escopo amplo ("todos os meus clientes", escolher na sessão)
     targetClientId: string | null,
     approve: boolean,
+    // 'read' = conector só de leitura, mesmo com concessão de escrita
+    maxAccess: 'read' | null = null,
   ): Promise<{ redirectTo: string }> {
     const req = await this.loadPendingRequest(requestId);
 
@@ -258,6 +260,7 @@ export class OauthService {
       oauthClientId: req.oauthClientId,
       userId: user.sub,
       targetClientId,
+      maxAccess,
       redirectUri: req.redirectUri,
       codeChallenge: req.codeChallenge,
       scope: req.scope,
@@ -326,7 +329,13 @@ export class OauthService {
       });
     }
 
-    return this.issueToken(picked.oauthClientId, picked.userId, picked.targetClientId, picked.scope);
+    return this.issueToken(
+      picked.oauthClientId,
+      picked.userId,
+      picked.targetClientId,
+      picked.scope,
+      picked.maxAccess ?? null,
+    );
   }
 
   private async refresh(body: Record<string, unknown>): Promise<TokenResponse> {
@@ -349,7 +358,13 @@ export class OauthService {
     }
     // Rotaciona desativando o antigo e emitindo um novo par.
     await this.deactivate(rec.id);
-    return this.issueToken(rec.oauthClientId, rec.userId, rec.targetClientId, 'mcp');
+    return this.issueToken(
+      rec.oauthClientId,
+      rec.userId,
+      rec.targetClientId,
+      'mcp',
+      rec.maxAccess ?? null,
+    );
   }
 
   private async issueToken(
@@ -357,6 +372,7 @@ export class OauthService {
     userId: string,
     targetClientId: string | null,
     scope: string,
+    maxAccess: 'read' | null = null,
   ): Promise<TokenResponse> {
     const id = randomId();
     const accessSecret = randomOpaque(32);
@@ -367,6 +383,7 @@ export class OauthService {
       oauthClientId,
       userId,
       targetClientId,
+      maxAccess,
       accessHash: hashSecret(accessSecret),
       refreshHash: hashSecret(refreshSecret),
       accessExpiresAt: new Date(now + ACCESS_TTL_S * 1000).toISOString(),
@@ -423,7 +440,12 @@ export class OauthService {
       })
       .catch(() => undefined);
 
-    return { userId: rec.userId, clientId: rec.targetClientId, tokenId: rec.id };
+    return {
+      userId: rec.userId,
+      clientId: rec.targetClientId,
+      tokenId: rec.id,
+      maxAccess: rec.maxAccess === 'read' ? 'read' : null,
+    };
   }
 
   /** Revoga por access OU refresh token (RFC 7009, best-effort). */

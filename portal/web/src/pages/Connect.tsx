@@ -10,6 +10,7 @@ import {
 import {
   AGENTS,
   buildSnippet,
+  CODEX_TOKEN_ENV,
   endpointUrl,
   headerPairs,
   oauthUrl,
@@ -173,7 +174,7 @@ function CopyField({
     <div {...stylex.props(s.copyField)}>
       <span {...stylex.props(s.copyLabel)}>{label}</span>
       <code {...stylex.props(ui.mono, s.copyVal)}>{value}</code>
-      <CopyButton value={value} label="copiar" variant="ghost" onCopied={onCopied} />
+      <CopyButton value={value} label="Copiar" variant="ghost" onCopied={onCopied} />
     </div>
   );
 }
@@ -230,6 +231,8 @@ export function Connect() {
   // validade padrão de 90 dias: token sem validade só por escolha explícita
   const [expiry, setExpiry] = useState<'' | '30' | '90' | '365'>('90');
   const [confirmWrite, setConfirmWrite] = useState(false);
+  // nível do token: null = padrão (só leitura quando alcança escrita em produção)
+  const [accessChoice, setAccessChoice] = useState<'read' | 'write' | null>(null);
   const [plaintext, setPlaintext] = useState<string>(''); // token recém-gerado (1x)
   const [createdId, setCreatedId] = useState<string>('');
   // escopo escolhido e escopo do token já gerado (a config segue o gerado)
@@ -357,12 +360,15 @@ export function Connect() {
   // escrita de cada cliente que alcança. Mostrar e confirmar quando há produção.
   const writeAll = clients.filter((c) => c.access === 'write');
   const writeProdAll = writeAll.filter((c) => isProductionEnv(c.environment));
-  const reachWriteProd =
-    effScope === 'all'
-      ? writeProdAll
-      : client && client.access === 'write' && isProductionEnv(client.environment)
-        ? [client]
-        : [];
+  const reachWrite =
+    effScope === 'all' ? writeAll : client && client.access === 'write' ? [client] : [];
+  const reachWriteProd = reachWrite.filter((c) => isProductionEnv(c.environment));
+  // Token pode ficar ABAIXO da concessão: só leitura mesmo onde a pessoa grava.
+  // Padrão seguro: só leitura quando o alcance inclui escrita em produção.
+  const tokenAccess: 'read' | 'write' =
+    reachWrite.length === 0 ? 'read' : accessChoice ?? (reachWriteProd.length > 0 ? 'read' : 'write');
+  // selos de acesso nos chips só quando os níveis variam (admin: escrita em tudo)
+  const mixedAccess = new Set(clients.map((c) => c.access)).size > 1;
   const agentInfo = agent ? AGENTS.find((a) => a.id === agent)! : null;
   const isOauth = agentInfo?.kind === 'oauth';
   // Nome do token = agente + alcance: distingue os tokens na hora de revogar
@@ -375,7 +381,9 @@ export function Connect() {
         : '';
   // nome = agente (+ apelido opcional) + alcance
   const keyName = agentInfo
-    ? `${agentInfo.label}${agentName.trim() ? ` (${agentName.trim()})` : ''} · ${reach}`
+    ? `${agentInfo.label}${agentName.trim() ? ` (${agentName.trim()})` : ''} · ${reach}${
+        reachWrite.length > 0 && tokenAccess === 'read' ? ' · só leitura' : ''
+      }`
     : '';
   const dupName = clientTokens.some((t) => t.name === keyName);
   // a configuração segue o token gerado; antes de gerar, segue a escolha
@@ -383,7 +391,7 @@ export function Connect() {
   const cfgClientId = cfgScope === 'all' ? null : (client?.id ?? null);
 
   function requestGen() {
-    if (reachWriteProd.length > 0) setConfirmWrite(true);
+    if (tokenAccess === 'write' && reachWriteProd.length > 0) setConfirmWrite(true);
     else genKey();
   }
 
@@ -394,7 +402,12 @@ export function Connect() {
     setBusy(true);
     try {
       // sem clientIds = todos os clientes concedidos (inclusive futuros)
-      const dto: { name: string; clientIds?: string[]; expiresInDays?: number } = { name: keyName };
+      const dto: {
+        name: string;
+        clientIds?: string[];
+        expiresInDays?: number;
+        access?: 'read' | 'write';
+      } = { name: keyName, access: tokenAccess };
       if (effScope === 'one') dto.clientIds = [client.id];
       if (expiry) dto.expiresInDays = Number(expiry);
       const res = await api.createTokenForMe(dto);
@@ -422,7 +435,7 @@ export function Connect() {
 
   return (
     <div {...stylex.props(s.grid)}>
-      <h2 {...stylex.props(ui.h2)}>Conectar seu agente</h2>
+      <h1 {...stylex.props(ui.h1)}>Conectar seu agente</h1>
       <p {...stylex.props(ui.muted)}>
         {agentInfo?.kind === 'oauth'
           ? 'Em 3 passos: escolha o cliente e o agente e autorize pelo portal.'
@@ -452,6 +465,13 @@ export function Connect() {
                     aria-label="Buscar cliente"
                   />
                 )}
+                {!mixedAccess && (
+                  <span {...stylex.props(ui.muted)}>
+                    {clients[0].access === 'write'
+                      ? 'Você tem escrita em todos estes clientes. No passo 3 dá para gerar um token só de leitura.'
+                      : 'Você tem só leitura nestes clientes.'}
+                  </span>
+                )}
                 <div
                   {...stylex.props(s.chips)}
                   role="radiogroup"
@@ -475,7 +495,13 @@ export function Connect() {
                       onClick={() => pickClient(c.id)}
                       {...stylex.props(s.chip, selected === c.id && s.chipActive)}
                     >
-                      {c.name} <EnvBadge environment={c.environment} /> <AccessBadge access={c.access} />
+                      {c.name} <EnvBadge environment={c.environment} />
+                      {mixedAccess && (
+                        <>
+                          {' '}
+                          <AccessBadge access={c.access} />
+                        </>
+                      )}
                     </button>
                   ))}
                   {shownClients.length === 0 && (
@@ -538,7 +564,7 @@ export function Connect() {
                     !!agent && !PRIMARY_AGENTS.includes(agent) && s.agentOn,
                   )}
                 >
-                  <option value="">Outro agente…</option>
+                  <option value="">Outro agente (ChatGPT, Gemini…)</option>
                   {AGENTS.filter((a) => !PRIMARY_AGENTS.includes(a.id)).map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.label}
@@ -640,6 +666,48 @@ export function Connect() {
                       </label>
                     </fieldset>
                   )}
+                  {reachWrite.length > 0 && (
+                    <fieldset {...stylex.props(s.scopeSet)}>
+                      <legend {...stylex.props(s.scopeLegend)}>O que este token pode fazer?</legend>
+                      <label {...stylex.props(s.scopeOpt, tokenAccess === 'read' && s.scopeOn)}>
+                        <input
+                          type="radio"
+                          name="token-access"
+                          checked={tokenAccess === 'read'}
+                          onChange={() => setAccessChoice('read')}
+                        />
+                        <span {...stylex.props(s.scopeText)}>
+                          <span {...stylex.props(ui.rowWrap)}>
+                            <strong>Só leitura</strong>
+                            {reachWriteProd.length > 0 && <span {...stylex.props(ui.muted)}>recomendado</span>}
+                          </span>
+                          <span {...stylex.props(ui.muted)}>
+                            Consulta dicionário, telas e dados. Não grava, mesmo onde você tem escrita.
+                          </span>
+                        </span>
+                      </label>
+                      <label {...stylex.props(s.scopeOpt, tokenAccess === 'write' && s.scopeOn)}>
+                        <input
+                          type="radio"
+                          name="token-access"
+                          checked={tokenAccess === 'write'}
+                          onChange={() => setAccessChoice('write')}
+                        />
+                        <span {...stylex.props(s.scopeText)}>
+                          <span {...stylex.props(ui.rowWrap)}>
+                            <strong>Leitura e escrita</strong>
+                            <AccessBadge access="write" />
+                          </span>
+                          <span {...stylex.props(ui.muted)}>
+                            Grava onde você tem escrita
+                            {reachWriteProd.length > 0
+                              ? `, inclusive em produção (${reachWriteProd.map((c) => c.name).join(', ')}).`
+                              : '.'}
+                          </span>
+                        </span>
+                      </label>
+                    </fieldset>
+                  )}
                   <details {...stylex.props(s.opts)}>
                     <summary {...stylex.props(s.optsSummary)}>
                       Opções: validade {EXPIRY_LABEL[expiry]}
@@ -734,13 +802,21 @@ export function Connect() {
                 Onde colar: <strong>{agentInfo.file}</strong>. {agentInfo.note}
               </span>
 
-              <ConnectIllustration agent={agentInfo.id} kind={agentInfo.kind} />
+              <ConnectIllustration label={agentInfo.label} kind={agentInfo.kind} />
 
               {!plaintext && (
                 <span {...stylex.props(s.waitNote)}>
                   A configuração aparece aqui depois que você gerar o token no passo 3: assim você
                   não cola no agente um trecho que ainda não funciona.
                 </span>
+              )}
+
+              {plaintext && agentInfo.id === 'codex' && (
+                <CopyField
+                  label="No terminal"
+                  value={`export ${CODEX_TOKEN_ENV}="${plaintext}"`}
+                  onCopied={() => setKeyCopied(true)}
+                />
               )}
 
               {plaintext &&
@@ -796,7 +872,6 @@ export function Connect() {
 
               <span {...stylex.props(ui.muted)}>
                 Endpoint: <span {...stylex.props(ui.mono)}>{endpointUrl(cfgClientId)}</span>
-                {!plaintext && ' — gere o token no passo 3 para preencher a configuração.'}
               </span>
             </div>
           </div>
@@ -823,26 +898,39 @@ export function Connect() {
           agente, não as gravações no ERP.
         </Alert>
         <span {...stylex.props(ui.muted)}>
-          Validade: {EXPIRY_LABEL[expiry]}. Para só consultar, peça uma concessão de leitura ou use
-          um cliente de homologação.
+          Validade: {EXPIRY_LABEL[expiry]}. Para só consultar, cancele e escolha “Só leitura” no
+          passo 3.
         </span>
       </ConfirmDialog>
 
       <ConfirmDialog
         open={pendingDiscard !== null}
         tone="danger"
-        title="Descartar o token que ainda não foi copiado?"
-        confirmLabel="Descartar token"
-        onConfirm={() => {
+        title="Revogar o token que ainda não foi copiado?"
+        confirmLabel="Revogar e continuar"
+        busy={busy}
+        onConfirm={async () => {
           const action = pendingDiscard;
+          // sem cópia o token não serve a ninguém: revogar em vez de deixá-lo ativo
+          if (createdId) {
+            setBusy(true);
+            try {
+              await api.revokeToken(createdId);
+            } catch {
+              /* segue: aparece ativo em Meus tokens para revogar à mão */
+            } finally {
+              setBusy(false);
+            }
+          }
           setPendingDiscard(null);
           action?.();
+          void load();
         }}
         onCancel={() => setPendingDiscard(null)}
       >
         <span>
-          O token continua ativo, mas não aparece de novo. Se não copiou, revogue-o depois na lista
-          de tokens ativos.
+          O token não aparece de novo e, sem cópia, ninguém consegue usá-lo. Ao continuar, o portal
+          revoga este token. Para guardá-lo, cancele e copie primeiro.
         </span>
       </ConfirmDialog>
 

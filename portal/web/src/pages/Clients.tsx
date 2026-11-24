@@ -68,7 +68,8 @@ const s = stylex.create({
     borderTop: `1px solid ${colors.border}`,
   },
   blockTitle: { fontSize: 14, fontWeight: 700 },
-  levelSelect: { width: 'auto', minWidth: 160, padding: `4px ${space.sm}`, fontSize: 13 },
+  adminNote: { margin: 0, maxWidth: 760, lineHeight: 1.5 },
+  grantOk: { fontSize: 13, color: colors.success, fontWeight: 600 },
   pickRow: {
     display: 'flex',
     alignItems: 'center',
@@ -154,6 +155,7 @@ const EMPTY = {
 export function Clients() {
   const [clients, setClients] = useState<ClientPublic[]>([]);
   const [users, setUsers] = useState<UserPublic[]>([]);
+  const adminCount = users.filter((u) => u.role === 'admin' && u.active).length;
   const [vpns, setVpns] = useState<VpnNetwork[]>([]);
   const [form, setForm] = useState({ ...EMPTY });
   const [editing, setEditing] = useState<ClientPublic | null>(null);
@@ -445,7 +447,7 @@ export function Clients() {
   return (
     <div {...stylex.props(s.grid)}>
       <div {...stylex.props(s.head)}>
-        <h2 {...stylex.props(ui.h2, s.headTitle)}>Clientes / ambientes</h2>
+        <h1 {...stylex.props(ui.h1, s.headTitle)}>Clientes</h1>
         <div {...stylex.props(s.search)}>
           <Input
             type="search"
@@ -459,6 +461,14 @@ export function Clients() {
           Novo cliente
         </Button>
       </div>
+      {/* escrita implícita dos admins: dita uma vez aqui, não em cada card */}
+      {adminCount > 0 && (
+        <p {...stylex.props(ui.muted, s.adminNote)}>
+          {adminCount === 1 ? 'Há 1 administrador' : `Há ${adminCount} administradores`} com escrita
+          em todos os clientes, inclusive produção, sem precisar de concessão. Os cards abaixo
+          mostram só as concessões das demais pessoas.
+        </p>
+      )}
       {err && !formOpen && <Alert kind="err">{err}</Alert>}
       {notice && !formOpen && <Alert kind="ok">{notice}</Alert>}
 
@@ -501,14 +511,10 @@ export function Clients() {
         <div {...stylex.props(ui.stack)}>
           <span {...stylex.props(ui.muted)}>
             Campos com * são obrigatórios
-            {editing ? '; na edição, segredos em branco mantêm os atuais.' : '.'}
+            {editing
+              ? '. Senhas e segredos não voltam para a tela: deixe em branco para manter os atuais.'
+              : '.'}
           </span>
-          {editing && (
-            <span {...stylex.props(ui.muted)}>
-              Deixe os campos de senha/segredo em branco para manter os atuais (eles
-              não são exibidos de volta).
-            </span>
-          )}
           {locateMsg && <Alert kind="ok">{locateMsg}</Alert>}
           <Section
             title="Identificação e conexão"
@@ -716,7 +722,7 @@ export function Clients() {
             defaultOpen={!!form.relayActionId || !!form.writeStrategy}
           >
             <Field
-              label="Botão de gravação (IDBTNACAO do McpRelayAction)"
+              label="Botão de gravação no ERP"
               hint="ID do Botão de Ação (IDBTNACAO) que aponta para a classe McpRelayAction no ERP. É por ele que a gravação de dicionário roda por dentro do ERP (necessário na 4.36). Use “Localizar no ERP” para achar com as credenciais informadas. Vazio = não usar."
             >
               <div {...stylex.props(s.locateRow)}>
@@ -757,14 +763,14 @@ export function Clients() {
 
           <Section
             title="Ativador de caches — opcional"
-            desc="Componente Java que ativa JARs de módulo e recarrega as personalizações do ERP em runtime (REGISTER / ACTIVATE / RESET_EVENTS). O cluster e os nós são descobertos sozinhos pelo REGISTER."
+            desc="Componente Java que ativa JARs de módulo e recarrega as personalizações do ERP sem reiniciar. O cluster e os nós do ERP são descobertos sozinhos na primeira execução."
             divider
             collapsible
             defaultOpen={!!form.actActionId}
           >
             <Field
-              label="Botão do ativador (IDBTNACAO)"
-              hint="ID do Botão de Ação do ModuleActivationAction no ERP. Use “Localizar no ERP” para achar com as credenciais informadas (preenche também o módulo). Vazio = cliente sem ativador."
+              label="Botão do ativador no ERP"
+              hint="ID do Botão de Ação (IDBTNACAO) do ModuleActivationAction no ERP. Use “Localizar no ERP” para achar com as credenciais informadas (preenche também o módulo). Vazio = cliente sem ativador."
             >
               <div {...stylex.props(s.locateRow)}>
                 <span {...stylex.props(s.grow)}>
@@ -787,7 +793,7 @@ export function Clients() {
               </div>
             </Field>
             <Field
-              label="Módulo do ativador (CODMODULO)"
+              label="Módulo do ativador"
               hint="Código do módulo (CODMODULO) que hospeda o JAR do ativador no ERP."
             >
               <Input
@@ -828,7 +834,7 @@ export function Clients() {
                 onChange={(e) => set('actEnabled', e.target.value === 'sim')}
                 {...stylex.props(ui.input)}
               >
-                <option value="nao">Ainda não — só descobrir os nós (REGISTER)</option>
+                <option value="nao">Ainda não — só descobrir os nós do ERP</option>
                 <option value="sim">Sim — recarregar caches e ativar JAR</option>
               </select>
             </Field>
@@ -965,7 +971,7 @@ export function Clients() {
               </li>
               <li>
                 Volte aqui e clique em <strong>Localizar de novo</strong> — ou digite o
-                IDBTNACAO manualmente.
+                número do botão (IDBTNACAO) manualmente.
               </li>
             </ol>
             <span {...stylex.props(ui.muted)}>
@@ -1025,6 +1031,9 @@ function ClientCard({
     ? vpns.find((v) => v.id === client.vpnNetworkId)
     : undefined;
   const [grants, setGrants] = useState<GrantRecord[]>([]);
+  const [grantsLoaded, setGrantsLoaded] = useState(false);
+  // retorno da última mudança de acesso (some na próxima ação)
+  const [grantMsg, setGrantMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [live, setLive] = useState<TestResult | null>(null);
@@ -1035,7 +1044,9 @@ function ClientCard({
     try {
       setGrants(await api.listGrantsByClient(client.id));
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Falha ao carregar concessões');
+      setErr(e instanceof ApiError ? e.message : 'Não foi possível carregar quem tem acesso.');
+    } finally {
+      setGrantsLoaded(true);
     }
   }
   useEffect(() => {
@@ -1058,8 +1069,7 @@ function ClientCard({
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [bulkAccess, setBulkAccess] = useState<'read' | 'write'>('read');
   const [pendingGrant, setPendingGrant] = useState<{ userIds: string[]; access: 'read' | 'write' } | null>(null);
-  // admin tem escrita implícita em todos os clientes (backend): mostrar aqui
-  const admins = users.filter((u) => u.role === 'admin' && u.active);
+  // admin tem escrita implícita (dito no topo da página); não entra na concessão
   const grantable = users.filter((u) => u.role !== 'admin' && u.active);
 
   /** Escrita em produção passa por confirmação nomeando pessoas e cliente. */
@@ -1072,6 +1082,7 @@ function ClientCard({
   async function applyGrant(userIds: string[], acc: 'read' | 'write') {
     setPendingGrant(null);
     setErr(null);
+    setGrantMsg(null);
     setGrantBusy(true);
     const done: string[] = [];
     try {
@@ -1083,6 +1094,11 @@ function ClientCard({
       setGranting(false);
       setPicked(new Set());
       await loadGrants();
+      setGrantMsg(
+        `${userIds.length === 1 ? userName(userIds[0]) + ' agora tem' : `${userIds.length} pessoas agora têm`} ${
+          acc === 'write' ? 'leitura e escrita' : 'só leitura'
+        } em ${where}.`,
+      );
       onChanged();
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : 'Não foi possível conceder o acesso.';
@@ -1100,13 +1116,15 @@ function ClientCard({
   async function ungrant() {
     if (!removing) return;
     setGrantBusy(true);
+    setGrantMsg(null);
     try {
       await api.deleteGrant(removing.id);
+      setGrantMsg(`${userName(removing.userId)} não tem mais acesso a ${where}.`);
       setRemoving(null);
       await loadGrants();
     } catch (e) {
       setRemoving(null);
-      setErr(e instanceof ApiError ? e.message : 'Falha ao revogar');
+      setErr(e instanceof ApiError ? e.message : 'Não foi possível remover o acesso.');
     } finally {
       setGrantBusy(false);
     }
@@ -1148,7 +1166,7 @@ function ClientCard({
             {vpn && vpn.status === 'down' && <Badge tone="err">VPN {vpn.label} fora do ar</Badge>}
             {!client.databaseType && <Badge tone="warn">banco não informado</Badge>}
           </strong>
-          <Button onClick={runTest} disabled={testing}>
+          <Button variant="ghost" onClick={runTest} disabled={testing}>
             {testing ? 'Testando…' : 'Testar conexão'}
           </Button>
           <Button onClick={onEdit}>{editing ? 'Editando…' : 'Editar'}</Button>
@@ -1184,36 +1202,36 @@ function ClientCard({
               Conceder acesso
             </Button>
           </div>
-          {admins.length > 0 && (
-            <div {...stylex.props(s.grantRow)}>
-              <span {...stylex.props(ui.grow)}>
-                Administradores ({admins.length}){' '}
-                <span {...stylex.props(ui.muted)}>· escrita implícita em todos os clientes</span>
-              </span>
-              <AccessBadge access="write" />
-            </div>
+          {grantMsg && (
+            <span {...stylex.props(s.grantOk)} role="status">
+              ✓ {grantMsg}
+            </span>
           )}
-          {grants.length === 0 ? (
+          {!grantsLoaded ? (
+            <span {...stylex.props(ui.muted)} role="status">
+              Carregando quem tem acesso…
+            </span>
+          ) : grants.length === 0 ? (
             <span {...stylex.props(ui.muted)}>
-              {admins.length > 0
-                ? 'Nenhuma outra pessoa tem acesso a este cliente.'
-                : 'Ninguém tem acesso a este cliente ainda.'}
+              Só os administradores. Nenhuma concessão para outras pessoas ainda.
             </span>
           ) : (
             <ul {...stylex.props(s.grantList)}>
               {grants.map((g) => (
                 <li key={g.id} {...stylex.props(s.grantRow)}>
                   <span {...stylex.props(s.grantName)}>{userName(g.userId)}</span>
-                  <select
-                    value={g.access}
-                    onChange={(e) => requestApply([g.userId], e.target.value as 'read' | 'write')}
+                  <AccessBadge access={g.access} />
+                  {/* botão e não select: setas do teclado num select gravavam sem querer */}
+                  <Button
+                    variant="ghost"
+                    onClick={() => requestApply([g.userId], g.access === 'write' ? 'read' : 'write')}
                     disabled={grantBusy}
-                    aria-label={`Nível de acesso de ${userName(g.userId)} a ${where}`}
-                    {...stylex.props(ui.input, s.levelSelect)}
+                    aria-label={`${
+                      g.access === 'write' ? 'Rebaixar para só leitura' : 'Liberar escrita para'
+                    } ${userName(g.userId)} em ${where}`}
                   >
-                    <option value="read">Só leitura</option>
-                    <option value="write">Leitura e escrita</option>
-                  </select>
+                    {g.access === 'write' ? 'Deixar só leitura' : 'Liberar escrita'}
+                  </Button>
                   <Button
                     variant="ghost"
                     onClick={() => setRemoving(g)}

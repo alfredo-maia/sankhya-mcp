@@ -120,6 +120,15 @@ const s = stylex.create({
   hamburgerIcon: { width: 18, height: 18 },
   mobileBrand: { display: 'none', fontWeight: 800, [NARROW]: { display: 'inline' } },
   spacer: { flex: 1 },
+  // no celular a barra só tem espaço para menu, marca e Sair
+  wideOnly: { [NARROW]: { display: 'none' } },
+  userName: {
+    maxWidth: 200,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    [NARROW]: { display: 'none' },
+  },
 
   overlay: {
     position: 'fixed',
@@ -327,8 +336,12 @@ export function App() {
           </button>
           <span {...stylex.props(s.mobileBrand)}>Sankhya MCP</span>
           <span {...stylex.props(s.spacer)} />
-          <Badge>{roleLabel(user.role)}</Badge>
-          <span {...stylex.props(ui.muted)}>{user.username}</span>
+          <span {...stylex.props(s.wideOnly)}>
+            <Badge>{roleLabel(user.role)}</Badge>
+          </span>
+          <span {...stylex.props(ui.muted, s.userName)} title={user.username}>
+            {user.username}
+          </span>
           <Button variant="ghost" onClick={() => leave(logout)}>
             Sair
           </Button>
