@@ -891,7 +891,7 @@ function unlockBodyScroll() {
   }
 }
 
-function useDialog(
+export function useDialog(
   open: boolean,
   panelRef: React.RefObject<HTMLElement>,
   onEscape: () => void,
@@ -1094,9 +1094,9 @@ export function Modal({
         aria-labelledby="modal-title"
       >
         <div {...stylex.props(m.header)}>
-          <h3 id="modal-title" {...stylex.props(m.title)}>
+          <h2 id="modal-title" {...stylex.props(m.title)}>
             {title}
-          </h3>
+          </h2>
           <CloseButton onClick={onClose} label="Fechar" />
         </div>
         <div {...stylex.props(m.body)}>{children}</div>
@@ -1135,9 +1135,9 @@ export function Drawer({
         aria-labelledby="drawer-title"
       >
         <div {...stylex.props(m.header)}>
-          <h3 id="drawer-title" {...stylex.props(m.title)}>
+          <h2 id="drawer-title" {...stylex.props(m.title)}>
             {title}
-          </h3>
+          </h2>
           <CloseButton onClick={onClose} label="Fechar painel" />
         </div>
         <div {...stylex.props(m.drawerBody)} data-drawer-body="">
@@ -1246,9 +1246,9 @@ export function ConfirmDialog({
         aria-labelledby="confirm-title"
         aria-describedby="confirm-body"
       >
-        <h3 id="confirm-title" {...stylex.props(d.title)}>
+        <h2 id="confirm-title" {...stylex.props(d.title)}>
           {title}
-        </h3>
+        </h2>
         {children && (
           <div id="confirm-body" {...stylex.props(d.body)}>
             {children}
