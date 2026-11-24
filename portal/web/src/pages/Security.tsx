@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { colors, space } from '../tokens.stylex';
+import { colors, fonts, space } from '../tokens.stylex';
 import {
   api,
   type ApiLogEntry,
@@ -67,9 +67,9 @@ const s = stylex.create({
   clientCell: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' },
   more: { marginTop: space.sm },
   cell: { whiteSpace: 'nowrap', verticalAlign: 'top' },
-  mono: { fontFamily: 'ui-monospace, Menlo, Consolas, monospace', fontSize: 12.5 },
+  mono: { fontFamily: fonts.mono, fontSize: 12.5 },
   path: {
-    fontFamily: 'ui-monospace, Menlo, Consolas, monospace',
+    fontFamily: fonts.mono,
     fontSize: 12.5,
     maxWidth: 360,
     overflow: 'hidden',

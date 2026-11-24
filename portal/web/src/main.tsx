@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import * as stylex from '@stylexjs/stylex';
 import './stylex.css';
 import './base.css';
-import { colors } from './tokens.stylex';
+import { colors, fonts } from './tokens.stylex';
 import { AuthProvider } from './auth';
 import { App } from './App';
 
@@ -12,8 +12,9 @@ const g = stylex.create({
   html: {
     backgroundColor: colors.bg,
     color: colors.text,
-    fontFamily:
-      'system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif',
+    fontFamily: fonts.sans,
+    // rádios, checkboxes e barras nativas na cor da marca
+    accentColor: colors.primary,
     fontSize: 15,
     lineHeight: 1.5,
   },

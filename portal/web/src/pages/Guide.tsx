@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { colors, space } from './../tokens.stylex';
+import { colors, fonts, space } from './../tokens.stylex';
 import { ui, roleLabel } from '../ui';
 import { MCP_URL } from '../connect';
 
@@ -85,7 +85,7 @@ const s = stylex.create({
   miniSub: { color: colors.textMuted, fontSize: 13, lineHeight: 1.45 },
 
   steps: { margin: 0, paddingLeft: space.lg, color: colors.textMuted, fontSize: 14, lineHeight: 1.7 },
-  mono: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', color: colors.text },
+  mono: { fontFamily: fonts.mono, color: colors.text },
 });
 
 function Stage({

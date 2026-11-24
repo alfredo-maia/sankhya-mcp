@@ -5,26 +5,39 @@ const DARK = '@media (prefers-color-scheme: dark)';
 /**
  * Tokens de cor/espaçamento do portal, com modo claro/escuro automático.
  *
+ * Identidade DM Tech (dmtecnologia.com.br): teal da marca (#4FD1C5) sobre
+ * neutros grafite quase pretos. O teal claro do site não tem contraste sobre
+ * branco, então o tema claro usa o mesmo matiz escurecido; o escuro usa a cor
+ * da marca e os fundos do próprio site.
+ *
  * Papéis, não amostras. Contraste (WCAG AA) conferido nos pares de uso:
- * texto ≥ 4.5:1 sobre surface e surfaceAlt; borderStrong ≥ 3:1 sobre surface.
- * Matizes neutros/azul provisórios até a identidade DM chegar: trocar aqui
- * `primary` (e só ele) quando a paleta da marca for definida.
+ * texto ≥ 4.5:1 sobre surface e surfaceAlt; borderStrong ≥ 3:1 sobre surface;
+ * primary ≥ 4.5:1 com primaryText e como texto sobre surface.
+ *
+ * Transparência só onde ela é o efeito (véu de modal e sombras); estados como
+ * "desativado" têm cor própria, para o contraste não depender do que está atrás.
  */
 export const colors = stylex.defineVars({
-  // superfícies
-  bg: { default: '#f6f7f9', [DARK]: '#0f1115' },
-  surface: { default: '#ffffff', [DARK]: '#171a21' },
-  surfaceAlt: { default: '#f0f2f5', [DARK]: '#1e222b' },
+  // superfícies (escuro: bg-primary / bg-secondary / bg-card do site DM)
+  bg: { default: '#f5f7f8', [DARK]: '#080a0f' },
+  surface: { default: '#ffffff', [DARK]: '#0f131a' },
+  surfaceAlt: { default: '#eef2f3', [DARK]: '#161b22' },
   // bordas: `border` separa blocos; `borderStrong` delimita controles (≥ 3:1)
-  border: { default: '#e2e5ea', [DARK]: '#2a2f3a' },
-  borderStrong: { default: '#8b95a5', [DARK]: '#636d80' },
+  border: { default: '#dfe4e7', [DARK]: '#232a35' },
+  borderStrong: { default: '#86909e', [DARK]: '#5f6b7d' },
   // texto
-  text: { default: '#1a1d23', [DARK]: '#e7eaf0' },
-  textMuted: { default: '#616a78', [DARK]: '#9aa3b2' },
-  // ação, foco e seleção (5.2:1 com o texto do botão no claro)
-  primary: { default: '#2860f0', [DARK]: '#5b8bff' },
-  primaryText: { default: '#ffffff', [DARK]: '#0b1020' },
-  focus: { default: '#2860f0', [DARK]: '#8fb0ff' },
+  text: { default: '#14191f', [DARK]: '#e8edf3' },
+  textMuted: { default: '#5b6573', [DARK]: '#94a3b8' },
+  // ação, foco e seleção: teal DM (5.2:1 com o texto do botão no claro)
+  primary: { default: '#0d7a71', [DARK]: '#4fd1c5' },
+  primaryText: { default: '#ffffff', [DARK]: '#04201d' },
+  // fundo leve da marca: item ativo do menu, opção escolhida
+  primaryBg: { default: '#e3f4f1', [DARK]: '#0e2624' },
+  focus: { default: '#0d7a71', [DARK]: '#4fd1c5' },
+
+  // desativado: cor própria em vez de opacidade (≥ 3:1, legível sem competir)
+  disabledBg: { default: '#e9edf0', [DARK]: '#1b212a' },
+  disabledText: { default: '#7c8693', [DARK]: '#6b7686' },
 
   // status — cada um com par texto/fundo; nunca só a cor (sempre rótulo).
   success: { default: '#1a7f45', [DARK]: '#45d888' },
@@ -32,16 +45,39 @@ export const colors = stylex.defineVars({
   danger: { default: '#c53025', [DARK]: '#ff6b5e' },
   dangerBg: { default: '#fdeeec', [DARK]: '#33171a' },
   // Atenção (não é erro): segredo mostrado uma vez, escrita habilitada, 4xx.
-  warn: { default: '#8a5300', [DARK]: '#f2b557' },
+  // No escuro, o laranja de destaque do site DM.
+  warn: { default: '#8a5300', [DARK]: '#ff9d00' },
   warnBg: { default: '#fff5e6', [DARK]: '#2e2410' },
   // Produção: o estado de maior risco do produto; sempre com forma + texto.
   prod: { default: '#a3261b', [DARK]: '#ff9187' },
   prodBg: { default: '#fdecea', [DARK]: '#3a1916' },
 
+  // véu atrás de modal, gaveta e menu lateral do celular
+  overlay: { default: 'rgba(8,10,15,.5)', [DARK]: 'rgba(0,0,0,.65)' },
+
+  // elevação, do mais baixo ao mais alto
   shadow: {
     default: '0 1px 3px rgba(16,24,40,.08), 0 1px 2px rgba(16,24,40,.06)',
     [DARK]: '0 1px 3px rgba(0,0,0,.5)',
   },
+  shadowMenu: {
+    default: '0 8px 24px rgba(16,24,40,.14)',
+    [DARK]: '0 8px 24px rgba(0,0,0,.55)',
+  },
+  shadowDrawer: {
+    default: '-12px 0 40px rgba(16,24,40,.18)',
+    [DARK]: '-12px 0 40px rgba(0,0,0,.6)',
+  },
+  shadowModal: {
+    default: '0 18px 48px rgba(16,24,40,.24)',
+    [DARK]: '0 18px 48px rgba(0,0,0,.7)',
+  },
+});
+
+/** Fontes: Work Sans (a da DM), servida pelo próprio portal. */
+export const fonts = stylex.defineVars({
+  sans: "'Work Sans', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
+  mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
 });
 
 export const space = stylex.defineVars({
