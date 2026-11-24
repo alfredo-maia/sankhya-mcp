@@ -29,8 +29,9 @@ const s = stylex.create({
     width: 236,
     flexShrink: 0,
     boxSizing: 'border-box',
-    borderRight: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
+    borderRight: `1px solid ${colors.glassBorder}`,
+    backgroundColor: { default: colors.glass, [NARROW]: colors.glassStrong },
+    backdropFilter: colors.glassBlur,
     padding: space.md,
     position: 'sticky',
     top: 0,
@@ -90,12 +91,12 @@ const s = stylex.create({
     outlineOffset: -2,
     backgroundColor: { default: 'transparent', ':hover': colors.surfaceAlt },
   },
-  // ativo: fundo leve da marca + filete teal à esquerda (não só a cor)
+  // ativo: gota de vidro tingida de teal (contorno inteiro + reflexo), não só a cor
   navActive: {
     backgroundColor: colors.primaryBg,
     color: colors.text,
     fontWeight: 700,
-    boxShadow: `inset 3px 0 0 ${colors.primary}`,
+    boxShadow: `${colors.glassSheen}, inset 0 0 0 1px ${colors.primary}`,
   },
 
   content: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' },
@@ -104,8 +105,9 @@ const s = stylex.create({
     alignItems: 'center',
     gap: space.sm,
     padding: `${space.sm} ${space.lg}`,
-    borderBottom: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
+    borderBottom: `1px solid ${colors.glassBorder}`,
+    backgroundColor: colors.glass,
+    backdropFilter: colors.glassBlur,
     position: 'sticky',
     top: 0,
     zIndex: 10,
@@ -147,6 +149,7 @@ const s = stylex.create({
     position: 'fixed',
     inset: 0,
     backgroundColor: colors.overlay,
+    backdropFilter: 'blur(3px)',
     zIndex: 40,
   },
 

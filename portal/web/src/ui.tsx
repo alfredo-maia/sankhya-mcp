@@ -1,15 +1,17 @@
 import * as stylex from '@stylexjs/stylex';
 import { forwardRef, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { colors, fonts, space } from './tokens.stylex';
 import { isProductionEnv, envLabel, type Access } from './env';
 import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 const s = stylex.create({
   card: {
-    backgroundColor: colors.surface,
-    border: `1px solid ${colors.border}`,
+    backgroundColor: colors.glassStrong,
+    border: `1px solid ${colors.glassBorder}`,
     borderRadius: space.radius,
-    boxShadow: colors.shadow,
+    boxShadow: `${colors.glassSheen}, ${colors.shadow}`,
+    backdropFilter: colors.glassBlur,
     padding: space.lg,
   },
   stack: { display: 'flex', flexDirection: 'column', gap: space.md },
@@ -34,8 +36,14 @@ const s = stylex.create({
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: 2,
   },
+  // degradê líquido + reflexo no topo; desativado volta ao chapado neutro
   btnPrimary: {
     backgroundColor: { default: colors.primary, ':disabled': colors.disabledBg },
+    backgroundImage: { default: colors.primaryFill, ':disabled': 'none' },
+    boxShadow: {
+      default: 'inset 0 1px 0 rgba(255,255,255,.28), 0 1px 3px rgba(11,90,100,.25)',
+      ':disabled': 'none',
+    },
     color: { default: colors.primaryText, ':disabled': colors.disabledText },
     borderColor: { default: 'transparent', ':disabled': colors.border },
   },
@@ -801,6 +809,7 @@ const m = stylex.create({
     padding: space.md,
     overflowY: 'auto',
     backgroundColor: colors.overlay,
+    backdropFilter: 'blur(3px)',
     animationName: fadeIn,
     animationDuration: { default: '140ms', [REDUCED]: '0s' },
   },
@@ -810,11 +819,12 @@ const m = stylex.create({
     maxWidth: 820,
     marginTop: space.xl,
     marginBottom: space.xl,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassStrong,
+    backdropFilter: colors.glassBlur,
     color: colors.text,
-    border: `1px solid ${colors.border}`,
+    border: `1px solid ${colors.glassBorder}`,
     borderRadius: 12,
-    boxShadow: colors.shadowModal,
+    boxShadow: `${colors.glassSheen}, ${colors.shadowModal}`,
     animationName: rise,
     animationDuration: { default: '180ms', [REDUCED]: '0s' },
     animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
@@ -824,7 +834,7 @@ const m = stylex.create({
     alignItems: 'center',
     gap: space.sm,
     padding: `${space.md} ${space.lg}`,
-    borderBottom: `1px solid ${colors.border}`,
+    borderBottom: `1px solid ${colors.glassBorder}`,
   },
   title: {
     margin: 0,
@@ -860,6 +870,7 @@ const m = stylex.create({
     inset: 0,
     zIndex: 90,
     backgroundColor: colors.overlay,
+    backdropFilter: 'blur(3px)',
     animationName: fadeIn,
     animationDuration: { default: '140ms', [REDUCED]: '0s' },
   },
@@ -873,10 +884,11 @@ const m = stylex.create({
     boxSizing: 'border-box',
     display: 'flex',
     flexDirection: 'column',
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassStrong,
+    backdropFilter: colors.glassBlur,
     color: colors.text,
-    borderLeft: `1px solid ${colors.border}`,
-    boxShadow: colors.shadowDrawer,
+    borderLeft: `1px solid ${colors.glassBorder}`,
+    boxShadow: `${colors.glassSheen}, ${colors.shadowDrawer}`,
     animationName: slideIn,
     animationDuration: { default: '200ms', [REDUCED]: '0s' },
     animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
@@ -895,8 +907,8 @@ const m = stylex.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     padding: `${space.md} ${space.lg}`,
-    borderTop: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
+    borderTop: `1px solid ${colors.glassBorder}`,
+    backgroundColor: 'transparent',
   },
 });
 
@@ -924,7 +936,8 @@ export function Modal({
   const panelRef = useRef<HTMLDivElement>(null);
   useDialog(open, panelRef, onClose);
   if (!open) return null;
-  return (
+  // no <body>: um ancestral com backdrop-filter prenderia o position: fixed
+  return createPortal(
     <div {...stylex.props(m.overlay)} onClick={onClose} role="presentation">
       <div
         ref={panelRef}
@@ -942,7 +955,8 @@ export function Modal({
         </div>
         <div {...stylex.props(m.body)}>{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -964,7 +978,7 @@ export function Drawer({
   // formulário: o foco começa no primeiro campo, não no botão fechar
   useDialog(open, panelRef, onClose, undefined, '[data-drawer-body] input, [data-drawer-body] select');
   if (!open) return null;
-  return (
+  return createPortal(
     <>
       <div {...stylex.props(m.drawerOverlay)} onClick={onClose} role="presentation" />
       <div
@@ -985,7 +999,8 @@ export function Drawer({
         </div>
         {footer && <div {...stylex.props(m.drawerFooter)}>{footer}</div>}
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
 
@@ -1002,6 +1017,7 @@ const d = stylex.create({
     justifyContent: 'center',
     padding: space.md,
     backgroundColor: colors.overlay,
+    backdropFilter: 'blur(3px)',
     animationName: fadeIn,
     animationDuration: { default: '120ms', [REDUCED]: '0s' },
   },
@@ -1009,11 +1025,12 @@ const d = stylex.create({
     width: '100%',
     maxWidth: 480,
     boxSizing: 'border-box',
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassStrong,
+    backdropFilter: colors.glassBlur,
     color: colors.text,
-    border: `1px solid ${colors.border}`,
+    border: `1px solid ${colors.glassBorder}`,
     borderRadius: 12,
-    boxShadow: colors.shadowModal,
+    boxShadow: `${colors.glassSheen}, ${colors.shadowModal}`,
     padding: space.lg,
     display: 'flex',
     flexDirection: 'column',
@@ -1069,7 +1086,7 @@ export function ConfirmDialog({
   );
 
   if (!open) return null;
-  return (
+  return createPortal(
     <div {...stylex.props(d.overlay)} onClick={busy ? undefined : onCancel} role="presentation">
       <div
         ref={panelRef}
@@ -1103,7 +1120,8 @@ export function ConfirmDialog({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -1197,10 +1215,11 @@ const mn = stylex.create({
     margin: 0,
     padding: 4,
     listStyle: 'none',
-    backgroundColor: colors.surface,
-    border: `1px solid ${colors.border}`,
+    backgroundColor: colors.glassStrong,
+    backdropFilter: colors.glassBlur,
+    border: `1px solid ${colors.glassBorder}`,
     borderRadius: 8,
-    boxShadow: colors.shadowMenu,
+    boxShadow: `${colors.glassSheen}, ${colors.shadowMenu}`,
   },
   item: {
     appearance: 'none',

@@ -1,6 +1,9 @@
 import * as stylex from '@stylexjs/stylex';
 
 const DARK = '@media (prefers-color-scheme: dark)';
+// Quem pede menos transparência no sistema recebe superfícies sólidas.
+const SOLID = '@media (prefers-reduced-transparency: reduce)';
+const DARK_SOLID = '@media (prefers-color-scheme: dark) and (prefers-reduced-transparency: reduce)';
 
 /**
  * Tokens de cor/espaçamento do portal, com modo claro/escuro automático.
@@ -14,8 +17,10 @@ const DARK = '@media (prefers-color-scheme: dark)';
  * texto ≥ 4.5:1 sobre surface e surfaceAlt; borderStrong ≥ 3:1 sobre surface;
  * primary ≥ 4.5:1 com primaryText e como texto sobre surface.
  *
- * Transparência só onde ela é o efeito (véu de modal e sombras); estados como
- * "desativado" têm cor própria, para o contraste não depender do que está atrás.
+ * Vidro líquido: cartões, barras e diálogos são lâminas translúcidas com
+ * desfoque sobre um fundo de água nas cores da marca. A opacidade de cada
+ * lâmina foi calculada para o texto manter AA no ponto mais saturado do fundo.
+ * Estados como "desativado" têm cor própria, nunca opacidade.
  */
 export const colors = stylex.defineVars({
   // superfícies (escuro: bg-primary / bg-secondary / bg-card do site DM)
@@ -24,10 +29,11 @@ export const colors = stylex.defineVars({
   surfaceAlt: { default: '#eef2f3', [DARK]: '#161b22' },
   // bordas: `border` separa blocos; `borderStrong` delimita controles (≥ 3:1)
   border: { default: '#dfe4e7', [DARK]: '#232a35' },
-  borderStrong: { default: '#86909e', [DARK]: '#5f6b7d' },
+  borderStrong: { default: '#86909e', [DARK]: '#6a778b' },
   // texto
   text: { default: '#14191f', [DARK]: '#e8edf3' },
-  textMuted: { default: '#5b6573', [DARK]: '#94a3b8' },
+  // ≥ 4.5:1 também sobre o ponto mais saturado do fundo de água
+  textMuted: { default: '#4a5361', [DARK]: '#b0bccc' },
   // ação, foco e seleção: teal DM (5.2:1 com o texto do botão no claro)
   primary: { default: '#0d7a71', [DARK]: '#4fd1c5' },
   primaryText: { default: '#ffffff', [DARK]: '#04201d' },
@@ -52,8 +58,42 @@ export const colors = stylex.defineVars({
   prod: { default: '#a3261b', [DARK]: '#ff9187' },
   prodBg: { default: '#fdecea', [DARK]: '#3a1916' },
 
+  // Vidro líquido: superfícies translúcidas com desfoque sobre o fundo de água.
+  // Opacidade mínima calculada para manter AA no pior ponto do fundo.
+  glass: {
+    default: 'rgba(255,255,255,.62)',
+    [DARK]: 'rgba(15,19,26,.6)',
+    [SOLID]: '#ffffff',
+    [DARK_SOLID]: '#0f131a',
+  },
+  glassStrong: {
+    default: 'rgba(255,255,255,.72)',
+    [DARK]: 'rgba(15,19,26,.7)',
+    [SOLID]: '#ffffff',
+    [DARK_SOLID]: '#0f131a',
+  },
+  glassBorder: { default: 'rgba(16,40,48,.10)', [DARK]: 'rgba(148,163,184,.14)' },
+  // reflexo na borda de cima: a luz batendo na lâmina d'água
+  glassSheen: {
+    default: 'inset 0 1px 0 rgba(255,255,255,.9)',
+    [DARK]: 'inset 0 1px 0 rgba(255,255,255,.07)',
+  },
+  glassBlur: {
+    default: 'blur(22px) saturate(170%)',
+    [SOLID]: 'none',
+  },
+  // manchas do fundo de água (cores da marca, bem diluídas)
+  waterA: { default: 'rgba(79,209,197,.36)', [DARK]: 'rgba(79,209,197,.24)' },
+  waterB: { default: 'rgba(0,191,255,.24)', [DARK]: 'rgba(0,191,255,.14)' },
+  waterC: { default: 'rgba(100,255,218,.28)', [DARK]: 'rgba(13,122,113,.32)' },
+  // botão principal: degradê líquido teal → azul-petróleo (≥ 5:1 em todo o trecho)
+  primaryFill: {
+    default: 'linear-gradient(135deg, #0d7a71 0%, #0b6b8c 100%)',
+    [DARK]: 'linear-gradient(135deg, #64ffda 0%, #4fd1c5 45%, #38bdf8 100%)',
+  },
+
   // véu atrás de modal, gaveta e menu lateral do celular
-  overlay: { default: 'rgba(8,10,15,.5)', [DARK]: 'rgba(0,0,0,.65)' },
+  overlay: { default: 'rgba(8,24,30,.42)', [DARK]: 'rgba(0,0,0,.6)' },
 
   // elevação, do mais baixo ao mais alto
   shadow: {
