@@ -37,8 +37,21 @@ const s = stylex.create({
   fieldErr: { fontSize: 13, color: colors.danger, fontWeight: 600 },
   footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
   roleHelp: { fontSize: 13, color: colors.textMuted, lineHeight: 1.45 },
-  access: { display: 'flex', flexWrap: 'wrap', gap: space.xs, alignItems: 'center', maxWidth: 420 },
-  accessItem: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13 },
+  // lista compacta de concessões: cliente + ambiente + nível, quebrando em linhas
+  access: {
+    listStyle: 'none',
+    margin: 0,
+    padding: 0,
+    display: 'flex',
+    flexWrap: 'wrap',
+    columnGap: space.md,
+    rowGap: space.xs,
+    alignItems: 'center',
+    maxWidth: 520,
+  },
+  accessItem: { display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, fontSize: 13, minWidth: 0 },
+  accessTags: { display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' },
+  accessMore: { fontSize: 13, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
   actions: { display: 'flex', gap: space.md, alignItems: 'center', justifyContent: 'flex-end', whiteSpace: 'nowrap' },
   // ação em texto na cor da marca (é ação, não rótulo)
   textAction: { color: colors.primary },
@@ -67,7 +80,7 @@ const s = stylex.create({
     padding: { default: space.sm, [MOBILE]: 0 },
     borderBottom: { default: `1px solid ${colors.border}`, [MOBILE]: 'none' },
   },
-  tdUser: { gridArea: 'user', minWidth: 0, overflowWrap: 'anywhere', fontWeight: { default: 400, [MOBILE]: 600 } },
+  tdUser: { gridArea: 'user', minWidth: 0, overflowWrap: 'normal', wordBreak: 'normal', fontWeight: { default: 400, [MOBILE]: 600 } },
   tdActions: { gridArea: 'actions' },
   tdRole: { gridArea: 'role' },
   tdStatus: { gridArea: 'status' },
@@ -90,6 +103,17 @@ const s = stylex.create({
 
 type Level = 'none' | 'read' | 'write';
 const LEVEL_LABEL: Record<Level, string> = { none: 'Sem acesso', read: 'Leitura', write: 'Escrita' };
+const ACCESS_SHOWN = 3;
+
+// nome de usuário só quebra depois de ponto, @ ou _ (nunca no meio de um trecho)
+function breakableName(name: string) {
+  return name.split(/(?<=[.@_])/).map((part, i) => (
+    <span key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </span>
+  ));
+}
 
 // Fato da API: só "admin" tem regra própria (gerencia tudo e tem escrita em
 // todos os clientes). Operador e leitor têm as mesmas permissões no portal;
@@ -329,6 +353,7 @@ export function Users({ meId }: { meId: string }) {
     <div {...stylex.props(s.grid)}>
       <PageHeader
         title="Usuários"
+        lede="Quem entra no portal e em quais clientes cada pessoa tem leitura ou escrita."
         actions={
           <Button variant="primary" onClick={openCreate}>
             Novo usuário
@@ -354,11 +379,19 @@ export function Users({ meId }: { meId: string }) {
             </thead>
             <tbody {...stylex.props(s.tbody)}>
               {users.map((u) => {
-                const gs = grantsByUser[u.id] ?? [];
+                // escrita em produção primeiro: é o que mais pesa se ficar escondido no "+N"
+                const weight = (g: GrantRecord) => {
+                  const c = clients.find((x) => x.id === g.clientId);
+                  const prod = c ? isProductionEnv(c.environment) : false;
+                  return (g.access === 'write' ? 2 : 0) + (prod ? 1 : 0);
+                };
+                const gs = [...(grantsByUser[u.id] ?? [])].sort((a, b) => weight(b) - weight(a));
+                const shown = gs.slice(0, ACCESS_SHOWN);
+                const hidden = gs.slice(ACCESS_SHOWN);
                 return (
                   <tr key={u.id} {...stylex.props(s.tr)}>
                     <td {...stylex.props(ui.td, s.td, s.tdUser)}>
-                      {u.username}
+                      {breakableName(u.username)}
                       {u.id === meId && <span {...stylex.props(ui.muted)}> (você)</span>}
                     </td>
                     <td {...stylex.props(ui.td, s.td, s.tdRole)}>
@@ -370,13 +403,31 @@ export function Users({ meId }: { meId: string }) {
                       ) : gs.length === 0 ? (
                         <span {...stylex.props(ui.muted)}>Nenhum cliente</span>
                       ) : (
-                        <span {...stylex.props(s.access)}>
-                          {gs.map((g) => (
-                            <span key={g.id} {...stylex.props(s.accessItem)}>
-                              {clientName(g.clientId)} <AccessBadge access={g.access} />
-                            </span>
-                          ))}
-                        </span>
+                        <ul {...stylex.props(s.access)}>
+                          {shown.map((g) => {
+                            const c = clients.find((x) => x.id === g.clientId);
+                            return (
+                              <li key={g.id} {...stylex.props(s.accessItem)}>
+                                {c ? c.name : 'cliente excluído'}
+                                <span {...stylex.props(s.accessTags)}>
+                                  {c && <EnvBadge environment={c.environment} />}
+                                  <AccessBadge access={g.access} />
+                                </span>
+                              </li>
+                            );
+                          })}
+                          {hidden.length > 0 && (
+                            <li
+                              {...stylex.props(s.accessMore)}
+                              title={hidden.map((g) => clientName(g.clientId)).join(', ')}
+                            >
+                              +{hidden.length}
+                              <span {...stylex.props(ui.srOnly)}>
+                                {hidden.length === 1 ? ' outro cliente' : ' outros clientes'}
+                              </span>
+                            </li>
+                          )}
+                        </ul>
                       )}
                     </td>
                     <td {...stylex.props(ui.td, s.td, s.tdStatus)}>
