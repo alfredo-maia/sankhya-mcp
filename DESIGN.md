@@ -200,7 +200,9 @@ Cantos suaves e consistentes: 8px em controles, 10px em cartões, 12px em modais
 ### Inputs
 - **Style:** borda `borderStrong`, fundo `surface`, 8px. Placeholder em `textMuted` (≥ 4.5:1 nos dois temas).
 - **Focus:** borda e contorno `focus`.
-- **Escolha segmentada** (`Segmented`): 2–4 opções exclusivas (Ambiente, nível de acesso). Escolhida em `text` cheio; Escrita em âmbar; Escrita em produção em `prod` cheio.
+- **Escolha segmentada** (`Segmented`): 2–4 opções exclusivas (Ambiente, papel, nível de acesso). Escolhida em `primaryBg` com contorno interno `primary` e texto 700; Escrita em âmbar com contorno; só Escrita em produção é `prod` cheio.
+- **Dica de campo:** texto `textMuted` de 12.5px sob o controle, ligado por `aria-describedby`. Sem botão "?".
+- **Erro de campo:** mensagem em `danger` sob o campo, borda `danger`, `aria-invalid`; foco vai ao primeiro campo inválido.
 
 ### Navigation
 - Itens 600/14px em `textMuted`; hover `surfaceAlt`.
@@ -232,6 +234,9 @@ Cantos suaves e consistentes: 8px em controles, 10px em cartões, 12px em modais
 - **Do** dar a todo estado de risco um rótulo ou ícone além da cor.
 - **Do** usar `overlay` e `shadowMenu`/`shadowDrawer`/`shadowModal` para camadas flutuantes.
 - **Do** renderizar modal, gaveta e confirmação via portal no `<body>`.
+- **Do** mostrar carregamento com linhas-esqueleto estáticas (`Skeleton`) no formato da tabela, e erro de carga com `LoadError` ("Tentar de novo").
+- **Do** usar botão de confirmação destrutiva cheio (`dangerFill`/`dangerFillText`), com Cancelar fantasma.
+- **Do** declarar `color-scheme: light dark`: controles nativos, seleção e rolagem seguem o tema.
 - **Do** criar registros raros (usuário, rede VPN, cliente) numa gaveta aberta pelo botão do cabeçalho; a lista vem primeiro.
 - **Do** mostrar o nível de acesso por cliente, ao lado do nome, e confirmar antes de liberar escrita em produção.
 

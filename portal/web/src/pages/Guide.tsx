@@ -63,12 +63,12 @@ const FLOW: Step[] = [
   {
     name: 'Seu agente',
     text:
-      'Claude Code, Codex, Claude, Cursor, Gemini ou ChatGPT chamam o MCP com o token de agente no header Authorization, ou por OAuth no ChatGPT.',
+      'Claude Code, Codex, Claude, Cursor, Gemini ou ChatGPT chamam o MCP com o token de agente no cabeçalho Authorization, ou por OAuth no ChatGPT.',
   },
   {
     name: 'MCP Sankhya',
     text:
-      'Recebe a chamada da tool, valida o token e pede a credencial ao portal. Nunca armazena segredo.',
+      'Recebe a chamada da ferramenta, valida o token e pede a credencial ao portal. Nunca armazena segredo.',
     host: MCP_HOST,
   },
   {
