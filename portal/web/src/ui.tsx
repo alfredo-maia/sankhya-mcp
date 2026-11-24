@@ -1,5 +1,5 @@
 import * as stylex from '@stylexjs/stylex';
-import { forwardRef, useEffect, useRef, useState } from 'react';
+import { Children, cloneElement, forwardRef, isValidElement, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { colors, fonts, space } from './tokens.stylex';
 import { isProductionEnv, envLabel, type Access } from './env';
@@ -336,46 +336,14 @@ const s = stylex.create({
     alignItems: 'end',
   },
 
-  // Rótulo + dica (?)
-  labelRow: { display: 'inline-flex', alignItems: 'center', gap: 6 },
-  hintWrap: { position: 'relative', display: 'inline-flex', cursor: 'help' },
-  hintMark: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 15,
-    height: 15,
-    borderRadius: 999,
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surfaceAlt,
-    color: colors.textMuted,
-    fontSize: 10,
-    fontWeight: 700,
-    lineHeight: 1,
-    userSelect: 'none',
-  },
-  hintBubble: {
-    position: 'absolute',
-    bottom: 'calc(100% + 8px)',
-    left: 0,
-    zIndex: 20,
-    width: 260,
-    maxWidth: 'calc(100vw - 32px)',
-    padding: `${space.sm} ${space.md}`,
-    borderRadius: 8,
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    color: colors.text,
-    boxShadow: colors.shadow,
+  // Descrição do campo: linha discreta sob o controle, ligada por aria-describedby
+  hint: {
     fontSize: 12.5,
     fontWeight: 400,
-    lineHeight: 1.5,
-    whiteSpace: 'normal',
-    textTransform: 'none',
-    letterSpacing: 'normal',
+    lineHeight: 1.45,
+    color: colors.textMuted,
+    maxWidth: '68ch',
   },
-  // perto da borda direita a bolha abre para a esquerda
-  hintBubbleEnd: { left: 'auto', right: 0 },
 });
 
 type Variant = 'default' | 'primary' | 'danger' | 'ghost';
@@ -404,42 +372,37 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} {...stylex.props(s.input)} />;
 }
 
-/** Dica contextual: um "?" pequeno que abre uma nota ao passar o mouse/focar. */
-export function Hint({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  const [end, setEnd] = useState(false);
-  const ref = useRef<HTMLSpanElement>(null);
-  function show() {
-    const r = ref.current?.getBoundingClientRect();
-    // 260px de bolha + margem: sem espaço à direita, abre para a esquerda
-    setEnd(!!r && r.left + 276 > window.innerWidth);
-    setOpen(true);
-  }
+/** Descrição de um campo: texto discreto, sem botão nem foco extra no Tab. */
+export function Hint({ text, id }: { text: string; id?: string }) {
   return (
-    <span
-      ref={ref}
-      {...stylex.props(s.hintWrap)}
-      tabIndex={0}
-      role="button"
-      aria-expanded={open}
-      aria-label={`Ajuda: ${text}`}
-      onMouseEnter={show}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={show}
-      onBlur={() => setOpen(false)}
-      onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
-      onClick={(e) => e.preventDefault()}
-    >
-      <span {...stylex.props(s.hintMark)} aria-hidden="true">
-        ?
-      </span>
-      {open && (
-        <span {...stylex.props(s.hintBubble, end && s.hintBubbleEnd)} aria-hidden="true">
-          {text}
-        </span>
-      )}
+    <span id={id} {...stylex.props(s.hint)}>
+      {text}
     </span>
   );
+}
+
+const DESCRIBABLE = new Set<unknown>(['input', 'select', 'textarea', Input]);
+
+/** Liga `id` ao primeiro input/select/textarea dentro de `node` (somando ao aria-describedby existente). */
+function withDescribedBy(node: ReactNode, id: string): ReactNode {
+  let done = false;
+  function walk(n: ReactNode): ReactNode {
+    return Children.map(n, (child) => {
+      if (done || !isValidElement<{ children?: ReactNode; 'aria-describedby'?: string }>(child)) {
+        return child;
+      }
+      if (DESCRIBABLE.has(child.type)) {
+        done = true;
+        const prev = child.props['aria-describedby'];
+        return cloneElement(child, { 'aria-describedby': prev ? `${prev} ${id}` : id });
+      }
+      if (child.props.children == null) return child;
+      const inner = walk(child.props.children);
+      return done ? cloneElement(child, undefined, inner) : child;
+    });
+  }
+  const out = walk(node);
+  return done ? out : node;
 }
 
 export function Field({
@@ -451,14 +414,15 @@ export function Field({
   hint?: string;
   children: ReactNode;
 }) {
+  const hintId = useId();
   return (
-    <label {...stylex.props(s.field)}>
-      <span {...stylex.props(s.labelRow)}>
+    <div {...stylex.props(s.field)}>
+      <label {...stylex.props(s.field)}>
         <span {...stylex.props(s.label)}>{label}</span>
-        {hint && <Hint text={hint} />}
-      </span>
-      {children}
-    </label>
+        {hint ? withDescribedBy(children, hintId) : children}
+      </label>
+      {hint && <Hint id={hintId} text={hint} />}
+    </div>
   );
 }
 
