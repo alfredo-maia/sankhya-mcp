@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type KeyboardEvent } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
 import { useAuth } from '../auth';
@@ -12,6 +12,7 @@ const ON_INK = '#e8edf3';
 const ON_INK_MUTED = '#b0bccc';
 const ON_INK_LINE = '#232a35';
 const NARROW = '@media (max-width: 820px)';
+const PHONE = '@media (max-width: 480px)';
 
 const s = stylex.create({
   wrap: {
@@ -41,11 +42,12 @@ const s = stylex.create({
     maxWidth: '12ch',
   },
   pitch: { margin: '12px 0 0', fontSize: 16, lineHeight: 1.5, color: ON_INK_MUTED, maxWidth: '40ch' },
-  facts: { listStyle: 'none', margin: 0, padding: 0, maxWidth: '44ch', [NARROW]: { display: 'none' } },
+  // tablet: lista compacta; celular: some, para o formulário ficar à vista
+  facts: { listStyle: 'none', margin: 0, padding: 0, maxWidth: '44ch', [PHONE]: { display: 'none' } },
   fact: {
-    padding: '14px 0',
+    padding: { default: '14px 0', [NARROW]: '8px 0' },
     borderTop: `1px solid ${ON_INK_LINE}`,
-    fontSize: 14,
+    fontSize: { default: 14, [NARROW]: 13 },
     lineHeight: 1.5,
     color: ON_INK_MUTED,
   },
@@ -59,6 +61,10 @@ const s = stylex.create({
   },
   form: { width: '100%', maxWidth: 360 },
   formTitle: { fontSize: 22, fontWeight: 700, margin: 0, letterSpacing: '-0.01em' },
+  labelRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  toggle: { padding: '0 2px', fontSize: 13 },
+  toggleOn: { textDecorationLine: 'underline' },
+  note: { margin: 0, fontSize: 13, lineHeight: 1.5, color: colors.warn },
   help: { color: colors.textMuted, fontSize: 13, lineHeight: 1.5, margin: 0, paddingTop: space.md, borderTop: `1px solid ${colors.border}` },
 });
 
@@ -68,10 +74,28 @@ export function Login() {
   const [password, setP] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const [show, setShow] = useState(false);
+  const [caps, setCaps] = useState(false);
+
+  // o aviso some sozinho quando os dois campos são preenchidos
+  const userEmpty = missing && !username.trim();
+  const passEmpty = missing && !password;
+
+  function onPassKey(e: KeyboardEvent<HTMLInputElement>) {
+    setCaps(e.getModifierState('CapsLock'));
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setErr(null);
+    // campos vazios: avisa aqui mesmo, sem ir ao servidor
+    if (!username.trim() || !password) {
+      setMissing(true);
+      document.getElementById(username.trim() ? 'login-password' : 'login-username')?.focus();
+      return;
+    }
+    setMissing(false);
     setBusy(true);
     try {
       await login(username.trim(), password);
@@ -112,25 +136,63 @@ export function Login() {
       </section>
 
       <main {...stylex.props(s.formPane)}>
-        <form {...stylex.props(ui.stack, s.form)} onSubmit={onSubmit}>
+        <form {...stylex.props(ui.stack, s.form)} onSubmit={onSubmit} noValidate>
           <h1 {...stylex.props(s.formTitle)}>Entrar no portal</h1>
           {err && <Alert kind="err">{err}</Alert>}
+          {(userEmpty || passEmpty) && (
+            <Alert kind="err">
+              <span id="login-missing">Informe usuário e senha.</span>
+            </Alert>
+          )}
           <Field label="Usuário">
             <Input
+              id="login-username"
               value={username}
               onChange={(e) => setU(e.target.value)}
               autoFocus
               autoComplete="username"
+              required
+              aria-invalid={userEmpty || undefined}
+              aria-describedby={userEmpty ? 'login-missing' : undefined}
             />
           </Field>
-          <Field label="Senha">
+          <div {...stylex.props(ui.field)}>
+            <div {...stylex.props(s.labelRow)}>
+              <label htmlFor="login-password" {...stylex.props(ui.label)}>
+                Senha
+              </label>
+              <button
+                type="button"
+                {...stylex.props(ui.textAction, s.toggle, show && s.toggleOn)}
+                aria-pressed={show}
+                aria-controls="login-password"
+                onClick={() => setShow((v) => !v)}
+              >
+                Mostrar
+              </button>
+            </div>
             <Input
-              type="password"
+              id="login-password"
+              type={show ? 'text' : 'password'}
               value={password}
               onChange={(e) => setP(e.target.value)}
+              onKeyDown={onPassKey}
+              onKeyUp={onPassKey}
+              onBlur={() => setCaps(false)}
               autoComplete="current-password"
+              required
+              aria-invalid={passEmpty || undefined}
+              aria-describedby={
+                [passEmpty && 'login-missing', caps && 'login-caps'].filter(Boolean).join(' ') ||
+                undefined
+              }
             />
-          </Field>
+            {caps && (
+              <p id="login-caps" {...stylex.props(s.note)} role="status">
+                Caps Lock está ativado.
+              </p>
+            )}
+          </div>
           <Button type="submit" variant="primary" disabled={busy}>
             {busy ? 'Entrando…' : 'Entrar'}
           </Button>

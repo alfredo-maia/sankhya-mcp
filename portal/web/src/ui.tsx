@@ -59,9 +59,11 @@ const s = stylex.create({
     fontSize: 14,
     backgroundColor: colors.surface,
     color: colors.text,
+    // um só anel de foco: borda + 1px de sombra na cor de foco (2px, ≥ 3:1).
+    // Contorno transparente só aparece no modo de alto contraste do sistema.
     borderColor: { default: colors.borderStrong, ':focus': colors.focus },
-    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
-    outlineOffset: 1,
+    boxShadow: { default: 'none', ':focus': `0 0 0 1px ${colors.focus}` },
+    outline: { default: 'none', ':focus': '2px solid transparent' },
     '::placeholder': { color: colors.textMuted, opacity: 1 },
   },
   label: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
