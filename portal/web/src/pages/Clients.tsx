@@ -47,7 +47,12 @@ const s = stylex.create({
   nowrap: { whiteSpace: 'nowrap' },
   steps: { display: 'flex', flexDirection: 'column', gap: space.sm, margin: 0, paddingLeft: '1.1rem' },
   footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
-  search: { width: 300, maxWidth: '100%', '@media (max-width: 640px)': { width: '100%' } },
+  // no celular a busca vai para baixo do botão principal, em largura cheia
+  search: {
+    width: 300,
+    maxWidth: '100%',
+    '@media (max-width: 640px)': { width: '100%', order: 1 },
+  },
   modalActions: { display: 'flex', gap: space.sm, flexWrap: 'wrap', marginTop: space.md },
   envNote: {
     gridColumn: '1 / -1',
@@ -571,20 +576,23 @@ export function Clients() {
             : undefined
         }
         actions={
-          <>
-            <div {...stylex.props(s.search)}>
-              <Input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar por nome, ambiente ou URL"
-                aria-label="Buscar clientes"
-              />
-            </div>
-            <Button variant="primary" onClick={openNew}>
-              Novo cliente
-            </Button>
-          </>
+          // lista vazia: o estado vazio já traz o único botão principal
+          loaded && clients.length === 0 ? undefined : (
+            <>
+              <div {...stylex.props(s.search)}>
+                <Input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Buscar por nome, ambiente ou URL"
+                  aria-label="Buscar clientes"
+                />
+              </div>
+              <Button variant="primary" onClick={openNew}>
+                Novo cliente
+              </Button>
+            </>
+          )
         }
       />
       {err && !formOpen && <Alert kind="err">{err}</Alert>}
@@ -1028,9 +1036,15 @@ export function Clients() {
       {loaded && clients.length > 0 && visible.length === 0 && (
         <Card>
           <div {...stylex.props(ui.stack)}>
-            <span>Nenhum cliente encontrado para “{query.trim()}”.</span>
+            <span>Nenhum cliente para “{query.trim()}”.</span>
             <div>
-              <Button onClick={() => setQuery('')}>Limpar busca</Button>
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                {...stylex.props(ui.textAction, s.actionInk)}
+              >
+                Limpar busca
+              </button>
             </div>
           </div>
         </Card>
