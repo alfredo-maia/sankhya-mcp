@@ -16,6 +16,7 @@ import {
   Card,
   Alert,
   Badge,
+  Status,
   Scroll,
   ConfirmDialog,
   Drawer,
@@ -359,7 +360,7 @@ export function Users({ meId }: { meId: string }) {
                       )}
                     </td>
                     <td {...stylex.props(ui.td)}>
-                      {u.active ? <Badge tone="ok">ativo</Badge> : <Badge tone="off">inativo</Badge>}
+                      {u.active ? <Status tone="ok">Ativo</Status> : <Status tone="off">Inativo</Status>}
                     </td>
                     <td {...stylex.props(ui.td)}>
                       {/* uma ação à vista; as demais (e a destrutiva) no menu */}

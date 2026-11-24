@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { space } from '../tokens.stylex';
+import { colors, space } from '../tokens.stylex';
 import { api, ApiError, type AgentTokenPublic, type MyClient } from '../api';
 import {
-  Button,
   Card,
   Alert,
-  Badge,
+  Status,
   Scroll,
   ConfirmDialog,
   EnvBadge,
@@ -28,6 +27,11 @@ const s = stylex.create({
   toggle: { display: 'inline-flex', alignItems: 'center', gap: space.sm, fontSize: 14 },
   nameCell: { fontWeight: 600 },
   reach: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 },
+  // cliente + selos numa linha; quebra inteira, não no meio do selo
+  reachItem: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 6, rowGap: 2 },
+  soon: { fontSize: 12.5, fontWeight: 600, color: colors.warn },
+  date: { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' },
+  actionCell: { textAlign: 'right', whiteSpace: 'nowrap' },
 });
 
 type Status = 'ativo' | 'expirado' | 'revogado';
@@ -80,8 +84,8 @@ export function Tokens() {
         {ids.map((id) => {
           const c = clients.find((x) => x.id === id);
           return c ? (
-            <span key={id} {...stylex.props(ui.rowWrap)}>
-              {c.name} <EnvBadge environment={c.environment} />{' '}
+            <span key={id} {...stylex.props(s.reachItem)}>
+              {c.name} <EnvBadge environment={c.environment} />
               <AccessBadge access={ro ? 'read' : c.access} />
             </span>
           ) : (
@@ -178,10 +182,12 @@ export function Tokens() {
                       <td {...stylex.props(ui.td)}>{scopeCell(t.clientIds, t.maxAccess === 'read')}</td>
                       <td {...stylex.props(ui.td)}>
                         <span {...stylex.props(s.reach)}>
-                          {t.expiresAt
-                            ? new Date(t.expiresAt).toLocaleDateString('pt-BR')
-                            : 'sem validade'}
-                          {st === 'ativo' && soon(t) && <Badge tone="warn">vence em breve</Badge>}
+                          <span {...stylex.props(s.date)}>
+                            {t.expiresAt
+                              ? new Date(t.expiresAt).toLocaleDateString('pt-BR')
+                              : 'sem validade'}
+                          </span>
+                          {st === 'ativo' && soon(t) && <span {...stylex.props(s.soon)}>vence em breve</span>}
                         </span>
                       </td>
                       <td {...stylex.props(ui.td)}>
@@ -195,17 +201,20 @@ export function Tokens() {
                       </td>
                       <td {...stylex.props(ui.td)}>
                         {/* expirado = venceu sozinho (atenção); revogado = desligado por alguém */}
-                        <Badge tone={st === 'ativo' ? 'ok' : st === 'expirado' ? 'warn' : 'off'}>{st}</Badge>
+                        <Status tone={st === 'ativo' ? 'ok' : st === 'expirado' ? 'warn' : 'off'}>
+                          {st === 'ativo' ? 'Ativo' : st === 'expirado' ? 'Expirado' : 'Revogado'}
+                        </Status>
                       </td>
-                      <td {...stylex.props(ui.td)}>
+                      <td {...stylex.props(ui.td, s.actionCell)}>
                         {st === 'ativo' && (
-                          <Button
-                            variant="danger"
+                          <button
+                            type="button"
+                            {...stylex.props(ui.textAction, ui.textActionDanger)}
                             onClick={() => setRevoking({ id: t.id, name: t.name })}
                             aria-label={`Revogar o token ${t.name}`}
                           >
                             Revogar
-                          </Button>
+                          </button>
                         )}
                       </td>
                     </tr>

@@ -191,7 +191,8 @@ Cantos suaves e consistentes: 8px em controles, 10px em cartões, 12px em modais
 
 ### Buttons
 - **Shape:** 8px, padding 8px 16px, 600/14px.
-- **Primary:** degradê líquido `primaryFill` (claro `#0d7a71 → #0b6b8c`, ≥ 5:1 com branco; escuro `#64ffda → #4fd1c5 → #38bdf8` com `#04201d`), reflexo `inset 0 1px 0 rgba(255,255,255,.28)`. Desativado volta ao chapado neutro.
+- **Primary:** chapado `primary` com texto `primaryText`. Sem degradê: o vidro já é o efeito da página; botão com degradê vira cara de template.
+- **Ação em linha de tabela** (`ui.textAction`): só texto 600/14px, sublinha no hover; `textActionDanger` para Revogar/Excluir. Sem caixa em volta.
 - **Secondary:** fundo `surfaceAlt` com borda `border`. **Ghost:** transparente com borda. **Danger:** texto `danger`, transparente.
 - **Hover / Focus:** `brightness(.92)` no hover (só habilitado); contorno de 2px `focus` com afastamento de 2px.
 - **Disabled:** `disabledBg` + `disabledText`, cursor `not-allowed`.
@@ -215,8 +216,18 @@ Cantos suaves e consistentes: 8px em controles, 10px em cartões, 12px em modais
 ### Marca DM
 - Componente `DmMark` (`portal/web/src/brand.tsx`): monograma DM do site, traço em degradê menta → ciano sobre ladrilho grafite (#080a0f) com cantos de 22%. 32px na lateral, 24px no celular, 40px no login. Ao lado, "Sankhya MCP" com "DM Tech" em `textMuted`. O mesmo desenho é o favicon.
 
-### Selos de status
-- Produção: ícone de escudo + "PRODUÇÃO" em `prod` sobre `prodBg`. Escrita: lápis + "escrita" em `warn`. Homologação: neutro.
+### Etiquetas e estados
+- **Etiqueta** (`Badge`, `EnvBadge`, `AccessBadge`): retângulo de canto 4px, sem contorno, sem ícone, 600/12px, caixa normal. Neutra em `surfaceAlt`/`textMuted`; tons por fundo leve (`*Bg`).
+- **Produção:** o único selo cheio: fundo `prod`, texto `prodText`, "Produção". A diferença é de forma (preenchido) e palavra.
+- **Escrita:** etiqueta `warnBg`/`warn`, "escrita". Só leitura: neutra.
+- **Estado** (`Status`): ponto de 7px + palavra em `text` ("Ativo", "Expirado", "Revogado"/`textMuted`). Usado em tokens, usuários e redes; nada de pílula verde.
+- **Aviso em linha** (ex.: "vence em breve"): texto 600/12.5px em `warn`, sem caixa.
+
+### Links
+- `ui.link`: `primary`, 600, sublinhado de 1px afastado 3px. Nenhum `<a>` fica com o azul padrão do navegador.
+
+### Alertas
+- Fundo leve do tom, sem contorno colorido, padding 8px 16px.
 
 ## Do's and Don'ts
 
@@ -234,4 +245,5 @@ Cantos suaves e consistentes: 8px em controles, 10px em cartões, 12px em modais
 - **Don't** escrever `rgba(...)` ou `box-shadow` soltos em componentes.
 - **Don't** pôr campos de texto, código ou tabelas densas direto sobre a água sem lâmina; nem baixar a opacidade do vidro sem refazer a conta de contraste.
 - **Don't** animar o desfoque ou a água com nada além de `transform`.
+- **Don't** usar pílulas arredondadas com contorno, ícone dentro de etiqueta, caixa alta espaçada em cabeçalhos ou selos, nem degradê em botão: é o kit genérico que dá cara de IA.
 - **Don't** redesenhar o monograma DM; use `DmMark`.

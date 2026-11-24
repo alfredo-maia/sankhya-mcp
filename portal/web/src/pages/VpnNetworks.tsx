@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { space } from '../tokens.stylex';
 import { api, ApiError, type VpnNetwork, type VpnType } from '../api';
-import { Button, Input, Field, Card, Alert, Badge, ConfirmDialog, ui, vpnStatus } from '../ui';
+import { Button, Input, Field, Card, Alert, Badge, Status, ConfirmDialog, ui, vpnStatus } from '../ui';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg },
@@ -157,7 +157,7 @@ export function VpnNetworks() {
               <strong {...stylex.props(ui.grow)}>{n.label}</strong>
               <Badge>{n.type}</Badge>
               <Badge tone={vpnStatus(n.status).tone}>túnel {vpnStatus(n.status).label}</Badge>
-              {n.active ? <Badge tone="ok">ativa</Badge> : <Badge tone="off">inativa</Badge>}
+              {n.active ? <Status tone="ok">Ativa</Status> : <Status tone="off">Inativa</Status>}
               <Button variant="danger" onClick={() => setRemoving(n)}>
                 Excluir
               </Button>

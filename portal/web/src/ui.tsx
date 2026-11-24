@@ -36,14 +36,8 @@ const s = stylex.create({
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: 2,
   },
-  // degradê líquido + reflexo no topo; desativado volta ao chapado neutro
   btnPrimary: {
     backgroundColor: { default: colors.primary, ':disabled': colors.disabledBg },
-    backgroundImage: { default: colors.primaryFill, ':disabled': 'none' },
-    boxShadow: {
-      default: 'inset 0 1px 0 rgba(255,255,255,.28), 0 1px 3px rgba(11,90,100,.25)',
-      ':disabled': 'none',
-    },
     color: { default: colors.primaryText, ':disabled': colors.disabledText },
     borderColor: { default: 'transparent', ':disabled': colors.border },
   },
@@ -74,24 +68,42 @@ const s = stylex.create({
   label: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
   field: { display: 'flex', flexDirection: 'column', gap: space.xs },
 
+  // Etiqueta: retângulo discreto, sem contorno, caixa normal. Cor de fundo
+  // leve por significado; o texto sempre diz o estado.
   badge: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 4,
     fontSize: 12,
-    fontWeight: 700,
-    padding: `2px ${space.sm}`,
-    borderRadius: 999,
+    fontWeight: 600,
+    lineHeight: 1.5,
+    padding: '0 6px',
+    borderRadius: 4,
     backgroundColor: colors.surfaceAlt,
     color: colors.textMuted,
-    border: `1px solid ${colors.border}`,
+    whiteSpace: 'nowrap',
   },
   // Tons por significado (sempre com rótulo, nunca só a cor):
   // ok = funcionando · warn = atenção · err = falha · off = desligado/revogado
-  badgeOk: { color: colors.success, backgroundColor: colors.successBg, borderColor: 'transparent' },
-  badgeWarn: { color: colors.warn, backgroundColor: colors.warnBg, borderColor: 'transparent' },
-  badgeErr: { color: colors.danger, backgroundColor: colors.dangerBg, borderColor: 'transparent' },
-  badgeOff: { backgroundColor: 'transparent', borderStyle: 'dashed', borderColor: colors.borderStrong },
+  badgeOk: { color: colors.success, backgroundColor: colors.successBg },
+  badgeWarn: { color: colors.warn, backgroundColor: colors.warnBg },
+  badgeErr: { color: colors.danger, backgroundColor: colors.dangerBg },
+  badgeOff: { backgroundColor: 'transparent', color: colors.textMuted, paddingLeft: 0, paddingRight: 0 },
+
+  // Estado em texto corrido: ponto de cor + palavra, sem caixa em volta.
+  status: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    fontSize: 13.5,
+    color: colors.text,
+    whiteSpace: 'nowrap',
+  },
+  statusOff: { color: colors.textMuted },
+  dot: { width: 7, height: 7, borderRadius: '50%', flexShrink: 0, backgroundColor: colors.borderStrong },
+  dotOk: { backgroundColor: colors.success },
+  dotWarn: { backgroundColor: colors.warn },
+  dotErr: { backgroundColor: colors.danger },
 
   table: { width: '100%', borderCollapse: 'collapse', fontSize: 14 },
   th: {
@@ -100,9 +112,7 @@ const s = stylex.create({
     borderBottom: `1px solid ${colors.border}`,
     color: colors.textMuted,
     fontWeight: 600,
-    fontSize: 12,
-    textTransform: 'uppercase',
-    letterSpacing: '.03em',
+    fontSize: 13,
   },
   td: {
     padding: space.sm,
@@ -111,14 +121,14 @@ const s = stylex.create({
   },
 
   alert: {
-    padding: space.md,
+    padding: `${space.sm} ${space.md}`,
     borderRadius: 8,
     fontSize: 14,
-    border: `1px solid ${colors.border}`,
+    lineHeight: 1.5,
   },
-  alertErr: { color: colors.danger, borderColor: colors.danger, backgroundColor: colors.dangerBg },
-  alertOk: { color: colors.success, borderColor: colors.success, backgroundColor: colors.successBg },
-  alertWarn: { color: colors.warn, borderColor: colors.warn, backgroundColor: colors.warnBg },
+  alertErr: { color: colors.danger, backgroundColor: colors.dangerBg },
+  alertOk: { color: colors.success, backgroundColor: colors.successBg },
+  alertWarn: { color: colors.warn, backgroundColor: colors.warnBg },
 
   // Selo de ambiente: produção tem forma própria (canto reto + ícone + caixa
   // alta), não só cor — o estado precisa ser legível sem distinguir cores.
@@ -128,31 +138,24 @@ const s = stylex.create({
     gap: 4,
     fontSize: 12,
     fontWeight: 600,
-    lineHeight: 1.4,
-    padding: `1px ${space.sm}`,
-    borderRadius: 999,
-    border: `1px solid ${colors.border}`,
+    lineHeight: 1.5,
+    padding: '0 6px',
+    borderRadius: 4,
     backgroundColor: colors.surfaceAlt,
     color: colors.textMuted,
     whiteSpace: 'nowrap',
   },
+  // Produção é o único selo cheio: a diferença é de forma (preenchido) e de
+  // palavra, não só de matiz.
   envProd: {
-    borderRadius: 4,
-    borderColor: colors.prod,
-    backgroundColor: colors.prodBg,
-    color: colors.prod,
-    fontWeight: 800,
-    letterSpacing: '.04em',
-    textTransform: 'uppercase',
+    backgroundColor: colors.prod,
+    color: colors.prodText,
   },
-  envProdDetail: { fontWeight: 600, letterSpacing: 'normal', textTransform: 'none' },
+  envProdDetail: { fontWeight: 500, opacity: 0.9 },
   accessWrite: {
-    borderColor: colors.warn,
     backgroundColor: colors.warnBg,
     color: colors.warn,
-    fontWeight: 700,
   },
-  badgeIcon: { width: 12, height: 12, flexShrink: 0 },
 
   h2: { fontSize: 20, fontWeight: 700, margin: 0 },
   // título de página (h1): mesmo peso visual do h2 antigo
@@ -171,6 +174,34 @@ const s = stylex.create({
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: 2,
   },
+  // link de texto: cor da marca, sublinhado fino e afastado
+  link: {
+    color: colors.primary,
+    fontWeight: 600,
+    textDecorationLine: 'underline',
+    textDecorationThickness: '1px',
+    textUnderlineOffset: '3px',
+    textDecorationColor: { default: 'currentColor', ':hover': colors.primary },
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
+    borderRadius: 2,
+  },
+  // ação em linha de tabela: só texto, sem caixa; sublinha ao passar o mouse
+  textAction: {
+    appearance: 'none',
+    border: 'none',
+    background: 'none',
+    padding: '4px 2px',
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+    textDecorationLine: { default: 'none', ':hover': 'underline' },
+    textUnderlineOffset: '3px',
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
+    borderRadius: 4,
+  },
+  textActionDanger: { color: colors.danger },
   // visível só para leitor de tela
   srOnly: {
     position: 'absolute',
@@ -442,6 +473,23 @@ export function Badge({
   );
 }
 
+/** Estado em texto: ponto de cor + palavra (ex.: tokens, usuários, redes). */
+export function Status({
+  children,
+  tone,
+}: {
+  children: ReactNode;
+  tone?: 'ok' | 'warn' | 'err' | 'off';
+}) {
+  const d = tone === 'ok' ? s.dotOk : tone === 'warn' ? s.dotWarn : tone === 'err' ? s.dotErr : null;
+  return (
+    <span {...stylex.props(s.status, tone === 'off' && s.statusOff)}>
+      <span {...stylex.props(s.dot, d)} aria-hidden="true" />
+      {children}
+    </span>
+  );
+}
+
 export function Alert({
   kind,
   children,
@@ -457,42 +505,6 @@ export function Alert({
   );
 }
 
-function ProdIcon() {
-  // Escudo com exclamação: desenhado, não glifo; herda a cor do texto.
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" {...stylex.props(s.badgeIcon)}>
-      <path
-        d="M8 1.2 2.5 3.3v4.1c0 3.3 2.3 6.1 5.5 7.4 3.2-1.3 5.5-4.1 5.5-7.4V3.3L8 1.2Z"
-        fill="currentColor"
-        opacity=".18"
-      />
-      <path
-        d="M8 1.2 2.5 3.3v4.1c0 3.3 2.3 6.1 5.5 7.4 3.2-1.3 5.5-4.1 5.5-7.4V3.3L8 1.2Z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinejoin="round"
-      />
-      <path d="M8 4.6v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-      <circle cx="8" cy="10.9" r=".95" fill="currentColor" />
-    </svg>
-  );
-}
-
-function PenIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" {...stylex.props(s.badgeIcon)}>
-      <path
-        d="M10.8 2.4a1.6 1.6 0 0 1 2.3 0l.5.5a1.6 1.6 0 0 1 0 2.3L6.2 12.6 2.6 13.4l.8-3.6 7.4-7.4Z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 /**
  * Ambiente do cliente. Produção (mesma regra do MCP) ganha selo próprio;
  * rótulos livres reconhecidos como produção mostram o rótulo original junto.
@@ -504,7 +516,6 @@ export function EnvBadge({ environment }: { environment: string | null | undefin
   const custom = label.toLowerCase() !== 'produção';
   return (
     <span {...stylex.props(s.envBadge, s.envProd)} title="Ambiente de produção">
-      <ProdIcon />
       Produção
       {custom && <span {...stylex.props(s.envProdDetail)}>· {label}</span>}
     </span>
@@ -516,7 +527,6 @@ export function AccessBadge({ access }: { access: Access }) {
   if (access === 'write') {
     return (
       <span {...stylex.props(s.envBadge, s.accessWrite)}>
-        <PenIcon />
         escrita
       </span>
     );
