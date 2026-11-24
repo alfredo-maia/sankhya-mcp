@@ -5,6 +5,7 @@ import { api, ApiError, type MyClient, type OAuthPending } from '../api';
 import { Button, Card, Alert, EnvBadge, AccessBadge, ConfirmDialog, ui } from '../ui';
 import { isProductionEnv } from '../env';
 import { useAuth } from '../auth';
+import { DmMark } from '../brand';
 
 const s = stylex.create({
   center: {
@@ -14,7 +15,10 @@ const s = stylex.create({
     padding: space.lg,
   },
   box: { width: '100%', maxWidth: 560 },
-  title: { fontSize: 20, fontWeight: 800, margin: 0 },
+  title: { fontSize: 22, fontWeight: 700, margin: 0, letterSpacing: '-0.01em', lineHeight: 1.3 },
+  brandRow: { display: 'flex', alignItems: 'center', gap: space.sm, fontSize: 14, fontWeight: 700 },
+  brandBy: { fontWeight: 500, color: colors.textMuted },
+  optOff: { cursor: 'not-allowed', color: colors.disabledText, borderColor: colors.border },
   connector: { fontWeight: 700, color: colors.text },
   set: { border: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: space.sm },
   legend: { padding: 0, marginBottom: space.sm, fontSize: 14, fontWeight: 700 },
@@ -116,7 +120,15 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
       <div {...stylex.props(s.box)}>
         <Card>
           <div {...stylex.props(ui.stack)}>
-            <h1 {...stylex.props(s.title)}>Autorizar conexão</h1>
+            <div {...stylex.props(s.brandRow)}>
+              <DmMark size={28} />
+              <span>
+                Sankhya MCP <span {...stylex.props(s.brandBy)}>· DM Tech</span>
+              </span>
+            </div>
+            <h1 {...stylex.props(s.title)}>
+              {pending ? `${pending.clientName} quer acessar o Sankhya em seu nome` : 'Autorizar conexão'}
+            </h1>
             {user && (
               <span {...stylex.props(s.who)}>
                 Entrou como <strong>{user.username}</strong>.{' '}
@@ -130,9 +142,10 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
 
             {pending && (
               <>
-                <span>
-                  O conector <span {...stylex.props(s.connector)}>{pending.clientName}</span> quer
-                  acessar o Sankhya MCP em seu nome.
+                <span {...stylex.props(ui.muted)}>
+                  Escolha o cliente e o que o conector{' '}
+                  <span {...stylex.props(s.connector)}>{pending.clientName}</span> pode fazer. Dá
+                  para revogar depois em Meus tokens.
                 </span>
 
                 {clients.length === 0 ? (
@@ -185,7 +198,7 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
                   </fieldset>
                 )}
 
-                {reachWrite.length > 0 && (
+                {writeAll.length > 0 && (
                   <fieldset {...stylex.props(s.set)}>
                     <legend {...stylex.props(s.legend)}>O que o conector pode fazer?</legend>
                     <label {...stylex.props(s.opt, connAccess === 'read' && s.optOn)}>
@@ -202,11 +215,18 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
                         </span>
                       </span>
                     </label>
-                    <label {...stylex.props(s.opt, connAccess === 'write' && s.optOn)}>
+                    <label
+                      {...stylex.props(
+                        s.opt,
+                        connAccess === 'write' && s.optOn,
+                        reachWrite.length === 0 && s.optOff,
+                      )}
+                    >
                       <input
                         type="radio"
                         name="oauth-access"
                         checked={connAccess === 'write'}
+                        disabled={reachWrite.length === 0}
                         onChange={() => setAccessChoice('write')}
                       />
                       <span {...stylex.props(s.optText)}>
@@ -215,8 +235,14 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
                           <AccessBadge access="write" />
                         </span>
                         <span {...stylex.props(ui.muted)}>
-                          Grava onde você tem escrita
-                          {reachWriteProd.length > 0
+                          {!clientId
+                            ? 'Escolha o cliente primeiro.'
+                            : reachWrite.length === 0
+                              ? 'Você só tem leitura neste cliente.'
+                              : 'Grava onde você tem escrita'}
+                          {reachWrite.length === 0
+                            ? ''
+                            : reachWriteProd.length > 0
                             ? `, inclusive em produção (${reachWriteProd.map((c) => c.name).join(', ')}).`
                             : '.'}
                         </span>
@@ -234,7 +260,13 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
                     onClick={requestApprove}
                     disabled={busy || clients.length === 0 || !clientId}
                   >
-                    {busy ? 'Autorizando…' : clientId ? 'Autorizar' : 'Escolha um cliente'}
+                    {busy
+                      ? 'Autorizando…'
+                      : !clientId
+                        ? 'Escolha um cliente'
+                        : `Autorizar ${connAccess === 'write' ? 'escrita' : 'leitura'} em ${
+                            allSelected ? 'todos' : chosen?.name ?? 'cliente'
+                          }`}
                   </Button>
                 </div>
               </>

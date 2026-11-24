@@ -8,6 +8,7 @@ import {
   Status,
   Scroll,
   ConfirmDialog,
+  PageHeader,
   EnvBadge,
   AccessBadge,
   relTime,
@@ -20,10 +21,24 @@ import { isProductionEnv } from '../env';
  * Criar token acontece em Conectar, que escolhe agente, alcance e validade
  * e já entrega a configuração certa para o agente.
  */
+const MOBILE = '@media (max-width: 640px)';
+
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
-  head: { display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  headTitle: { flex: '1 1 auto' },
+  // tabela no desktop; lista empilhada no celular (a tabela escondia Estado e Revogar)
+  wide: { display: { default: 'block', [MOBILE]: 'none' } },
+  narrow: { display: { default: 'none', [MOBILE]: 'block' }, listStyle: 'none', margin: 0, padding: 0 },
+  item: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+    paddingBlock: space.md,
+    borderBottom: `1px solid ${colors.border}`,
+  },
+  itemFirst: { paddingTop: 0 },
+  itemLast: { borderBottom: 'none', paddingBottom: 0 },
+  itemMeta: { fontSize: 13, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
+  itemFoot: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   toggle: { display: 'inline-flex', alignItems: 'center', gap: space.sm, fontSize: 14 },
   nameCell: { fontWeight: 600 },
   reach: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 },
@@ -131,18 +146,56 @@ export function Tokens() {
   const old = tokens.filter((t) => statusOf(t) !== 'ativo');
   const rows = showOld ? tokens : live;
 
+  const emptyText = !loaded
+    ? 'Carregando seus tokens…'
+    : old.length > 0
+      ? 'Nenhum token ativo. Gere um em Conectar.'
+      : 'Nenhum token ainda. Gere o primeiro em Conectar.';
+
+  function expiryText(t: AgentTokenPublic): string {
+    return t.expiresAt ? new Date(t.expiresAt).toLocaleDateString('pt-BR') : 'sem validade';
+  }
+  function lastUsed(t: AgentTokenPublic) {
+    return t.lastUsedAt ? (
+      <span title={new Date(t.lastUsedAt).toLocaleString('pt-BR')}>{relTime(t.lastUsedAt)}</span>
+    ) : (
+      'nunca usado'
+    );
+  }
+  // expirado = venceu sozinho (atenção); revogado = desligado por alguém
+  function statusEl(t: AgentTokenPublic) {
+    const st = statusOf(t);
+    return (
+      <Status tone={st === 'ativo' ? 'ok' : st === 'expirado' ? 'warn' : 'off'}>
+        {st === 'ativo' ? 'Ativo' : st === 'expirado' ? 'Expirado' : 'Revogado'}
+      </Status>
+    );
+  }
+  function revokeBtn(t: AgentTokenPublic) {
+    if (statusOf(t) !== 'ativo') return null;
+    return (
+      <button
+        type="button"
+        {...stylex.props(ui.textAction, ui.textActionDanger)}
+        onClick={() => setRevoking({ id: t.id, name: t.name })}
+        aria-label={`Revogar o token ${t.name}`}
+      >
+        Revogar
+      </button>
+    );
+  }
+
   return (
     <div {...stylex.props(s.grid)}>
-      <div {...stylex.props(s.head)}>
-        <h1 {...stylex.props(ui.h1, s.headTitle)}>Meus tokens de agente</h1>
-        <a href="#/conectar" {...stylex.props(ui.linkBtn)}>
-          Gerar token em Conectar
-        </a>
-      </div>
-      <p {...stylex.props(ui.muted)}>
-        Cada token dá a um agente o acesso aos seus clientes. Revogue o que não usa mais: o agente
-        configurado com ele perde o acesso na hora.
-      </p>
+      <PageHeader
+        title="Meus tokens de agente"
+        lede="Cada token dá a um agente o acesso aos seus clientes. Revogue o que não usa mais: o agente configurado com ele perde o acesso na hora."
+        actions={
+          <a href="#/conectar" {...stylex.props(ui.linkBtn)}>
+            Gerar token em Conectar
+          </a>
+        }
+      />
       {err && <Alert kind="err">{err}</Alert>}
       {live.some(soon) && (
         <Alert kind="warn">
@@ -159,83 +212,73 @@ export function Tokens() {
               Mostrar revogados e expirados ({old.length})
             </label>
           )}
-          <Scroll>
-            <table {...stylex.props(ui.table)}>
-              <thead>
-                <tr>
-                  <th {...stylex.props(ui.th)}>Nome</th>
-                  <th {...stylex.props(ui.th)}>Alcança</th>
-                  <th {...stylex.props(ui.th)}>Validade</th>
-                  <th {...stylex.props(ui.th)}>Último uso</th>
-                  <th {...stylex.props(ui.th)}>Estado</th>
-                  <th {...stylex.props(ui.th)}>
-                    <span {...stylex.props(ui.srOnly)}>Ações</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((t) => {
-                  const st = statusOf(t);
-                  return (
+          <div {...stylex.props(s.wide)}>
+            <Scroll>
+              <table {...stylex.props(ui.table)}>
+                <thead>
+                  <tr>
+                    <th {...stylex.props(ui.th)}>Nome</th>
+                    <th {...stylex.props(ui.th)}>Alcança</th>
+                    <th {...stylex.props(ui.th)}>Validade</th>
+                    <th {...stylex.props(ui.th)}>Último uso</th>
+                    <th {...stylex.props(ui.th)}>Estado</th>
+                    <th {...stylex.props(ui.th)}>
+                      <span {...stylex.props(ui.srOnly)}>Ações</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((t) => (
                     <tr key={t.id}>
                       <td {...stylex.props(ui.td, s.nameCell)}>{t.name}</td>
                       <td {...stylex.props(ui.td)}>{scopeCell(t.clientIds, t.maxAccess === 'read')}</td>
                       <td {...stylex.props(ui.td)}>
                         <span {...stylex.props(s.reach)}>
-                          <span {...stylex.props(s.date)}>
-                            {t.expiresAt
-                              ? new Date(t.expiresAt).toLocaleDateString('pt-BR')
-                              : 'sem validade'}
-                          </span>
-                          {st === 'ativo' && soon(t) && <span {...stylex.props(s.soon)}>vence em breve</span>}
+                          <span {...stylex.props(s.date)}>{expiryText(t)}</span>
+                          {statusOf(t) === 'ativo' && soon(t) && (
+                            <span {...stylex.props(s.soon)}>vence em breve</span>
+                          )}
                         </span>
                       </td>
-                      <td {...stylex.props(ui.td)}>
-                        {t.lastUsedAt ? (
-                          <span title={new Date(t.lastUsedAt).toLocaleString('pt-BR')}>
-                            {relTime(t.lastUsedAt)}
-                          </span>
-                        ) : (
-                          'nunca usado'
-                        )}
-                      </td>
-                      <td {...stylex.props(ui.td)}>
-                        {/* expirado = venceu sozinho (atenção); revogado = desligado por alguém */}
-                        <Status tone={st === 'ativo' ? 'ok' : st === 'expirado' ? 'warn' : 'off'}>
-                          {st === 'ativo' ? 'Ativo' : st === 'expirado' ? 'Expirado' : 'Revogado'}
-                        </Status>
-                      </td>
-                      <td {...stylex.props(ui.td, s.actionCell)}>
-                        {st === 'ativo' && (
-                          <button
-                            type="button"
-                            {...stylex.props(ui.textAction, ui.textActionDanger)}
-                            onClick={() => setRevoking({ id: t.id, name: t.name })}
-                            aria-label={`Revogar o token ${t.name}`}
-                          >
-                            Revogar
-                          </button>
-                        )}
+                      <td {...stylex.props(ui.td)}>{lastUsed(t)}</td>
+                      <td {...stylex.props(ui.td)}>{statusEl(t)}</td>
+                      <td {...stylex.props(ui.td, s.actionCell)}>{revokeBtn(t)}</td>
+                    </tr>
+                  ))}
+                  {rows.length === 0 && (
+                    <tr>
+                      <td {...stylex.props(ui.td)} colSpan={6}>
+                        <span {...stylex.props(ui.muted)}>{emptyText}</span>
                       </td>
                     </tr>
-                  );
-                })}
-                {rows.length === 0 && (
-                  <tr>
-                    <td {...stylex.props(ui.td)} colSpan={6}>
-                      <span {...stylex.props(ui.muted)}>
-                        {!loaded
-                          ? 'Carregando seus tokens…'
-                          : old.length > 0
-                            ? 'Nenhum token ativo. Gere um em Conectar.'
-                            : 'Nenhum token ainda. Gere o primeiro em Conectar.'}
-                      </span>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </Scroll>
+                  )}
+                </tbody>
+              </table>
+            </Scroll>
+          </div>
+          <ul {...stylex.props(s.narrow)} aria-label="Tokens">
+            {rows.map((t, i) => (
+              <li key={t.id} {...stylex.props(s.item, i === 0 && s.itemFirst, i === rows.length - 1 && s.itemLast)}>
+                <span {...stylex.props(s.nameCell)}>{t.name}</span>
+                {scopeCell(t.clientIds, t.maxAccess === 'read')}
+                <span {...stylex.props(s.itemMeta)}>
+                  {t.expiresAt ? `Vence em ${expiryText(t)}` : 'Sem validade'}
+                  {statusOf(t) === 'ativo' && soon(t) && (
+                    <span {...stylex.props(s.soon)}> · vence em breve</span>
+                  )}
+                  {' · '}
+                  {t.lastUsedAt ? <>Último uso {lastUsed(t)}</> : 'Nunca usado'}
+                </span>
+                <span {...stylex.props(s.itemFoot)}>
+                  {statusEl(t)}
+                  {revokeBtn(t)}
+                </span>
+              </li>
+            ))}
+            {rows.length === 0 && (
+              <li {...stylex.props(ui.muted)}>{emptyText}</li>
+            )}
+          </ul>
         </div>
       </Card>
 

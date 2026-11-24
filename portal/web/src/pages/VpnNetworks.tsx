@@ -1,17 +1,49 @@
 import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { space } from '../tokens.stylex';
+import { colors, space } from '../tokens.stylex';
 import { api, ApiError, type VpnNetwork, type VpnType } from '../api';
-import { Button, Input, Field, Card, Alert, Badge, Status, ConfirmDialog, ui, vpnStatus } from '../ui';
+import {
+  Button,
+  Input,
+  Field,
+  Card,
+  Alert,
+  Status,
+  ConfirmDialog,
+  Drawer,
+  PageHeader,
+  ui,
+  vpnStatus,
+} from '../ui';
 
 const s = stylex.create({
-  grid: { display: 'grid', gap: space.lg },
-  form2: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-    gap: space.md,
+  grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
+  list: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' },
+  item: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.xs,
+    borderBottom: { default: `1px solid ${colors.border}`, ':last-child': 'none' },
+    paddingTop: { default: space.md, ':first-child': 0 },
+    paddingBottom: { default: space.md, ':last-child': 0 },
   },
+  head: { display: 'flex', alignItems: 'center', columnGap: space.md, rowGap: space.xs, flexWrap: 'wrap' },
+  name: { fontSize: 15, fontWeight: 700, overflowWrap: 'anywhere' },
+  type: { fontSize: 13, color: colors.textMuted },
+  spacer: { flex: '1 1 auto' },
+  details: { display: 'flex', flexWrap: 'wrap', columnGap: space.lg, rowGap: 2, fontSize: 13, color: colors.textMuted },
+  detailVal: { color: colors.text, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' },
+  hint: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.45, fontWeight: 400 },
+  footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
+  empty: { display: 'flex', alignItems: 'baseline', gap: space.sm, flexWrap: 'wrap', fontSize: 14, margin: 0 },
+  emptyText: { color: colors.textMuted },
+  textAction: { color: colors.primary },
 });
+
+const TYPE_LABEL: Record<VpnType, string> = {
+  'fortinet-ssl': 'FortiGate SSL-VPN',
+  ipsec: 'IPsec',
+};
 
 const EMPTY = {
   label: '',
@@ -24,7 +56,11 @@ const EMPTY = {
 
 export function VpnNetworks() {
   const [nets, setNets] = useState<VpnNetwork[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [form, setForm] = useState({ ...EMPTY });
+  const [formOpen, setFormOpen] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -33,6 +69,8 @@ export function VpnNetworks() {
       setNets(await api.listVpn());
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Falha ao carregar redes VPN');
+    } finally {
+      setLoaded(true);
     }
   }
   useEffect(() => {
@@ -43,7 +81,23 @@ export function VpnNetworks() {
     setForm((f) => ({ ...f, [k]: v }));
   }
 
+  function openForm() {
+    setForm({ ...EMPTY });
+    setTried(false);
+    setFormErr(null);
+    setFormOpen(true);
+  }
+
+  const missing = [
+    !form.label.trim() && 'Rótulo',
+    !form.gateway.trim() && 'Gateway',
+    !form.subnets.trim() && 'Sub-redes',
+  ].filter(Boolean) as string[];
+
   async function create() {
+    setTried(true);
+    if (missing.length > 0) return;
+    setFormErr(null);
     setErr(null);
     setBusy(true);
     try {
@@ -61,9 +115,10 @@ export function VpnNetworks() {
       if (form.notes.trim()) dto.notes = form.notes.trim();
       await api.createVpn(dto);
       setForm({ ...EMPTY });
+      setFormOpen(false);
       await load();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Falha ao criar rede VPN');
+      setFormErr(e instanceof ApiError ? e.message : 'Falha ao criar rede VPN');
     } finally {
       setBusy(false);
     }
@@ -89,93 +144,156 @@ export function VpnNetworks() {
 
   return (
     <div {...stylex.props(s.grid)}>
-      <h1 {...stylex.props(ui.h1)}>Redes VPN</h1>
-      <Card>
-        <div {...stylex.props(ui.stack)}>
-          <span {...stylex.props(ui.muted)}>
-            Rede é por túnel (não por cliente): vários ambientes de um mesmo site
-            compartilham a mesma VPN. A credencial do túnel fica no{' '}
-            <span {...stylex.props(ui.mono)}>env_file</span> do sidecar
-            openfortivpn no deploy — nunca aqui. O status é aferido por conexão
-            TCP ao <span {...stylex.props(ui.mono)}>probeTarget</span>.
-          </span>
-          <div {...stylex.props(s.form2)}>
-            <Field label="Rótulo (ex.: social-lan)">
-              <Input value={form.label} onChange={(e) => set('label', e.target.value)} />
-            </Field>
-            <Field label="Tipo">
-              <select
-                value={form.type}
-                onChange={(e) => set('type', e.target.value as VpnType)}
-                {...stylex.props(ui.input)}
-              >
-                <option value="fortinet-ssl">FortiGate SSL-VPN</option>
-                <option value="ipsec">IPsec</option>
-              </select>
-            </Field>
-            <Field label="Gateway (host:porta público)">
-              <Input
-                placeholder="vpn.cliente.com:443"
-                value={form.gateway}
-                onChange={(e) => set('gateway', e.target.value)}
-              />
-            </Field>
-            <Field label="Subnets LAN (CIDR, vírgula)">
-              <Input
-                placeholder="192.168.100.0/24"
-                value={form.subnets}
-                onChange={(e) => set('subnets', e.target.value)}
-              />
-            </Field>
-            <Field label="Probe (host:porta na LAN)">
-              <Input
-                placeholder="192.168.100.92:8180"
-                value={form.probeTarget}
-                onChange={(e) => set('probeTarget', e.target.value)}
-              />
-            </Field>
-            <Field label="Observações">
-              <Input value={form.notes} onChange={(e) => set('notes', e.target.value)} />
-            </Field>
-          </div>
-          {err && <Alert kind="err">{err}</Alert>}
-          <div {...stylex.props(ui.rowWrap)}>
-            <Button onClick={create} disabled={busy || !form.label || !form.gateway || !form.subnets}>
-              {busy ? 'Salvando…' : 'Adicionar rede VPN'}
-            </Button>
-            <Button variant="ghost" onClick={load}>
-              Atualizar status
-            </Button>
-          </div>
-        </div>
-      </Card>
-
-      {nets.map((n) => (
-        <Card key={n.id}>
-          <div {...stylex.props(ui.stack)}>
-            <div {...stylex.props(ui.rowWrap)}>
-              <strong {...stylex.props(ui.grow)}>{n.label}</strong>
-              <Badge>{n.type}</Badge>
-              <Badge tone={vpnStatus(n.status).tone}>túnel {vpnStatus(n.status).label}</Badge>
-              {n.active ? <Status tone="ok">Ativa</Status> : <Status tone="off">Inativa</Status>}
-              <Button variant="danger" onClick={() => setRemoving(n)}>
-                Excluir
+      <PageHeader
+        title="Redes VPN"
+        lede="Uma rede por túnel, não por cliente: vários ambientes do mesmo site usam a mesma VPN. O estado do túnel vem de uma conexão de teste a um endereço da rede do cliente."
+        actions={
+          <>
+            {nets.length > 0 && (
+              <Button variant="ghost" onClick={load}>
+                Atualizar status
               </Button>
-            </div>
-            <span {...stylex.props(ui.mono)}>gateway: {n.gateway}</span>
-            <span {...stylex.props(ui.muted)}>subnets: {n.subnets.join(', ')}</span>
-            {n.probeTarget && (
-              <span {...stylex.props(ui.muted)}>probe: {n.probeTarget}</span>
             )}
-            {n.notes && <span {...stylex.props(ui.muted)}>{n.notes}</span>}
-          </div>
-        </Card>
-      ))}
-      {nets.length === 0 && (
+            <Button variant="primary" onClick={openForm}>
+              Adicionar rede VPN
+            </Button>
+          </>
+        }
+      />
+      {err && <Alert kind="err">{err}</Alert>}
+
+      {loaded && nets.length === 0 && (
+        <p {...stylex.props(s.empty)}>
+          <span {...stylex.props(s.emptyText)}>Nenhuma rede VPN cadastrada.</span>
+          <button type="button" onClick={openForm} {...stylex.props(ui.textAction, s.textAction)}>
+            Cadastrar a primeira rede
+          </button>
+        </p>
+      )}
+
+      {nets.length > 0 && (
         <Card>
-          <span {...stylex.props(ui.muted)}>Nenhuma rede VPN cadastrada.</span>
+          <ul {...stylex.props(s.list)} aria-label="Redes VPN cadastradas">
+            {nets.map((n) => {
+              const st = vpnStatus(n.status);
+              return (
+                <li key={n.id} {...stylex.props(s.item)}>
+                  <div {...stylex.props(s.head)}>
+                    <span {...stylex.props(s.name)}>{n.label}</span>
+                    <span {...stylex.props(s.type)}>{TYPE_LABEL[n.type] ?? n.type}</span>
+                    <Status tone={st.tone ?? 'off'}>Túnel {st.label}</Status>
+                    {n.active ? <Status tone="ok">Ativa</Status> : <Status tone="off">Inativa</Status>}
+                    <span {...stylex.props(s.spacer)} />
+                    <button
+                      type="button"
+                      onClick={() => setRemoving(n)}
+                      {...stylex.props(ui.textAction, ui.textActionDanger)}
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                  <div {...stylex.props(s.details)}>
+                    <span>
+                      Gateway <span {...stylex.props(ui.mono, s.detailVal)}>{n.gateway}</span>
+                    </span>
+                    <span>
+                      Sub-redes <span {...stylex.props(s.detailVal)}>{n.subnets.join(', ')}</span>
+                    </span>
+                    {n.probeTarget && (
+                      <span>
+                        Teste <span {...stylex.props(s.detailVal)}>{n.probeTarget}</span>
+                      </span>
+                    )}
+                  </div>
+                  {n.notes && <span {...stylex.props(ui.muted)}>{n.notes}</span>}
+                </li>
+              );
+            })}
+          </ul>
         </Card>
       )}
+
+      <Drawer
+        open={formOpen}
+        onClose={() => !busy && setFormOpen(false)}
+        title="Nova rede VPN"
+        footer={
+          <>
+            {(formErr || (tried && missing.length > 0)) && (
+              <span {...stylex.props(s.footErr)} role="alert">
+                {formErr ?? `Preencha: ${missing.join(', ')}.`}
+              </span>
+            )}
+            <Button variant="primary" onClick={create} disabled={busy}>
+              {busy ? 'Salvando…' : 'Adicionar rede VPN'}
+            </Button>
+            <Button variant="ghost" onClick={() => setFormOpen(false)} disabled={busy}>
+              Cancelar
+            </Button>
+          </>
+        }
+      >
+        <Field label="Rótulo">
+          <Input
+            value={form.label}
+            onChange={(e) => set('label', e.target.value)}
+            aria-describedby="vpn-label-hint"
+            aria-invalid={(tried && !form.label.trim()) || undefined}
+          />
+          <span id="vpn-label-hint" {...stylex.props(s.hint)}>
+            Nome curto do túnel, ex.: social-lan
+          </span>
+        </Field>
+        <Field label="Tipo">
+          <select
+            value={form.type}
+            onChange={(e) => set('type', e.target.value as VpnType)}
+            {...stylex.props(ui.input)}
+          >
+            <option value="fortinet-ssl">{TYPE_LABEL['fortinet-ssl']}</option>
+            <option value="ipsec">{TYPE_LABEL.ipsec}</option>
+          </select>
+        </Field>
+        <Field label="Gateway">
+          <Input
+            placeholder="vpn.cliente.com:443"
+            value={form.gateway}
+            onChange={(e) => set('gateway', e.target.value)}
+            aria-describedby="vpn-gw-hint"
+            aria-invalid={(tried && !form.gateway.trim()) || undefined}
+          />
+          <span id="vpn-gw-hint" {...stylex.props(s.hint)}>
+            Endereço público do túnel, host:porta. A credencial do túnel não fica aqui: vai no{' '}
+            <span {...stylex.props(ui.mono)}>env_file</span> do sidecar openfortivpn, no deploy.
+          </span>
+        </Field>
+        <Field label="Sub-redes da rede do cliente">
+          <Input
+            placeholder="192.168.100.0/24"
+            value={form.subnets}
+            onChange={(e) => set('subnets', e.target.value)}
+            aria-describedby="vpn-subnets-hint"
+            aria-invalid={(tried && !form.subnets.trim()) || undefined}
+          />
+          <span id="vpn-subnets-hint" {...stylex.props(s.hint)}>
+            Notação CIDR, separadas por vírgula, ex.: 192.168.100.0/24, 10.0.0.0/16
+          </span>
+        </Field>
+        <Field label="Endereço de teste (opcional)">
+          <Input
+            placeholder="192.168.100.92:8180"
+            value={form.probeTarget}
+            onChange={(e) => set('probeTarget', e.target.value)}
+            aria-describedby="vpn-probe-hint"
+          />
+          <span id="vpn-probe-hint" {...stylex.props(s.hint)}>
+            host:porta na rede do cliente. Uma conexão TCP a este endereço diz se o túnel está no ar.
+          </span>
+        </Field>
+        <Field label="Observações (opcional)">
+          <Input value={form.notes} onChange={(e) => set('notes', e.target.value)} />
+        </Field>
+      </Drawer>
 
       <ConfirmDialog
         open={removing !== null}

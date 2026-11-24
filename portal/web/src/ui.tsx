@@ -7,11 +7,9 @@ import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, KeyboardEven
 
 const s = stylex.create({
   card: {
-    backgroundColor: colors.glassStrong,
-    border: `1px solid ${colors.glassBorder}`,
+    backgroundColor: colors.surface,
+    border: `1px solid ${colors.border}`,
     borderRadius: space.radius,
-    boxShadow: `${colors.glassSheen}, ${colors.shadow}`,
-    backdropFilter: colors.glassBlur,
     padding: space.lg,
   },
   stack: { display: 'flex', flexDirection: 'column', gap: space.md },
@@ -64,6 +62,7 @@ const s = stylex.create({
     borderColor: { default: colors.borderStrong, ':focus': colors.focus },
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: 1,
+    '::placeholder': { color: colors.textMuted, opacity: 1 },
   },
   label: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
   field: { display: 'flex', flexDirection: 'column', gap: space.xs },
@@ -152,14 +151,52 @@ const s = stylex.create({
     color: colors.prodText,
   },
   envProdDetail: { fontWeight: 500, opacity: 0.9 },
+  // homologação: neutro, mas presente (fundo um tom acima, texto cheio)
+  envOther: { backgroundColor: colors.border, color: colors.text },
   accessWrite: {
     backgroundColor: colors.warnBg,
     color: colors.warn,
   },
 
   h2: { fontSize: 20, fontWeight: 700, margin: 0 },
-  // título de página (h1): mesmo peso visual do h2 antigo
-  h1: { fontSize: 20, fontWeight: 700, margin: 0 },
+  // título de página (h1)
+  h1: { fontSize: 24, fontWeight: 700, margin: 0, letterSpacing: '-0.015em', lineHeight: 1.25 },
+  // cabeçalho de página: título e descrição colados, ações alinhadas ao título
+  pageHead: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: space.md,
+    flexWrap: 'wrap',
+    marginBottom: space.sm,
+  },
+  pageHeadText: { flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 },
+  pageLede: { margin: 0, color: colors.textMuted, fontSize: 14, maxWidth: '68ch', lineHeight: 1.5 },
+  pageActions: { display: 'flex', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
+  // escolha segmentada (2–4 opções mutuamente exclusivas)
+  seg: {
+    display: 'inline-flex',
+    borderRadius: 8,
+    border: `1px solid ${colors.borderStrong}`,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
+  },
+  segBtn: {
+    appearance: 'none',
+    border: 'none',
+    borderLeft: { default: `1px solid ${colors.border}`, ':first-child': 'none' },
+    padding: '6px 12px',
+    fontSize: 13,
+    fontWeight: 600,
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+    backgroundColor: { default: 'transparent', ':hover': colors.surfaceAlt },
+    color: colors.textMuted,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: -2,
+  },
+  segOn: { backgroundColor: { default: colors.text, ':hover': colors.text }, color: colors.surface },
+  segOnProd: { backgroundColor: { default: colors.prod, ':hover': colors.prod }, color: colors.prodText },
+  segOnWarn: { backgroundColor: { default: colors.warnBg, ':hover': colors.warnBg }, color: colors.warn },
   // link com aparência de botão primário (navega, não executa ação)
   linkBtn: {
     display: 'inline-flex',
@@ -194,6 +231,7 @@ const s = stylex.create({
     padding: '4px 2px',
     fontSize: 14,
     fontWeight: 600,
+    color: colors.primary,
     cursor: 'pointer',
     textDecorationLine: { default: 'none', ':hover': 'underline' },
     textUnderlineOffset: '3px',
@@ -247,13 +285,7 @@ const s = stylex.create({
   // Seções de formulário
   section: { display: 'flex', flexDirection: 'column', gap: space.sm },
   sectionHead: { display: 'flex', flexDirection: 'column', gap: space.xs },
-  sectionTitle: {
-    fontSize: 13,
-    fontWeight: 700,
-    color: colors.text,
-    textTransform: 'uppercase',
-    letterSpacing: '.04em',
-  },
+  sectionTitle: { fontSize: 15, fontWeight: 700, color: colors.text },
   sectionDesc: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.45 },
   sectionDivider: { borderTop: `1px solid ${colors.border}`, paddingTop: space.md },
   details: { display: 'block' },
@@ -445,6 +477,79 @@ export function Section({
   );
 }
 
+/** Cabeçalho de página: h1 + descrição (4–8px) e ações à direita do título. */
+export function PageHeader({
+  title,
+  lede,
+  actions,
+}: {
+  title: ReactNode;
+  lede?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header {...stylex.props(s.pageHead)}>
+      <div {...stylex.props(s.pageHeadText)}>
+        <h1 {...stylex.props(s.h1)}>{title}</h1>
+        {lede && <p {...stylex.props(s.pageLede)}>{lede}</p>}
+      </div>
+      {actions && <div {...stylex.props(s.pageActions)}>{actions}</div>}
+    </header>
+  );
+}
+
+/**
+ * Escolha segmentada acessível (radiogroup). `tone` por opção pinta a escolha
+ * de risco: 'prod' (vermelho cheio) e 'warn' (âmbar), o resto fica neutro.
+ */
+export function Segmented<T extends string>({
+  items,
+  value,
+  onChange,
+  label,
+}: {
+  items: { id: T; label: ReactNode; tone?: 'prod' | 'warn' }[];
+  value: T | null;
+  onChange: (id: T) => void;
+  label: string;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={(e) => {
+        const i = items.findIndex((it) => it.id === value);
+        const next = arrowIndex(e, i, items.length);
+        if (next === null) return;
+        e.preventDefault();
+        onChange(items[next].id);
+        (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
+      }}
+      {...stylex.props(s.seg)}
+    >
+      {items.map((it, i) => {
+        const on = value === it.id;
+        return (
+          <button
+            key={it.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            tabIndex={on || (value === null && i === 0) ? 0 : -1}
+            onClick={() => onChange(it.id)}
+            {...stylex.props(
+              s.segBtn,
+              on && (it.tone === 'prod' ? s.segOnProd : it.tone === 'warn' ? s.segOnWarn : s.segOn),
+            )}
+          >
+            {it.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Card({ children, xstyle }: { children: ReactNode; xstyle?: stylex.StyleXStyles }) {
   return <section {...stylex.props(s.card, xstyle)}>{children}</section>;
 }
@@ -512,7 +617,7 @@ export function Alert({
 export function EnvBadge({ environment }: { environment: string | null | undefined }) {
   const prod = isProductionEnv(environment);
   const label = envLabel(environment);
-  if (!prod) return <span {...stylex.props(s.envBadge)}>{label}</span>;
+  if (!prod) return <span {...stylex.props(s.envBadge, s.envOther)}>{label}</span>;
   const custom = label.toLowerCase() !== 'produção';
   return (
     <span {...stylex.props(s.envBadge, s.envProd)} title="Ambiente de produção">
@@ -619,6 +724,29 @@ function useCopy(onCopied?: () => void) {
 }
 
 /** Botão de copiar com retorno visível e anunciado (aria-live). */
+/** Ícones de traço (1.8px), herdam a cor do texto. */
+export function Icon({ name, size = 14 }: { name: 'check' | 'x' | 'chevron-down'; size?: number }) {
+  const d =
+    name === 'check' ? 'M3 8.5 6.5 12 13 4.5' : name === 'x' ? 'M4 4l8 8M12 4l-8 8' : 'M4 6l4 4 4-4';
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      style={{ flexShrink: 0, verticalAlign: '-0.15em' }}
+    >
+      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+const Copied = () => (
+  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+    <Icon name="check" /> Copiado
+  </span>
+);
+
 export function CopyButton({
   value,
   label = 'Copiar',
@@ -634,7 +762,7 @@ export function CopyButton({
   return (
     <Button type="button" variant={variant} onClick={() => copy(value)}>
       <span aria-live="polite">
-        {state === 'ok' ? '✓ Copiado' : state === 'fail' ? 'Não copiou — selecione e copie' : label}
+        {state === 'ok' ? <Copied /> : state === 'fail' ? 'Não copiou — selecione e copie' : label}
       </span>
     </Button>
   );
@@ -692,7 +820,11 @@ export function SecretOnce({
         <CopyButton value={value} label={`Copiar ${noun.replace(/^(o|a) /, '')}`} variant="primary" onCopied={onCopied} />
         {children}
       </div>
-      {copied && <span {...stylex.props(so.done)}>✓ Copiado. Guarde em local seguro.</span>}
+      {copied && (
+        <span {...stylex.props(so.done)}>
+          <Icon name="check" /> Copiado. Guarde em local seguro.
+        </span>
+      )}
     </div>
   );
 }
@@ -703,7 +835,7 @@ export function CodeBlock({ text, onCopied }: { text: string; onCopied?: () => v
     <div {...stylex.props(s2.code)}>
       <button type="button" onClick={() => copy(text)} {...stylex.props(s2.copyBtn)}>
         <span aria-live="polite">
-          {state === 'ok' ? '✓ Copiado' : state === 'fail' ? 'Não copiou' : 'Copiar'}
+          {state === 'ok' ? <Copied /> : state === 'fail' ? 'Não copiou' : 'Copiar'}
         </span>
       </button>
       <pre {...stylex.props(s2.pre)}>{text}</pre>
@@ -819,7 +951,6 @@ const m = stylex.create({
     padding: space.md,
     overflowY: 'auto',
     backgroundColor: colors.overlay,
-    backdropFilter: 'blur(3px)',
     animationName: fadeIn,
     animationDuration: { default: '140ms', [REDUCED]: '0s' },
   },
@@ -829,12 +960,11 @@ const m = stylex.create({
     maxWidth: 820,
     marginTop: space.xl,
     marginBottom: space.xl,
-    backgroundColor: colors.glassStrong,
-    backdropFilter: colors.glassBlur,
+    backgroundColor: colors.surface,
     color: colors.text,
-    border: `1px solid ${colors.glassBorder}`,
+    border: `1px solid ${colors.border}`,
     borderRadius: 12,
-    boxShadow: `${colors.glassSheen}, ${colors.shadowModal}`,
+    boxShadow: colors.shadowModal,
     animationName: rise,
     animationDuration: { default: '180ms', [REDUCED]: '0s' },
     animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
@@ -844,7 +974,7 @@ const m = stylex.create({
     alignItems: 'center',
     gap: space.sm,
     padding: `${space.md} ${space.lg}`,
-    borderBottom: `1px solid ${colors.glassBorder}`,
+    borderBottom: `1px solid ${colors.border}`,
   },
   title: {
     margin: 0,
@@ -880,7 +1010,6 @@ const m = stylex.create({
     inset: 0,
     zIndex: 90,
     backgroundColor: colors.overlay,
-    backdropFilter: 'blur(3px)',
     animationName: fadeIn,
     animationDuration: { default: '140ms', [REDUCED]: '0s' },
   },
@@ -894,11 +1023,10 @@ const m = stylex.create({
     boxSizing: 'border-box',
     display: 'flex',
     flexDirection: 'column',
-    backgroundColor: colors.glassStrong,
-    backdropFilter: colors.glassBlur,
+    backgroundColor: colors.surface,
     color: colors.text,
-    borderLeft: `1px solid ${colors.glassBorder}`,
-    boxShadow: `${colors.glassSheen}, ${colors.shadowDrawer}`,
+    borderLeft: `1px solid ${colors.border}`,
+    boxShadow: colors.shadowDrawer,
     animationName: slideIn,
     animationDuration: { default: '200ms', [REDUCED]: '0s' },
     animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
@@ -917,7 +1045,7 @@ const m = stylex.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     padding: `${space.md} ${space.lg}`,
-    borderTop: `1px solid ${colors.glassBorder}`,
+    borderTop: `1px solid ${colors.border}`,
     backgroundColor: 'transparent',
   },
 });
@@ -1027,7 +1155,6 @@ const d = stylex.create({
     justifyContent: 'center',
     padding: space.md,
     backgroundColor: colors.overlay,
-    backdropFilter: 'blur(3px)',
     animationName: fadeIn,
     animationDuration: { default: '120ms', [REDUCED]: '0s' },
   },
@@ -1035,12 +1162,11 @@ const d = stylex.create({
     width: '100%',
     maxWidth: 480,
     boxSizing: 'border-box',
-    backgroundColor: colors.glassStrong,
-    backdropFilter: colors.glassBlur,
+    backgroundColor: colors.surface,
     color: colors.text,
-    border: `1px solid ${colors.glassBorder}`,
+    border: `1px solid ${colors.border}`,
     borderRadius: 12,
-    boxShadow: `${colors.glassSheen}, ${colors.shadowModal}`,
+    boxShadow: colors.shadowModal,
     padding: space.lg,
     display: 'flex',
     flexDirection: 'column',
@@ -1059,7 +1185,7 @@ const d = stylex.create({
     flexWrap: 'wrap',
     marginTop: space.xs,
   },
-  btnProd: { backgroundColor: colors.prod, color: colors.surface, borderColor: 'transparent' },
+  btnProd: { backgroundColor: colors.prod, color: colors.prodText, borderColor: 'transparent' },
 });
 
 export function ConfirmDialog({
@@ -1225,11 +1351,10 @@ const mn = stylex.create({
     margin: 0,
     padding: 4,
     listStyle: 'none',
-    backgroundColor: colors.glassStrong,
-    backdropFilter: colors.glassBlur,
-    border: `1px solid ${colors.glassBorder}`,
+    backgroundColor: colors.surface,
+    border: `1px solid ${colors.border}`,
     borderRadius: 8,
-    boxShadow: `${colors.glassSheen}, ${colors.shadowMenu}`,
+    boxShadow: colors.shadowMenu,
   },
   item: {
     appearance: 'none',
@@ -1310,7 +1435,9 @@ export function MenuButton({
         xstyle={mn.trigger}
         onClick={() => setOpen((v) => !v)}
       >
-        {label} ▾
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          {label} <Icon name="chevron-down" size={12} />
+        </span>
       </Button>
       {open && (
         <ul ref={listRef} role="menu" onKeyDown={onKey} {...stylex.props(mn.list)}>

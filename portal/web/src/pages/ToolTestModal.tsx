@@ -6,7 +6,7 @@ import type {
   ToolReport,
   ToolStatus,
 } from '../api';
-import { Button, Modal, ui } from '../ui';
+import { Button, Modal, ui, Icon } from '../ui';
 
 const s = stylex.create({
   tiles: {
@@ -27,16 +27,10 @@ const s = stylex.create({
     fontSize: 22,
     fontWeight: 800,
     fontFamily: fonts.mono,
+    fontVariantNumeric: 'tabular-nums',
   },
-  tileLbl: { fontSize: 11, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: '.04em' },
-  sectionTitle: {
-    fontSize: 12,
-    fontWeight: 700,
-    textTransform: 'uppercase',
-    letterSpacing: '.05em',
-    color: colors.textMuted,
-    margin: 0,
-  },
+  tileLbl: { fontSize: 12.5, fontWeight: 600, color: colors.textMuted },
+  sectionTitle: { fontSize: 13, fontWeight: 600, color: colors.textMuted, margin: 0 },
   steps: { display: 'flex', flexDirection: 'column', gap: space.xs },
   step: { display: 'flex', gap: space.sm, alignItems: 'baseline', fontSize: 13.5 },
   stepIco: { fontFamily: fonts.mono, fontWeight: 800, flexShrink: 0 },
@@ -155,7 +149,7 @@ export function ToolTestModal({
     <Modal open={open} onClose={onClose} title={`Teste de conexão · ${clientName}`}>
       {testing && (
         <div {...stylex.props(s.scanning)}>
-          <span {...stylex.props(ui.mono)}>▸</span> validando credenciais e sondando
+          Validando credenciais e sondando
           ferramentas (somente leitura)…
         </div>
       )}
@@ -173,21 +167,21 @@ export function ToolTestModal({
             <span {...stylex.props(s.tileNum, ok ? s.okc : s.failc)}>
               {ok ? 'ok' : 'falhou'}
             </span>
-            <span {...stylex.props(s.tileLbl)}>conexão · {apiType}</span>
+            <span {...stylex.props(s.tileLbl)}>Conexão · {apiType}</span>
           </div>
           <div {...stylex.props(s.tile)}>
             <span {...stylex.props(s.tileNum, s.okc)}>{summary.ok}</span>
-            <span {...stylex.props(s.tileLbl)}>ferramentas disponíveis</span>
+            <span {...stylex.props(s.tileLbl)}>Ferramentas disponíveis</span>
           </div>
           <div {...stylex.props(s.tile)}>
             <span {...stylex.props(s.tileNum, summary.fail ? s.failc : undefined)}>
               {summary.fail}
             </span>
-            <span {...stylex.props(s.tileLbl)}>indisponíveis</span>
+            <span {...stylex.props(s.tileLbl)}>Indisponíveis</span>
           </div>
           <div {...stylex.props(s.tile)}>
             <span {...stylex.props(s.tileNum, s.mutedc)}>{summary.skip}</span>
-            <span {...stylex.props(s.tileLbl)}>escrita (não exercida)</span>
+            <span {...stylex.props(s.tileLbl)}>Escrita (não exercida)</span>
           </div>
           <div {...stylex.props(s.tile)}>
             <span {...stylex.props(s.tileNum)}>
@@ -205,7 +199,8 @@ export function ToolTestModal({
             {steps.map((st, i) => (
               <div key={i} {...stylex.props(s.step)}>
                 <span {...stylex.props(s.stepIco, st.ok ? s.okc : s.failc)}>
-                  {st.ok ? '✓' : '✗'}
+                  <Icon name={st.ok ? 'check' : 'x'} />
+                  <span {...stylex.props(ui.srOnly)}>{st.ok ? 'ok' : 'falhou'}</span>
                 </span>
                 <span>
                   <strong>{st.name}</strong> — <span {...stylex.props(s.mutedc)}>{st.detail}</span>
@@ -256,7 +251,8 @@ export function ToolTestModal({
             {history.history.slice(0, 10).map((h) => (
               <div key={h.id} {...stylex.props(s.histRow)}>
                 <span {...stylex.props(s.stepIco, h.ok ? s.okc : s.failc)}>
-                  {h.ok ? '✓' : '✗'}
+                  <Icon name={h.ok ? 'check' : 'x'} />
+                  <span {...stylex.props(ui.srOnly)}>{h.ok ? 'ok' : 'falhou'}</span>
                 </span>
                 <span {...stylex.props(s.grow)}>{fmt(h.at)}</span>
                 <span {...stylex.props(ui.muted)}>

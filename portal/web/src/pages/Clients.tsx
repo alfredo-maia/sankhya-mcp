@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { colors, space } from '../tokens.stylex';
+import { colors, fonts, space } from '../tokens.stylex';
 import { ENV_PRESETS, envLabel, isPresetEnv, isProductionEnv, accessLabel } from '../env';
 import {
   api,
@@ -27,6 +27,10 @@ import {
   Drawer,
   EnvBadge,
   AccessBadge,
+  PageHeader,
+  Segmented,
+  Status,
+  relTime,
   roleLabel,
   vpnStatus,
   ui,
@@ -42,10 +46,8 @@ const s = stylex.create({
   grow: { flex: 1, minWidth: 0 },
   nowrap: { whiteSpace: 'nowrap' },
   steps: { display: 'flex', flexDirection: 'column', gap: space.sm, margin: 0, paddingLeft: '1.1rem' },
-  head: { display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
-  headTitle: { flex: '1 1 auto', marginRight: space.sm },
-  search: { flex: '0 1 320px', minWidth: 200 },
+  search: { width: 300, maxWidth: '100%', '@media (max-width: 640px)': { width: '100%' } },
   modalActions: { display: 'flex', gap: space.sm, flexWrap: 'wrap', marginTop: space.md },
   envNote: {
     gridColumn: '1 / -1',
@@ -56,7 +58,7 @@ const s = stylex.create({
     fontSize: 13,
     color: colors.textMuted,
   },
-  envNoteProd: { color: colors.prod, fontWeight: 600 },
+  envNoteProd: { color: colors.prodInk, fontWeight: 600 },
   fieldErr: { gridColumn: '1 / -1', fontSize: 13, color: colors.danger, fontWeight: 600 },
   url: { color: colors.textMuted },
   block: {
@@ -67,7 +69,6 @@ const s = stylex.create({
     borderTop: `1px solid ${colors.border}`,
   },
   blockTitle: { fontSize: 14, fontWeight: 700 },
-  adminNote: { margin: 0, maxWidth: 760, lineHeight: 1.5 },
   grantOk: { fontSize: 13, color: colors.success, fontWeight: 600 },
   pickRow: {
     display: 'flex',
@@ -89,39 +90,94 @@ const s = stylex.create({
     borderBottom: `1px solid ${colors.border}`,
     fontSize: 14,
   },
-  tech: { paddingTop: space.md, borderTop: `1px solid ${colors.border}` },
-  techSummary: {
-    cursor: 'pointer',
-    fontSize: 14,
-    fontWeight: 700,
-    borderRadius: 6,
-    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
-    outlineOffset: 4,
-  },
+  tech: { display: 'flex', flexDirection: 'column', gap: space.xs, paddingTop: space.md, borderTop: `1px solid ${colors.border}` },
   techList: {
     display: 'grid',
     gridTemplateColumns: 'minmax(140px, max-content) 1fr',
     gap: `${space.xs} ${space.md}`,
-    margin: `${space.sm} 0 0`,
+    margin: 0,
     fontSize: 13,
     '@media (max-width: 640px)': { gridTemplateColumns: '1fr' },
   },
   dt: { color: colors.textMuted, fontWeight: 600 },
   dd: { margin: 0 },
 
-  // lista compacta: uma linha por cliente, detalhe abre embaixo
+  // formulário: no máximo 2 colunas (1 no celular), dentro de cada Section
+  formGrid: {
+    gridColumn: '1 / -1',
+    display: 'grid',
+    gridTemplateColumns: {
+      default: 'repeat(2, minmax(0, 1fr))',
+      '@media (max-width: 640px)': 'minmax(0, 1fr)',
+    },
+    gap: space.md,
+    alignItems: 'start',
+  },
+  full: { gridColumn: '1 / -1' },
+  envGroup: { gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6 },
+  envRow: { display: 'flex', alignItems: 'center', gap: space.md, flexWrap: 'wrap' },
+  envLabel: { fontSize: 13, fontWeight: 600, color: colors.text },
+  fieldNote: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.4 },
+
+  // lista densa: uma linha por cliente (grade de tabela), detalhe abre embaixo
   listCard: { padding: 0, overflow: 'hidden' },
   list: { listStyle: 'none', margin: 0, padding: 0 },
   item: { borderBottom: `1px solid ${colors.border}`, ':last-child': { borderBottom: 'none' } },
   itemSaved: { outline: `2px solid ${colors.focus}`, outlineOffset: -2 },
-  row: {
-    display: 'flex',
+  cols: {
+    display: 'grid',
+    gridTemplateColumns:
+      'minmax(0, 1.5fr) minmax(0, 1.3fr) 72px 96px minmax(0, 0.9fr) minmax(0, 1.5fr) 56px',
+    columnGap: space.md,
     alignItems: 'center',
-    gap: space.sm,
-    flexWrap: 'wrap',
     padding: `${space.sm} ${space.md}`,
   },
+  headRow: {
+    fontSize: 12.5,
+    fontWeight: 600,
+    color: colors.textMuted,
+    borderBottom: `1px solid ${colors.border}`,
+    paddingTop: space.xs,
+    paddingBottom: space.xs,
+    '@media (max-width: 640px)': { display: 'none' },
+  },
+  row: {
+    '@media (max-width: 640px)': {
+      gridTemplateColumns: 'minmax(0, 1fr) auto',
+      rowGap: space.xs,
+    },
+  },
   rowOpen: { backgroundColor: colors.surfaceAlt },
+  // fatos da linha: células da grade no desktop, uma linha corrida no celular
+  facts: {
+    display: { default: 'contents', '@media (max-width: 640px)': 'flex' },
+    gridColumn: { default: null, '@media (max-width: 640px)': '1 / -1' },
+    flexWrap: 'wrap',
+    columnGap: space.md,
+    rowGap: 2,
+    paddingLeft: { default: 0, '@media (max-width: 640px)': 20 },
+  },
+  cell: { minWidth: 0, fontSize: 13.5, color: colors.text },
+  cellMuted: { color: colors.textMuted },
+  cellEmptyMobile: { '@media (max-width: 640px)': { display: 'none' } },
+  hostCell: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 },
+  host: {
+    fontFamily: fonts.mono,
+    fontSize: 12.5,
+    color: colors.textMuted,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  health: { fontSize: 12.5, fontVariantNumeric: 'tabular-nums' },
+  access: { fontVariantNumeric: 'tabular-nums' },
+  // ações em texto: cor de ação explícita (o botão nativo herda preto no tema escuro)
+  actionInk: { color: colors.primary },
+  actCell: {
+    justifySelf: 'end',
+    gridRow: { default: null, '@media (max-width: 640px)': 1 },
+    gridColumn: { default: null, '@media (max-width: 640px)': 2 },
+  },
   toggle: {
     appearance: 'none',
     border: 'none',
@@ -132,10 +188,9 @@ const s = stylex.create({
     alignItems: 'center',
     gap: space.sm,
     flexWrap: 'wrap',
-    flex: '1 1 260px',
     minWidth: 0,
     textAlign: 'left',
-    fontSize: 15,
+    fontSize: 14.5,
     cursor: 'pointer',
     borderRadius: 6,
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
@@ -144,7 +199,6 @@ const s = stylex.create({
   chev: { width: 12, color: colors.textMuted, flexShrink: 0, transitionProperty: 'transform', transitionDuration: { default: '120ms', '@media (prefers-reduced-motion: reduce)': '0s' } },
   chevOpen: { transform: 'rotate(90deg)' },
   rowName: { fontWeight: 700, overflowWrap: 'anywhere' },
-  rowAccess: { fontSize: 13, color: colors.textMuted, flex: '0 1 220px', minWidth: 0 },
   detail: {
     display: 'flex',
     flexDirection: 'column',
@@ -155,8 +209,6 @@ const s = stylex.create({
   },
   detailHead: { display: 'flex', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
 });
-
-const OTHER_ENV = '__outro__';
 
 const SECRET_LABEL: Record<string, string> = {
   erpUser: 'usuário do ERP',
@@ -209,7 +261,7 @@ export function Clients() {
   const [notFound, setNotFound] = useState<{ className: LocatableClass; detail: string } | null>(null);
   const [activatorVer, setActivatorVer] = useState<string>('');
   const [envCustom, setEnvCustom] = useState(false);
-  const envRef = useRef<HTMLSelectElement>(null);
+  const envRef = useRef<HTMLDivElement>(null);
   const [triedSave, setTriedSave] = useState(false);
   const [confirmActivator, setConfirmActivator] = useState(false);
   const [deleting, setDeleting] = useState<ClientPublic | null>(null);
@@ -294,7 +346,7 @@ export function Clients() {
           set('actActionId', r.actionId);
           if (r.moduleId) set('actModuleId', r.moduleId);
         }
-        setLocateMsg(`✓ ${r.detail}`);
+        setLocateMsg(r.detail);
       } else {
         setNotFound({ className, detail: r.detail });
       }
@@ -412,7 +464,7 @@ export function Clients() {
       const first = missing[0].key;
       const el =
         first === 'environment'
-          ? envRef.current
+          ? envRef.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')
           : document.querySelector<HTMLElement>(`[data-field="${first}"]`);
       el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       el?.focus({ preventScroll: true });
@@ -510,29 +562,31 @@ export function Clients() {
 
   return (
     <div {...stylex.props(s.grid)}>
-      <div {...stylex.props(s.head)}>
-        <h1 {...stylex.props(ui.h1, s.headTitle)}>Clientes</h1>
-        <div {...stylex.props(s.search)}>
-          <Input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por nome, ambiente ou URL"
-            aria-label="Buscar clientes"
-          />
-        </div>
-        <Button variant="primary" onClick={openNew}>
-          Novo cliente
-        </Button>
-      </div>
-      {/* escrita implícita dos admins: dita uma vez aqui, não em cada card */}
-      {adminCount > 0 && (
-        <p {...stylex.props(ui.muted, s.adminNote)}>
-          {adminCount === 1 ? 'Há 1 administrador' : `Há ${adminCount} administradores`} com escrita
-          em todos os clientes, inclusive produção, sem precisar de concessão. A lista abaixo
-          mostra só as concessões das demais pessoas.
-        </p>
-      )}
+      {/* escrita implícita dos admins: dita uma vez aqui, não em cada linha */}
+      <PageHeader
+        title="Clientes"
+        lede={
+          adminCount > 0
+            ? `${adminCount === 1 ? 'Há 1 administrador' : `Há ${adminCount} administradores`} com escrita em todos os clientes, inclusive produção, sem concessão. A coluna Acesso mostra só as demais pessoas.`
+            : undefined
+        }
+        actions={
+          <>
+            <div {...stylex.props(s.search)}>
+              <Input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar por nome, ambiente ou URL"
+                aria-label="Buscar clientes"
+              />
+            </div>
+            <Button variant="primary" onClick={openNew}>
+              Novo cliente
+            </Button>
+          </>
+        }
+      />
       {err && !formOpen && <Alert kind="err">{err}</Alert>}
       {notice && !formOpen && <Alert kind="ok">{notice}</Alert>}
 
@@ -580,202 +634,227 @@ export function Clients() {
               : '.'}
           </span>
           {locateMsg && <Alert kind="ok">{locateMsg}</Alert>}
-          <Section
-            title="Identificação e conexão"
-            desc="Como o portal identifica o cliente e por onde o MCP alcança o ERP."
-          >
-            <Field
-              label="Nome / empresa *"
-              hint="Nome do cliente ou empresa. Serve só para identificar este cadastro no portal."
-            >
-              <Input
-                value={form.name}
-                data-field="name"
-                aria-invalid={invalid('name')}
-                onChange={(e) => set('name', e.target.value)}
-                placeholder="ex.: Zapi"
-              />
-            </Field>
-            <Field
-              label="Ambiente *"
-              hint="Produção marca o cliente em todo o portal e no MCP, e pede confirmação antes de conceder escrita ou ligar o ativador. Use “Outro rótulo” só se precisar de um nome próprio (ex.: produção filial SP)."
-            >
-              <select
-                ref={envRef}
-                value={envCustom ? OTHER_ENV : form.environment}
-                onChange={(e) => {
-                  if (e.target.value === OTHER_ENV) {
-                    setEnvCustom(true);
-                    set('environment', '');
-                  } else {
-                    setEnvCustom(false);
-                    set('environment', e.target.value);
-                  }
-                }}
-                aria-invalid={envMissing || undefined}
-                {...stylex.props(ui.input)}
-              >
-                <option value="">— escolha o ambiente —</option>
-                {ENV_PRESETS.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-                <option value={OTHER_ENV}>Outro rótulo…</option>
-              </select>
-            </Field>
-            {envCustom && (
+          <Section title="Identificação" desc="Como o cliente aparece no portal e no MCP.">
+            <div {...stylex.props(s.formGrid)}>
               <Field
-                label="Rótulo do ambiente"
-                hint="Texto livre. Se contiver “produção”, “production” ou “prod”, o portal e o MCP tratam como produção."
+                label="Nome / empresa *"
+                hint="Nome do cliente ou empresa. Serve só para identificar este cadastro no portal."
               >
                 <Input
-                  value={form.environment}
-                  onChange={(e) => set('environment', e.target.value)}
-                  placeholder="ex.: producao-filial"
-                  aria-invalid={envMissing || undefined}
-                  autoFocus
+                  value={form.name}
+                  data-field="name"
+                  aria-invalid={invalid('name')}
+                  onChange={(e) => set('name', e.target.value)}
+                  placeholder="ex.: Zapi"
                 />
               </Field>
-            )}
-            {form.environment.trim() && (
-              <span {...stylex.props(s.envNote, envIsProd && s.envNoteProd)} role="status">
-                <EnvBadge environment={form.environment} />
-                {envIsProd
-                  ? 'Tratado como produção: concessão de escrita e ativador pedem confirmação.'
-                  : 'Não é tratado como produção.'}
-              </span>
-            )}
-            {envMissing && (
-              <span {...stylex.props(s.fieldErr)} role="alert">
-                Escolha o ambiente antes de salvar.
-              </span>
-            )}
-            <Field
-              label="URL base do ERP *"
-              hint="Endereço do ERP terminando em /mge (ex.: https://erp.cliente.com.br/mge). É validado contra a credencial e a rede."
-            >
-              <Input
-                value={form.baseUrl}
-                data-field="baseUrl"
-                aria-invalid={invalid('baseUrl')}
-                onChange={(e) => set('baseUrl', e.target.value)}
-                placeholder="https://erp.cliente.com.br/mge"
-              />
-            </Field>
-            <Field
-              label="Rede VPN"
-              hint="Se o ERP fica numa rede interna (LAN), escolha a VPN que o alcança. Se é acessível direto pela internet, deixe em “nenhuma”."
-            >
-              <select
-                value={form.vpnNetworkId}
-                onChange={(e) => set('vpnNetworkId', e.target.value)}
-                {...stylex.props(ui.input)}
-              >
-                <option value="">— nenhuma (acesso direto) —</option>
-                {vpns.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label} ({v.subnets.join(', ')})
-                  </option>
-                ))}
-              </select>
-            </Field>
+              <div ref={envRef} {...stylex.props(s.envGroup)}>
+                <span {...stylex.props(s.envLabel)}>Ambiente *</span>
+                <div {...stylex.props(s.envRow)}>
+                  <Segmented
+                    label="Ambiente"
+                    value={
+                      envCustom
+                        ? null
+                        : ENV_PRESETS.find((p) => p.value === form.environment.trim().toLowerCase())
+                            ?.value ?? null
+                    }
+                    onChange={(id) => {
+                      setEnvCustom(false);
+                      set('environment', id);
+                    }}
+                    items={ENV_PRESETS.map((p) => ({
+                      id: p.value as string,
+                      label: p.label,
+                      tone: isProductionEnv(p.value) ? ('prod' as const) : undefined,
+                    }))}
+                  />
+                  {!envCustom && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEnvCustom(true);
+                        set('environment', '');
+                      }}
+                      {...stylex.props(ui.textAction, s.actionInk)}
+                    >
+                      Outro rótulo…
+                    </button>
+                  )}
+                </div>
+                <span {...stylex.props(s.fieldNote)}>
+                  Produção marca o cliente em todo o portal e no MCP, e pede confirmação antes de
+                  conceder escrita ou ligar o ativador.
+                </span>
+              </div>
+              {envCustom && (
+                <Field
+                  label="Rótulo do ambiente"
+                  hint="Texto livre, para um nome próprio (ex.: produção filial SP). Se contiver “produção”, “production” ou “prod”, o portal e o MCP tratam como produção."
+                >
+                  <Input
+                    value={form.environment}
+                    onChange={(e) => set('environment', e.target.value)}
+                    placeholder="ex.: producao-filial"
+                    aria-invalid={envMissing || undefined}
+                    autoFocus
+                  />
+                </Field>
+              )}
+              {envCustom && form.environment.trim() && (
+                <span {...stylex.props(s.envNote, envIsProd && s.envNoteProd)} role="status">
+                  <EnvBadge environment={form.environment} />
+                  {envIsProd
+                    ? 'Tratado como produção: concessão de escrita e ativador pedem confirmação.'
+                    : 'Não é tratado como produção.'}
+                </span>
+              )}
+              {envMissing && (
+                <span {...stylex.props(s.fieldErr)} role="alert">
+                  Escolha o ambiente antes de salvar.
+                </span>
+              )}
+            </div>
           </Section>
 
           <Section
-            title="Acesso ao ERP"
-            desc="Tipo de autenticação e credenciais que o MCP usa para conectar. Os segredos são guardados cifrados no cofre e nunca exibidos de volta."
+            title="Conexão"
+            desc="Por onde o MCP alcança o ERP."
             divider
           >
-            <Field
-              label="Tipo de API"
-              hint="Legada: login por usuário e senha. Nova / Gateway: autenticação por Bearer Token do Autenticador Sankhya (exige client_id, client_secret e X-Token)."
-            >
-              <select
-                value={form.apiType}
-                onChange={(e) => set('apiType', e.target.value as ApiType)}
-                {...stylex.props(ui.input)}
+            <div {...stylex.props(s.formGrid)}>
+              <div {...stylex.props(s.full)}>
+                <Field
+                  label="URL base do ERP *"
+                  hint="Endereço do ERP terminando em /mge (ex.: https://erp.cliente.com.br/mge). É validado contra a credencial e a rede."
+                >
+                  <Input
+                    value={form.baseUrl}
+                    data-field="baseUrl"
+                    aria-invalid={invalid('baseUrl')}
+                    onChange={(e) => set('baseUrl', e.target.value)}
+                    placeholder="https://erp.cliente.com.br/mge"
+                  />
+                </Field>
+              </div>
+              <Field
+                label="Tipo de API"
+                hint="Legada: o MCP entra com usuário e senha. Gateway: entra com o token do Autenticador Sankhya (pede client_id, client_secret e X-Token)."
               >
-                <option value="legacy">Legada (usuário/senha)</option>
-                <option value="gateway">Nova / Gateway (Bearer)</option>
-              </select>
-            </Field>
-            <Field
-              label="Banco do ERP"
-              hint="Oracle ou SQL Server. O MCP usa para gravar botões, eventos e JARs no dialeto certo; sem ele essas gravações são recusadas (consultas funcionam). Confirme com quem administra o ERP."
-            >
-              <select
-                value={form.databaseType}
-                onChange={(e) => set('databaseType', e.target.value as typeof form.databaseType)}
-                {...stylex.props(ui.input)}
+                <select
+                  value={form.apiType}
+                  onChange={(e) => set('apiType', e.target.value as ApiType)}
+                  {...stylex.props(ui.input)}
+                >
+                  <option value="legacy">Legada (usuário e senha)</option>
+                  <option value="gateway">Gateway (token)</option>
+                </select>
+              </Field>
+              <Field
+                label="Banco do ERP"
+                hint="Oracle ou SQL Server. O MCP usa para gravar botões, eventos e JARs no dialeto certo; sem ele essas gravações são recusadas (consultas funcionam). Confirme com quem administra o ERP."
               >
-                <option value="">Não informado</option>
-                <option value="oracle">Oracle</option>
-                <option value="sqlserver">SQL Server</option>
-              </select>
-            </Field>
-            <Field
-              label={editing ? 'Usuário do ERP' : 'Usuário do ERP *'}
-              hint="Usuário com que o MCP entra no ERP (ex.: SUP)."
-            >
-              <Input
-                value={form.erpUser}
-                data-field="erpUser"
-                aria-invalid={invalid('erpUser')}
-                onChange={(e) => set('erpUser', e.target.value)}
-              />
-            </Field>
-            <Field
-              label={editing ? 'Senha do ERP' : 'Senha do ERP *'}
-              hint="Senha desse usuário. Guardada cifrada no cofre; a tela nunca mostra o valor de volta."
-            >
-              <Input
-                type="password"
-                value={form.erpPassword}
-                data-field="erpPassword"
-                aria-invalid={invalid('erpPassword')}
-                onChange={(e) => set('erpPassword', e.target.value)}
-              />
-            </Field>
-            {form.apiType === 'gateway' && (
-              <>
-                <Field
-                  label="Gateway — client_id"
-                  hint="client_id do Autenticador (API Gateway) do ERP."
+                <select
+                  value={form.databaseType}
+                  onChange={(e) => set('databaseType', e.target.value as typeof form.databaseType)}
+                  {...stylex.props(ui.input)}
                 >
-                  <Input
-                    value={form.gwClientId}
-                    data-field="gwClientId"
-                    aria-invalid={invalid('gwClientId')}
-                    onChange={(e) => set('gwClientId', e.target.value)}
-                  />
-                </Field>
+                  <option value="">Não informado</option>
+                  <option value="oracle">Oracle</option>
+                  <option value="sqlserver">SQL Server</option>
+                </select>
+              </Field>
+              <div {...stylex.props(s.full)}>
                 <Field
-                  label="Gateway — client_secret"
-                  hint="client_secret do Autenticador. Guardado cifrado no cofre."
+                  label="Rede VPN"
+                  hint="Se o ERP fica numa rede interna (LAN), escolha a VPN que o alcança. Se é acessível direto pela internet, deixe em “Nenhuma”."
                 >
-                  <Input
-                    type="password"
-                    value={form.gwClientSecret}
-                    data-field="gwClientSecret"
-                    aria-invalid={invalid('gwClientSecret')}
-                    onChange={(e) => set('gwClientSecret', e.target.value)}
-                  />
+                  <select
+                    value={form.vpnNetworkId}
+                    onChange={(e) => set('vpnNetworkId', e.target.value)}
+                    {...stylex.props(ui.input)}
+                  >
+                    <option value="">Nenhuma (acesso direto pela internet)</option>
+                    {vpns.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label} ({v.subnets.join(', ')})
+                      </option>
+                    ))}
+                  </select>
                 </Field>
-                <Field
-                  label="Gateway — X-Token (Bearer)"
-                  hint="Token Bearer emitido pelo Autenticador, enviado no header das chamadas. Guardado cifrado."
-                >
-                  <Input
-                    type="password"
-                    value={form.gwToken}
-                    data-field="gwToken"
-                    aria-invalid={invalid('gwToken')}
-                    onChange={(e) => set('gwToken', e.target.value)}
-                  />
-                </Field>
-              </>
-            )}
+              </div>
+            </div>
+          </Section>
+
+          <Section
+            title="Credenciais"
+            desc="Com que usuário o MCP entra no ERP."
+            divider
+          >
+            <div {...stylex.props(s.formGrid)}>
+              <Field
+                label={editing ? 'Usuário do ERP' : 'Usuário do ERP *'}
+                hint="Usuário com que o MCP entra no ERP (ex.: SUP)."
+              >
+                <Input
+                  value={form.erpUser}
+                  data-field="erpUser"
+                  aria-invalid={invalid('erpUser')}
+                  onChange={(e) => set('erpUser', e.target.value)}
+                />
+              </Field>
+              <Field label={editing ? 'Senha do ERP' : 'Senha do ERP *'}>
+                <Input
+                  type="password"
+                  value={form.erpPassword}
+                  data-field="erpPassword"
+                  aria-invalid={invalid('erpPassword')}
+                  onChange={(e) => set('erpPassword', e.target.value)}
+                />
+                <span {...stylex.props(s.fieldNote)}>
+                  Guardada cifrada no cofre; a tela nunca mostra o valor de volta.
+                </span>
+              </Field>
+              {form.apiType === 'gateway' && (
+                <>
+                  <Field
+                    label="client_id do Gateway"
+                    hint="Identificador do aplicativo no Autenticador (API Gateway) do ERP."
+                  >
+                    <Input
+                      value={form.gwClientId}
+                      data-field="gwClientId"
+                      aria-invalid={invalid('gwClientId')}
+                      onChange={(e) => set('gwClientId', e.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label="client_secret do Gateway"
+                    hint="Segredo do aplicativo no Autenticador. Guardado cifrado no cofre."
+                  >
+                    <Input
+                      type="password"
+                      value={form.gwClientSecret}
+                      data-field="gwClientSecret"
+                      aria-invalid={invalid('gwClientSecret')}
+                      onChange={(e) => set('gwClientSecret', e.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label="X-Token do Gateway"
+                    hint="Token emitido pelo Autenticador, enviado no cabeçalho das chamadas. Guardado cifrado."
+                  >
+                    <Input
+                      type="password"
+                      value={form.gwToken}
+                      data-field="gwToken"
+                      aria-invalid={invalid('gwToken')}
+                      onChange={(e) => set('gwToken', e.target.value)}
+                    />
+                  </Field>
+                </>
+              )}
+            </div>
           </Section>
 
           <Section
@@ -785,44 +864,48 @@ export function Clients() {
             collapsible
             defaultOpen={!!form.relayActionId || !!form.writeStrategy}
           >
-            <Field
-              label="Botão de gravação no ERP"
-              hint="ID do Botão de Ação (IDBTNACAO) que aponta para a classe McpRelayAction no ERP. É por ele que a gravação de dicionário roda por dentro do ERP (necessário na 4.36). Use “Localizar no ERP” para achar com as credenciais informadas. Vazio = não usar."
-            >
-              <div {...stylex.props(s.locateRow)}>
-                <span {...stylex.props(s.grow)}>
-                  <Input
-                    value={form.relayActionId}
-                    onChange={(e) => set('relayActionId', e.target.value)}
-                    placeholder="ex.: 1042 (ou use Localizar)"
-                  />
-                </span>
-                <Button
-                  type="button"
-                  onClick={() => locate('McpRelayAction')}
-                  disabled={locating !== null}
-                  xstyle={s.nowrap}
+            <div {...stylex.props(s.formGrid)}>
+              <div {...stylex.props(s.full)}>
+                <Field
+                  label="Botão de gravação no ERP"
+                  hint="ID do Botão de Ação (IDBTNACAO) que aponta para a classe McpRelayAction no ERP. É por ele que a gravação de dicionário roda por dentro do ERP (necessário na 4.36). Use “Localizar no ERP” para achar com as credenciais informadas. Vazio = não usar."
                 >
-                  {locating === 'McpRelayAction' ? 'Localizando…' : 'Localizar no ERP'}
-                </Button>
+                  <div {...stylex.props(s.locateRow)}>
+                    <span {...stylex.props(s.grow)}>
+                      <Input
+                        value={form.relayActionId}
+                        onChange={(e) => set('relayActionId', e.target.value)}
+                        placeholder="ex.: 1042 (ou use Localizar)"
+                      />
+                    </span>
+                    <Button
+                      type="button"
+                      onClick={() => locate('McpRelayAction')}
+                      disabled={locating !== null}
+                      xstyle={s.nowrap}
+                    >
+                      {locating === 'McpRelayAction' ? 'Localizando…' : 'Localizar no ERP'}
+                    </Button>
+                  </div>
+                </Field>
               </div>
-            </Field>
-            <Field
-              label="Usar Botão de Ação para gravar?"
-              hint="Define como o MCP grava campos/botões/eventos. “Quando necessário” usa o Botão de Ação só nas gravações que a 4.36 trava (recomendado). “Sempre” usa em tudo. “Não” grava direto — pode falhar ao criar campos na 4.36."
-            >
-              <select
-                value={form.writeStrategy || 'auto'}
-                onChange={(e) =>
-                  set('writeStrategy', e.target.value as typeof form.writeStrategy)
-                }
-                {...stylex.props(ui.input)}
+              <Field
+                label="Usar Botão de Ação para gravar?"
+                hint="Define como o MCP grava campos/botões/eventos. “Quando necessário” usa o Botão de Ação só nas gravações que a 4.36 trava (recomendado). “Sempre” usa em tudo. “Não” grava direto — pode falhar ao criar campos na 4.36."
               >
-                <option value="auto">Sim, quando necessário (recomendado)</option>
-                <option value="relay">Sim, sempre</option>
-                <option value="direct">Não (gravação direta)</option>
-              </select>
-            </Field>
+                <select
+                  value={form.writeStrategy || 'auto'}
+                  onChange={(e) =>
+                    set('writeStrategy', e.target.value as typeof form.writeStrategy)
+                  }
+                  {...stylex.props(ui.input)}
+                >
+                  <option value="auto">Sim, quando necessário (recomendado)</option>
+                  <option value="relay">Sim, sempre</option>
+                  <option value="direct">Não (gravação direta)</option>
+                </select>
+              </Field>
+            </div>
           </Section>
 
           <Section
@@ -832,76 +915,80 @@ export function Clients() {
             collapsible
             defaultOpen={!!form.actActionId}
           >
-            <Field
-              label="Botão do ativador no ERP"
-              hint="ID do Botão de Ação (IDBTNACAO) do ModuleActivationAction no ERP. Use “Localizar no ERP” para achar com as credenciais informadas (preenche também o módulo). Vazio = cliente sem ativador."
-            >
-              <div {...stylex.props(s.locateRow)}>
-                <span {...stylex.props(s.grow)}>
-                  <Input
-                    value={form.actActionId}
-                    onChange={(e) => set('actActionId', e.target.value)}
-                    placeholder="ex.: 1109 (ou use Localizar)"
-                  />
-                </span>
-                <Button
-                  type="button"
-                  onClick={() => locate('ModuleActivationAction')}
-                  disabled={locating !== null}
-                  xstyle={s.nowrap}
+            <div {...stylex.props(s.formGrid)}>
+              <div {...stylex.props(s.full)}>
+                <Field
+                  label="Botão do ativador no ERP"
+                  hint="ID do Botão de Ação (IDBTNACAO) do ModuleActivationAction no ERP. Use “Localizar no ERP” para achar com as credenciais informadas (preenche também o módulo). Vazio = cliente sem ativador."
                 >
-                  {locating === 'ModuleActivationAction'
-                    ? 'Localizando…'
-                    : 'Localizar no ERP'}
-                </Button>
+                  <div {...stylex.props(s.locateRow)}>
+                    <span {...stylex.props(s.grow)}>
+                      <Input
+                        value={form.actActionId}
+                        onChange={(e) => set('actActionId', e.target.value)}
+                        placeholder="ex.: 1109 (ou use Localizar)"
+                      />
+                    </span>
+                    <Button
+                      type="button"
+                      onClick={() => locate('ModuleActivationAction')}
+                      disabled={locating !== null}
+                      xstyle={s.nowrap}
+                    >
+                      {locating === 'ModuleActivationAction'
+                        ? 'Localizando…'
+                        : 'Localizar no ERP'}
+                    </Button>
+                  </div>
+                </Field>
               </div>
-            </Field>
-            <Field
-              label="Módulo do ativador"
-              hint="Código do módulo (CODMODULO) que hospeda o JAR do ativador no ERP."
-            >
-              <Input
-                value={form.actModuleId}
-                onChange={(e) => set('actModuleId', e.target.value)}
-                placeholder="ex.: 264"
-              />
-            </Field>
-            <Field
-              label="Entidade mestre do botão"
-              hint="Entidade mestre do botão do ativador. Normalmente DMEXE."
-            >
-              <Input
-                value={form.actMasterEntity}
-                onChange={(e) => set('actMasterEntity', e.target.value)}
-                placeholder="DMEXE"
-              />
-            </Field>
-            <Field
-              label="É cluster?"
-              hint="Preenchido sozinho: ao rodar o REGISTER, o ativador descobre se o ambiente é cluster (vários nós) ou nó único e grava aqui. Você só precisa ajustar se quiser forçar manualmente."
-            >
-              <select
-                value={form.actCluster ? 'sim' : 'nao'}
-                onChange={(e) => set('actCluster', e.target.value === 'sim')}
-                {...stylex.props(ui.input)}
+              <Field
+                label="Módulo do ativador"
+                hint="Código do módulo (CODMODULO) que hospeda o JAR do ativador no ERP."
               >
-                <option value="nao">Não — nó único</option>
-                <option value="sim">Sim — cluster (vários nós)</option>
-              </select>
-            </Field>
-            <Field
-              label="Já pode recarregar caches e ativar o JAR?"
-              hint="Autoriza o ativador a recarregar as personalizações do ERP em runtime — os caches de entidades, botões, ações agendadas, listeners/eventos e demais customizações — e a ativar JARs de módulo (ACTIVATE/RESET_EVENTS), em todos os nós. “Ainda não” = só descobrir os nós (REGISTER), sem nenhum efeito no ERP. Recomendado: deixe em “Ainda não”, rode o REGISTER uma vez (descobre os nós e o cluster) e depois mude para “Sim”."
-            >
-              <select
-                value={form.actEnabled ? 'sim' : 'nao'}
-                onChange={(e) => set('actEnabled', e.target.value === 'sim')}
-                {...stylex.props(ui.input)}
+                <Input
+                  value={form.actModuleId}
+                  onChange={(e) => set('actModuleId', e.target.value)}
+                  placeholder="ex.: 264"
+                />
+              </Field>
+              <Field
+                label="Entidade mestre do botão"
+                hint="Entidade mestre do botão do ativador. Normalmente DMEXE."
               >
-                <option value="nao">Ainda não — só descobrir os nós do ERP</option>
-                <option value="sim">Sim — recarregar caches e ativar JAR</option>
-              </select>
-            </Field>
+                <Input
+                  value={form.actMasterEntity}
+                  onChange={(e) => set('actMasterEntity', e.target.value)}
+                  placeholder="DMEXE"
+                />
+              </Field>
+              <Field
+                label="É cluster?"
+                hint="Preenchido sozinho: ao rodar o REGISTER, o ativador descobre se o ambiente é cluster (vários nós) ou nó único e grava aqui. Você só precisa ajustar se quiser forçar manualmente."
+              >
+                <select
+                  value={form.actCluster ? 'sim' : 'nao'}
+                  onChange={(e) => set('actCluster', e.target.value === 'sim')}
+                  {...stylex.props(ui.input)}
+                >
+                  <option value="nao">Não — nó único</option>
+                  <option value="sim">Sim — cluster (vários nós)</option>
+                </select>
+              </Field>
+              <Field
+                label="Já pode recarregar caches e ativar o JAR?"
+                hint="Autoriza o ativador a recarregar as personalizações do ERP em runtime — os caches de entidades, botões, ações agendadas, listeners/eventos e demais customizações — e a ativar JARs de módulo (ACTIVATE/RESET_EVENTS), em todos os nós. “Ainda não” = só descobrir os nós (REGISTER), sem nenhum efeito no ERP. Recomendado: deixe em “Ainda não”, rode o REGISTER uma vez (descobre os nós e o cluster) e depois mude para “Sim”."
+              >
+                <select
+                  value={form.actEnabled ? 'sim' : 'nao'}
+                  onChange={(e) => set('actEnabled', e.target.value === 'sim')}
+                  {...stylex.props(ui.input)}
+                >
+                  <option value="nao">Ainda não — só descobrir os nós do ERP</option>
+                  <option value="sim">Sim — recarregar caches e ativar JAR</option>
+                </select>
+              </Field>
+            </div>
           </Section>
         </div>
       </Drawer>
@@ -910,6 +997,15 @@ export function Clients() {
       {grantsErr && <Alert kind="err">{grantsErr}</Alert>}
       {visible.length > 0 && (
         <Card xstyle={s.listCard}>
+          <div {...stylex.props(s.cols, s.headRow)} aria-hidden="true">
+            <span>Cliente</span>
+            <span>Endereço</span>
+            <span>API</span>
+            <span>Banco</span>
+            <span>VPN</span>
+            <span>Acesso</span>
+            <span />
+          </div>
           <ul {...stylex.props(s.list)} aria-label="Clientes cadastrados">
             {visible.map((c) => (
               <ClientRow
@@ -1084,6 +1180,15 @@ export function Clients() {
   );
 }
 
+/** Host da URL base para a linha (o endereço completo vai no title e no detalhe). */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}
+
 function ClientRow({
   client,
   users,
@@ -1122,6 +1227,12 @@ function ClientRow({
   const [hist, setHist] = useState<TestHistory | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const loadGrants = onGrantsChanged;
+  // último teste: só o que já existe no estado (rodado nesta sessão); nada inventado
+  const lastTest = live
+    ? { at: live.finishedAt, ok: live.ok }
+    : hist?.snapshot
+      ? { at: hist.snapshot.updatedAt, ok: hist.snapshot.ok }
+      : null;
   const detailId = `cli-${client.id}-detalhe`;
 
   const userName = (id: string) => users.find((u) => u.id === id)?.username ?? id;
@@ -1225,8 +1336,8 @@ function ClientRow({
 
   return (
     <li ref={cardRef} {...stylex.props(s.item, highlight && s.itemSaved)}>
-      {/* linha: identidade, saúde e quem acessa; o resto abre no detalhe */}
-      <div {...stylex.props(s.row, open && s.rowOpen)}>
+      {/* linha: identidade, conexão, saúde e quem acessa; o resto abre no detalhe */}
+      <div {...stylex.props(s.cols, s.row, open && s.rowOpen)}>
         <button
           type="button"
           onClick={onToggle}
@@ -1240,19 +1351,58 @@ function ClientRow({
           <span {...stylex.props(s.rowName)}>{client.name}</span>
           <EnvBadge environment={client.environment} />
           {!client.active && <Badge tone="off">inativo</Badge>}
-          {vpn && vpn.status === 'down' && <Badge tone="err">VPN {vpn.label} fora do ar</Badge>}
-          {!client.databaseType && <Badge tone="warn">banco não informado</Badge>}
         </button>
-        <span {...stylex.props(s.rowAccess)}>
-          {!grantsLoaded
-            ? 'carregando acessos…'
-            : grants.length === 0
-              ? 'só administradores'
-              : `${grants.length} ${grants.length === 1 ? 'pessoa' : 'pessoas'}${
-                  writers > 0 ? ` · ${writers} com escrita` : ' · só leitura'
-                }`}
+        <div {...stylex.props(s.facts)}>
+          <span {...stylex.props(s.cell, s.hostCell)}>
+            <span {...stylex.props(s.host)} title={client.baseUrl}>
+              {hostOf(client.baseUrl)}
+            </span>
+            {lastTest && (
+              <span {...stylex.props(s.health)} title={new Date(lastTest.at).toLocaleString('pt-BR')}>
+                <Status tone={lastTest.ok ? 'ok' : 'err'}>
+                  {lastTest.ok ? 'ok' : 'falhou'} {relTime(lastTest.at)}
+                </Status>
+              </span>
+            )}
+          </span>
+          <span {...stylex.props(s.cell)}>{client.apiType === 'gateway' ? 'Gateway' : 'Legado'}</span>
+          <span {...stylex.props(s.cell)}>
+            {client.databaseType === 'oracle' ? (
+              'Oracle'
+            ) : client.databaseType === 'sqlserver' ? (
+              'SQL Server'
+            ) : (
+              <span title="Sem o banco, o MCP recusa gravações de botões, eventos e JARs">
+                <Status tone="warn">sem banco</Status>
+              </span>
+            )}
+          </span>
+          <span {...stylex.props(s.cell, !vpn && s.cellMuted, !vpn && s.cellEmptyMobile)}>
+            {vpn ? (
+              vpn.status === 'down' ? (
+                <Status tone="err">VPN {vpn.label} fora do ar</Status>
+              ) : (
+                `VPN ${vpn.label}`
+              )
+            ) : (
+              'direto'
+            )}
+          </span>
+          <span {...stylex.props(s.cell, s.cellMuted, s.access)}>
+            {!grantsLoaded
+              ? 'carregando…'
+              : grants.length === 0
+                ? 'só administradores'
+                : `${grants.length} ${grants.length === 1 ? 'pessoa' : 'pessoas'}${
+                    writers > 0 ? ` · ${writers} com escrita` : ' · só leitura'
+                  }`}
+          </span>
+        </div>
+        <span {...stylex.props(s.actCell)}>
+          <button type="button" onClick={onEdit} {...stylex.props(ui.textAction, s.actionInk)}>
+            {editing ? 'Editando…' : 'Editar'}
+          </button>
         </span>
-        <Button onClick={onEdit}>{editing ? 'Editando…' : 'Editar'}</Button>
       </div>
 
       {open && (
@@ -1295,7 +1445,7 @@ function ClientRow({
           </div>
           {grantMsg && (
             <span {...stylex.props(s.grantOk)} role="status">
-              ✓ {grantMsg}
+              {grantMsg}
             </span>
           )}
           {!grantsLoaded ? (
@@ -1413,12 +1563,12 @@ function ClientRow({
         </Drawer>
 
         {/* configuração técnica: recolhida, em linguagem clara */}
-        <details {...stylex.props(s.tech)}>
-          <summary {...stylex.props(s.techSummary)}>Configuração técnica</summary>
+        <div {...stylex.props(s.tech)}>
+          <span {...stylex.props(s.blockTitle)}>Configuração técnica</span>
           <dl {...stylex.props(s.techList)}>
             <dt {...stylex.props(s.dt)}>API</dt>
             <dd {...stylex.props(s.dd)}>
-              {client.apiType === 'gateway' ? 'Gateway (Bearer do Autenticador)' : 'Legada (usuário e senha)'}
+              {client.apiType === 'gateway' ? 'Gateway (token do Autenticador)' : 'Legada (usuário e senha)'}
             </dd>
             <dt {...stylex.props(s.dt)}>Banco do ERP</dt>
             <dd {...stylex.props(s.dd)}>
@@ -1462,7 +1612,7 @@ function ClientRow({
                 : 'não configurado'}
             </dd>
           </dl>
-        </details>
+        </div>
 
         <ConfirmDialog
           open={pendingGrant !== null}

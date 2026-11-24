@@ -1,9 +1,6 @@
 import * as stylex from '@stylexjs/stylex';
 
 const DARK = '@media (prefers-color-scheme: dark)';
-// Quem pede menos transparência no sistema recebe superfícies sólidas.
-const SOLID = '@media (prefers-reduced-transparency: reduce)';
-const DARK_SOLID = '@media (prefers-color-scheme: dark) and (prefers-reduced-transparency: reduce)';
 
 /**
  * Tokens de cor/espaçamento do portal, com modo claro/escuro automático.
@@ -17,9 +14,8 @@ const DARK_SOLID = '@media (prefers-color-scheme: dark) and (prefers-reduced-tra
  * texto ≥ 4.5:1 sobre surface e surfaceAlt; borderStrong ≥ 3:1 sobre surface;
  * primary ≥ 4.5:1 com primaryText e como texto sobre surface.
  *
- * Vidro líquido: cartões, barras e diálogos são lâminas translúcidas com
- * desfoque sobre um fundo de água nas cores da marca. A opacidade de cada
- * lâmina foi calculada para o texto manter AA no ponto mais saturado do fundo.
+ * Superfícies sólidas: fundo grafite/claro, cartões opacos com contorno fino.
+ * Nada de transparência decorativa; a cor só aparece onde há ação ou risco.
  * Estados como "desativado" têm cor própria, nunca opacidade.
  */
 export const colors = stylex.defineVars({
@@ -32,7 +28,6 @@ export const colors = stylex.defineVars({
   borderStrong: { default: '#86909e', [DARK]: '#6a778b' },
   // texto
   text: { default: '#14191f', [DARK]: '#e8edf3' },
-  // ≥ 4.5:1 também sobre o ponto mais saturado do fundo de água
   textMuted: { default: '#4a5361', [DARK]: '#b0bccc' },
   // ação, foco e seleção: teal DM (5.2:1 com o texto do botão no claro)
   primary: { default: '#0d7a71', [DARK]: '#4fd1c5' },
@@ -55,39 +50,14 @@ export const colors = stylex.defineVars({
   warn: { default: '#8a5300', [DARK]: '#ff9d00' },
   warnBg: { default: '#fff5e6', [DARK]: '#2e2410' },
   // Produção: o estado de maior risco do produto; sempre com forma + texto.
-  prod: { default: '#a3261b', [DARK]: '#ff9187' },
+  // `prod` é preenchimento (selo, botão, moldura) com texto branco:
+  // 7:1 no claro, 5.2:1 no escuro. Vermelho fundo nos dois temas, nunca rosa.
+  prod: { default: '#a3261b', [DARK]: '#c9372c' },
   prodBg: { default: '#fdecea', [DARK]: '#3a1916' },
-  // texto sobre o selo cheio de produção (7:1 no claro, 8:1 no escuro)
-  prodText: { default: '#ffffff', [DARK]: '#2a0d0b' },
+  prodText: { default: '#ffffff', [DARK]: '#ffffff' },
+  // produção como texto sobre surface (≥ 4.5:1)
+  prodInk: { default: '#a3261b', [DARK]: '#ff6b5e' },
 
-  // Vidro líquido: superfícies translúcidas com desfoque sobre o fundo de água.
-  // Opacidade mínima calculada para manter AA no pior ponto do fundo.
-  glass: {
-    default: 'rgba(255,255,255,.62)',
-    [DARK]: 'rgba(15,19,26,.6)',
-    [SOLID]: '#ffffff',
-    [DARK_SOLID]: '#0f131a',
-  },
-  glassStrong: {
-    default: 'rgba(255,255,255,.72)',
-    [DARK]: 'rgba(15,19,26,.7)',
-    [SOLID]: '#ffffff',
-    [DARK_SOLID]: '#0f131a',
-  },
-  glassBorder: { default: 'rgba(16,40,48,.10)', [DARK]: 'rgba(148,163,184,.14)' },
-  // reflexo na borda de cima: a luz batendo na lâmina d'água
-  glassSheen: {
-    default: 'inset 0 1px 0 rgba(255,255,255,.9)',
-    [DARK]: 'inset 0 1px 0 rgba(255,255,255,.07)',
-  },
-  glassBlur: {
-    default: 'blur(22px) saturate(170%)',
-    [SOLID]: 'none',
-  },
-  // manchas do fundo de água (cores da marca, bem diluídas)
-  waterA: { default: 'rgba(79,209,197,.36)', [DARK]: 'rgba(79,209,197,.24)' },
-  waterB: { default: 'rgba(0,191,255,.24)', [DARK]: 'rgba(0,191,255,.14)' },
-  waterC: { default: 'rgba(100,255,218,.28)', [DARK]: 'rgba(13,122,113,.32)' },
   // véu atrás de modal, gaveta e menu lateral do celular
   overlay: { default: 'rgba(8,24,30,.42)', [DARK]: 'rgba(0,0,0,.6)' },
 
