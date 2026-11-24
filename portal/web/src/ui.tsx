@@ -1,6 +1,6 @@
 import * as stylex from '@stylexjs/stylex';
 import { forwardRef, useEffect, useRef, useState } from 'react';
-import { colors, space } from './tokens.stylex';
+import { colors, fonts, space } from './tokens.stylex';
 import { isProductionEnv, envLabel, type Access } from './env';
 import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from 'react';
 
@@ -25,27 +25,30 @@ const s = stylex.create({
     fontSize: 14,
     fontWeight: 600,
     cursor: { default: 'pointer', ':disabled': 'not-allowed' },
-    opacity: { default: 1, ':disabled': 0.55 },
-    backgroundColor: colors.surfaceAlt,
-    color: colors.text,
+    // desativado com cor própria (não opacidade): o contraste não depende do fundo
+    backgroundColor: { default: colors.surfaceAlt, ':disabled': colors.disabledBg },
+    color: { default: colors.text, ':disabled': colors.disabledText },
     transitionProperty: 'filter, background-color',
     transitionDuration: '140ms',
-    filter: { default: 'none', ':hover': 'brightness(0.92)' },
+    filter: { default: 'none', ':hover:not(:disabled)': 'brightness(0.92)' },
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: 2,
   },
   btnPrimary: {
-    backgroundColor: colors.primary,
-    color: colors.primaryText,
-    borderColor: 'transparent',
+    backgroundColor: { default: colors.primary, ':disabled': colors.disabledBg },
+    color: { default: colors.primaryText, ':disabled': colors.disabledText },
+    borderColor: { default: 'transparent', ':disabled': colors.border },
   },
   btnDanger: {
-    backgroundColor: 'transparent',
-    color: colors.danger,
+    backgroundColor: { default: 'transparent', ':disabled': colors.disabledBg },
+    color: { default: colors.danger, ':disabled': colors.disabledText },
     borderColor: colors.border,
   },
   // secundário: sem fundo, mas com contorno leve para não parecer texto solto
-  btnGhost: { backgroundColor: 'transparent', borderColor: colors.border },
+  btnGhost: {
+    backgroundColor: { default: 'transparent', ':disabled': colors.disabledBg },
+    borderColor: colors.border,
+  },
 
   input: {
     width: '100%',
@@ -197,7 +200,7 @@ const s = stylex.create({
   tabOn: { backgroundColor: colors.surface, color: colors.text, boxShadow: colors.shadow },
   muted: { color: colors.textMuted, fontSize: 13 },
   mono: {
-    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontFamily: fonts.mono,
     fontSize: 13,
     wordBreak: 'break-all',
   },
@@ -527,7 +530,7 @@ const s2 = stylex.create({
   },
   pre: {
     margin: 0,
-    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontFamily: fonts.mono,
     fontSize: 12.5,
     lineHeight: 1.55,
     whiteSpace: 'pre',
@@ -797,7 +800,7 @@ const m = stylex.create({
     justifyContent: 'center',
     padding: space.md,
     overflowY: 'auto',
-    backgroundColor: 'rgba(8,11,18,.55)',
+    backgroundColor: colors.overlay,
     animationName: fadeIn,
     animationDuration: { default: '140ms', [REDUCED]: '0s' },
   },
@@ -811,7 +814,7 @@ const m = stylex.create({
     color: colors.text,
     border: `1px solid ${colors.border}`,
     borderRadius: 12,
-    boxShadow: '0 18px 48px rgba(0,0,0,.35)',
+    boxShadow: colors.shadowModal,
     animationName: rise,
     animationDuration: { default: '180ms', [REDUCED]: '0s' },
     animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
@@ -856,7 +859,7 @@ const m = stylex.create({
     position: 'fixed',
     inset: 0,
     zIndex: 90,
-    backgroundColor: 'rgba(8,11,18,.45)',
+    backgroundColor: colors.overlay,
     animationName: fadeIn,
     animationDuration: { default: '140ms', [REDUCED]: '0s' },
   },
@@ -873,7 +876,7 @@ const m = stylex.create({
     backgroundColor: colors.surface,
     color: colors.text,
     borderLeft: `1px solid ${colors.border}`,
-    boxShadow: '-12px 0 40px rgba(0,0,0,.25)',
+    boxShadow: colors.shadowDrawer,
     animationName: slideIn,
     animationDuration: { default: '200ms', [REDUCED]: '0s' },
     animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
@@ -998,7 +1001,7 @@ const d = stylex.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: space.md,
-    backgroundColor: 'rgba(8,11,18,.55)',
+    backgroundColor: colors.overlay,
     animationName: fadeIn,
     animationDuration: { default: '120ms', [REDUCED]: '0s' },
   },
@@ -1010,7 +1013,7 @@ const d = stylex.create({
     color: colors.text,
     border: `1px solid ${colors.border}`,
     borderRadius: 12,
-    boxShadow: '0 18px 48px rgba(0,0,0,.35)',
+    boxShadow: colors.shadowModal,
     padding: space.lg,
     display: 'flex',
     flexDirection: 'column',
@@ -1197,7 +1200,7 @@ const mn = stylex.create({
     backgroundColor: colors.surface,
     border: `1px solid ${colors.border}`,
     borderRadius: 8,
-    boxShadow: '0 8px 24px rgba(0,0,0,.18)',
+    boxShadow: colors.shadowMenu,
   },
   item: {
     appearance: 'none',

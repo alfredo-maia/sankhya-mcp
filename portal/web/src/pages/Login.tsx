@@ -4,6 +4,7 @@ import { colors, space } from '../tokens.stylex';
 import { useAuth } from '../auth';
 import { ApiError } from '../api';
 import { Button, Input, Field, Card, Alert, ui } from '../ui';
+import { DmMark } from '../brand';
 
 const s = stylex.create({
   wrap: {
@@ -14,6 +15,8 @@ const s = stylex.create({
   },
   box: { width: '100%', maxWidth: 380 },
   title: { fontSize: 22, fontWeight: 800, margin: 0 },
+  markRow: { display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.md },
+  by: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
   sub: { color: colors.textMuted, fontSize: 14, marginTop: 4 },
   help: { color: colors.textMuted, fontSize: 13, lineHeight: 1.5, margin: 0, paddingTop: space.sm, borderTop: `1px solid ${colors.border}` },
 });
@@ -44,6 +47,10 @@ export function Login() {
         <Card>
           <form {...stylex.props(ui.stack)} onSubmit={onSubmit}>
             <div>
+              <div {...stylex.props(s.markRow)}>
+                <DmMark size={40} />
+                <span {...stylex.props(s.by)}>DM Tech</span>
+              </div>
               <h1 {...stylex.props(s.title)}>Sankhya MCP — Portal</h1>
               <p {...stylex.props(s.sub)}>
                 Conecte seu agente de IA ao Sankhya sem colocar senhas do ERP no agente.

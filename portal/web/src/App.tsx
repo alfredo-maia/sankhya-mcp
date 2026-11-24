@@ -14,6 +14,7 @@ import { Trainings } from './pages/Trainings';
 import { OAuthConsent } from './pages/OAuthConsent';
 import { Button, Badge, ConfirmDialog, roleLabel, ui } from './ui';
 import { clearLeaveGuard, leaveGuardMessage } from './leave-guard';
+import { DmMark } from './brand';
 
 // Abaixo deste ponto a sidebar vira drawer (off-canvas) e aparece o hambúrguer.
 const NARROW = '@media (max-width: 820px)';
@@ -58,7 +59,9 @@ const s = stylex.create({
     padding: `${space.xs} ${space.sm}`,
     marginBottom: space.sm,
   },
-  brand: { fontWeight: 800, fontSize: 16 },
+  brand: { display: 'flex', flexDirection: 'column', lineHeight: 1.2, minWidth: 0 },
+  brandName: { fontWeight: 800, fontSize: 16, letterSpacing: '-0.01em' },
+  brandBy: { fontSize: 12, color: colors.textMuted },
 
   navCol: { display: 'flex', flexDirection: 'column', gap: space.lg },
   navGroup: { display: 'flex', flexDirection: 'column', gap: 2, margin: 0, padding: 0, listStyle: 'none' },
@@ -87,7 +90,13 @@ const s = stylex.create({
     outlineOffset: -2,
     backgroundColor: { default: 'transparent', ':hover': colors.surfaceAlt },
   },
-  navActive: { backgroundColor: colors.surfaceAlt, color: colors.text, fontWeight: 700 },
+  // ativo: fundo leve da marca + filete teal à esquerda (não só a cor)
+  navActive: {
+    backgroundColor: colors.primaryBg,
+    color: colors.text,
+    fontWeight: 700,
+    boxShadow: `inset 3px 0 0 ${colors.primary}`,
+  },
 
   content: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' },
   topbar: {
@@ -118,7 +127,11 @@ const s = stylex.create({
     [NARROW]: { display: 'inline-flex' },
   },
   hamburgerIcon: { width: 18, height: 18 },
-  mobileBrand: { display: 'none', fontWeight: 800, [NARROW]: { display: 'inline' } },
+  mobileBrand: {
+    display: 'none',
+    fontWeight: 800,
+    [NARROW]: { display: 'inline-flex', alignItems: 'center', gap: space.sm },
+  },
   spacer: { flex: 1 },
   // no celular a barra só tem espaço para menu, marca e Sair
   wideOnly: { [NARROW]: { display: 'none' } },
@@ -133,7 +146,7 @@ const s = stylex.create({
   overlay: {
     position: 'fixed',
     inset: 0,
-    backgroundColor: 'rgba(0,0,0,.45)',
+    backgroundColor: colors.overlay,
     zIndex: 40,
   },
 
@@ -287,7 +300,11 @@ export function App() {
 
       <aside {...stylex.props(s.sidebar, menuOpen && s.sidebarOpen)}>
         <div {...stylex.props(s.brandRow)}>
-          <span {...stylex.props(s.brand)}>Sankhya MCP</span>
+          <DmMark size={32} />
+          <span {...stylex.props(s.brand)}>
+            <span {...stylex.props(s.brandName)}>Sankhya MCP</span>
+            <span {...stylex.props(s.brandBy)}>DM Tech</span>
+          </span>
         </div>
         <nav {...stylex.props(s.navCol)} aria-label="Navegação principal">
           {groups.map((g) => (
@@ -334,7 +351,10 @@ export function App() {
               />
             </svg>
           </button>
-          <span {...stylex.props(s.mobileBrand)}>Sankhya MCP</span>
+          <span {...stylex.props(s.mobileBrand)}>
+            <DmMark size={24} />
+            Sankhya MCP
+          </span>
           <span {...stylex.props(s.spacer)} />
           <span {...stylex.props(s.wideOnly)}>
             <Badge>{roleLabel(user.role)}</Badge>

@@ -1,5 +1,5 @@
 import * as stylex from '@stylexjs/stylex';
-import { colors, space } from '../tokens.stylex';
+import { colors, fonts, space } from '../tokens.stylex';
 import type {
   TestHistory,
   TestResult,
@@ -26,7 +26,7 @@ const s = stylex.create({
   tileNum: {
     fontSize: 22,
     fontWeight: 800,
-    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontFamily: fonts.mono,
   },
   tileLbl: { fontSize: 11, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: '.04em' },
   sectionTitle: {
@@ -39,7 +39,7 @@ const s = stylex.create({
   },
   steps: { display: 'flex', flexDirection: 'column', gap: space.xs },
   step: { display: 'flex', gap: space.sm, alignItems: 'baseline', fontSize: 13.5 },
-  stepIco: { fontFamily: 'ui-monospace, monospace', fontWeight: 800, flexShrink: 0 },
+  stepIco: { fontFamily: fonts.mono, fontWeight: 800, flexShrink: 0 },
   okc: { color: colors.success },
   failc: { color: colors.danger },
   mutedc: { color: colors.textMuted },
@@ -62,7 +62,7 @@ const s = stylex.create({
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
-    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontFamily: fonts.mono,
     fontSize: 12,
     fontWeight: 600,
     padding: '4px 9px',
@@ -92,7 +92,7 @@ const s = stylex.create({
     display: 'flex',
     alignItems: 'center',
     gap: space.sm,
-    fontFamily: 'ui-monospace, monospace',
+    fontFamily: fonts.mono,
     fontSize: 13,
     color: colors.textMuted,
   },

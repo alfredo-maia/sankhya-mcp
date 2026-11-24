@@ -27,7 +27,7 @@ const s = stylex.create({
     border: `1px solid ${colors.borderStrong}`,
     cursor: 'pointer',
   },
-  optOn: { borderColor: colors.focus, boxShadow: `inset 0 0 0 1px ${colors.focus}`, backgroundColor: colors.surfaceAlt },
+  optOn: { borderColor: colors.focus, boxShadow: `inset 0 0 0 1px ${colors.focus}`, backgroundColor: colors.primaryBg },
   optText: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 },
   actions: { display: 'flex', gap: space.sm, justifyContent: 'space-between', flexWrap: 'wrap' },
   who: { fontSize: 13, color: colors.textMuted },

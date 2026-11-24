@@ -1,5 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- Provisório até a identidade DM: tomada (conectar), sem logotipo. -->
-  <rect width="32" height="32" rx="7" fill="#2860f0"/>
-  <path d="M12 6v6M20 6v6M9 12h14v4a7 7 0 0 1-14 0v-4ZM16 23v4" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 100">
+  <!-- Monograma DM (dmtecnologia.com.br) sobre o grafite da marca. -->
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#64FFDA"/>
+      <stop offset="100%" stop-color="#00BFFF"/>
+    </linearGradient>
+  </defs>
+  <rect width="110" height="100" rx="22" fill="#080A0F"/>
+  <g fill="none" stroke="url(#g)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" transform="translate(11 10) scale(0.8)">
+    <path d="M 15 15 L 15 85 L 45 85 C 65 85 65 15 45 15 L 15 15"/>
+    <path d="M 45 85 L 45 15 L 70 50 L 95 15 L 95 85"/>
+  </g>
 </svg>

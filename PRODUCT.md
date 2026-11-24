@@ -47,7 +47,7 @@ All four of these are true, and future work should keep them visible:
 
 ## Brand Commitments
 
-- **Use DM's identity.** The product belongs to DM. The DM logo and colors are binding, but **the asset files are not in the repo yet: the user will provide them.** Until they arrive, do not invent a DM logo or palette.
+- **Use DM's identity.** The product belongs to DM Tech. Its identity comes from dmtecnologia.com.br: the "DM" monogram (mint → cyan gradient), brand teal `#4FD1C5`, near-black graphite backgrounds and Work Sans. In the portal it is applied with restraint (see `DESIGN.md`): teal for action, focus and selection only; the monogram via `DmMark`; no neon glow on controls.
 - The current product name in the UI is "Sankhya MCP" / "Sankhya MCP — Portal".
 - Sankhya is the integrated ERP. Name it as the system it connects to.
 
@@ -56,7 +56,7 @@ All four of these are true, and future work should keep them visible:
 - Product docs: `README.md`, `docs/*.md` (usage, gateway, jars, fields, buttons, events, operations, status), `docs/portal.md` (portal architecture).
 - Published activator artifact: `erp-activator/artifacts/1.2.0/` (JAR + checksum).
 - No testimonials, customer logos, metrics or case studies exist. Do not fabricate them.
-- DM brand assets: pending from the user.
+- DM brand assets: taken from dmtecnologia.com.br (logo `LOGO_DM_ICON.svg`, CSS variables `--brand-color`, `--bg-*`, `--font-main`).
 
 ## Product Principles
 

@@ -68,11 +68,11 @@ const s = stylex.create({
     fontSize: 14,
     fontWeight: 600,
   },
-  // selecionado por contorno (não por preenchimento azul, que brigava com o selo de produção)
+  // selecionado por contorno + fundo leve da marca (cheio brigaria com o selo de produção)
   chipActive: {
     borderColor: colors.focus,
     boxShadow: `inset 0 0 0 1px ${colors.focus}`,
-    backgroundColor: colors.surfaceAlt,
+    backgroundColor: colors.primaryBg,
   },
   agentRow: { display: 'flex', flexWrap: 'wrap', gap: space.sm, alignItems: 'stretch' },
   agentOpt: {
@@ -91,7 +91,7 @@ const s = stylex.create({
   agentOn: {
     borderColor: colors.focus,
     boxShadow: `inset 0 0 0 1px ${colors.focus}`,
-    backgroundColor: colors.surfaceAlt,
+    backgroundColor: colors.primaryBg,
   },
   agentSelect: { width: 'auto', minWidth: 180, minHeight: 40 },
   waitNote: {
@@ -119,7 +119,7 @@ const s = stylex.create({
     border: `1px solid ${colors.borderStrong}`,
     cursor: 'pointer',
   },
-  scopeOn: { borderColor: colors.focus, backgroundColor: colors.surfaceAlt },
+  scopeOn: { borderColor: colors.focus, backgroundColor: colors.primaryBg },
   scopeText: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 },
   opts: { fontSize: 14 },
   optsSummary: {
