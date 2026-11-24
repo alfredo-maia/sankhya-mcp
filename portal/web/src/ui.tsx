@@ -1363,6 +1363,14 @@ export function vpnStatus(status: string | null | undefined): {
 const mn = stylex.create({
   wrap: { position: 'relative', display: 'inline-flex' },
   trigger: { whiteSpace: 'nowrap' },
+  // gatilho em texto (ação de linha): mesmo visual de ui.textAction, alvo ≥32px no celular
+  textTrigger: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    whiteSpace: 'nowrap',
+    minHeight: { default: null, '@media (max-width: 640px)': 32 },
+  },
   list: {
     position: 'absolute',
     top: 'calc(100% + 4px)',
@@ -1401,10 +1409,13 @@ export function MenuButton({
   label = 'Mais',
   ariaLabel,
   actions,
+  trigger = 'button',
 }: {
   label?: string;
   ariaLabel?: string;
   actions: MenuAction[];
+  /** 'text': gatilho só texto, como ui.textAction (ação em linha de tabela) */
+  trigger?: 'button' | 'text';
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -1447,19 +1458,33 @@ export function MenuButton({
 
   return (
     <div ref={wrapRef} {...stylex.props(mn.wrap)}>
-      <Button
-        ref={btnRef}
-        variant="ghost"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={ariaLabel}
-        xstyle={mn.trigger}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      {trigger === 'text' ? (
+        <button
+          ref={btnRef}
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={ariaLabel}
+          onClick={() => setOpen((v) => !v)}
+          {...stylex.props(ui.textAction, mn.textTrigger)}
+        >
           {label} <Icon name="chevron-down" size={12} />
-        </span>
-      </Button>
+        </button>
+      ) : (
+        <Button
+          ref={btnRef}
+          variant="ghost"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={ariaLabel}
+          xstyle={mn.trigger}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {label} <Icon name="chevron-down" size={12} />
+          </span>
+        </Button>
+      )}
       {open && (
         <ul ref={listRef} role="menu" onKeyDown={onKey} {...stylex.props(mn.list)}>
           {[...safe, ...danger].map((a, i) => (

@@ -86,6 +86,10 @@ const s = stylex.create({
   },
   grantList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' },
   grantName: { flex: '1 1 120px', minWidth: 0, overflowWrap: 'anywhere' },
+  // ação de texto na linha de acesso: alvo ≥32px no celular
+  grantAction: { minHeight: { default: null, '@media (max-width: 640px)': 32 } },
+  // enquanto grava: cinza, sem opacity
+  grantActionOff: { color: colors.textMuted, cursor: 'not-allowed', textDecorationLine: 'none' },
   grantRow: {
     flexWrap: 'wrap',
     display: 'flex',
@@ -1570,23 +1574,25 @@ function ClientRow({
                   <span {...stylex.props(s.grantName)}>{userName(g.userId)}</span>
                   <AccessBadge access={g.access} />
                   {/* botão e não select: setas do teclado num select gravavam sem querer */}
-                  <Button
-                    variant="ghost"
+                  <button
+                    type="button"
                     onClick={() => requestApply([g.userId], g.access === 'write' ? 'read' : 'write')}
                     disabled={grantBusy}
                     aria-label={`${
                       g.access === 'write' ? 'Rebaixar para só leitura' : 'Liberar escrita para'
                     } ${userName(g.userId)} em ${where}`}
+                    {...stylex.props(ui.textAction, s.actionInk, s.grantAction, grantBusy && s.grantActionOff)}
                   >
                     {g.access === 'write' ? 'Deixar só leitura' : 'Liberar escrita'}
-                  </Button>
-                  <Button
-                    variant="ghost"
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setRemoving(g)}
                     aria-label={`Remover acesso de ${userName(g.userId)} a ${where}`}
+                    {...stylex.props(ui.textAction, ui.textActionDanger, s.grantAction)}
                   >
                     Remover
-                  </Button>
+                  </button>
                 </li>
               ))}
             </ul>

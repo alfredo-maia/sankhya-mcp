@@ -554,6 +554,7 @@ export function Users({ meId }: { meId: string }) {
                           </button>
                         )}
                         <MenuButton
+                          trigger="text"
                           ariaLabel={`Mais ações para ${u.username}`}
                           actions={[
                             { label: 'Trocar senha', onSelect: () => openPassword(u) },
