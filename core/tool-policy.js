@@ -90,8 +90,11 @@ function withConfirm(def) {
 
 // Devolve null quando a chamada pode seguir para o handler; caso contrário,
 // o resultado MCP a devolver no lugar (erro ou dry-run).
-export function checkCall(name, args, allowWrite) {
+export function checkCall(name, args, allowWrite, readOnlyReason = '') {
     if (!READ_TOOLS.has(name) && !allowWrite) {
+        if (readOnlyReason === 'token') {
+            return error(`Ferramenta ${name} bloqueada: este token é só de leitura (escolhido ao gerá-lo no portal), embora sua concessão permita escrita. Para gravar, gere no portal, em Conectar, um token com "Leitura e escrita". Nenhuma chamada foi enviada ao ERP.`);
+        }
         return error(`Ferramenta ${name} bloqueada: este perfil é somente leitura (SANKHYA_ALLOW_WRITE=false). Nenhuma chamada foi enviada ao ERP.`);
     }
     if (name === "mge_dbexplorer_query") {

@@ -37,6 +37,7 @@ for (const s of bad) assert.notEqual(sqlProblem(s), null, `deveria recusar: ${s}
 assert.equal(checkCall('mge_dd_listar_eventos', {}, false), null);
 assert.equal(checkCall('mge_dd_remover_evento', { nuEvento: 1, confirm: true }, false).isError, true);
 assert.equal(checkCall('mge_faturar_nota', { nunota: 1 }, false).isError, true);
+assert.match(checkCall('mge_faturar_nota', { nunota: 1 }, false, 'token').content[0].text, /token é só de leitura/);
 const dry = checkCall('mge_faturar_nota', { nunota: 1 }, true);
 assert.equal(dry.isError, undefined);
 assert.match(dry.content[0].text, /"dryRun": true/);

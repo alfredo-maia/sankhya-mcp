@@ -49,6 +49,11 @@ export class GrantsService {
     if (!removed) throw new NotFoundException('concessão não encontrada');
   }
 
+  /** Todas as concessões (tela de Clientes: uma chamada em vez de uma por cliente). */
+  async listAll(): Promise<GrantRecord[]> {
+    return this.store.readAll<GrantRecord>(GRANTS);
+  }
+
   async listByUser(userId: string): Promise<GrantRecord[]> {
     const rows = await this.store.readAll<GrantRecord>(GRANTS);
     return rows.filter((r) => r.userId === userId);

@@ -196,7 +196,8 @@ export function createClientRouter({ identity, who, ensureChild }) {
             const lines = clients.map((c) => {
                 const mark = active && active.item.clientId === c.clientId ? '→ ' : '  ';
                 const prod = c.isProduction ? ' ⚠PROD' : '';
-                return `${mark}${c.name} — ${c.environment} · acesso ${c.access} · id=${c.clientId}${prod}`;
+                const ro = c.tokenReadOnly ? ' (token só de leitura)' : '';
+                return `${mark}${c.name} — ${c.environment} · acesso ${c.access}${ro} · id=${c.clientId}${prod}`;
             });
             const head = active
                 ? `Cliente ativo: ${active.item.name}.`
@@ -240,7 +241,9 @@ export function createClientRouter({ identity, who, ensureChild }) {
             }
             if (cur.access !== 'write') {
                 return blocked(
-                    `acesso a ${active.item.name} é "${cur.access}", não permite escrita.`,
+                    cur.tokenReadOnly
+                        ? `este token é só de leitura (escolhido ao gerá-lo no portal), embora sua concessão em ${active.item.name} permita escrita. Para gravar, gere no portal, em Conectar, um token com "Leitura e escrita".`
+                        : `acesso a ${active.item.name} é "${cur.access}", não permite escrita.`,
                 );
             }
             return { ok: true };

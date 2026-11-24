@@ -1,3 +1,4 @@
+import { friendlyError } from './errors';
 // Cliente da API do portal. Em dev, o Vite faz proxy de /api -> NestJS.
 const BASE = (import.meta.env.VITE_API_BASE as string) || '/api';
 const TOKEN_KEY = 'smcp_jwt';
@@ -286,11 +287,17 @@ async function req<T>(
   if (token) headers['Authorization'] = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    // rede caiu, DNS, VPN: sem resposta nenhuma do portal
+    throw new ApiError(0, friendlyError(0, null));
+  }
 
   if (res.status === 401) {
     setToken(null);
@@ -306,12 +313,7 @@ async function req<T>(
       data = text;
     }
   }
-  if (!res.ok) {
-    const msg =
-      (data && (data.message || data.error)) ||
-      (typeof data === 'string' ? data : `HTTP ${res.status}`);
-    throw new ApiError(res.status, Array.isArray(msg) ? msg.join('; ') : msg);
-  }
+  if (!res.ok) throw new ApiError(res.status, friendlyError(res.status, data));
   return data as T;
 }
 
@@ -356,6 +358,7 @@ export const api = {
   // grants (admin)
   createGrant: (userId: string, clientId: string, access: Access) =>
     req<GrantRecord>('POST', '/grants', { userId, clientId, access }),
+  listGrants: () => req<GrantRecord[]>('GET', '/grants'),
   listGrantsByClient: (clientId: string) =>
     req<GrantRecord[]>('GET', `/grants/client/${clientId}`),
   listGrantsByUser: (userId: string) =>
@@ -420,7 +423,11 @@ export const api = {
     const token = getToken();
     if (token) headers['Authorization'] = `Bearer ${token}`;
     const res = await fetch(`${BASE}/activator/download`, { headers });
-    if (!res.ok) throw new ApiError(res.status, 'falha ao baixar o JAR do ativador');
+    if (!res.ok)
+      throw new ApiError(
+        res.status,
+        res.status === 404 ? 'O JAR do ativador não está disponível no servidor.' : friendlyError(res.status, null),
+      );
     const blob = await res.blob();
     const cd = res.headers.get('Content-Disposition') || '';
     const m = /filename="?([^"]+)"?/.exec(cd);
@@ -443,7 +450,11 @@ export const api = {
     const token = getToken();
     if (token) headers['Authorization'] = `Bearer ${token}`;
     const res = await fetch(`${BASE}/trainings/media/${encodeURIComponent(file)}`, { headers });
-    if (!res.ok) throw new ApiError(res.status, 'falha ao carregar o vídeo');
+    if (!res.ok)
+      throw new ApiError(
+        res.status,
+        res.status === 404 ? 'Este vídeo ainda não está disponível.' : friendlyError(res.status, null),
+      );
     const blob = await res.blob();
     return URL.createObjectURL(blob);
   },

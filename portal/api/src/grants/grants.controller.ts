@@ -37,6 +37,11 @@ export class GrantsController {
     return this.grants.upsert(dto.userId, dto.clientId, dto.access);
   }
 
+  @Get()
+  listAll(): Promise<GrantRecord[]> {
+    return this.grants.listAll();
+  }
+
   @Get('user/:userId')
   listByUser(@Param('userId') userId: string): Promise<GrantRecord[]> {
     return this.grants.listByUser(userId);

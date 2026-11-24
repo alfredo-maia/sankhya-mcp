@@ -208,8 +208,9 @@ describe('InternalService.resolve', () => {
       .plaintext;
     const res = await internal.resolve(ro, clientId);
     expect(res.access).toBe('read');
+    expect(res.tokenReadOnly).toBe(true);
     const mine = await internal.myClients(ro);
-    expect(mine.clients.every((c) => c.access === 'read')).toBe(true);
+    expect(mine.clients.every((c) => c.access === 'read' && c.tokenReadOnly)).toBe(true);
     // 'write' explícito não eleva nada: segue a concessão (admin = write)
     const rw = (await tokens.create({ userId: admin.id, name: 'rw', maxAccess: 'write' }))
       .plaintext;

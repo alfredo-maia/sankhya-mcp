@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
 import { ENV_PRESETS, envLabel, isPresetEnv, isProductionEnv, accessLabel } from '../env';
@@ -43,7 +43,6 @@ const s = stylex.create({
   nowrap: { whiteSpace: 'nowrap' },
   steps: { display: 'flex', flexDirection: 'column', gap: space.sm, margin: 0, paddingLeft: '1.1rem' },
   head: { display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  savedCard: { borderColor: colors.focus, outline: `2px solid ${colors.focus}`, outlineOffset: 2 },
   footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
   headTitle: { flex: '1 1 auto', marginRight: space.sm },
   search: { flex: '0 1 320px', minWidth: 200 },
@@ -80,8 +79,6 @@ const s = stylex.create({
     cursor: 'pointer',
   },
   grantList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' },
-  // título do card ocupa a linha no celular; os botões descem em vez de cobrir os selos
-  cardTitle: { flex: '1 1 240px', minWidth: 0 },
   grantName: { flex: '1 1 120px', minWidth: 0, overflowWrap: 'anywhere' },
   grantRow: {
     flexWrap: 'wrap',
@@ -111,6 +108,52 @@ const s = stylex.create({
   },
   dt: { color: colors.textMuted, fontWeight: 600 },
   dd: { margin: 0 },
+
+  // lista compacta: uma linha por cliente, detalhe abre embaixo
+  listCard: { padding: 0, overflow: 'hidden' },
+  list: { listStyle: 'none', margin: 0, padding: 0 },
+  item: { borderBottom: `1px solid ${colors.border}`, ':last-child': { borderBottom: 'none' } },
+  itemSaved: { outline: `2px solid ${colors.focus}`, outlineOffset: -2 },
+  row: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.sm,
+    flexWrap: 'wrap',
+    padding: `${space.sm} ${space.md}`,
+  },
+  rowOpen: { backgroundColor: colors.surfaceAlt },
+  toggle: {
+    appearance: 'none',
+    border: 'none',
+    background: 'none',
+    color: colors.text,
+    padding: `${space.xs} 0`,
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.sm,
+    flexWrap: 'wrap',
+    flex: '1 1 260px',
+    minWidth: 0,
+    textAlign: 'left',
+    fontSize: 15,
+    cursor: 'pointer',
+    borderRadius: 6,
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
+  },
+  chev: { width: 12, color: colors.textMuted, flexShrink: 0, transitionProperty: 'transform', transitionDuration: { default: '120ms', '@media (prefers-reduced-motion: reduce)': '0s' } },
+  chevOpen: { transform: 'rotate(90deg)' },
+  rowName: { fontWeight: 700, overflowWrap: 'anywhere' },
+  rowAccess: { fontSize: 13, color: colors.textMuted, flex: '0 1 220px', minWidth: 0 },
+  detail: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.md,
+    padding: `${space.sm} ${space.md} ${space.md}`,
+    paddingLeft: { default: 36, '@media (max-width: 640px)': space.md },
+    backgroundColor: colors.surfaceAlt,
+  },
+  detailHead: { display: 'flex', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
 });
 
 const OTHER_ENV = '__outro__';
@@ -182,6 +225,11 @@ export function Clients() {
   const envMissing = triedSave && !form.environment.trim();
   const [notice, setNotice] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
+  // todas as concessões numa chamada (null = carregando)
+  const [allGrants, setAllGrants] = useState<GrantRecord[] | null>(null);
+  const [grantsErr, setGrantsErr] = useState<string | null>(null);
+  // linha aberta (detalhe: acessos, teste, configuração técnica)
+  const [openId, setOpenId] = useState<string | null>(null);
   // Obrigatórios: identificação sempre; credenciais só no cadastro (na edição,
   // em branco = manter as atuais, que não voltam da API).
   const missing: { key: string; label: string }[] = [
@@ -275,9 +323,24 @@ export function Clients() {
       setErr(e instanceof ApiError ? e.message : 'Falha ao carregar');
     }
   }
+  async function loadGrants() {
+    try {
+      setAllGrants(await api.listGrants());
+      setGrantsErr(null);
+    } catch (e) {
+      setGrantsErr(e instanceof ApiError ? e.message : 'Não foi possível carregar quem tem acesso.');
+      setAllGrants((g) => g ?? []);
+    }
+  }
   useEffect(() => {
     load();
+    loadGrants();
   }, []);
+  const grantsByClient = useMemo(() => {
+    const m = new Map<string, GrantRecord[]>();
+    for (const g of allGrants ?? []) m.set(g.clientId, [...(m.get(g.clientId) ?? []), g]);
+    return m;
+  }, [allGrants]);
 
   function set<K extends keyof typeof form>(k: K, v: (typeof form)[K]) {
     setForm((f) => ({ ...f, [k]: v }));
@@ -409,6 +472,7 @@ export function Clients() {
           : `Cliente ${saved.name} cadastrado. Agora conceda acesso a quem vai conectar agentes a ele.`,
       );
       setSavedId(saved.id);
+      setOpenId(saved.id);
       setForm({ ...EMPTY });
       setEditing(null);
       setEnvCustom(false);
@@ -465,8 +529,8 @@ export function Clients() {
       {adminCount > 0 && (
         <p {...stylex.props(ui.muted, s.adminNote)}>
           {adminCount === 1 ? 'Há 1 administrador' : `Há ${adminCount} administradores`} com escrita
-          em todos os clientes, inclusive produção, sem precisar de concessão. Os cards abaixo
-          mostram só as concessões das demais pessoas.
+          em todos os clientes, inclusive produção, sem precisar de concessão. A lista abaixo
+          mostra só as concessões das demais pessoas.
         </p>
       )}
       {err && !formOpen && <Alert kind="err">{err}</Alert>}
@@ -843,18 +907,28 @@ export function Clients() {
       </Drawer>
 
       {!loaded && !err && <span {...stylex.props(ui.muted)}>Carregando clientes…</span>}
-      {visible.map((c) => (
-        <ClientCard
-          key={c.id}
-          client={c}
-          users={users}
-          vpns={vpns}
-          editing={editing?.id === c.id}
-          highlight={savedId === c.id}
-          onEdit={() => startEdit(c)}
-          onChanged={load}
-        />
-      ))}
+      {grantsErr && <Alert kind="err">{grantsErr}</Alert>}
+      {visible.length > 0 && (
+        <Card xstyle={s.listCard}>
+          <ul {...stylex.props(s.list)} aria-label="Clientes cadastrados">
+            {visible.map((c) => (
+              <ClientRow
+                key={c.id}
+                client={c}
+                users={users}
+                vpns={vpns}
+                grants={allGrants === null ? null : grantsByClient.get(c.id) ?? []}
+                open={openId === c.id}
+                onToggle={() => setOpenId((cur) => (cur === c.id ? null : c.id))}
+                editing={editing?.id === c.id}
+                highlight={savedId === c.id}
+                onEdit={() => startEdit(c)}
+                onGrantsChanged={loadGrants}
+              />
+            ))}
+          </ul>
+        </Card>
+      )}
       {loaded && clients.length > 0 && visible.length === 0 && (
         <Card>
           <div {...stylex.props(ui.stack)}>
@@ -1010,28 +1084,36 @@ export function Clients() {
   );
 }
 
-function ClientCard({
+function ClientRow({
   client,
   users,
   vpns,
+  grants: grantsProp,
+  open,
+  onToggle,
   editing,
   highlight,
   onEdit,
-  onChanged,
+  onGrantsChanged,
 }: {
   client: ClientPublic;
   users: UserPublic[];
   vpns: VpnNetwork[];
+  /** concessões deste cliente (vêm da página numa chamada só); null = carregando */
+  grants: GrantRecord[] | null;
+  open: boolean;
+  onToggle: () => void;
   editing: boolean;
   highlight?: boolean;
   onEdit: () => void;
-  onChanged: () => void;
+  onGrantsChanged: () => Promise<void>;
 }) {
   const vpn = client.vpnNetworkId
     ? vpns.find((v) => v.id === client.vpnNetworkId)
     : undefined;
-  const [grants, setGrants] = useState<GrantRecord[]>([]);
-  const [grantsLoaded, setGrantsLoaded] = useState(false);
+  const grantsLoaded = grantsProp !== null;
+  const grants = grantsProp ?? [];
+  const writers = grants.filter((g) => g.access === 'write').length;
   // retorno da última mudança de acesso (some na próxima ação)
   const [grantMsg, setGrantMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -1039,28 +1121,16 @@ function ClientCard({
   const [live, setLive] = useState<TestResult | null>(null);
   const [hist, setHist] = useState<TestHistory | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-
-  async function loadGrants() {
-    try {
-      setGrants(await api.listGrantsByClient(client.id));
-    } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Não foi possível carregar quem tem acesso.');
-    } finally {
-      setGrantsLoaded(true);
-    }
-  }
-  useEffect(() => {
-    loadGrants();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client.id]);
+  const loadGrants = onGrantsChanged;
+  const detailId = `cli-${client.id}-detalhe`;
 
   const userName = (id: string) => users.find((u) => u.id === id)?.username ?? id;
   const isProd = isProductionEnv(client.environment);
   const where = `${client.name} · ${envLabel(client.environment)}`;
   const [removing, setRemoving] = useState<GrantRecord | null>(null);
   const [grantBusy, setGrantBusy] = useState(false);
-  // recém-salvo: rola até o card e destaca, para o fim do cadastro ser visível
-  const cardRef = useRef<HTMLDivElement>(null);
+  // recém-salvo: rola até a linha e destaca, para o fim do cadastro ser visível
+  const cardRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (highlight) cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [highlight]);
@@ -1099,7 +1169,6 @@ function ClientCard({
           acc === 'write' ? 'leitura e escrita' : 'só leitura'
         } em ${where}.`,
       );
-      onChanged();
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : 'Não foi possível conceder o acesso.';
       setErr(
@@ -1155,23 +1224,45 @@ function ClientCard({
   }
 
   return (
-    <div ref={cardRef}>
-    <Card xstyle={highlight ? s.savedCard : undefined}>
-      <div {...stylex.props(ui.stack)}>
-        {/* identidade e saúde: só o que pede atenção vira selo */}
-        <div {...stylex.props(ui.rowWrap)}>
-          <strong {...stylex.props(ui.rowWrap, s.cardTitle)}>
-            {client.name} <EnvBadge environment={client.environment} />
-            {!client.active && <Badge tone="off">inativo</Badge>}
-            {vpn && vpn.status === 'down' && <Badge tone="err">VPN {vpn.label} fora do ar</Badge>}
-            {!client.databaseType && <Badge tone="warn">banco não informado</Badge>}
-          </strong>
+    <li ref={cardRef} {...stylex.props(s.item, highlight && s.itemSaved)}>
+      {/* linha: identidade, saúde e quem acessa; o resto abre no detalhe */}
+      <div {...stylex.props(s.row, open && s.rowOpen)}>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-controls={detailId}
+          {...stylex.props(s.toggle)}
+        >
+          <svg viewBox="0 0 12 12" aria-hidden="true" {...stylex.props(s.chev, open && s.chevOpen)}>
+            <path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span {...stylex.props(s.rowName)}>{client.name}</span>
+          <EnvBadge environment={client.environment} />
+          {!client.active && <Badge tone="off">inativo</Badge>}
+          {vpn && vpn.status === 'down' && <Badge tone="err">VPN {vpn.label} fora do ar</Badge>}
+          {!client.databaseType && <Badge tone="warn">banco não informado</Badge>}
+        </button>
+        <span {...stylex.props(s.rowAccess)}>
+          {!grantsLoaded
+            ? 'carregando acessos…'
+            : grants.length === 0
+              ? 'só administradores'
+              : `${grants.length} ${grants.length === 1 ? 'pessoa' : 'pessoas'}${
+                  writers > 0 ? ` · ${writers} com escrita` : ' · só leitura'
+                }`}
+        </span>
+        <Button onClick={onEdit}>{editing ? 'Editando…' : 'Editar'}</Button>
+      </div>
+
+      {open && (
+      <div id={detailId} {...stylex.props(s.detail)}>
+        <div {...stylex.props(s.detailHead)}>
+          <span {...stylex.props(ui.mono, s.url, ui.grow)}>{client.baseUrl}</span>
           <Button variant="ghost" onClick={runTest} disabled={testing}>
             {testing ? 'Testando…' : 'Testar conexão'}
           </Button>
-          <Button onClick={onEdit}>{editing ? 'Editando…' : 'Editar'}</Button>
         </div>
-        <span {...stylex.props(ui.mono, s.url)}>{client.baseUrl}</span>
 
         {err && <Alert kind="err">{err}</Alert>}
 
@@ -1416,7 +1507,7 @@ function ClientCard({
           )}
         </ConfirmDialog>
       </div>
-    </Card>
-    </div>
+      )}
+    </li>
   );
 }

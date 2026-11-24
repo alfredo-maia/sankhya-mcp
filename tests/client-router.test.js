@@ -25,6 +25,7 @@ function resolveBody(clientId) {
         baseUrl: 'https://erp.cliente.com.br/mge/',
         apiType: 'legacy',
         access: c ? c.access : 'read',
+        tokenReadOnly: !!(c && c.tokenReadOnly),
         secrets: { erpUser: 'mcp', erpPassword: 's3nha' },
     };
 }
@@ -154,6 +155,21 @@ try {
         assert.match(chk.text, /não permite escrita/);
     }
 
+    // token só de leitura (concessão de escrita) explica o motivo e como resolver
+    {
+        const saved = clientsState;
+        clientsState = clientsState.map((c) =>
+            c.clientId === 'social' ? { ...c, access: 'read', tokenReadOnly: true } : c,
+        );
+        const { router } = await newRouter();
+        await router.selectClient('Social');
+        const chk = await router.assertWriteTarget('Social');
+        assert.equal(chk.ok, false);
+        assert.match(chk.text, /token é só de leitura/);
+        assert.match(await router.listClientsText(), /token só de leitura/);
+        clientsState = saved;
+    }
+
     // escrita sem cliente selecionado é bloqueada
     {
         const { router } = await newRouter();
@@ -193,6 +209,7 @@ try {
         const aa = await resolveViaOAuthClient('smcpoauth_x', 'rm');
         assert.equal(aa.env.SANKHYA_PROFILE, 'rm');
         assert.equal(aa.env.SANKHYA_ALLOW_WRITE, 'false', 'rm é read');
+        assert.equal(aa.env.SANKHYA_READONLY_REASON, '', 'read por concessão, não por token');
     }
 
     console.log('client-router: OK');
