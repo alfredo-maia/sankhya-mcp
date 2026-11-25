@@ -963,7 +963,7 @@ export function Connect() {
                   </span>
                   <CopyField label="Server URL" value={oauthUrl()} />
                   <ol {...stylex.props(s.olSteps)}>
-                    <li>No ChatGPT: Settings → Connectors → Developer mode → Create.</li>
+                    <li>No ChatGPT: <strong>Settings &gt; Connectors &gt; Developer mode &gt; Create</strong>.</li>
                     <li>
                       Cole a <strong>Server URL</strong> acima.
                     </li>
