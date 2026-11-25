@@ -220,7 +220,7 @@ type View =
   | 'security';
 
 // Telas de tabela ficam mais largas; as de formulário e texto, mais estreitas.
-const DATA_VIEWS: View[] = ['clients', 'security', 'users', 'tokens'];
+const DATA_VIEWS: View[] = ['clients', 'security', 'users', 'tokens', 'vpn'];
 
 // Rotas por hash: F5 mantém a tela, Voltar funciona e dá para mandar o link.
 // Hash (e não path) para não depender de fallback no nginx nem colidir com

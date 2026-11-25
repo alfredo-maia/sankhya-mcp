@@ -91,8 +91,9 @@ const s = stylex.create({
     padding: { default: space.sm, [MOBILE]: 0 },
     borderBottom: { default: `1px solid ${colors.border}`, [MOBILE]: 'none' },
   },
-  tdUser: { gridArea: 'user', minWidth: 0, overflowWrap: 'normal', wordBreak: 'normal', fontWeight: { default: 400, [MOBILE]: 600 } },
-  tdActions: { gridArea: 'actions' },
+  // 1ª e última coluna com o recuo da tabela encostada no cartão (ui.tableBleed)
+  tdUser: { gridArea: 'user', minWidth: 0, overflowWrap: 'normal', wordBreak: 'normal', fontWeight: { default: 400, [MOBILE]: 600 }, paddingLeft: { default: null, '@media (min-width: 641px)': space.md } },
+  tdActions: { gridArea: 'actions', paddingRight: { default: null, '@media (min-width: 641px)': space.md } },
   tdRole: { gridArea: 'role' },
   tdStatus: { gridArea: 'status' },
   tdAccess: { gridArea: 'access' },
@@ -473,7 +474,7 @@ export function Users({ meId }: { meId: string }) {
       {notice && <Alert kind="ok">{notice}</Alert>}
 
       <Card>
-        <Scroll>
+        <Scroll xstyle={ui.tableBleed}>
           <table {...stylex.props(ui.table)}>
             <thead {...stylex.props(s.thead)}>
               <tr>

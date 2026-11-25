@@ -123,7 +123,7 @@ const s = stylex.create({
     fontSize: 13,
     fontWeight: 600,
     color: colors.textMuted,
-    padding: `${space.md} ${space.sm} ${space.xs}`,
+    padding: `${space.md} ${space.md} ${space.xs}`,
     borderBottom: `1px solid ${colors.border}`,
   },
   // tabela no desktop; lista empilhada no celular
@@ -526,7 +526,7 @@ export function Security() {
               </button>
             )}
           </div>
-          <Scroll>
+          <Scroll xstyle={ui.tableBleed}>
             <table {...stylex.props(ui.table)}>
               <thead>
                 <tr>
@@ -600,7 +600,7 @@ export function Security() {
 
       {tab === 'tests' && (
         <Card>
-          <Scroll>
+          <Scroll xstyle={ui.tableBleed}>
             <table {...stylex.props(ui.table)}>
               <thead>
                 <tr>
@@ -749,7 +749,7 @@ export function Security() {
             )}
           </div>
 
-          <div {...stylex.props(s.wide)}>
+          <div {...stylex.props(s.wide, ui.tableBleed)}>
             <Scroll>
               <table {...stylex.props(ui.table)}>
                 <thead>
