@@ -30,6 +30,7 @@ import {
   CopyButton,
   PageHeader,
   Button,
+  Icon,
   arrowIndex,
   ui,
   breakableUrl,
@@ -161,6 +162,10 @@ const s = stylex.create({
   optsBody: { display: 'flex', flexDirection: 'column', gap: space.sm },
   optsSummary: {
     cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    width: 'fit-content',
     color: colors.textMuted,
     fontWeight: 600,
     borderRadius: 6,
@@ -755,6 +760,9 @@ export function Connect() {
       )}
       <details {...stylex.props(s.opts)}>
         <summary {...stylex.props(s.optsSummary)}>
+          <span data-chevron>
+            <Icon name="chevron-down" />
+          </span>
           Opções: validade {EXPIRY_LABEL[expiry]}
           {agentName.trim() ? `, apelido “${agentName.trim()}”` : ''}
         </summary>
@@ -1065,6 +1073,9 @@ export function Connect() {
                   )}
                   <details {...stylex.props(s.opts)}>
                     <summary {...stylex.props(s.optsSummary)}>
+                      <span data-chevron>
+                        <Icon name="chevron-down" />
+                      </span>
                       Alcance e validade do próximo token
                     </summary>
                     <div {...stylex.props(s.optsBody)}>
