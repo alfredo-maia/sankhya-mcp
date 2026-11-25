@@ -218,7 +218,7 @@ export function Tokens() {
               Mostrar revogados e expirados ({old.length})
             </label>
           )}
-          <div {...stylex.props(s.wide)}>
+          <div {...stylex.props(s.wide, ui.tableBleed)}>
             <Scroll>
               <table {...stylex.props(ui.table)}>
                 <thead>

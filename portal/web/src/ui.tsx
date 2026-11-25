@@ -114,12 +114,21 @@ const s = stylex.create({
     color: colors.textMuted,
     fontWeight: 600,
     fontSize: 13,
+    // tabela encostada no cartão (tableBleed): 1ª e última coluna com o recuo
+    // da lista de Clientes, para o texto alinhar entre as telas
+    paddingLeft: { default: null, ':first-child': { default: null, '@media (min-width: 641px)': space.md } },
+    paddingRight: { default: null, ':last-child': { default: null, '@media (min-width: 641px)': space.md } },
   },
   td: {
     padding: space.sm,
     borderBottom: `1px solid ${colors.border}`,
     verticalAlign: 'middle',
+    paddingLeft: { default: null, ':first-child': { default: null, '@media (min-width: 641px)': space.md } },
+    paddingRight: { default: null, ':last-child': { default: null, '@media (min-width: 641px)': space.md } },
   },
+  // Casca única das tabelas do admin: o cartão mantém o recuo (filtros, contagem),
+  // a tabela vai de borda a borda como a lista de Clientes. No celular, sem sangria.
+  tableBleed: { width: 'auto', marginInline: { default: `calc(-1 * ${space.lg})`, '@media (max-width: 640px)': 0 } },
 
   alert: {
     padding: `${space.sm} ${space.md}`,
@@ -695,8 +704,8 @@ const s2 = stylex.create({
 });
 
 /** Faz a tabela rolar horizontalmente no celular sem quebrar o layout. */
-export function Scroll({ children }: { children: ReactNode }) {
-  return <div {...stylex.props(s2.scroll)}>{children}</div>;
+export function Scroll({ children, xstyle }: { children: ReactNode; xstyle?: stylex.StyleXStyles }) {
+  return <div {...stylex.props(s2.scroll, xstyle)}>{children}</div>;
 }
 
 /**
