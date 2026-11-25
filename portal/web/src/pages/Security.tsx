@@ -97,12 +97,22 @@ const s = stylex.create({
   path: {
     fontFamily: fonts.mono,
     fontSize: 12.5,
-    maxWidth: 360,
+    maxWidth: 260,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
   muted: { color: colors.textMuted },
+  // IP numa linha só: IPv4 cabe inteiro; IPv6 longo corta com o endereço no title
+  ip: {
+    display: 'block',
+    minWidth: 120,
+    maxWidth: 150,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums',
+  },
   empty: { padding: space.lg, textAlign: 'center', color: colors.textMuted },
   count: { fontSize: 12, color: colors.textMuted, marginTop: space.sm, fontVariantNumeric: 'tabular-nums' },
   // cabeçalho de dia dentro da tabela de acessos
@@ -215,6 +225,12 @@ function dayLabel(at: string, now: number): string {
 function hourMin(at: string): string {
   const d = new Date(at);
   return isNaN(d.getTime()) ? at : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+/** Hora com segundos para chamadas da API (várias por minuto). */
+function hourMinSec(at: string): string {
+  const d = new Date(at);
+  return isNaN(d.getTime()) ? at : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
 /** Token numa linha só: "ChatGPT · OAuth · só leitura". */
@@ -484,26 +500,43 @@ export function Security() {
                 </tr>
               </thead>
               <tbody>
-                {apiRows.map((r) => (
-                  <tr key={r.id}>
-                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{fmt(r.at)}</td>
-                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.method}</td>
-                    <td {...stylex.props(ui.td, s.cell)} title={r.path}><div {...stylex.props(s.path)}>{r.path}</div></td>
-                    <td {...stylex.props(ui.td, s.cell)}><StatusChip status={r.status} /></td>
-                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.durationMs}ms</td>
-                    <td {...stylex.props(ui.td, s.cell)}>
-                      {r.userId ? (
-                        <>
-                          {userName(r.userId)}
-                          {r.role && <span {...stylex.props(s.muted)}> · {roleLabel(r.role)}</span>}
-                        </>
-                      ) : (
-                        <span {...stylex.props(s.muted)}>anônimo</span>
+                {apiRows.map((r, i) => {
+                  const newDay = i === 0 || dayKey(apiRows[i - 1].at) !== dayKey(r.at);
+                  const who = r.userId ? userName(r.userId) : null;
+                  return (
+                    <Fragment key={r.id}>
+                      {newDay && (
+                        <tr>
+                          <th colSpan={7} scope="colgroup" {...stylex.props(s.dayRow)}>
+                            {dayLabel(r.at, now)}
+                          </th>
+                        </tr>
                       )}
-                    </td>
-                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.ip ?? '—'}</td>
-                  </tr>
-                ))}
+                      <tr>
+                        <td {...stylex.props(ui.td, s.cell, s.num)} title={fmt(r.at)}>{hourMinSec(r.at)}</td>
+                        <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.method}</td>
+                        <td {...stylex.props(ui.td, s.cell)} title={r.path}><div {...stylex.props(s.path)}>{r.path}</div></td>
+                        <td {...stylex.props(ui.td, s.cell)}><StatusChip status={r.status} /></td>
+                        <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.durationMs}ms</td>
+                        <td {...stylex.props(ui.td, s.cell)}>
+                          {who ? (
+                            <span
+                              {...stylex.props(s.whoTrunc)}
+                              title={r.role ? `${who} · ${roleLabel(r.role)}` : who}
+                            >
+                              {who}
+                            </span>
+                          ) : (
+                            <span {...stylex.props(s.muted)}>anônimo</span>
+                          )}
+                        </td>
+                        <td {...stylex.props(ui.td, s.cell, s.mono)} title={r.ip ?? undefined}>
+                          <span {...stylex.props(s.ip)}>{r.ip ?? '—'}</span>
+                        </td>
+                      </tr>
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </Scroll>
