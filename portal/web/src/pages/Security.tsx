@@ -33,18 +33,18 @@ type Tab = 'api' | 'tests' | 'audit';
 const MOBILE = '@media (max-width: 640px)';
 
 const s = stylex.create({
-  // abas numa linha só; no celular as abas rolam na horizontal
+  // abas numa linha só; no celular as abas quebram linha em vez de cortar
   tabsRow: { display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
   tabsScroll: {
     flex: '0 1 auto',
     minWidth: 0,
-    overflowX: 'auto',
+    overflowX: { default: 'auto', [MOBILE]: 'visible' },
     scrollSnapType: 'x proximity',
     scrollbarWidth: 'none',
     '::-webkit-scrollbar': { display: 'none' },
   },
   // largura do conteúdo: a lista de abas não quebra linha dentro do rolador
-  tabsInner: { width: 'max-content' },
+  tabsInner: { width: { default: 'max-content', [MOBILE]: 'auto' } },
   // medida de leitura: ~68 caracteres por linha
   scope: { margin: `0 0 ${space.md}`, fontSize: 13, color: colors.textMuted, maxWidth: '68ch', lineHeight: 1.5, textWrap: 'pretty' },
   filters: {
@@ -55,7 +55,7 @@ const s = stylex.create({
     marginBottom: space.md,
   },
   // filtros compactos: mesmo campo do portal (ui.input), largura do conteúdo
-  filter: { width: 'auto', maxWidth: { default: 190, [MOBILE]: '100%' }, paddingBlock: 6, paddingInline: 10, fontSize: 13.5 },
+  filter: { width: { default: 'auto', [MOBILE]: '100%' }, maxWidth: { default: 190, [MOBILE]: '100%' }, paddingBlock: 6, paddingInline: 10, fontSize: 13.5 },
   filterText: { minWidth: 200, maxWidth: 260 },
   tokenTrunc: {
     display: 'inline-block',
@@ -137,12 +137,16 @@ const s = stylex.create({
   item: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 4,
+    gap: 2,
     paddingBlock: space.sm,
     borderBottom: `1px solid ${colors.border}`,
     fontSize: 14,
   },
-  itemTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },
+  // celular: duas linhas por evento (hora · resultado · quem / cliente · token)
+  itemLine: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, whiteSpace: 'nowrap' },
+  itemSep: { color: colors.textMuted, flexShrink: 0 },
+  itemTrunc: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' },
+  itemEnd: { marginLeft: 'auto', flexShrink: 0, paddingLeft: space.xs },
   itemMeta: { fontSize: 13, color: colors.textMuted },
 });
 
@@ -776,22 +780,36 @@ export function Security() {
           <ul {...stylex.props(s.narrow)} aria-label="Acessos dos agentes">
             {page.map((e, i) => {
               const newDay = i === 0 || dayKey(page[i - 1].at) !== dayKey(e.at);
+              const det = eventDetail(e);
+              // linha 2: token (ou ação, quando a página mistura ações)
+              const line2 = [
+                mixedActions ? ACTION_LABEL[e.action] ?? e.action : null,
+                e.token?.name ?? (e.tokenId ? 'token removido' : null),
+              ]
+                .filter(Boolean)
+                .join(' · ');
               return (
                 <Fragment key={e.id}>
                   {newDay && <li {...stylex.props(s.dayItem)}>{dayLabel(e.at, now)}</li>}
                   <li {...stylex.props(s.item)}>
-                    <span {...stylex.props(s.itemTop)}>
+                    <span {...stylex.props(s.itemLine)}>
+                      <span {...stylex.props(s.num)} title={fmt(e.at)}>{hourMin(e.at)}</span>
                       {resultEl(e)}
-                      <span {...stylex.props(s.itemMeta, s.num)} title={fmt(e.at)}>
-                        {hourMin(e.at)}
+                      <span {...stylex.props(s.itemSep)} aria-hidden="true">·</span>
+                      <span {...stylex.props(s.itemTrunc)} title={userName(e.actorUserId) ?? undefined}>
+                        {userName(e.actorUserId) ?? 'Sem usuário'}
                       </span>
+                      {det.access && <span {...stylex.props(s.itemEnd)}><AccessBadge access={det.access} /></span>}
                     </span>
-                    <span>
-                      {userName(e.actorUserId) ?? 'Sem usuário'}
-                      {mixedActions && ` · ${ACTION_LABEL[e.action] ?? e.action}`}
+                    <span {...stylex.props(s.itemLine, s.itemMeta)} title={e.detail || undefined}>
+                      {e.clientId ? clientEl(e) : null}
+                      {e.clientId && line2 && <span {...stylex.props(s.itemSep)} aria-hidden="true">·</span>}
+                      {line2 && <span {...stylex.props(s.itemTrunc)}>{line2}</span>}
+                      {!e.clientId && !line2 && '—'}
                     </span>
-                    {e.clientId && clientEl(e)}
-                    {(e.token || e.tokenId || e.detail) && <span {...stylex.props(s.itemMeta)}>{tokenEl(e)}</span>}
+                    {e.result !== 'ok' && det.text && det.text !== '—' && (
+                      <span {...stylex.props(s.itemMeta)}>{det.text}</span>
+                    )}
                   </li>
                 </Fragment>
               );
