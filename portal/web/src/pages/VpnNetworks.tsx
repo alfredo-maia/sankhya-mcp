@@ -74,9 +74,6 @@ const EMPTY = {
 export function VpnNetworks() {
   const [nets, setNets] = useState<VpnNetwork[]>([]);
   const [clients, setClients] = useState<ClientPublic[]>([]);
-  // O status vem de um teste TCP feito pela API a cada listagem: a hora da
-  // última listagem bem-sucedida é a hora da verificação.
-  const [checkedAt, setCheckedAt] = useState<string | null>(null);
   const [, setTick] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [form, setForm] = useState({ ...EMPTY });
@@ -95,7 +92,6 @@ export function VpnNetworks() {
       ]);
       setNets(v);
       setClients(c);
-      setCheckedAt(new Date().toISOString());
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Falha ao carregar redes VPN');
     } finally {
@@ -244,8 +240,10 @@ export function VpnNetworks() {
                     <span {...stylex.props(s.name)}>{n.label}</span>
                     <span {...stylex.props(s.type)}>{TYPE_LABEL[n.type] ?? n.type}</span>
                     <Status tone={st.tone}>{st.label}</Status>
-                    {n.active && n.status && n.status !== 'unknown' && checkedAt && (
-                      <span {...stylex.props(s.checked)}>verificado {relTime(checkedAt)}</span>
+                    {n.active && n.status && n.status !== 'unknown' && n.checkedAt && (
+                      <span {...stylex.props(s.checked)}>
+                        verificado <time dateTime={n.checkedAt}>{relTime(n.checkedAt)}</time>
+                      </span>
                     )}
                     <span {...stylex.props(s.spacer)} />
                     <span {...stylex.props(s.actions)}>

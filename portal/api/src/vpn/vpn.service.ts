@@ -207,7 +207,10 @@ export class VpnService {
   async listPublicWithStatus(): Promise<VpnNetworkPublic[]> {
     const rows = await this.list();
     return Promise.all(
-      rows.map(async (r) => ({ ...r, status: await this.statusOf(r) })),
+      rows.map(async (r) => {
+        const status = await this.statusOf(r);
+        return { ...r, status, checkedAt: new Date().toISOString() };
+      }),
     );
   }
 

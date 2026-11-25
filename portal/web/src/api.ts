@@ -106,6 +106,8 @@ export interface VpnNetwork {
   active: boolean;
   notes?: string | null;
   status?: TunnelStatus;
+  /** ISO: quando a API fez o teste TCP que gerou `status`. */
+  checkedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -31,7 +31,8 @@ export class VpnController {
 
   @Get(':id/status')
   async status(@Param('id') id: string) {
-    return { status: await this.vpn.status(id) };
+    const status = await this.vpn.status(id);
+    return { status, checkedAt: new Date().toISOString() };
   }
 
   @Post()

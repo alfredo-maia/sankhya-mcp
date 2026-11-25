@@ -30,6 +30,7 @@ export type TunnelStatus = 'up' | 'down' | 'unknown';
 /** Visão pública (idêntica ao registro; não há segredo a ocultar). */
 export interface VpnNetworkPublic extends VpnNetworkRecord {
   status?: TunnelStatus; // preenchido sob demanda pelo controller de status
+  checkedAt?: string; // ISO: quando o teste TCP que gerou o status terminou
 }
 
 // ---- utilitários de CIDR IPv4 (sem dependência externa) ----
