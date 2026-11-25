@@ -164,7 +164,7 @@ const s = stylex.create({
     backgroundColor: colors.prod,
     color: colors.prodText,
   },
-  envProdDetail: { fontWeight: 500, opacity: 0.9 },
+  envProdDetail: { fontWeight: 500, color: colors.prodText },
   // homologação: neutro, mas presente (fundo um tom acima, texto cheio)
   envOther: { backgroundColor: colors.border, color: colors.text },
   accessWrite: {
