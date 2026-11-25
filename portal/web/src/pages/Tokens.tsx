@@ -3,6 +3,7 @@ import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
 import { api, ApiError, type AgentTokenPublic, type MyClient } from '../api';
 import {
+  Button,
   Card,
   Alert,
   Status,
@@ -194,9 +195,13 @@ export function Tokens() {
         title="Meus tokens de agente"
         lede="Cada token dá a um agente o acesso aos seus clientes. Revogue o que não usa mais: o agente configurado com ele perde o acesso na hora."
         actions={
-          <a href="#/conectar" {...stylex.props(ui.linkBtn)}>
-            Gerar token em Conectar
-          </a>
+          // gerar acontece em Conectar; com tokens ativos vira ação secundária
+          <Button
+            variant={live.length > 0 ? 'default' : 'primary'}
+            onClick={() => (window.location.hash = '/conectar')}
+          >
+            Gerar token
+          </Button>
         }
       />
       {err && <Alert kind="err">{err}</Alert>}
