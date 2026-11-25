@@ -29,10 +29,12 @@ const s = stylex.create({
     paddingTop: { default: space.md, ':first-child': 0 },
     paddingBottom: { default: space.md, ':last-child': 0 },
   },
-  head: { display: 'flex', alignItems: 'center', columnGap: space.md, rowGap: space.xs, flexWrap: 'wrap' },
+  // Ações num lugar fixo (canto superior direito) em qualquer largura; o resto
+  // da cabeça quebra linha à esquerda sem empurrar as ações.
+  head: { display: 'flex', alignItems: 'baseline', gap: space.md },
+  headMain: { flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', columnGap: space.md, rowGap: space.xs, flexWrap: 'wrap' },
   name: { fontSize: 15, fontWeight: 700, overflowWrap: 'anywhere' },
   type: { fontSize: 13, color: colors.textMuted },
-  spacer: { flex: '1 1 auto' },
   details: { display: 'flex', flexWrap: 'wrap', columnGap: space.lg, rowGap: 2, fontSize: 13, color: colors.textMuted },
   detailVal: { color: colors.text, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' },
   hint: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.45, fontWeight: 400 },
@@ -41,7 +43,7 @@ const s = stylex.create({
   emptyText: { color: colors.textMuted },
   textAction: { color: colors.primary },
   checked: { fontSize: 13, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
-  actions: { display: 'flex', alignItems: 'center', gap: space.md },
+  actions: { display: 'flex', alignItems: 'baseline', gap: space.md, flexShrink: 0 },
   usedBy: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: space.sm, rowGap: space.xs, fontSize: 13, color: colors.textMuted },
   usedByItem: { display: 'inline-flex', alignItems: 'center', gap: 6, color: colors.text },
   notes: { fontSize: 13, color: colors.textMuted, overflowWrap: 'anywhere' },
@@ -61,6 +63,11 @@ const TYPE_LABEL: Record<VpnType, string> = {
   'fortinet-ssl': 'FortiGate SSL-VPN',
   ipsec: 'IPsec',
 };
+
+// Tipo que a API devolver fora da lista acima não aparece cru em minúsculas.
+function typeLabel(t: string): string {
+  return TYPE_LABEL[t as VpnType] ?? t.replace(/[-_]+/g, ' ').replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+}
 
 const EMPTY = {
   label: '',
@@ -237,15 +244,16 @@ export function VpnNetworks() {
               return (
                 <li key={n.id} {...stylex.props(s.item)}>
                   <div {...stylex.props(s.head)}>
-                    <span {...stylex.props(s.name)}>{n.label}</span>
-                    <span {...stylex.props(s.type)}>{TYPE_LABEL[n.type] ?? n.type}</span>
-                    <Status tone={st.tone}>{st.label}</Status>
-                    {n.active && n.status && n.status !== 'unknown' && n.checkedAt && (
-                      <span {...stylex.props(s.checked)}>
-                        verificado <time dateTime={n.checkedAt}>{relTime(n.checkedAt)}</time>
-                      </span>
-                    )}
-                    <span {...stylex.props(s.spacer)} />
+                    <div {...stylex.props(s.headMain)}>
+                      <span {...stylex.props(s.name)}>{n.label}</span>
+                      <span {...stylex.props(s.type)}>{typeLabel(n.type)}</span>
+                      <Status tone={st.tone}>{st.label}</Status>
+                      {n.active && n.status && n.status !== 'unknown' && n.checkedAt && (
+                        <span {...stylex.props(s.checked)}>
+                          verificado <time dateTime={n.checkedAt}>{relTime(n.checkedAt)}</time>
+                        </span>
+                      )}
+                    </div>
                     <span {...stylex.props(s.actions)}>
                       <button
                         type="button"
@@ -272,25 +280,22 @@ export function VpnNetworks() {
                         Teste <span {...stylex.props(s.detailVal)}>{n.probeTarget}</span>
                       </span>
                     )}
+                    {users.length === 0 && <span>Nenhum cliente</span>}
                   </div>
-                  <div {...stylex.props(s.usedBy)}>
-                    {users.length === 0 ? (
-                      <span>Nenhum cliente usa esta rede.</span>
-                    ) : (
-                      <>
-                        <span>Usada por:</span>
-                        {users.map((c, i) => (
-                          <span key={c.id} {...stylex.props(s.usedByItem)}>
-                            {c.name}
-                            <span>
-                              <EnvBadge environment={c.environment} />
-                              {i < users.length - 1 && <span aria-hidden="true">,</span>}
-                            </span>
+                  {users.length > 0 && (
+                    <div {...stylex.props(s.usedBy)}>
+                      <span>Usada por:</span>
+                      {users.map((c, i) => (
+                        <span key={c.id} {...stylex.props(s.usedByItem)}>
+                          {c.name}
+                          <span>
+                            <EnvBadge environment={c.environment} />
+                            {i < users.length - 1 && <span aria-hidden="true">,</span>}
                           </span>
-                        ))}
-                      </>
-                    )}
-                  </div>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {n.notes && (
                     <span {...stylex.props(s.notes)}>
                       Observações: <span {...stylex.props(s.notesVal)}>{n.notes}</span>
