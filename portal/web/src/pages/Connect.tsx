@@ -122,8 +122,11 @@ const s = stylex.create({
     boxShadow: `inset 0 0 0 1px ${colors.focus}`,
     backgroundColor: colors.primaryBg,
   },
-  // "Outro agente" com a mesma cara das outras opções: é uma escolha par
-  agentSelect: { minWidth: 200, paddingRight: space.sm },
+  agentGroups: { display: 'flex', flexDirection: 'column', gap: space.md },
+  agentGroup: { display: 'flex', flexDirection: 'column', gap: space.sm },
+  agentGroupHead: { display: 'flex', flexDirection: 'column', gap: 2 },
+  agentGroupLabel: { fontSize: 14, fontWeight: 700, color: colors.text },
+  agentGroupNote: { fontSize: 13, color: colors.textMuted },
   waitNote: {
     fontSize: 13,
     color: colors.textMuted,
@@ -331,8 +334,23 @@ const EXPIRY_LABEL: Record<string, string> = {
   '365': '1 ano',
 };
 
-// os mais usados ficam à vista; o resto vai no seletor "Outro agente"
-const PRIMARY_AGENTS: AgentId[] = ['claude-code', 'codex', 'claude-desktop', 'cursor'];
+// todos os agentes à vista, agrupados pelo jeito de conectar (kind em connect.ts)
+const AGENT_GROUPS = [
+  {
+    id: 'token',
+    label: 'Com token',
+    note: 'Você cola o token de agente na configuração do agente.',
+    agents: AGENTS.filter((a) => a.kind !== 'oauth'),
+  },
+  {
+    id: 'oauth',
+    label: 'Com OAuth',
+    note: 'Você autoriza no portal, pelo navegador. Não precisa de token.',
+    agents: AGENTS.filter((a) => a.kind === 'oauth'),
+  },
+].filter((g) => g.agents.length > 0);
+// ordem das setas no radiogroup: a mesma em que aparecem na tela
+const AGENT_ORDER: AgentId[] = AGENT_GROUPS.flatMap((g) => g.agents.map((a) => a.id));
 
 // comando para conferir a conexão, para os agentes que têm um (ver notas em connect.ts)
 const VERIFY_CMD: Partial<Record<AgentId, string>> = {
@@ -883,63 +901,59 @@ export function Connect() {
               <div {...stylex.props(s.stepBody)}>
                 {title(2, 'Qual agente vai usar?', 'agent-label')}
                 <div
-                  {...stylex.props(s.agentRow)}
+                  {...stylex.props(s.agentGroups)}
                   role="radiogroup"
                   aria-labelledby="agent-label"
                   onKeyDown={(e) => {
-                    if ((e.target as HTMLElement).tagName === 'SELECT') return;
-                    const i = PRIMARY_AGENTS.findIndex((id) => id === agent);
-                    const next = arrowIndex(e, i, PRIMARY_AGENTS.length);
+                    const i = AGENT_ORDER.findIndex((id) => id === agent);
+                    const next = arrowIndex(e, i, AGENT_ORDER.length);
                     if (next === null) return;
                     e.preventDefault();
-                    setAgent(PRIMARY_AGENTS[next]);
+                    setAgent(AGENT_ORDER[next]);
                     setClientPicked(true);
-                    (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
+                    e.currentTarget.querySelectorAll<HTMLElement>('[role=radio]')[next]?.focus();
                   }}
                 >
-                  {PRIMARY_AGENTS.map((id) => {
-                    const a = AGENTS.find((x) => x.id === id)!;
-                    const on = agent === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        tabIndex={on || (!PRIMARY_AGENTS.includes(agent as AgentId) && id === PRIMARY_AGENTS[0]) ? 0 : -1}
-                        onClick={() => {
-                          setAgent(id);
-                          setClientPicked(true);
-                          setEditing(null);
-                        }}
-                        {...stylex.props(s.agentOpt, on && s.agentOn)}
-                      >
-                        {a.label}
-                      </button>
-                    );
-                  })}
-                  <select
-                    aria-label="Outro agente"
-                    value={agent && !PRIMARY_AGENTS.includes(agent) ? agent : ''}
-                    onChange={(e) => {
-                      if (!e.target.value) return;
-                      setAgent(e.target.value as AgentId);
-                      setClientPicked(true);
-                      setEditing(null);
-                    }}
-                    {...stylex.props(
-                      s.agentOpt,
-                      s.agentSelect,
-                      !!agent && !PRIMARY_AGENTS.includes(agent) && s.agentOn,
-                    )}
-                  >
-                    <option value="">Outro agente (ChatGPT, Gemini…)</option>
-                    {AGENTS.filter((a) => !PRIMARY_AGENTS.includes(a.id)).map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.label}
-                      </option>
-                    ))}
-                  </select>
+                  {AGENT_GROUPS.map((g) => (
+                    <div
+                      key={g.id}
+                      role="group"
+                      aria-labelledby={`agent-group-${g.id}`}
+                      aria-describedby={`agent-group-${g.id}-note`}
+                      {...stylex.props(s.agentGroup)}
+                    >
+                      <div {...stylex.props(s.agentGroupHead)}>
+                        <span id={`agent-group-${g.id}`} {...stylex.props(s.agentGroupLabel)}>
+                          {g.label}
+                        </span>
+                        <span id={`agent-group-${g.id}-note`} {...stylex.props(s.agentGroupNote)}>
+                          {g.note}
+                        </span>
+                      </div>
+                      <div {...stylex.props(s.agentRow)}>
+                        {g.agents.map((a) => {
+                          const on = agent === a.id;
+                          return (
+                            <button
+                              key={a.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={on}
+                              tabIndex={on || (!agent && a.id === AGENT_ORDER[0]) ? 0 : -1}
+                              onClick={() => {
+                                setAgent(a.id);
+                                setClientPicked(true);
+                                setEditing(null);
+                              }}
+                              {...stylex.props(s.agentOpt, on && s.agentOn)}
+                            >
+                              {a.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
                 {agentMismatch}
               </div>
