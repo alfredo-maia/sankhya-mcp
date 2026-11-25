@@ -1066,6 +1066,8 @@ const m = stylex.create({
     animationDuration: { default: '200ms', [REDUCED]: '0s' },
     animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
   },
+  // formulário curto (poucos campos ou lista simples): painel estreito
+  drawerSm: { width: 'min(480px, 100vw)' },
   drawerBody: {
     flex: 1,
     overflowY: 'auto',
@@ -1139,12 +1141,15 @@ export function Drawer({
   title,
   onClose,
   footer,
+  size = 'md',
   children,
 }: {
   open: boolean;
   title: ReactNode;
   onClose: () => void;
   footer?: ReactNode;
+  /** sm ≈ 480px para formulários curtos; md = 720px (padrão) */
+  size?: 'sm' | 'md';
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -1156,7 +1161,7 @@ export function Drawer({
       <div {...stylex.props(m.drawerOverlay)} onClick={onClose} role="presentation" />
       <div
         ref={panelRef}
-        {...stylex.props(m.drawer)}
+        {...stylex.props(m.drawer, size === 'sm' && m.drawerSm)}
         role="dialog"
         aria-modal="true"
         aria-labelledby="drawer-title"

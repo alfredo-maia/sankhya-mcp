@@ -583,6 +583,7 @@ export function Users({ meId }: { meId: string }) {
         open={createOpen}
         onClose={() => !busy && setCreateOpen(false)}
         title="Novo usuário"
+        size="sm"
         footer={
           <>
             {createErr && (
@@ -636,6 +637,7 @@ export function Users({ meId }: { meId: string }) {
         open={grantFor !== null}
         onClose={() => !dlgBusy && setGrantFor(null)}
         title={grantFor ? `Acessos de ${grantFor.username}` : 'Acessos'}
+        size="sm"
         footer={
           <>
             <Button variant="primary" onClick={requestSave} disabled={dlgBusy || changes.length === 0}>
