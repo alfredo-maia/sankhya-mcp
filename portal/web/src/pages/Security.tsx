@@ -585,25 +585,7 @@ export function Security() {
             <div {...stylex.props(s.empty)}>
               {method || statusClass || q ? (
                 <>
-                  Nenhuma chamada com estes filtros.{' '}
-                  <button
-                    type="button"
-                    {...stylex.props(ui.textAction, s.actLink)}
-                    onClick={() => {
-                      setMethod('');
-                      setStatusClass('');
-                      setQ('');
-                      setLoading(true);
-                      setErr(null);
-                      api
-                        .apiLog({ limit: 300 })
-                        .then(setApiRows)
-                        .catch((e) => setErr(e instanceof ApiError ? e.message : 'Não foi possível carregar os registros.'))
-                        .finally(() => setLoading(false));
-                    }}
-                  >
-                    Limpar filtros
-                  </button>
+                  Nenhuma chamada com estes filtros. Use Limpar filtros acima para ver todas.
                 </>
               ) : (
                 'Nenhuma chamada registrada ainda.'
