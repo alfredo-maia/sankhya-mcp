@@ -796,7 +796,6 @@ const so = stylex.create({
     gap: space.sm,
     padding: space.md,
     borderRadius: 8,
-    border: `1px solid ${colors.warn}`,
     backgroundColor: colors.warnBg,
   },
   head: { color: colors.warn, fontSize: 14, lineHeight: 1.45 },
