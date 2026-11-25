@@ -52,9 +52,11 @@ const s = stylex.create({
     display: 'flex',
     gap: space.sm,
     flexWrap: 'wrap',
-    alignItems: 'center',
+    // rótulo visível em cima de cada select: alinha os controles pela base
+    alignItems: 'flex-end',
     marginBottom: space.md,
   },
+  filterField: { display: 'flex', flexDirection: 'column', gap: space.xs, minWidth: 0 },
   // filtros compactos: mesmo campo do portal (ui.input), largura do conteúdo
   filter: { width: 'auto', maxWidth: { default: 190, [MOBILE]: '100%' }, paddingBlock: 6, paddingInline: 10, fontSize: 13.5 },
   filterText: { minWidth: 200, maxWidth: 260 },
@@ -447,19 +449,25 @@ export function Security() {
       {tab === 'api' && (
         <Card>
           <div {...stylex.props(s.filters)}>
-            <select {...stylex.props(ui.input, s.filter)} aria-label="Método HTTP" value={method} onChange={(e) => setMethod(e.target.value)}>
-              <option value="">Método (todos)</option>
-              {['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].map((m) => (
-                <option key={m} value={m}>{m}</option>
-              ))}
-            </select>
-            <select {...stylex.props(ui.input, s.filter)} aria-label="Faixa de status" value={statusClass} onChange={(e) => setStatusClass(e.target.value)}>
-              <option value="">Status (todos)</option>
-              <option value="2">2xx (ok)</option>
-              <option value="3">3xx (redir)</option>
-              <option value="4">4xx (cliente)</option>
-              <option value="5">5xx (servidor)</option>
-            </select>
+            <label {...stylex.props(s.filterField)}>
+              <span {...stylex.props(ui.label)}>Método</span>
+              <select {...stylex.props(ui.input, s.filter)} aria-label="Método HTTP" value={method} onChange={(e) => setMethod(e.target.value)}>
+                <option value="">Todos</option>
+                {['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            <label {...stylex.props(s.filterField)}>
+              <span {...stylex.props(ui.label)}>Status</span>
+              <select {...stylex.props(ui.input, s.filter)} aria-label="Faixa de status" value={statusClass} onChange={(e) => setStatusClass(e.target.value)}>
+                <option value="">Todas</option>
+                <option value="2">2xx (ok)</option>
+                <option value="3">3xx (redir)</option>
+                <option value="4">4xx (cliente)</option>
+                <option value="5">5xx (servidor)</option>
+              </select>
+            </label>
             <input
               {...stylex.props(ui.input, s.filter, s.filterText)}
               placeholder="Buscar rota (ex. /oauth)"
@@ -565,52 +573,61 @@ export function Security() {
       {tab === 'audit' && (
         <Card>
           <div {...stylex.props(s.filters)}>
-            <select
-              {...stylex.props(ui.input, s.filter)}
-              aria-label="Resultado"
-              value={fResult}
-              onChange={(e) => {
-                setFResult(e.target.value);
-                setShown(PAGE);
-              }}
-            >
-              <option value="">Resultado (todos)</option>
-              <option value="ok">Liberado</option>
-              <option value="denied">Negado</option>
-              <option value="error">Erro</option>
-            </select>
-            <select
-              {...stylex.props(ui.input, s.filter)}
-              aria-label="Pessoa"
-              value={fUser}
-              onChange={(e) => {
-                setFUser(e.target.value);
-                setShown(PAGE);
-              }}
-            >
-              <option value="">Pessoa (todas)</option>
-              {actors.map((id) => (
-                <option key={id} value={id}>
-                  {userName(id)}
-                </option>
-              ))}
-            </select>
-            <select
-              {...stylex.props(ui.input, s.filter)}
-              aria-label="Cliente"
-              value={fClient}
-              onChange={(e) => {
-                setFClient(e.target.value);
-                setShown(PAGE);
-              }}
-            >
-              <option value="">Cliente (todos)</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} · {envLabel(c.environment)}
-                </option>
-              ))}
-            </select>
+            <label {...stylex.props(s.filterField)}>
+              <span {...stylex.props(ui.label)}>Resultado</span>
+              <select
+                {...stylex.props(ui.input, s.filter)}
+                aria-label="Resultado"
+                value={fResult}
+                onChange={(e) => {
+                  setFResult(e.target.value);
+                  setShown(PAGE);
+                }}
+              >
+                <option value="">Todos</option>
+                <option value="ok">Liberado</option>
+                <option value="denied">Negado</option>
+                <option value="error">Erro</option>
+              </select>
+            </label>
+            <label {...stylex.props(s.filterField)}>
+              <span {...stylex.props(ui.label)}>Pessoa</span>
+              <select
+                {...stylex.props(ui.input, s.filter)}
+                aria-label="Pessoa"
+                value={fUser}
+                onChange={(e) => {
+                  setFUser(e.target.value);
+                  setShown(PAGE);
+                }}
+              >
+                <option value="">Todas</option>
+                {actors.map((id) => (
+                  <option key={id} value={id}>
+                    {userName(id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label {...stylex.props(s.filterField)}>
+              <span {...stylex.props(ui.label)}>Cliente</span>
+              <select
+                {...stylex.props(ui.input, s.filter)}
+                aria-label="Cliente"
+                value={fClient}
+                onChange={(e) => {
+                  setFClient(e.target.value);
+                  setShown(PAGE);
+                }}
+              >
+                <option value="">Todos</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {envLabel(c.environment)}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label {...stylex.props(s.check)}>
               <input
                 type="checkbox"

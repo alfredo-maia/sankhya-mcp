@@ -320,10 +320,12 @@ const s = stylex.create({
   sectionDesc: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.45 },
   sectionDivider: { borderTop: `1px solid ${colors.border}`, paddingTop: space.md },
   details: { display: 'block' },
+  // seta própria (Icon em [data-chevron], gira ao abrir; ver base.css)
   summary: {
     cursor: 'pointer',
-    listStylePosition: 'outside',
-    marginLeft: 16,
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: space.sm,
     borderRadius: 6,
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: 4,
@@ -452,6 +454,9 @@ export function Section({
         {...stylex.props(s.section, divider && s.sectionDivider, s.details)}
       >
         <summary {...stylex.props(s.summary)}>
+          <span data-chevron style={{ marginTop: 3 }}>
+            <Icon name="chevron-down" />
+          </span>
           <span {...stylex.props(s.sectionHead)}>
             <span {...stylex.props(s.sectionTitle)}>{title}</span>
             {desc && <span {...stylex.props(s.sectionDesc)}>{desc}</span>}
