@@ -106,7 +106,7 @@ components:
 
 **Creative North Star: "O painel de credenciais"**
 
-O portal é uma ferramenta de trabalho (modo Operate): consultores da DM e equipes de TI de clientes entram, liberam acesso, geram um token e voltam para o agente. A identidade vem do site da DM Tech (dmtecnologia.com.br): teal da marca sobre grafite quase preto e a fonte Work Sans. No portal ela vira um **painel de credenciais**: denso, rotulado, tabular. Superfícies sólidas com contorno fino, nenhum fundo decorativo, nenhuma transparência de enfeite. Os dados (quem, qual cliente, qual ambiente, que nível) são o desenho; a cor só aparece onde há ação ou risco. O neon do site fica só no logotipo e no painel grafite do login.
+O portal é uma ferramenta de trabalho (modo Operate): consultores da DM e equipes de TI de clientes entram, liberam acesso, geram um token e voltam para o agente. A identidade vem do site da DM Tech (dmtecnologia.com.br): teal da marca sobre grafite quase preto e a fonte Work Sans. No portal ela vira um **painel de credenciais**: denso, rotulado, tabular. Superfícies sólidas com contorno fino, nenhum fundo decorativo, nenhuma transparência de enfeite. Os dados (quem, qual cliente, qual ambiente, que nível) são o desenho; a cor só aparece onde há ação ou risco. O neon do site fica só no logotipo e no cartão grafite do login.
 
 Os dois temas seguem o sistema operacional. O escuro usa os fundos do próprio site da DM; o claro é papel frio com o mesmo teal escurecido, porque o teal da marca (#4fd1c5) não tem contraste sobre branco.
 
@@ -211,7 +211,7 @@ Cantos suaves e consistentes: 8px em controles, 10px em cartões, 12px em modais
 - Pé da lateral: inicial do usuário num quadrado neutro, nome, papel e Sair.
 
 ### Marca DM
-- Componente `DmMark` (`portal/web/src/brand.tsx`): monograma DM do site, traço em degradê menta → ciano sobre ladrilho grafite (#080a0f) com cantos de 22%. 32px na lateral, 24px no celular, 44px no login. O login é dividido: painel grafite (#080a0f nos dois temas) com a marca e os três fatos do produto, e o formulário alinhado à esquerda ao lado. Ao lado, "Sankhya MCP" com "DM Tech" em `textMuted`. O mesmo desenho é o favicon.
+- Componente `DmMark` (`portal/web/src/brand.tsx`): monograma DM do site, traço em degradê menta → ciano sobre ladrilho grafite (#080a0f) com cantos de 22%. 32px na lateral, 24px no celular, 32px no login. O login é um cartão de credenciais centrado sobre o fundo normal da página: grafite (#080a0f) nos dois temas, com a marca e o nome numa linha compacta no topo e o formulário dentro; dentro do cartão os tokens assumem os valores escuros (`stylex.createTheme`), e o autofill segue pelo seletor `[data-surface='ink']` em `base.css`. Os três fatos do produto ficam abaixo do cartão, como nota de rodapé em `textMuted`, 13px. Sem divisão em painéis, sem hero. Ao lado, "Sankhya MCP" com "DM Tech" em `textMuted`. O mesmo desenho é o favicon.
 
 ### Etiquetas e estados
 - **Etiqueta** (`Badge`, `EnvBadge`, `AccessBadge`): retângulo de canto 4px, sem contorno, sem ícone, 600/12px, caixa normal. Neutra em `surfaceAlt`/`textMuted`; Homologação em `border`/`text` (presente, mas neutra); tons por fundo leve (`*Bg`).
