@@ -312,6 +312,9 @@ const s = stylex.create({
     fontSize: 13,
     wordBreak: 'break-all',
   },
+  // URL e identificador em linha: quebra em hífen ou nos <wbr> de breakableUrl(), nunca no meio de "https://"
+  monoWords: { wordBreak: 'normal', overflowWrap: 'break-word' },
+  monoUrlHead: { whiteSpace: 'nowrap' },
 
   // Seções de formulário
   section: { display: 'flex', flexDirection: 'column', gap: space.sm },
@@ -850,6 +853,44 @@ export function SecretOnce({
   );
 }
 
+// esquema + primeiro pedaço do host ficam colados ("https://sankhya-"), para "https://" nunca quebrar
+const SCHEME_HEAD_RE = /^[a-z][a-z0-9+.-]*:\/\/[^/?#\s.-]*[.-]?/i;
+const URL_IN_TEXT_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`]+/gi;
+
+/** URL com pontos de quebra (<wbr>) depois de / ? & = (e de "." no host). "https://" nunca quebra. */
+export function breakableUrl(url: string): ReactNode[] {
+  const head = SCHEME_HEAD_RE.exec(url)?.[0] ?? '';
+  const out: ReactNode[] = head ? [<span key="h" {...stylex.props(ui.monoUrlHead)}>{head}</span>, <wbr key="hw" />] : [];
+  let inHost = head !== '' && !/[/?#]/.test(url.slice(head.length, head.length + 1));
+  let seg = '';
+  let n = 0;
+  for (const ch of url.slice(head.length)) {
+    seg += ch;
+    if (ch === '/' || ch === '?' || ch === '#') inHost = false;
+    if (ch === '/' || ch === '?' || ch === '&' || ch === '=' || (inHost && ch === '.')) {
+      out.push(seg, <wbr key={`w${n++}`} />);
+      seg = '';
+    }
+  }
+  if (seg) out.push(seg);
+  return out;
+}
+
+/** Texto livre (comando, JSON) com as URLs de dentro passadas por breakableUrl(). */
+function breakableText(text: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  let k = 0;
+  for (const m of text.matchAll(URL_IN_TEXT_RE)) {
+    const i = m.index ?? 0;
+    if (i > last) out.push(text.slice(last, i));
+    out.push(<span key={`u${k++}`}>{breakableUrl(m[0])}</span>);
+    last = i + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
 export function CodeBlock({
   text,
   label,
@@ -872,7 +913,7 @@ export function CodeBlock({
         </button>
       </div>
       <pre {...stylex.props(s2.pre)}>
-        <code>{text}</code>
+        <code>{breakableText(text)}</code>
       </pre>
     </div>
   );

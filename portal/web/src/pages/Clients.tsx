@@ -36,6 +36,7 @@ import {
   roleLabel,
   vpnStatus,
   ui,
+  breakableUrl,
 } from '../ui';
 import { ToolTestModal } from './ToolTestModal';
 import { useLeaveGuard } from '../leave-guard';
@@ -1535,7 +1536,7 @@ function ClientRow({
       {open && (
       <div id={detailId} {...stylex.props(s.detail)}>
         <div {...stylex.props(s.detailHead)}>
-          <span {...stylex.props(ui.mono, s.url, ui.grow)}>{client.baseUrl}</span>
+          <span {...stylex.props(ui.mono, ui.monoWords, s.url, ui.grow)}>{breakableUrl(client.baseUrl)}</span>
           <Button variant="ghost" onClick={runTest} disabled={testing}>
             {testing ? 'Testando…' : 'Testar conexão'}
           </Button>

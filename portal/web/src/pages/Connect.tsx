@@ -31,6 +31,7 @@ import {
   Button,
   arrowIndex,
   ui,
+  breakableUrl,
 } from '../ui';
 import { useLeaveGuard } from '../leave-guard';
 import { envLabel, isProductionEnv } from '../env';
@@ -1144,11 +1145,11 @@ export function Connect() {
 
               <span {...stylex.props(ui.muted)}>
                 Nome do servidor no agente:{' '}
-                <code {...stylex.props(ui.mono)}>
+                <code {...stylex.props(ui.mono, ui.monoWords)}>
                   {cfgClientId ? serverName(client.environment, client.name) : serverName(null)}
                 </code>
                 {cfgClientId ? ' (um por cliente, para não misturar).' : ' (escolhe o cliente na sessão).'}{' '}
-                Endpoint: <span {...stylex.props(ui.mono)}>{endpointUrl(cfgClientId)}</span>
+                Endpoint: <span {...stylex.props(ui.mono, ui.monoWords)}>{breakableUrl(endpointUrl(cfgClientId))}</span>
               </span>
 
               {firstUse?.state === 'waiting' && (
