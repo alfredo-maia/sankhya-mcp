@@ -20,6 +20,7 @@ import {
 import {
   Card,
   Alert,
+  Status,
   CodeBlock,
   Input,
   Field,
@@ -128,13 +129,10 @@ const s = stylex.create({
   agentGroupHead: { display: 'flex', flexDirection: 'column', gap: 2 },
   agentGroupLabel: { fontSize: 14, fontWeight: 700, color: colors.text },
   agentGroupNote: { fontSize: 13, color: colors.textMuted },
-  waitNote: {
-    fontSize: 13,
-    color: colors.textMuted,
-    padding: `${space.sm} ${space.md}`,
-    borderRadius: 8,
-    border: `1px dashed ${colors.borderStrong}`,
-  },
+  // linha de estado da primeira chamada: ponto + texto, sem caixa
+  waitNote: { display: 'flex', flexDirection: 'column', gap: space.xs },
+  waitHint: { fontSize: 13, color: colors.textMuted, lineHeight: 1.45 },
+  elapsed: { fontVariantNumeric: 'tabular-nums', color: colors.textMuted },
   scopeSet: {
     border: 'none',
     // 16px + o gap de 8px do passo = 24px acima da pergunta do grupo
@@ -185,10 +183,9 @@ const s = stylex.create({
     gap: space.sm,
     padding: space.md,
     borderRadius: 8,
-    border: `1px solid ${colors.warn}`,
     backgroundColor: colors.warnBg,
   },
-  secretDone: { borderColor: colors.border, backgroundColor: colors.surfaceAlt },
+  secretDone: { backgroundColor: colors.surfaceAlt },
   secretHead: { color: colors.warn, fontSize: 14, lineHeight: 1.45 },
   secretRow: {
     display: 'flex',
@@ -237,6 +234,19 @@ const s = stylex.create({
   olSteps: { margin: 0, paddingLeft: space.lg, display: 'flex', flexDirection: 'column', gap: space.xs, fontSize: 14 },
   lead: { fontSize: 14, lineHeight: 1.5, margin: 0 },
 });
+
+/** "há 12 s" / "há 2 min 05 s", recontado a cada segundo enquanto espera. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const sec = Math.max(0, Math.floor((now - since) / 1000));
+  const txt =
+    sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, '0')} s`;
+  return <span {...stylex.props(s.elapsed)}>há {txt}</span>;
+}
 
 function CopyField({
   label,
@@ -403,7 +413,7 @@ export function Connect() {
   const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null);
   // primeira chamada do agente com o token recém-gerado (lastUsedAt na API)
   const [firstUse, setFirstUse] = useState<
-    { state: 'waiting' } | { state: 'ok'; at: string } | { state: 'timeout' } | null
+    { state: 'waiting'; since: number } | { state: 'ok'; at: string } | { state: 'timeout' } | null
   >(null);
   const heads = useRef<Record<number, HTMLHeadingElement | null>>({});
 
@@ -426,9 +436,9 @@ export function Connect() {
       setFirstUse(null);
       return;
     }
-    setFirstUse({ state: 'waiting' });
-    let stop = false;
     const started = Date.now();
+    setFirstUse({ state: 'waiting', since: started });
+    let stop = false;
     const LIMIT_MS = 10 * 60 * 1000;
     const tick = async () => {
       if (stop) return;
@@ -1153,20 +1163,31 @@ export function Connect() {
               </span>
 
               {firstUse?.state === 'waiting' && (
-                <span {...stylex.props(s.waitNote)} role="status">
-                  Aguardando a primeira chamada do seu agente com este token… Cole a configuração,
-                  reinicie o agente e peça uma consulta simples ao Sankhya.
-                </span>
+                <div {...stylex.props(s.waitNote)}>
+                  <span role="status">
+                    <Status>
+                      Aguardando a primeira chamada ·{' '}
+                      <span aria-hidden="true">
+                        <Elapsed since={firstUse.since} />
+                      </span>
+                    </Status>
+                  </span>
+                  <span {...stylex.props(s.waitHint)}>
+                    Cole a configuração, reinicie o agente e peça uma consulta simples ao Sankhya.
+                  </span>
+                </div>
               )}
               {firstUse?.state === 'ok' && (
-                <Alert kind="ok">
-                  <strong>Seu agente conectou.</strong> Primeira chamada às{' '}
-                  {new Date(firstUse.at).toLocaleTimeString('pt-BR', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                  . Já pode usar o MCP por ele.
-                </Alert>
+                <div {...stylex.props(s.waitNote)} role="status">
+                  <Status tone="ok">
+                    Conectado · primeira chamada às{' '}
+                    {new Date(firstUse.at).toLocaleTimeString('pt-BR', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </Status>
+                  <span {...stylex.props(s.waitHint)}>Já pode usar o MCP por ele.</span>
+                </div>
               )}
               {firstUse?.state === 'timeout' && (
                 <Alert kind="warn">
