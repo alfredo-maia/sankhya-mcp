@@ -55,7 +55,7 @@ const s = stylex.create({
     alignItems: 'flex-end',
     marginBottom: space.md,
   },
-  filterField: { display: 'flex', flexDirection: 'column', gap: space.xs, minWidth: 0 },
+  filterField: { display: 'flex', flexDirection: 'column', gap: space.xs, minWidth: 0, width: { default: 'auto', [MOBILE]: '100%' } },
   // filtros compactos: mesmo campo do portal (ui.input), largura do conteúdo
   filter: { width: { default: 'auto', [MOBILE]: '100%' }, maxWidth: { default: 190, [MOBILE]: '100%' }, paddingBlock: 6, paddingInline: 10, fontSize: 13.5 },
   filterText: { minWidth: 200, maxWidth: 260 },
