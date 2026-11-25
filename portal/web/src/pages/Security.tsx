@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, fonts, space } from '../tokens.stylex';
 import {
@@ -33,7 +33,7 @@ type Tab = 'api' | 'tests' | 'audit';
 const MOBILE = '@media (max-width: 640px)';
 
 const s = stylex.create({
-  // abas + Atualizar numa linha só; no celular as abas rolam na horizontal
+  // abas numa linha só; no celular as abas rolam na horizontal
   tabsRow: { display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
   tabsScroll: {
     flex: '0 1 auto',
@@ -45,7 +45,6 @@ const s = stylex.create({
   },
   // largura do conteúdo: a lista de abas não quebra linha dentro do rolador
   tabsInner: { width: 'max-content' },
-  refresh: { marginLeft: 'auto', flexShrink: 0 },
   // medida de leitura: ~68 caracteres por linha
   scope: { margin: `0 0 ${space.md}`, fontSize: 13, color: colors.textMuted, maxWidth: '68ch', lineHeight: 1.5, textWrap: 'pretty' },
   filters: {
@@ -253,6 +252,11 @@ export function Security() {
   const [method, setMethod] = useState('');
   const [statusClass, setStatusClass] = useState('');
   const [q, setQ] = useState('');
+  // a busca por rota espera a pessoa parar de digitar (~300 ms) antes de consultar
+  const [qApplied, setQApplied] = useState('');
+  const apiSeq = useRef(0);
+  const apiFiltersMounted = useRef(false);
+  const anyApiFilter = !!(method || statusClass || q);
 
   // filtros da aba de acessos (no navegador)
   const [fResult, setFResult] = useState('');
@@ -322,14 +326,15 @@ export function Security() {
     setErr(null);
     try {
       if (which === 'api') {
-        setApiRows(
-          await api.apiLog({
-            limit: 300,
-            method: method || undefined,
-            statusClass: statusClass ? Number(statusClass) : undefined,
-            q: q || undefined,
-          }),
-        );
+        // só a resposta do pedido mais recente vale (filtros mudam enquanto carrega)
+        const seq = ++apiSeq.current;
+        const rows = await api.apiLog({
+          limit: 300,
+          method: method || undefined,
+          statusClass: statusClass ? Number(statusClass) : undefined,
+          q: q || undefined,
+        });
+        if (seq === apiSeq.current) setApiRows(rows);
       } else if (which === 'tests') {
         setTests(await api.allTests(300));
       } else {
@@ -348,6 +353,28 @@ export function Security() {
     void loadTab('audit');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => setQApplied(q), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  // filtros da aba API valem ao mudar, como na aba de acessos
+  useEffect(() => {
+    if (!apiFiltersMounted.current) {
+      apiFiltersMounted.current = true;
+      return;
+    }
+    if (tab === 'api') void loadTab('api');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [method, statusClass, qApplied]);
+
+  function clearApiFilters() {
+    setMethod('');
+    setStatusClass('');
+    setQ('');
+    setQApplied('');
+  }
 
   function switchTab(t: Tab) {
     setTab(t);
@@ -415,6 +442,16 @@ export function Security() {
             </>
           ) : undefined
         }
+        actions={
+          <Button
+            variant="ghost"
+            disabled={loading}
+            aria-busy={loading}
+            onClick={() => { void loadMeta(); void loadTab(); }}
+          >
+            Atualizar
+          </Button>
+        }
       />
 
       <div {...stylex.props(s.tabsRow)}>
@@ -432,13 +469,6 @@ export function Security() {
             />
           </div>
         </div>
-        <button
-          type="button"
-          {...stylex.props(ui.textAction, s.refresh)}
-          onClick={() => { void loadMeta(); void loadTab(); }}
-        >
-          Atualizar
-        </button>
       </div>
       <p {...stylex.props(s.scope)}>{SCOPE[tab]}</p>
 
@@ -466,9 +496,12 @@ export function Security() {
               aria-label="Buscar rota"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && loadTab('api')}
             />
-            <Button onClick={() => loadTab('api')}>Filtrar</Button>
+            {anyApiFilter && (
+              <button type="button" {...stylex.props(ui.textAction, s.actPlain)} onClick={clearApiFilters}>
+                Limpar filtros
+              </button>
+            )}
           </div>
           <Scroll>
             <table {...stylex.props(ui.table)}>
