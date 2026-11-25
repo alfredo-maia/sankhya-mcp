@@ -596,13 +596,16 @@ export function Status({
 export function Alert({
   kind,
   children,
+  live = true,
 }: {
   kind: 'err' | 'ok' | 'warn';
   children: ReactNode;
+  /** false: aviso que já vem com a página (não é anunciado como novidade) */
+  live?: boolean;
 }) {
   const tone = kind === 'err' ? s.alertErr : kind === 'warn' ? s.alertWarn : s.alertOk;
   return (
-    <div {...stylex.props(s.alert, tone)} role={kind === 'ok' ? 'status' : 'alert'}>
+    <div {...stylex.props(s.alert, tone)} role={live ? (kind === 'ok' ? 'status' : 'alert') : undefined}>
       {children}
     </div>
   );

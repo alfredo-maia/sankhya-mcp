@@ -637,7 +637,7 @@ export function Security() {
 
       {tab === 'audit' && denied24 > 0 && (
         <div {...stylex.props(s.deniedAlert)}>
-          <Alert kind="warn">
+          <Alert kind="warn" live={false}>
             <span {...stylex.props(s.deniedAlertRow)}>
               {denied24 === 1
                 ? '1 acesso negado nas últimas 24 h.'
