@@ -82,6 +82,7 @@ export function VpnNetworks() {
   const [formErr, setFormErr] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   async function load() {
     try {
@@ -95,6 +96,15 @@ export function VpnNetworks() {
       setErr(e instanceof ApiError ? e.message : 'Falha ao carregar redes VPN');
     } finally {
       setLoaded(true);
+    }
+  }
+  // botão Atualizar status: mesmo retorno de carregamento da Segurança
+  async function refresh() {
+    setRefreshing(true);
+    try {
+      await load();
+    } finally {
+      setRefreshing(false);
     }
   }
   useEffect(() => {
@@ -206,7 +216,7 @@ export function VpnNetworks() {
         actions={
           <>
             {nets.length > 0 && (
-              <Button variant="ghost" onClick={load}>
+              <Button variant="ghost" disabled={refreshing} aria-busy={refreshing} onClick={() => void refresh()}>
                 Atualizar status
               </Button>
             )}
