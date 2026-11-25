@@ -64,7 +64,7 @@ const s = stylex.create({
     borderColor: { default: colors.borderStrong, ':focus': colors.focus },
     boxShadow: { default: 'none', ':focus': `0 0 0 1px ${colors.focus}` },
     outline: { default: 'none', ':focus': '2px solid transparent' },
-    '::placeholder': { color: colors.textMuted, opacity: 1 },
+    '::placeholder': { color: colors.placeholder, opacity: 1 },
   },
   label: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
   field: { display: 'flex', flexDirection: 'column', gap: space.xs },

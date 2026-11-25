@@ -346,7 +346,7 @@ export function VpnNetworks() {
         </Field>
         <Field label="Gateway">
           <Input
-            placeholder="vpn.cliente.com:443"
+            placeholder="ex.: vpn.cliente.com:443"
             value={form.gateway}
             onChange={(e) => set('gateway', e.target.value)}
             aria-describedby="vpn-gw-hint"
@@ -359,7 +359,6 @@ export function VpnNetworks() {
         </Field>
         <Field label="Sub-redes da rede do cliente">
           <Input
-            placeholder="192.168.100.0/24"
             value={form.subnets}
             onChange={(e) => set('subnets', e.target.value)}
             aria-describedby="vpn-subnets-hint"
@@ -371,7 +370,7 @@ export function VpnNetworks() {
         </Field>
         <Field label="Endereço de teste (opcional)">
           <Input
-            placeholder="192.168.100.92:8180"
+            placeholder="ex.: 192.168.100.92:8180"
             value={form.probeTarget}
             onChange={(e) => set('probeTarget', e.target.value)}
             aria-describedby="vpn-probe-hint"
