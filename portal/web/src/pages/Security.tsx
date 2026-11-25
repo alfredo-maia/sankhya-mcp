@@ -462,7 +462,7 @@ export function Security() {
             </select>
             <input
               {...stylex.props(ui.input, s.filter, s.filterText)}
-              placeholder="Buscar rota (ex. /oauth)"
+              placeholder="Buscar rota (ex.: /oauth)"
               aria-label="Buscar rota"
               value={q}
               onChange={(e) => setQ(e.target.value)}

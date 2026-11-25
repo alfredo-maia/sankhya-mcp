@@ -765,7 +765,6 @@ export function Clients() {
                   <Input
                     value={form.environment}
                     onChange={(e) => set('environment', e.target.value)}
-                    placeholder="ex.: producao-filial"
                     data-field="environment"
                     {...invalidProps('environment')}
                     autoFocus
@@ -804,7 +803,6 @@ export function Clients() {
                     data-field="baseUrl"
                     {...invalidProps('baseUrl')}
                     onChange={(e) => set('baseUrl', e.target.value)}
-                    placeholder="https://erp.cliente.com.br/mge"
                   />
                 </Field>
                 {errorText('baseUrl')}
@@ -1046,7 +1044,6 @@ export function Clients() {
                 <Input
                   value={form.actMasterEntity}
                   onChange={(e) => set('actMasterEntity', e.target.value)}
-                  placeholder="DMEXE"
                 />
               </Field>
               <Field

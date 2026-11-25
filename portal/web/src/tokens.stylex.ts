@@ -29,6 +29,9 @@ export const colors = stylex.defineVars({
   // texto
   text: { default: '#14191f', [DARK]: '#e8edf3' },
   textMuted: { default: '#4a5361', [DARK]: '#b0bccc' },
+  // exemplo dentro do campo: mais claro que o texto digitado, para não
+  // parecer preenchido; ainda ≥ 4.5:1 sobre surface (4.8:1 claro, 5.4:1 escuro)
+  placeholder: { default: '#6a7380', [DARK]: '#7f8b9c' },
   // ação, foco e seleção: teal DM (5.2:1 com o texto do botão no claro)
   primary: { default: '#0d7a71', [DARK]: '#4fd1c5' },
   primaryText: { default: '#ffffff', [DARK]: '#04201d' },
