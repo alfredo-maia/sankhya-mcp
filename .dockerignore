@@ -12,3 +12,5 @@ deploy
 Dockerfile
 .dockerignore
 docker-compose*.yml
+.claude
+.impeccable
