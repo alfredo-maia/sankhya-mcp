@@ -53,6 +53,9 @@ describe('VpnService', () => {
     expect(await vpn.statusOf(r)).toBe('unknown');
     const all = await vpn.list();
     expect(all).toHaveLength(1);
+    const pub = await vpn.listPublicWithStatus();
+    expect(pub[0].status).toBe('unknown');
+    expect(Date.parse(pub[0].checkedAt!)).not.toBeNaN();
   });
 
   it('acha a rede pelo baseUrl (subnet)', async () => {

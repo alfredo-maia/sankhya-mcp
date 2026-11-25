@@ -1,5 +1,5 @@
 import * as stylex from '@stylexjs/stylex';
-import { Children, cloneElement, forwardRef, isValidElement, useEffect, useId, useRef, useState } from 'react';
+import { Children, cloneElement, forwardRef, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { colors, fonts, space } from './tokens.stylex';
 import { isProductionEnv, envLabel, type Access } from './env';
@@ -1396,10 +1396,10 @@ const mn = stylex.create({
     whiteSpace: 'nowrap',
     minHeight: { default: null, '@media (max-width: 640px)': 32 },
   },
+  // position: fixed para escapar do overflow da tabela (ui.scroll); top/left
+  // vêm do retângulo do gatilho, calculados ao abrir.
   list: {
-    position: 'absolute',
-    top: 'calc(100% + 4px)',
-    right: 0,
+    position: 'fixed',
     zIndex: 30,
     minWidth: 180,
     margin: 0,
@@ -1446,15 +1446,51 @@ export function MenuButton({
   const wrapRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  // Abre para baixo, alinhado à direita do gatilho; sobe quando não cabe
+  // embaixo e cabe mais em cima. Nunca sai da viewport pela esquerda.
+  useLayoutEffect(() => {
+    if (!open) {
+      setPos(null);
+      return;
+    }
+    const b = btnRef.current?.getBoundingClientRect();
+    const l = listRef.current?.getBoundingClientRect();
+    if (!b || !l) return;
+    const gap = 4;
+    const vh = window.innerHeight;
+    const below = vh - b.bottom - gap;
+    const above = b.top - gap;
+    const up = l.height > below && above > below;
+    const top = up ? Math.max(8, b.top - gap - l.height) : b.bottom + gap;
+    const left = Math.max(8, Math.min(b.right - l.width, window.innerWidth - l.width - 8));
+    setPos({ top, left });
+  }, [open]);
+
+  // foco só depois de posicionado: com visibility hidden o focus() falha
+  useEffect(() => {
+    if (open && pos) listRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+  }, [open, pos]);
 
   useEffect(() => {
     if (!open) return;
-    listRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
     const onDown = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
     };
+    // posição fixa fica velha ao rolar ou redimensionar: fecha
+    const close = (e: Event) => {
+      if (e.type === 'scroll' && listRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
   }, [open]);
 
   function onKey(e: ReactKeyboardEvent) {
@@ -1511,7 +1547,13 @@ export function MenuButton({
         </Button>
       )}
       {open && (
-        <ul ref={listRef} role="menu" onKeyDown={onKey} {...stylex.props(mn.list)}>
+        <ul
+          ref={listRef}
+          role="menu"
+          onKeyDown={onKey}
+          {...stylex.props(mn.list)}
+          style={pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: 'hidden' }}
+        >
           {[...safe, ...danger].map((a, i) => (
             <li key={a.label} role="none">
               {a.danger && i === safe.length && safe.length > 0 && (
