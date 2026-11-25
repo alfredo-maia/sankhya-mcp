@@ -86,8 +86,11 @@ const s = stylex.create({
   detailText: { fontSize: 13, color: colors.textMuted, whiteSpace: 'normal', maxWidth: '36ch', lineHeight: 1.4 },
   check: { display: 'inline-flex', alignItems: 'center', gap: space.xs, fontSize: 14 },
   spacer: { flex: '1 1 0', minWidth: 0 },
-  denied: { fontSize: 13.5, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
-  deniedOn: { color: colors.text },
+  // aviso de negados nas últimas 24 h, acima da lista
+  deniedAlert: { marginBottom: space.md },
+  deniedAlertRow: { display: 'flex', alignItems: 'baseline', gap: space.sm, flexWrap: 'wrap', fontVariantNumeric: 'tabular-nums' },
+  // hora do acesso negado em negrito, para a linha se destacar
+  deniedTime: { fontWeight: 600, color: colors.text },
   clientCell: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'nowrap' },
   more: { marginTop: space.sm },
   cell: { whiteSpace: 'nowrap', verticalAlign: 'middle' },
@@ -157,7 +160,7 @@ const ACTION_LABEL: Record<string, string> = {
   'activator-nodes': 'Ativador registrou os nós do ERP',
 };
 const RESULT_LABEL: Record<string, string> = { ok: 'Liberado', denied: 'Negado', error: 'Erro' };
-const RESULT_TONE: Record<string, 'ok' | 'warn' | 'err'> = { ok: 'ok', denied: 'warn', error: 'err' };
+const RESULT_TONE: Record<string, 'ok' | 'warn' | 'err'> = { ok: 'ok', denied: 'err', error: 'err' };
 
 // O que cada aba mostra, numa frase (vem do que o backend registra em cada coleção).
 const SCOPE: Record<Tab, string> = {
@@ -632,6 +635,31 @@ export function Security() {
         </Card>
       )}
 
+      {tab === 'audit' && denied24 > 0 && (
+        <div {...stylex.props(s.deniedAlert)}>
+          <Alert kind="warn">
+            <span {...stylex.props(s.deniedAlertRow)}>
+              {denied24 === 1
+                ? '1 acesso negado nas últimas 24 h.'
+                : `${denied24.toLocaleString('pt-BR')} acessos negados nas últimas 24 h.`}
+              {fResult !== 'denied' && (
+                <button
+                  type="button"
+                  {...stylex.props(ui.textAction, s.actLink)}
+                  aria-label="Ver só os acessos negados"
+                  onClick={() => {
+                    setFResult('denied');
+                    setShown(PAGE);
+                  }}
+                >
+                  Ver só os negados
+                </button>
+              )}
+            </span>
+          </Alert>
+        </div>
+      )}
+
       {tab === 'audit' && (
         <Card>
           <div {...stylex.props(s.filters)}>
@@ -697,29 +725,6 @@ export function Security() {
                 Limpar filtros
               </button>
             )}
-            <span {...stylex.props(s.spacer)} />
-            {/* negados nas últimas 24 h: texto + atalho que liga o filtro de resultado */}
-            <span {...stylex.props(s.denied, denied24 > 0 && s.deniedOn)}>
-              {denied24 > 0
-                ? `${plural(denied24, 'negado', 'negados')} em 24 h`
-                : 'Nenhum acesso negado em 24 h'}
-              {denied24 > 0 && fResult !== 'denied' && (
-                <>
-                  {' · '}
-                  <button
-                    type="button"
-                    {...stylex.props(ui.textAction, s.actLink)}
-                    aria-label="Ver só os acessos negados"
-                    onClick={() => {
-                      setFResult('denied');
-                      setShown(PAGE);
-                    }}
-                  >
-                    Ver
-                  </button>
-                </>
-              )}
-            </span>
           </div>
 
           <div {...stylex.props(s.wide)}>
@@ -748,7 +753,7 @@ export function Security() {
                           </tr>
                         )}
                         <tr>
-                          <td {...stylex.props(ui.td, s.cell, s.num)} title={fmt(e.at)}>
+                          <td {...stylex.props(ui.td, s.cell, s.num, e.result === 'denied' && s.deniedTime)} title={fmt(e.at)}>
                             {hourMin(e.at)}
                           </td>
                           <td {...stylex.props(ui.td, s.cell)}>
@@ -793,7 +798,7 @@ export function Security() {
                   {newDay && <li {...stylex.props(s.dayItem)}>{dayLabel(e.at, now)}</li>}
                   <li {...stylex.props(s.item)}>
                     <span {...stylex.props(s.itemLine)}>
-                      <span {...stylex.props(s.num)} title={fmt(e.at)}>{hourMin(e.at)}</span>
+                      <span {...stylex.props(s.num, e.result === 'denied' && s.deniedTime)} title={fmt(e.at)}>{hourMin(e.at)}</span>
                       {resultEl(e)}
                       <span {...stylex.props(s.itemSep)} aria-hidden="true">·</span>
                       <span {...stylex.props(s.itemTrunc)} title={userName(e.actorUserId) ?? undefined}>
