@@ -150,11 +150,18 @@ export function Tokens() {
   const old = tokens.filter((t) => statusOf(t) !== 'ativo');
   const rows = showOld ? tokens : live;
 
-  const emptyText = !loaded
-    ? 'Carregando seus tokens…'
-    : old.length > 0
-      ? 'Nenhum token ativo. Gere um em Conectar.'
-      : 'Nenhum token ainda. Gere o primeiro em Conectar.';
+  const toConnect = (
+    <a href="#/conectar" {...stylex.props(ui.link)}>
+      Conectar
+    </a>
+  );
+  const emptyText = !loaded ? (
+    'Carregando seus tokens…'
+  ) : old.length > 0 ? (
+    <>Nenhum token ativo. Gere um em {toConnect}.</>
+  ) : (
+    <>Nenhum token ainda. Gere o primeiro em {toConnect}.</>
+  );
 
   function expiryText(t: AgentTokenPublic): string {
     return t.expiresAt ? new Date(t.expiresAt).toLocaleDateString('pt-BR') : 'sem validade';
