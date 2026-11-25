@@ -1,11 +1,18 @@
 /* Controles nativos não herdam a fonte da página por padrão (o botão
-   "Entrar" saía noutra fonte). Um reset mínimo, fora do StyleX. */
-button,
-input,
-select,
-textarea {
-  font: inherit;
-  letter-spacing: inherit;
+   "Entrar" saía noutra fonte). Um reset mínimo, fora do StyleX.
+   Vai dentro de priority1, a camada mais baixa que o StyleX declara
+   (@layer priority1, priority2, ... no topo do stylex.css). CSS fora de
+   camada vence qualquer @layer: solto, este reset apagava o fontSize e o
+   fontWeight dos botões e campos (saíam 400/15px em vez de 600/14px).
+   Na mesma camada, a classe do StyleX vence o seletor de elemento. */
+@layer priority1 {
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    letter-spacing: inherit;
+  }
 }
 
 /* Work Sans (fonte da DM), servida pelo portal: sem pedido a terceiros.
