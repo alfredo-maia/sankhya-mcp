@@ -1434,7 +1434,7 @@ export function MenuButton({
   label = 'Mais',
   ariaLabel,
   actions,
-  trigger = 'button',
+  trigger = 'text',
 }: {
   label?: string;
   ariaLabel?: string;

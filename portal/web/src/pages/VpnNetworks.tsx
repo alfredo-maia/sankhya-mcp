@@ -12,7 +12,6 @@ import {
   ConfirmDialog,
   Drawer,
   EnvBadge,
-  MenuButton,
   PageHeader,
   relTime,
   ui,
@@ -254,10 +253,14 @@ export function VpnNetworks() {
                       >
                         Editar
                       </button>
-                      <MenuButton
-                        ariaLabel={`Mais ações para ${n.label}`}
-                        actions={[{ label: 'Excluir rede', danger: true, onSelect: () => setRemoving(n) }]}
-                      />
+                      <button
+                        type="button"
+                        onClick={() => setRemoving(n)}
+                        aria-label={`Excluir a rede ${n.label}`}
+                        {...stylex.props(ui.textAction, ui.textActionDanger)}
+                      >
+                        Excluir
+                      </button>
                     </span>
                   </div>
                   <div {...stylex.props(s.details)}>
