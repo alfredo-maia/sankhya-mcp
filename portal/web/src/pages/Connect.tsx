@@ -133,11 +133,15 @@ const s = stylex.create({
   },
   scopeSet: {
     border: 'none',
+    // 16px + o gap de 8px do passo = 24px acima da pergunta do grupo
     margin: 0,
+    marginTop: space.md,
     padding: 0,
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
     gap: space.sm,
+    // cartões na altura do próprio texto: sem bloco vazio no selecionado
+    alignItems: 'start',
   },
   scopeLegend: { padding: 0, marginBottom: space.sm, fontSize: 13, fontWeight: 700 },
   scopeOpt: {
@@ -648,7 +652,7 @@ export function Connect() {
                 <EnvBadge environment={client.environment} />
               </span>
               <span {...stylex.props(ui.muted)}>
-                O agente sempre opera neste cliente. Mais seguro.
+                Mais seguro: o agente opera sempre neste cliente e não alcança os outros.
               </span>
             </span>
           </label>
