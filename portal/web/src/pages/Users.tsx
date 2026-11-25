@@ -65,6 +65,7 @@ const s = stylex.create({
   actions: { display: 'flex', gap: space.md, alignItems: 'center', justifyContent: 'flex-end', whiteSpace: 'nowrap' },
   // ação em texto na cor da marca (é ação, não rótulo)
   textAction: { color: colors.primary },
+  onlyMe: { margin: 0, marginTop: space.md, fontSize: 14, color: colors.textMuted },
   // celular: cada linha vira um bloco empilhado, com as ações sempre à vista
   thead: {
     position: { default: 'static', [MOBILE]: 'absolute' },
@@ -577,6 +578,14 @@ export function Users({ meId }: { meId: string }) {
             </tbody>
           </table>
         </Scroll>
+        {users.length === 1 && users[0].id === meId && (
+          <p {...stylex.props(s.onlyMe)}>
+            Só você entra no portal por enquanto.{' '}
+            <button type="button" onClick={openCreate} {...stylex.props(ui.textAction, s.textAction)}>
+              Cadastrar outra pessoa
+            </button>
+          </p>
+        )}
       </Card>
 
       <Drawer

@@ -508,8 +508,38 @@ export function Security() {
             </table>
           </Scroll>
           {loading && <div {...stylex.props(s.empty)} role="status">Carregando chamadas…</div>}
-          {!loading && apiRows.length === 0 && <div {...stylex.props(s.empty)}>Sem chamadas registradas.</div>}
-          <div {...stylex.props(s.count)}>{plural(apiRows.length, 'linha', 'linhas')} (máx. 300)</div>
+          {!loading && apiRows.length === 0 && (
+            <div {...stylex.props(s.empty)}>
+              {method || statusClass || q ? (
+                <>
+                  Nenhuma chamada com estes filtros.{' '}
+                  <button
+                    type="button"
+                    {...stylex.props(ui.textAction, s.actLink)}
+                    onClick={() => {
+                      setMethod('');
+                      setStatusClass('');
+                      setQ('');
+                      setLoading(true);
+                      setErr(null);
+                      api
+                        .apiLog({ limit: 300 })
+                        .then(setApiRows)
+                        .catch((e) => setErr(e instanceof ApiError ? e.message : 'Não foi possível carregar os registros.'))
+                        .finally(() => setLoading(false));
+                    }}
+                  >
+                    Limpar filtros
+                  </button>
+                </>
+              ) : (
+                'Nenhuma chamada registrada ainda.'
+              )}
+            </div>
+          )}
+          {apiRows.length > 0 && (
+            <div {...stylex.props(s.count)}>{plural(apiRows.length, 'linha', 'linhas')} (máx. 300)</div>
+          )}
         </Card>
       )}
 
@@ -557,8 +587,18 @@ export function Security() {
             </table>
           </Scroll>
           {loading && <div {...stylex.props(s.empty)} role="status">Carregando testes…</div>}
-          {!loading && tests.history.length === 0 && <div {...stylex.props(s.empty)}>Nenhum teste registrado.</div>}
-          <div {...stylex.props(s.count)}>{plural(tests.history.length, 'teste', 'testes')} (máx. 300)</div>
+          {!loading && tests.history.length === 0 && (
+            <div {...stylex.props(s.empty)}>
+              Nenhum teste ainda. Abra{' '}
+              <a href="#/clientes" {...stylex.props(ui.link)}>
+                Clientes
+              </a>{' '}
+              e use Testar conexão em um cliente.
+            </div>
+          )}
+          {tests.history.length > 0 && (
+            <div {...stylex.props(s.count)}>{plural(tests.history.length, 'teste', 'testes')} (máx. 300)</div>
+          )}
         </Card>
       )}
 
@@ -735,7 +775,9 @@ export function Security() {
           {loading && <div {...stylex.props(s.empty)} role="status">Carregando eventos…</div>}
           {!loading && filtered.length === 0 && (
             <div {...stylex.props(s.empty)}>
-              {anyFilter ? 'Nenhum evento com estes filtros.' : 'Sem eventos de auditoria.'}
+              {anyFilter
+                ? 'Nenhum acesso com estes filtros.'
+                : 'Nenhum acesso registrado ainda. Eles aparecem aqui quando um agente pede acesso pelo MCP.'}
             </div>
           )}
           {!loading && filtered.length > shown && (
@@ -743,12 +785,14 @@ export function Security() {
               <Button onClick={() => setShown((n) => n + PAGE)}>Mostrar mais {Math.min(PAGE, filtered.length - shown)}</Button>
             </div>
           )}
-          <div {...stylex.props(s.count)}>
-            {Math.min(shown, filtered.length).toLocaleString('pt-BR')} de{' '}
-            {plural(filtered.length, 'evento', 'eventos')}
-            {anyFilter ? ` (filtrados de ${events.length.toLocaleString('pt-BR')})` : ''}
-            {events.length >= AUDIT_FETCH ? ` · mostrando os ${AUDIT_FETCH.toLocaleString('pt-BR')} mais recentes` : ''}
-          </div>
+          {events.length > 0 && (
+            <div {...stylex.props(s.count)}>
+              {Math.min(shown, filtered.length).toLocaleString('pt-BR')} de{' '}
+              {plural(filtered.length, 'evento', 'eventos')}
+              {anyFilter ? ` (filtrados de ${events.length.toLocaleString('pt-BR')})` : ''}
+              {events.length >= AUDIT_FETCH ? ` · mostrando os ${AUDIT_FETCH.toLocaleString('pt-BR')} mais recentes` : ''}
+            </div>
+          )}
         </Card>
       )}
     </div>
