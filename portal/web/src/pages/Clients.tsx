@@ -1618,6 +1618,7 @@ function ClientRow({
         <Drawer
           open={granting}
           onClose={() => !grantBusy && setGranting(false)}
+          size="sm"
           title={
             <span {...stylex.props(ui.rowWrap)}>
               Conceder acesso a {client.name} <EnvBadge environment={client.environment} />

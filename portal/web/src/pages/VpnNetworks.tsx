@@ -320,6 +320,7 @@ export function VpnNetworks() {
         open={formOpen}
         onClose={() => !busy && setFormOpen(false)}
         title={editing ? `Editar rede ${editing.label}` : 'Nova rede VPN'}
+        size="sm"
         footer={
           <>
             {(formErr || (tried && missing.length > 0)) && (
