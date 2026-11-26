@@ -82,6 +82,9 @@ assert.equal(resolveInvalidationConfig(bootstrap, s), null, 'cadastro desabilita
 // Binding e cluster inválidos ainda barram.
 assert.throws(() => resolveInvalidationConfig(document, { ...s, baseUrl: r.baseUrl }), /URL.*difere/);
 assert.throws(() => resolveInvalidationConfig({ profiles: { 'social-prod': { ...social, cluster: 'sim' } } }, s), /cluster/);
+// clusterInvalidation: 'internal' faz o upload gerenciado usar o fan-out interno (sem VPN).
+assert.equal(resolveActivationConfig({ profiles: { 'social-prod': { ...social, clusterInvalidation: 'internal' } } }, s).clusterInvalidation, 'internal');
+assert.throws(() => resolveActivationConfig({ profiles: { 'social-prod': { ...social, clusterInvalidation: 'nope' } } }, s), /clusterInvalidation/);
 // nodeTargets: derivação dos IPs/hosts para a invalidação nó-a-nó.
 assert.deepEqual(nodeTargets({ baseUrl: 'http://pub.example:8180', expectedNodes: ['10.0.0.1', '10.0.0.2'] }),
     [{ node: '10.0.0.1', url: 'http://10.0.0.1:8180' }, { node: '10.0.0.2', url: 'http://10.0.0.2:8180' }]);

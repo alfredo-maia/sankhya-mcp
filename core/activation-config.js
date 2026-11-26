@@ -33,6 +33,10 @@ function validateBinding(config, context) {
     if (config.nodeUrls != null && (!Array.isArray(config.nodeUrls) || !config.nodeUrls.length
         || !config.nodeUrls.every(u => { try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; } })))
         throw new Error('Configuração inválida: nodeUrls (lista de URLs http/https por nó).');
+    // Estratégia de invalidação no upload gerenciado: 'activate' (padrão, handshake por nó)
+    // ou 'internal' (fan-out interno sem VPN via INVALIDATE_CLUSTER).
+    if (config.clusterInvalidation != null && !['internal', 'activate'].includes(config.clusterInvalidation))
+        throw new Error('Configuração inválida: clusterInvalidation (use "internal" ou "activate").');
 }
 
 function resolved(document, config, context) {

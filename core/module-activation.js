@@ -221,25 +221,38 @@ export async function finishDeployment(config, state) {
         if (!inspected.exists || inspected.sha256 !== state.sha256) throw new Error('BLOB atual não corresponde ao SHA-256 deste deployment; ativação bloqueada.');
         await markDeployment(config, state, 'blob_verified', { blobHashVerified: true });
         let activation;
-        for (let attempt = 0; attempt < config.activationAttempts; attempt++) {
+        if (config.clusterInvalidation === 'internal') {
+            // Via SEM VPN: o nó atendente faz o fan-out interno (INVALIDATE_CLUSTER) aos demais nós.
+            // Substitui o handshake ACTIVATE (que depende de registro por nó) pela invalidação
+            // confirmada nó a nó por dentro do ERP. O upload passa a invalidar o cluster sozinho.
             state.attempts++;
             await markDeployment(config, state, 'activating');
-            activation = await invokeActivator(config, 'ACTIVATE', state);
-            const keys = Object.keys(activation.acknowledgements || {});
-            const verified = config.expectedNodes.every(n => activation.acknowledgements?.[n]?.verified === true && activation.acknowledgements[n].node === n
-                && activation.acknowledgements[n].sha256 === state.sha256
-                && Array.isArray(activation.acknowledgements[n].classes)
-                && state.classes.every(c => activation.acknowledgements[n].classes.includes(c)));
-            const sameNodes = Array.isArray(activation.expectedNodes) && activation.expectedNodes.length === config.expectedNodes.length
-                && config.expectedNodes.every(n => activation.expectedNodes.includes(n));
-            if (activation.completed === true && activation.sha256 === state.sha256 && activation.schedulerUpdated === true && verified && sameNodes && keys.length === config.expectedNodes.length) break;
-            activation.completed = false;
-            // Only missing node confirmations are retried automatically. Never retry upload/login.
-            if (!activation.pendingNodes?.length || activation.errors?.length
-                || Object.values(activation.acknowledgements || {}).some(r => r.verified === false || r.error)) break;
+            const r = await invokeActivator(config, 'INVALIDATE_CLUSTER', state);
+            activation = { completed: r.completo === true, strategy: 'internal', perNode: r.perNode,
+                confirmados: r.confirmados, total: r.total, errors: r.errors, sha256: r.sha256 };
+            state.activation = activation;
+            if (!activation.completed) throw new Error('Invalidação em cluster (interna) não confirmou todos os nós: ' + safeDmexeError(JSON.stringify(r.errors || [])));
+        } else {
+            for (let attempt = 0; attempt < config.activationAttempts; attempt++) {
+                state.attempts++;
+                await markDeployment(config, state, 'activating');
+                activation = await invokeActivator(config, 'ACTIVATE', state);
+                const keys = Object.keys(activation.acknowledgements || {});
+                const verified = config.expectedNodes.every(n => activation.acknowledgements?.[n]?.verified === true && activation.acknowledgements[n].node === n
+                    && activation.acknowledgements[n].sha256 === state.sha256
+                    && Array.isArray(activation.acknowledgements[n].classes)
+                    && state.classes.every(c => activation.acknowledgements[n].classes.includes(c)));
+                const sameNodes = Array.isArray(activation.expectedNodes) && activation.expectedNodes.length === config.expectedNodes.length
+                    && config.expectedNodes.every(n => activation.expectedNodes.includes(n));
+                if (activation.completed === true && activation.sha256 === state.sha256 && activation.schedulerUpdated === true && verified && sameNodes && keys.length === config.expectedNodes.length) break;
+                activation.completed = false;
+                // Only missing node confirmations are retried automatically. Never retry upload/login.
+                if (!activation.pendingNodes?.length || activation.errors?.length
+                    || Object.values(activation.acknowledgements || {}).some(r => r.verified === false || r.error)) break;
+            }
+            state.activation = activation;
+            if (!activation?.completed) throw new Error('Ativação sem confirmação de todos os nós.');
         }
-        state.activation = activation;
-        if (!activation?.completed) throw new Error('Ativação sem confirmação de todos os nós.');
         const reinicio = await restartModuleEntities(state.codModulo);
         await markDeployment(config, state, reinicio.concluido ? 'complete' : 'entities_pending', { entityRestart: reinicio });
         return summary(state);
