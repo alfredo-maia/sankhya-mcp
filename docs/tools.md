@@ -33,7 +33,7 @@
 | `mge_modulo_registrar_ativador` | Registrar o processador no nó que atender a chamada. |
 | `mge_modulo_invalidar_cache` | Invalidar o cache do módulo SOMENTE no nó atendente (local, confirmado). Para nó único ou diagnóstico. |
 | `mge_modulo_invalidar_cluster` | Invalidar o cache em CADA nó por chamada direta ao IP, com confirmação por nó. Exige expectedNodes e que o MCP alcance os nós (VPN). |
-| `mge_modulo_invalidar_cluster_interno` | Igual, SEM VPN: uma chamada pela URL pública e o ERP faz o fan-out interno na LAN. Requer ativador 1.5.0+ e credencial de serviço via -D nos nós. |
+| `mge_modulo_invalidar_cluster_interno` | Igual, SEM VPN: uma chamada pela URL pública e o ERP faz o fan-out interno na LAN. Requer ativador 1.6.0+; o MCP envia a credencial que já tem (sem -D, sem reiniciar nós). |
 | `mge_dd_reiniciar_cache_eventos` | Retomar o reset dos eventos sem repetir a escrita. |
 
 As ferramentas de estado local não consultam o ERP e não provam que outra implantação não tenha mudado o banco depois. As demais operações acima estão sujeitas à política de escrita, mesmo quando alteram apenas caches.

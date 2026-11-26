@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { BASE_URL, envTarget } from './config.js';
+import { BASE_URL, envTarget, SANKHYA_USER, SANKHYA_PASS } from './config.js';
 import { callJson } from './http.js';
 import { buildJarWrite, executeDmexe, safeDmexeError } from './dmexe.js';
 import { restartModuleEntities } from './entity-restart.js';
@@ -123,8 +123,10 @@ export async function invokeActivator(config, operation, args = {}) {
         ...(args.sha256 ? { SHA256: args.sha256 } : {}), ...(args.classes ? { CLASSES: args.classes.join(',') } : {}),
         ...(args.entities ? { ENTITIES: args.entities.join(',') } : {}),
         // INVALIDATE_CLUSTER faz o fan-out interno nó-a-nó por dentro do ERP: precisa saber
-        // qual botão (actionID/entidade) replicar nos outros nós.
-        ...(operation === 'INVALIDATE_CLUSTER' ? { ACTION_ID: config.actionId, MASTER_ENTITY: config.masterEntity } : {}),
+        // qual botão (actionID/entidade) replicar nos outros nós, e recebe a credencial de
+        // serviço que o MCP já tem (o ativador não lê senha do ERP). -D nos nós é só fallback.
+        ...(operation === 'INVALIDATE_CLUSTER' ? { ACTION_ID: config.actionId, MASTER_ENTITY: config.masterEntity,
+            ...(SANKHYA_USER && SANKHYA_PASS ? { NODEAUTH_USER: SANKHYA_USER, NODEAUTH_PASS: SANKHYA_PASS } : {}) } : {}),
         EXPECTED_NODES: config.expectedNodes.join(',') };
     const result = await callJson('ActionButtonsSP.executeJava', { javaCall: {
         actionID: String(config.actionId), masterEntityName: config.masterEntity, rows: { row: [] },

@@ -25,7 +25,7 @@ import java.util.zip.CRC32;
 /** Install in a dedicated stable module. It never writes TSIJAR or runs business actions. */
 public final class ModuleActivationAction implements AcaoRotinaJava {
     public static final String PREFIX = "DM_MCP_ACTIVATION_V1:";
-    public static final String VERSION = "1.3.0";
+    public static final String VERSION = "1.4.0";
     private static final String EVENT = "dmMcpModuleActivationV2";
     private static final String MAP = "dm.mcp.module.activation.v2";
     private static final long MAX_BYTES = 25L * 1024 * 1024;
@@ -177,19 +177,24 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                 // FAN-OUT INTERNO: no no atendente faz o INVALIDATE local e, para cada OUTRO no do
                 // cluster, faz login + INVALIDATE por HTTP na LAN interna. Assim o chamador externo so
                 // precisa falar com a URL publica (sem VPN) e ainda assim todos os nos sao cobertos e
-                // confirmados. A credencial de SERVICO vem de -D (dm.mcp.nodeauth.*); este codigo NUNCA
-                // le nem desofusca senha do armazenamento do ERP.
+                // confirmados. A credencial de SERVICO chega por PARAMETRO (o MCP ja a possui no cofre e
+                // a envia na chamada), com fallback para -D (dm.mcp.nodeauth.*). Este codigo NUNCA le nem
+                // desofusca senha do armazenamento do ERP; so usa a credencial que recebe ou a de -D.
                 final String sha = hash(parameter(ctx, "SHA256"));
                 final String[] expectedClasses = classes(parameter(ctx, "CLASSES"));
                 final String remoteActionId = parameter(ctx, "ACTION_ID");
                 final String remoteEntity = parameter(ctx, "MASTER_ENTITY");
                 if (!remoteActionId.matches("[1-9][0-9]{0,14}")) throw new IllegalArgumentException("ACTION_ID do botao invalido.");
                 if (!remoteEntity.matches("[A-Za-z_][A-Za-z0-9_.$]*")) throw new IllegalArgumentException("MASTER_ENTITY invalida.");
-                final String svcUser = System.getProperty("dm.mcp.nodeauth.user");
-                final String svcPass = System.getProperty("dm.mcp.nodeauth.pass");
-                final int svcPort = Integer.parseInt(System.getProperty("dm.mcp.nodeauth.port", "8180"));
+                // parametro primeiro; -D como fallback. A senha nao e trimada nem logada.
+                String svcUser = parameter(ctx, "NODEAUTH_USER");
+                if (svcUser.isEmpty()) svcUser = System.getProperty("dm.mcp.nodeauth.user", "");
+                Object rawPass = ctx.getParam("NODEAUTH_PASS");
+                String svcPass = rawPass != null && !rawPass.toString().isEmpty() ? rawPass.toString() : System.getProperty("dm.mcp.nodeauth.pass");
+                final int svcPort = Integer.parseInt(parameter(ctx, "NODEAUTH_PORT").isEmpty()
+                    ? System.getProperty("dm.mcp.nodeauth.port", "8180") : parameter(ctx, "NODEAUTH_PORT"));
                 if (svcUser == null || svcUser.trim().isEmpty() || svcPass == null || svcPass.isEmpty())
-                    throw new IllegalStateException("Configure -Ddm.mcp.nodeauth.user e -Ddm.mcp.nodeauth.pass (credencial de servico) para INVALIDATE_CLUSTER.");
+                    throw new IllegalStateException("Credencial de servico ausente: envie NODEAUTH_USER/NODEAUTH_PASS (o MCP faz isso) ou configure -Ddm.mcp.nodeauth.user/pass nos nos.");
                 final String classesCsv = join(expectedClasses);
                 final String localNode = node();
                 Map<String,Object> localResult;
@@ -222,7 +227,7 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                 out.put("perNode", perNode); out.put("errors", errors);
                 out.put("confirmados", confirmados); out.put("total", perNode.size());
                 out.put("completo", confirmados == perNode.size() && errors.isEmpty());
-                out.put("note", "Fan-out interno a partir do no atendente (sem VPN). Credencial de servico via -Ddm.mcp.nodeauth.*. completo=true so com todos os nos confirmados; idempotente, pode repetir.");
+                out.put("note", "Fan-out interno a partir do no atendente (sem VPN). Credencial de servico recebida por parametro (do MCP) ou via -Ddm.mcp.nodeauth.*. completo=true so com todos os nos confirmados; idempotente, pode repetir.");
             } else throw new IllegalArgumentException("OPERACAO deve ser REGISTER, INSPECT, BACKUP, ACTIVATE, RESET_EVENTS, INVALIDATE ou INVALIDATE_CLUSTER.");
         }
         ctx.setMensagemRetorno(PREFIX + new JSONObject(out).toString());
