@@ -7,10 +7,11 @@ import { Button, Input, Field, Alert, ui } from '../ui';
 import { DmMark } from '../brand';
 
 // O cartão de credenciais é sempre grafite (a cor de fundo da DM), nos dois
-// temas. Dentro dele os tokens assumem os valores do tema escuro, para que
+// temas; no escuro sobe para `authCard` (#161b22) para não sumir na página.
+// O consentimento OAuth usa o mesmo cartão. Dentro dele os tokens assumem os valores do tema escuro, para que
 // campos, alerta, botão e anel de foco tenham contraste sobre o grafite mesmo
 // com a página clara. Valores = coluna escura de tokens.stylex.ts.
-const inkTheme = stylex.createTheme(colors, {
+export const inkTheme = stylex.createTheme(colors, {
   bg: '#080a0f',
   surface: '#0f131a',
   surfaceAlt: '#161b22',
@@ -28,6 +29,14 @@ const inkTheme = stylex.createTheme(colors, {
   dangerBg: '#33171a',
   warn: '#ff9d00',
   warnBg: '#2e2410',
+  placeholder: '#7f8b9c',
+  success: '#45d888',
+  successBg: '#13291d',
+  prod: '#c9372c',
+  prodBg: '#3a1916',
+  prodInk: '#ff6b5e',
+  // o ladrilho do logotipo tem o mesmo grafite do cartão claro
+  markRing: '#3d4757',
 });
 const PHONE = '@media (max-width: 480px)';
 
@@ -48,9 +57,9 @@ const s = stylex.create({
     width: '100%',
     maxWidth: 400,
     boxSizing: 'border-box',
-    backgroundColor: colors.bg,
+    backgroundColor: colors.authCard,
     color: colors.text,
-    border: `1px solid ${colors.border}`,
+    border: `1px solid ${colors.authCardBorder}`,
     borderRadius: 12,
     padding: { default: '28px 32px 32px', [PHONE]: '0 20px 24px' },
   },
@@ -81,7 +90,8 @@ const s = stylex.create({
     width: '100%',
     maxWidth: 400,
     boxSizing: 'border-box',
-    paddingInline: { default: 4, [PHONE]: 0 },
+    // mesma margem do conteúdo do cartão (padding + 1px de borda)
+    paddingInline: { default: 33, [PHONE]: 21 },
     display: 'flex',
     flexDirection: 'column',
     gap: space.xs,

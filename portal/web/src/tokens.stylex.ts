@@ -65,6 +65,15 @@ export const colors = stylex.defineVars({
   // produção como texto sobre surface (≥ 4.5:1)
   prodInk: { default: '#a3261b', [DARK]: '#ff6b5e' },
 
+  // Cartão grafite das telas de autenticação (login e consentimento OAuth).
+  // No claro, o grafite noite contrasta com a página; no escuro a página já é
+  // grafite noite, então o cartão sobe um degrau (#161b22) com contorno visível.
+  authCard: { default: '#080a0f', [DARK]: '#161b22' },
+  authCardBorder: { default: '#232a35', [DARK]: '#3d4757' },
+  // Contorno do ladrilho do logotipo (sempre #080a0f): só aparece onde o fundo
+  // em volta é o mesmo grafite (lateral escura, cartão de login). No claro, nada.
+  markRing: { default: 'transparent', [DARK]: '#3d4757' },
+
   // véu atrás de modal, gaveta e menu lateral do celular
   overlay: { default: 'rgba(8,24,30,.42)', [DARK]: 'rgba(0,0,0,.6)' },
 
