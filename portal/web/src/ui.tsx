@@ -196,8 +196,11 @@ const s = stylex.create({
   pageLede: { margin: 0, color: colors.textMuted, fontSize: 14, maxWidth: '68ch', lineHeight: 1.5 },
   pageActions: { display: 'flex', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
   // escolha segmentada (2–4 opções mutuamente exclusivas)
+  // colunas iguais: a largura não muda com a opção escolhida (linhas alinhadas)
   seg: {
-    display: 'inline-flex',
+    display: 'inline-grid',
+    gridAutoFlow: 'column',
+    gridAutoColumns: '1fr',
     borderRadius: 8,
     border: `1px solid ${colors.borderStrong}`,
     overflow: 'hidden',
@@ -216,6 +219,17 @@ const s = stylex.create({
     color: colors.textMuted,
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: -2,
+    // reserva a largura do rótulo em negrito: escolher não empurra as vizinhas
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    '::after': {
+      content: 'attr(data-label)',
+      fontWeight: 700,
+      height: 0,
+      overflow: 'hidden',
+      visibility: 'hidden',
+    },
   },
   // selecionado: fundo leve + contorno interno + peso 700 (não depende só da cor);
   // preenchimento sólido fica reservado a produção
@@ -549,6 +563,7 @@ export function Segmented<T extends string>({
             aria-checked={on}
             tabIndex={on || (value === null && i === 0) ? 0 : -1}
             onClick={() => onChange(it.id)}
+            data-label={typeof it.label === 'string' ? it.label : undefined}
             {...stylex.props(
               s.segBtn,
               on && (it.tone === 'prod' ? s.segOnProd : it.tone === 'warn' ? s.segOnWarn : s.segOn),

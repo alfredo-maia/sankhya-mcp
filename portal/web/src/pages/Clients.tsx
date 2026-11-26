@@ -92,20 +92,21 @@ const s = stylex.create({
     cursor: 'pointer',
   },
   grantList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' },
-  grantName: { flex: '1 1 120px', minWidth: 0, overflowWrap: 'anywhere' },
-  // ação de texto na linha de acesso: alvo ≥32px no celular
-  grantAction: { minHeight: { default: null, '@media (max-width: 640px)': 32 } },
-  // enquanto grava: cinza, sem opacity
-  grantActionOff: { color: colors.textMuted, cursor: 'not-allowed', textDecorationLine: 'none' },
+  // linha de acesso: pessoa + nível escolhido na própria linha (o mesmo controle de Usuários)
   grantRow: {
     flexWrap: 'wrap',
     display: 'flex',
     alignItems: 'center',
     gap: space.sm,
-    padding: `${space.xs} 0`,
+    padding: `${space.sm} 0`,
     borderBottom: `1px solid ${colors.border}`,
     fontSize: 14,
   },
+  grantHead: { flex: '1 1 160px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 },
+  grantName: { overflowWrap: 'anywhere' },
+  grantWas: { fontSize: 12.5, color: colors.textMuted },
+  // barra de salvar: só aparece com alteração pendente
+  grantSave: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
   tech: { display: 'flex', flexDirection: 'column', gap: space.xs, paddingTop: space.md, borderTop: `1px solid ${colors.border}` },
   techList: {
     display: 'grid',
@@ -240,6 +241,9 @@ const SECRET_LABEL: Record<string, string> = {
   gwClientSecret: 'client_secret do Gateway',
   gwToken: 'X-Token do Gateway',
 };
+
+// mesmos rótulos da gaveta de acessos em Usuários
+const LEVEL_LABEL = { none: 'Sem acesso', read: 'Leitura', write: 'Escrita' } as const;
 
 const WRITE_LABEL: Record<string, string> = {
   auto: 'pelo Botão de Ação quando necessário',
@@ -1366,7 +1370,9 @@ function ClientRow({
   const userName = (id: string) => users.find((u) => u.id === id)?.username ?? id;
   const isProd = isProductionEnv(client.environment);
   const where = `${client.name} · ${envLabel(client.environment)}`;
-  const [removing, setRemoving] = useState<GrantRecord | null>(null);
+  // nível por pessoa, editado na linha; nada muda até salvar (como em Usuários)
+  const [staged, setStaged] = useState<Record<string, 'none' | 'read' | 'write'>>({});
+  const [confirmSave, setConfirmSave] = useState<'prod' | 'remove' | null>(null);
   const [grantBusy, setGrantBusy] = useState(false);
   // recém-salvo: rola até a linha e destaca, para o fim do cadastro ser visível
   const cardRef = useRef<HTMLLIElement>(null);
@@ -1421,18 +1427,58 @@ function ClientRow({
     }
   }
 
-  async function ungrant() {
-    if (!removing) return;
-    setGrantBusy(true);
+  // só o que difere do que está gravado vira chamada à API
+  const changes = grants
+    .filter((g) => staged[g.userId] !== undefined && staged[g.userId] !== g.access)
+    .map((g) => ({ userId: g.userId, grant: g, from: g.access, to: staged[g.userId] }));
+  const prodWrites = isProd ? changes.filter((x) => x.to === 'write') : [];
+  const removals = changes.filter((x) => x.to === 'none');
+  // tirar escrita de quem já grava é um rebaixamento
+  const downgrades = changes.filter((x) => x.from === 'write' && x.to === 'read');
+  const prodNames = (pendingGrant ? pendingGrant.userIds : prodWrites.map((x) => x.userId)).map(userName);
+
+  function requestSave() {
+    if (changes.length === 0) return;
+    if (prodWrites.length > 0) setConfirmSave('prod');
+    else if (removals.length > 0) setConfirmSave('remove');
+    else saveGrants();
+  }
+
+  async function saveGrants() {
+    setConfirmSave(null);
+    setErr(null);
     setGrantMsg(null);
+    setGrantBusy(true);
+    const done: string[] = [];
     try {
-      await api.deleteGrant(removing.id);
-      setGrantMsg(`${userName(removing.userId)} não tem mais acesso a ${where}.`);
-      setRemoving(null);
+      for (const x of changes) {
+        if (x.to === 'none') await api.deleteGrant(x.grant.id);
+        // a API faz upsert: conceder de novo só ajusta o nível
+        else await api.createGrant(x.userId, client.id, x.to);
+        done.push(x.userId);
+      }
+      const granted = changes.length - removals.length;
+      const parts = [
+        granted > 0 ? `${granted} ${granted === 1 ? 'pessoa alterada' : 'pessoas alteradas'}` : null,
+        removals.length > 0 ? `${removals.length} ${removals.length === 1 ? 'acesso removido' : 'acessos removidos'}` : null,
+      ].filter(Boolean);
+      setStaged({});
       await loadGrants();
+      setGrantMsg(`Acessos a ${where} salvos: ${parts.join(', ')}.`);
     } catch (e) {
-      setRemoving(null);
-      setErr(e instanceof ApiError ? e.message : 'Não foi possível remover o acesso.');
+      const why = e instanceof ApiError ? e.message : 'falha de conexão';
+      // diz o que já foi aplicado; o resto continua pendente na linha
+      setErr(
+        done.length > 0
+          ? `Parou no meio: ${why} Já aplicado: ${done.map(userName).join(', ')}. Os demais continuam pendentes; tente de novo.`
+          : why,
+      );
+      setStaged((prev) => {
+        const next = { ...prev };
+        for (const id of done) delete next[id];
+        return next;
+      });
+      await loadGrants();
     } finally {
       setGrantBusy(false);
     }
@@ -1585,34 +1631,60 @@ function ClientRow({
               Só os administradores. Nenhuma concessão para outras pessoas ainda.
             </span>
           ) : (
-            <ul {...stylex.props(s.grantList)}>
-              {grants.map((g) => (
-                <li key={g.id} {...stylex.props(s.grantRow)}>
-                  <span {...stylex.props(s.grantName)}>{userName(g.userId)}</span>
-                  <AccessBadge access={g.access} />
-                  {/* botão e não select: setas do teclado num select gravavam sem querer */}
-                  <button
-                    type="button"
-                    onClick={() => requestApply([g.userId], g.access === 'write' ? 'read' : 'write')}
-                    disabled={grantBusy}
-                    aria-label={`${
-                      g.access === 'write' ? 'Rebaixar para só leitura' : 'Liberar escrita para'
-                    } ${userName(g.userId)} em ${where}`}
-                    {...stylex.props(ui.textAction, s.actionInk, s.grantAction, grantBusy && s.grantActionOff)}
-                  >
-                    {g.access === 'write' ? 'Deixar só leitura' : 'Liberar escrita'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRemoving(g)}
-                    aria-label={`Remover acesso de ${userName(g.userId)} a ${where}`}
-                    {...stylex.props(ui.textAction, ui.textActionDanger, s.grantAction)}
-                  >
-                    Remover
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              {downgrades.length > 0 && (
+                <Alert kind="warn">
+                  Rebaixa para só leitura: <strong>{downgrades.map((x) => userName(x.userId)).join(', ')}</strong>.
+                  Os agentes {downgrades.length === 1 ? 'dessa pessoa' : 'dessas pessoas'} deixam de gravar
+                  neste cliente.
+                </Alert>
+              )}
+              <ul {...stylex.props(s.grantList)}>
+                {grants.map((g) => {
+                  const now = staged[g.userId] ?? g.access;
+                  return (
+                    <li key={g.id} {...stylex.props(s.grantRow)}>
+                      <span {...stylex.props(s.grantHead)}>
+                        <span {...stylex.props(s.grantName)}>{userName(g.userId)}</span>
+                        {now !== g.access && (
+                          <span {...stylex.props(s.grantWas)}>Antes: {LEVEL_LABEL[g.access]}</span>
+                        )}
+                      </span>
+                      <Segmented<'none' | 'read' | 'write'>
+                        label={`Acesso de ${userName(g.userId)} a ${where}`}
+                        value={now}
+                        onChange={(v) =>
+                          setStaged((prev) => {
+                            const next = { ...prev };
+                            if (v === g.access) delete next[g.userId];
+                            else next[g.userId] = v;
+                            return next;
+                          })
+                        }
+                        items={[
+                          { id: 'none', label: LEVEL_LABEL.none },
+                          { id: 'read', label: LEVEL_LABEL.read },
+                          { id: 'write', label: LEVEL_LABEL.write, tone: isProd ? 'prod' : 'warn' },
+                        ]}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+              {changes.length > 0 && (
+                <div {...stylex.props(s.grantSave)}>
+                  <Button variant="primary" onClick={requestSave} disabled={grantBusy}>
+                    {grantBusy ? 'Salvando…' : 'Salvar acessos'}
+                  </Button>
+                  <Button variant="ghost" onClick={() => setStaged({})} disabled={grantBusy}>
+                    Descartar
+                  </Button>
+                  <span {...stylex.props(ui.muted)} aria-live="polite">
+                    {`${changes.length} ${changes.length === 1 ? 'alteração pendente' : 'alterações pendentes'}`}
+                  </span>
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -1746,20 +1818,25 @@ function ClientRow({
         </div>
 
         <ConfirmDialog
-          open={pendingGrant !== null}
+          open={pendingGrant !== null || confirmSave === 'prod'}
           tone="prod"
           title={
-            pendingGrant
-              ? `Liberar escrita em produção para ${pendingGrant.userIds.map(userName).join(', ')}?`
+            pendingGrant || confirmSave === 'prod'
+              ? `Liberar escrita em produção para ${prodNames.join(', ')}?`
               : ''
           }
           confirmLabel="Conceder escrita em produção"
           busy={grantBusy}
-          onConfirm={() => pendingGrant && applyGrant(pendingGrant.userIds, pendingGrant.access)}
-          onCancel={() => setPendingGrant(null)}
+          onConfirm={() =>
+            pendingGrant ? applyGrant(pendingGrant.userIds, pendingGrant.access) : saveGrants()
+          }
+          onCancel={() => {
+            setPendingGrant(null);
+            setConfirmSave(null);
+          }}
         >
           <span>
-            {pendingGrant && pendingGrant.userIds.length === 1 ? 'Essa pessoa poderá' : 'Essas pessoas poderão'},
+            {prodNames.length === 1 ? 'Essa pessoa poderá' : 'Essas pessoas poderão'},
             pelo agente, gravar no ERP de <strong>{where}</strong>: subir JARs, alterar botões,
             eventos e campos.
           </span>
@@ -1767,23 +1844,33 @@ function ClientRow({
             Ambiente de <strong>produção</strong>, e esta concessão é a única trava: com ela, os
             agentes gravam direto no ERP. O portal registra os acessos, não as gravações.
           </Alert>
-          <span {...stylex.props(ui.muted)}>Para só consultar, cancele e escolha “Só leitura”.</span>
+          {!pendingGrant && removals.length > 0 && (
+            <span>
+              Também remove o acesso de{' '}
+              <strong>{removals.map((x) => userName(x.userId)).join(', ')}</strong>.
+            </span>
+          )}
+          <span {...stylex.props(ui.muted)}>
+            Para só consultar, cancele e escolha “{pendingGrant ? 'Só leitura' : LEVEL_LABEL.read}”.
+          </span>
         </ConfirmDialog>
 
         <ConfirmDialog
-          open={removing !== null}
+          open={confirmSave === 'remove'}
           tone="danger"
-          title={removing ? `Remover o acesso de ${userName(removing.userId)}?` : 'Remover acesso?'}
+          title={`Remover o acesso de ${removals.map((x) => userName(x.userId)).join(', ')}?`}
           confirmLabel="Remover acesso"
           busy={grantBusy}
-          onConfirm={ungrant}
-          onCancel={() => setRemoving(null)}
+          onConfirm={saveGrants}
+          onCancel={() => setConfirmSave(null)}
         >
-          {removing && (
+          {removals.length > 0 && (
             <span>
-              {userName(removing.userId)} perde o acesso ({accessLabel(removing.access)}) a{' '}
-              <strong>{where}</strong>. Os tokens de agente dessa pessoa deixam de liberar este
-              cliente.
+              {removals.length === 1
+                ? `${userName(removals[0].userId)} perde o acesso (${accessLabel(removals[0].from)})`
+                : 'Essas pessoas perdem o acesso'}{' '}
+              a <strong>{where}</strong>. Os tokens de agente{' '}
+              {removals.length === 1 ? 'dessa pessoa deixam' : 'delas deixam'} de liberar este cliente.
             </span>
           )}
         </ConfirmDialog>
