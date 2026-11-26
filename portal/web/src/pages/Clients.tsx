@@ -267,6 +267,7 @@ const EMPTY = {
   actCluster: false,
   actEnabled: false,
   actAttempts: '2' as '1' | '2',
+  actClusterInvalidation: '' as '' | 'activate' | 'internal',
   erpUser: '',
   erpPassword: '',
   gwClientId: '',
@@ -483,6 +484,7 @@ export function Clients() {
       actCluster: c.activator?.cluster ?? false,
       actEnabled: c.activator?.enabled ?? false,
       actAttempts: c.activator?.attempts === 1 ? '1' : '2',
+      actClusterInvalidation: c.activator?.clusterInvalidation ?? '',
       // segredos ficam em branco: não voltam da API; vazio = manter os atuais
     });
     setLocateMsg(null);
@@ -570,6 +572,9 @@ export function Clients() {
           cluster: form.actCluster,
           enabled: form.actEnabled,
           attempts: Number(form.actAttempts) === 1 ? 1 : 2,
+          ...(form.actClusterInvalidation
+            ? { clusterInvalidation: form.actClusterInvalidation }
+            : {}),
         };
       } else if (editing) {
         dto.activator = null; // na edição, limpar o ativador
@@ -1085,6 +1090,26 @@ export function Clients() {
                   <option value="sim">Sim — recarregar caches e ativar JAR</option>
                 </select>
               </Field>
+              {form.actCluster && (
+                <Field
+                  label="Invalidação em cluster"
+                  hint="Como o upload invalida o cache nos outros nós. “ACTIVATE” usa o handshake por nó (precisa do registro por nó/VPN). “Interna (sem VPN)” faz o fan-out por dentro do ERP a partir do nó atendente — exige o ativador 1.5.0+ e a credencial de serviço via -Ddm.mcp.nodeauth.* em cada nó. Na dúvida, deixe em ACTIVATE."
+                >
+                  <select
+                    value={form.actClusterInvalidation || 'activate'}
+                    onChange={(e) =>
+                      set(
+                        'actClusterInvalidation',
+                        e.target.value as typeof form.actClusterInvalidation,
+                      )
+                    }
+                    {...stylex.props(ui.input)}
+                  >
+                    <option value="activate">ACTIVATE — handshake por nó (padrão)</option>
+                    <option value="internal">Interna (sem VPN) — fan-out por dentro do ERP</option>
+                  </select>
+                </Field>
+              )}
             </div>
           </Section>
         </div>

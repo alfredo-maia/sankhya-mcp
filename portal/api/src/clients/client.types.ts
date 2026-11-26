@@ -40,6 +40,20 @@ export function isWriteStrategy(v: unknown): v is WriteStrategy {
 }
 
 /**
+ * Estratégia de invalidação de cache em cluster no upload gerenciado:
+ * 'activate' = handshake ACTIVATE por nó (precisa de registro por nó / VPN);
+ * 'internal' = fan-out interno (INVALIDATE_CLUSTER) a partir do nó atendente, sem VPN
+ * (exige ativador 1.5.0+ e credencial de serviço via -Ddm.mcp.nodeauth.* nos nós).
+ */
+export type ClusterInvalidation = 'activate' | 'internal';
+
+export const CLUSTER_INVALIDATIONS: ClusterInvalidation[] = ['activate', 'internal'];
+
+export function isClusterInvalidation(v: unknown): v is ClusterInvalidation {
+  return typeof v === 'string' && (CLUSTER_INVALIDATIONS as string[]).includes(v);
+}
+
+/**
  * Config do ativador de eventos (ModuleActivationAction): confere carga de
  * módulos Java e limpa o cache de eventos (REGISTER/ACTIVATE/RESET_EVENTS).
  * É montado como profiles[clientId] no documento lido por core/activation-config.js.
@@ -59,6 +73,8 @@ export interface ActivatorConfig {
   attempts?: 1 | 2;
   /** Nós do cluster descobertos pelo REGISTER. */
   expectedNodes: string[];
+  /** Como o upload gerenciado invalida o cache no cluster (default 'activate'). */
+  clusterInvalidation?: ClusterInvalidation;
 }
 
 /**

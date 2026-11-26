@@ -81,6 +81,10 @@ export class ClientsService {
       expectedNodes: dto.expectedNodes
         ? [...new Set(dto.expectedNodes.map((n) => n.trim()).filter(Boolean))]
         : prev?.expectedNodes ?? [],
+      // preserva a estratégia de invalidação entre saves (DTO > valor anterior)
+      ...((dto.clusterInvalidation ?? prev?.clusterInvalidation)
+        ? { clusterInvalidation: dto.clusterInvalidation ?? prev?.clusterInvalidation }
+        : {}),
     };
   }
 

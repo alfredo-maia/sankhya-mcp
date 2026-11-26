@@ -17,6 +17,8 @@ import {
 import {
   ApiType,
   API_TYPES,
+  ClusterInvalidation,
+  CLUSTER_INVALIDATIONS,
   DatabaseType,
   DATABASE_TYPES,
   WriteStrategy,
@@ -40,6 +42,8 @@ export class ActivatorDto {
   @IsOptional() @IsArray() @ArrayMaxSize(64)
   @IsString({ each: true }) @MaxLength(64, { each: true })
   expectedNodes?: string[];
+  @IsOptional() @IsIn(CLUSTER_INVALIDATIONS)
+  clusterInvalidation?: ClusterInvalidation;
 }
 
 const URL_OPTS = { require_tld: false, require_protocol: true } as const;
