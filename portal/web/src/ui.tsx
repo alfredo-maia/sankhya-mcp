@@ -66,6 +66,19 @@ const s = stylex.create({
     outline: { default: 'none', ':focus': '2px solid transparent' },
     '::placeholder': { color: colors.placeholder, opacity: 1 },
   },
+  // inválido (aria-invalid): a borda fica vermelha também com foco; o anel de
+  // foco vai para fora dela (contorno com folga), então os dois aparecem.
+  inputInvalid: {
+    borderColor: { default: colors.danger, ':focus': colors.danger },
+    boxShadow: { default: 'none', ':focus': `0 0 0 1px ${colors.danger}` },
+    outline: { default: 'none', ':focus': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
+  },
+  // valores técnicos (host, CIDR, URL): digitados em mono, como aparecem nas listas
+  inputMono: {
+    fontFamily: fonts.mono,
+    fontSize: 13,
+  },
   label: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
   field: { display: 'flex', flexDirection: 'column', gap: space.xs },
 
@@ -217,6 +230,8 @@ const s = stylex.create({
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: -2,
   },
+  // obrigatório sem escolha (após tentar salvar): contorno vermelho
+  segInvalid: { borderColor: colors.danger, boxShadow: `0 0 0 1px ${colors.danger}` },
   // selecionado: fundo leve + contorno interno + peso 700 (não depende só da cor);
   // preenchimento sólido fica reservado a produção
   segOn: {
@@ -383,12 +398,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   return <button ref={ref} {...rest} {...stylex.props(s.btn, v, xstyle)} />;
 });
 
-export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} {...stylex.props(s.input)} />;
+export function Input({ mono, ...props }: InputHTMLAttributes<HTMLInputElement> & { mono?: boolean }) {
+  const bad = props['aria-invalid'] === true || props['aria-invalid'] === 'true';
+  return <input {...props} {...stylex.props(s.input, mono && s.inputMono, bad && s.inputInvalid)} />;
 }
 
 /** Descrição de um campo: texto discreto, sem botão nem foco extra no Tab. */
-export function Hint({ text, id }: { text: string; id?: string }) {
+export function Hint({ text, id }: { text: ReactNode; id?: string }) {
   return (
     <span id={id} {...stylex.props(s.hint)}>
       {text}
@@ -426,7 +442,7 @@ export function Field({
   children,
 }: {
   label: string;
-  hint?: string;
+  hint?: ReactNode;
   children: ReactNode;
 }) {
   const hintId = useId();
@@ -518,16 +534,23 @@ export function Segmented<T extends string>({
   value,
   onChange,
   label,
+  invalid,
+  describedBy,
 }: {
   items: { id: T; label: ReactNode; tone?: 'prod' | 'warn' }[];
   value: T | null;
   onChange: (id: T) => void;
   label: string;
+  /** obrigatório não preenchido: borda vermelha + aria-invalid */
+  invalid?: boolean;
+  describedBy?: string;
 }) {
   return (
     <div
       role="radiogroup"
       aria-label={label}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       onKeyDown={(e) => {
         const i = items.findIndex((it) => it.id === value);
         const next = arrowIndex(e, i, items.length);
@@ -536,7 +559,7 @@ export function Segmented<T extends string>({
         onChange(items[next].id);
         (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
       }}
-      {...stylex.props(s.seg)}
+      {...stylex.props(s.seg, invalid && s.segInvalid)}
     >
       {items.map((it, i) => {
         const on = value === it.id;

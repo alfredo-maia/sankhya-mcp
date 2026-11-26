@@ -350,7 +350,7 @@ export function VpnNetworks() {
             aria-invalid={(tried && !form.label.trim()) || undefined}
           />
           <span id="vpn-label-hint" {...stylex.props(s.hint)}>
-            Nome curto do túnel, ex.: social-lan
+            Nome curto do túnel, ex.: <code {...stylex.props(ui.mono, ui.monoWords)}>social-lan</code>
           </span>
         </Field>
         <Field label="Tipo">
@@ -365,6 +365,7 @@ export function VpnNetworks() {
         </Field>
         <Field label="Gateway">
           <Input
+            mono
             placeholder="ex.: vpn.cliente.com:443"
             value={form.gateway}
             onChange={(e) => set('gateway', e.target.value)}
@@ -372,30 +373,32 @@ export function VpnNetworks() {
             aria-invalid={(tried && !form.gateway.trim()) || undefined}
           />
           <span id="vpn-gw-hint" {...stylex.props(s.hint)}>
-            Endereço público do túnel, host:porta. A credencial do túnel não fica aqui: vai no{' '}
+            Endereço público do túnel, <code {...stylex.props(ui.mono, ui.monoWords)}>host:porta</code>. A credencial do túnel não fica aqui: vai no{' '}
             <span {...stylex.props(ui.mono)}>env_file</span> do sidecar openfortivpn, no deploy.
           </span>
         </Field>
         <Field label="Sub-redes da rede do cliente">
           <Input
+            mono
             value={form.subnets}
             onChange={(e) => set('subnets', e.target.value)}
             aria-describedby="vpn-subnets-hint"
             aria-invalid={(tried && !form.subnets.trim()) || undefined}
           />
           <span id="vpn-subnets-hint" {...stylex.props(s.hint)}>
-            Notação CIDR, separadas por vírgula, ex.: 192.168.100.0/24, 10.0.0.0/16
+            Notação CIDR, separadas por vírgula, ex.: <code {...stylex.props(ui.mono, ui.monoWords)}>192.168.100.0/24, 10.0.0.0/16</code>
           </span>
         </Field>
         <Field label="Endereço de teste (opcional)">
           <Input
+            mono
             placeholder="ex.: 192.168.100.92:8180"
             value={form.probeTarget}
             onChange={(e) => set('probeTarget', e.target.value)}
             aria-describedby="vpn-probe-hint"
           />
           <span id="vpn-probe-hint" {...stylex.props(s.hint)}>
-            host:porta na rede do cliente. Uma conexão TCP a este endereço diz se o túnel está no ar.
+            <code {...stylex.props(ui.mono, ui.monoWords)}>host:porta</code> na rede do cliente. Uma conexão TCP a este endereço diz se o túnel está no ar.
           </span>
         </Field>
         <Field label="Observações (opcional)">

@@ -715,6 +715,8 @@ export function Clients() {
                 <div {...stylex.props(s.envRow)}>
                   <Segmented
                     label="Ambiente"
+                    invalid={envMissing && !envCustom}
+                    describedBy={envMissing && !envCustom ? errId('environment') : undefined}
                     value={
                       envCustom
                         ? null
@@ -788,9 +790,16 @@ export function Clients() {
               <div {...stylex.props(s.full, s.fieldWrap)}>
                 <Field
                   label="URL base do ERP *"
-                  hint="Endereço do ERP terminando em /mge (ex.: https://erp.cliente.com.br/mge). É validado contra a credencial e a rede."
+                  hint={
+                    <>
+                      Endereço do ERP terminando em <code {...stylex.props(ui.mono, ui.monoWords)}>/mge</code> (ex.:{' '}
+                      <code {...stylex.props(ui.mono, ui.monoWords)}>https://erp.cliente.com.br/mge</code>). É validado contra a
+                      credencial e a rede.
+                    </>
+                  }
                 >
                   <Input
+                    mono
                     value={form.baseUrl}
                     data-field="baseUrl"
                     {...invalidProps('baseUrl')}
