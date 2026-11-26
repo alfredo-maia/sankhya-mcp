@@ -25,7 +25,7 @@ import java.util.zip.CRC32;
 /** Install in a dedicated stable module. It never writes TSIJAR or runs business actions. */
 public final class ModuleActivationAction implements AcaoRotinaJava {
     public static final String PREFIX = "DM_MCP_ACTIVATION_V1:";
-    public static final String VERSION = "1.5.0";
+    public static final String VERSION = "1.5.1";
     private static final String EVENT = "dmMcpModuleActivationV2";
     private static final String MAP = "dm.mcp.module.activation.v2";
     private static final long MAX_BYTES = 25L * 1024 * 1024;
@@ -217,16 +217,13 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                     step = "no-local";
                     final String localNode = node();
                     step = "invalidacao-local";
-                    Map<String,Object> localResult;
-                    JdbcWrapper jdbc = EntityFacadeFactory.getDWFFacade().getJdbcWrapper();
-                    jdbc.openSession();
-                    try {
-                        try (PreparedStatement ps = jdbc.getConnection().prepareStatement(DatabaseSql.moduleLock(jdbc.getConnection().getMetaData().getDatabaseProductName()))) {
-                            ps.setBigDecimal(1, module);
-                            try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new IllegalArgumentException("Modulo inexistente."); }
-                        }
-                        localResult = activateNode(module, jar, sha, expectedClasses);
-                    } finally { JdbcWrapper.closeSession(jdbc); }
+                    // SEM trava FOR UPDATE aqui: esta acao roda numa transacao automatica que so faz commit
+                    // ao final (depois do fan-out). Se o no atendente segurasse a trava da linha do modulo,
+                    // o INVALIDATE de CADA no irmao ficaria esperando essa trava e estouraria por read timeout
+                    // (deadlock observado: 6/6 irmaos "Read timed out"). A verificacao de existencia do modulo
+                    // ja e feita dentro de activateNode (archive() falha se o BLOB nao existir). Cada no irmao
+                    // pega a propria trava brevemente no seu INVALIDATE, sem ninguem segurando por fora.
+                    Map<String,Object> localResult = activateNode(module, jar, sha, expectedClasses);
                     perNode.put(localNode, Boolean.TRUE.equals(localResult.get("verified")));
                     steps.add("invalidacao-local:" + localNode);
                     step = "topologia";
