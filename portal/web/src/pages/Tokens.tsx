@@ -12,6 +12,7 @@ import {
   PageHeader,
   EnvBadge,
   AccessBadge,
+  EmptyState,
   relTime,
   ui,
 } from '../ui';
@@ -202,11 +203,8 @@ export function Tokens() {
         title="Meus tokens de agente"
         lede="Cada token dá a um agente o acesso aos seus clientes. Revogue o que não usa mais: o agente configurado com ele perde o acesso na hora."
         actions={
-          // gerar acontece em Conectar; com tokens ativos vira ação secundária
-          <Button
-            variant={live.length > 0 ? 'default' : 'primary'}
-            onClick={() => (window.location.hash = '/conectar')}
-          >
+          // gerar acontece em Conectar; é a ação principal da tela
+          <Button variant="primary" onClick={() => (window.location.hash = '/conectar')}>
             Gerar token
           </Button>
         }
@@ -218,7 +216,7 @@ export function Tokens() {
       {live.some(soon) && (
         <Alert kind="warn">
           {live.filter(soon).length === 1 ? 'Um token vence' : `${live.filter(soon).length} tokens vencem`}{' '}
-          nos próximos 7 dias. Gere outro em Conectar e troque no agente antes que ele pare.
+          nos próximos 7 dias. Gere outro em {toConnect} e troque no agente antes que ele pare.
         </Alert>
       )}
 
@@ -230,6 +228,10 @@ export function Tokens() {
               Mostrar revogados e expirados ({old.length})
             </label>
           )}
+          {rows.length === 0 ? (
+            <EmptyState role={loaded ? undefined : 'status'}>{emptyText}</EmptyState>
+          ) : (
+          <>
           <div {...stylex.props(s.wide, ui.tableBleed)}>
             <Scroll>
               <table {...stylex.props(ui.table)}>
@@ -263,13 +265,6 @@ export function Tokens() {
                       <td {...stylex.props(ui.td, s.actionCell)}>{revokeBtn(t)}</td>
                     </tr>
                   ))}
-                  {rows.length === 0 && (
-                    <tr>
-                      <td {...stylex.props(ui.td)} colSpan={6}>
-                        <span {...stylex.props(ui.muted)}>{emptyText}</span>
-                      </td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
             </Scroll>
@@ -293,10 +288,9 @@ export function Tokens() {
                 </span>
               </li>
             ))}
-            {rows.length === 0 && (
-              <li {...stylex.props(ui.muted)}>{emptyText}</li>
-            )}
           </ul>
+          </>
+          )}
         </div>
       </Card>
 
