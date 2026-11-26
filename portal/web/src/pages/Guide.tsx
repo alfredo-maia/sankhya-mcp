@@ -1,7 +1,8 @@
 import * as stylex from '@stylexjs/stylex';
 import { colors, fonts, space } from './../tokens.stylex';
 import { ui, roleLabel } from '../ui';
-import { MCP_URL } from '../connect';
+import type { ReactNode } from 'react';
+import { AGENTS, MCP_URL } from '../connect';
 
 // hosts reais desta instalação (não fixos no texto)
 function hostOf(url: string): string {
@@ -47,23 +48,29 @@ const s = stylex.create({
   body: { display: 'flex', flexDirection: 'column', gap: 2, paddingBottom: space.lg, minWidth: 0 },
   bodyLast: { paddingBottom: 0 },
   name: { fontWeight: 600, fontSize: 15, color: colors.text, lineHeight: '22px' },
-  text: { color: colors.textMuted, fontSize: 14, lineHeight: 1.55, margin: 0 },
+  text: { color: colors.textMuted, fontSize: 14, lineHeight: 1.55, margin: 0, textWrap: 'pretty' },
   host: { fontFamily: fonts.mono, fontSize: 13, color: colors.text, overflowWrap: 'anywhere' },
 
   dl: { margin: 0, display: 'flex', flexDirection: 'column', gap: space.md },
   dt: { fontWeight: 600, fontSize: 14, color: colors.text },
   dd: { margin: 0, color: colors.textMuted, fontSize: 14, lineHeight: 1.55 },
-
-  steps: { margin: 0, paddingLeft: space.lg, color: colors.textMuted, fontSize: 14, lineHeight: 1.7 },
 });
 
-type Step = { name: string; text: string; host?: string | null };
+type Step = { name: ReactNode; key?: string; text: ReactNode; host?: string | null };
+
+// mesmos nomes da tela Conectar (connect.ts), sem lista fixa no texto
+function joinOu(names: string[]): string {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} ou ${names[names.length - 1]}`;
+}
+const AGENT_NAMES = joinOu(AGENTS.map((a) => a.label));
+const OAUTH_NAMES = joinOu(AGENTS.filter((a) => a.kind === 'oauth').map((a) => a.label));
 
 const FLOW: Step[] = [
   {
     name: 'Seu agente',
     text:
-      'Claude Code, Codex, Claude, Cursor, Gemini, Antigravity ou ChatGPT chamam o MCP com o token de agente no cabeçalho Authorization, ou por OAuth no ChatGPT.',
+      `${AGENT_NAMES} chamam o MCP com o token de agente no cabeçalho Authorization` +
+      (OAUTH_NAMES ? `, ou por OAuth no ${OAUTH_NAMES}.` : '.'),
   },
   {
     name: 'MCP Sankhya',
@@ -84,9 +91,78 @@ const FLOW: Step[] = [
   },
 ];
 
-export function Guide() {
+// uma só forma de lista numerada na página: número à esquerda e traço até a próxima
+function Steps({ items }: { items: Step[] }) {
+  return (
+    <ol {...stylex.props(s.flow)}>
+      {items.map((st, i) => {
+        const last = i === items.length - 1;
+        return (
+          <li key={st.key ?? String(st.name)} {...stylex.props(s.step)}>
+            <div aria-hidden="true" {...stylex.props(s.rail)}>
+              <span {...stylex.props(s.num)}>{i + 1}</span>
+              {!last && <span {...stylex.props(s.line)} />}
+            </div>
+            <div {...stylex.props(s.body, last && s.bodyLast)}>
+              <span {...stylex.props(s.name)}>{st.name}</span>
+              <p {...stylex.props(s.text)}>{st.text}</p>
+              {st.host && <span {...stylex.props(s.host)}>{st.host}</span>}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const pageLink = (href: string, label: string) => (
+  <a href={href} {...stylex.props(ui.link)}>{label}</a>
+);
+
+const ADMIN_STEPS: Step[] = [
+  {
+    key: 'clientes',
+    name: pageLink('#/clientes', 'Clientes'),
+    text: 'Cadastre a empresa/ambiente com a URL e as credenciais do ERP, guardadas no cofre.',
+  },
+  {
+    key: 'usuarios',
+    name: pageLink('#/usuarios', 'Usuários'),
+    text: 'Crie o usuário; o painel de acessos abre em seguida para conceder leitura ou escrita em cada cliente.',
+  },
+  {
+    key: 'conectar',
+    name: pageLink('#/conectar', 'Conectar'),
+    text: 'Escolha o cliente e o agente, gere o token (só leitura, se o agente só vai consultar) ou use OAuth, e cole a configuração no agente.',
+  },
+  {
+    key: 'teste',
+    name: pageLink('#/clientes', 'Clientes'),
+    text: 'Teste a conexão. O teste confere o alcance de rede antes do login e, se o ERP não responder, nem tenta entrar, para não bloquear a conta.',
+  },
+];
+
+const USER_STEPS: Step[] = [
+  {
+    key: 'acesso',
+    name: 'Acesso ao cliente',
+    text: 'Quem administra o portal libera leitura ou escrita em cada cliente. Sem essa concessão, o cliente não aparece para você.',
+  },
+  {
+    key: 'conectar',
+    name: pageLink('#/conectar', 'Conectar'),
+    text: 'Escolha o cliente e o agente, gere o token (só leitura, se o agente só vai consultar) ou use OAuth, e cole a configuração no agente.',
+  },
+];
+
+export function Guide({ isAdmin = false }: { isAdmin?: boolean }) {
   return (
     <div {...stylex.props(s.wrap)}>
+      <section {...stylex.props(s.section)}>
+        <h2 {...stylex.props(ui.h2)}>Primeiros passos</h2>
+        <Steps items={isAdmin ? ADMIN_STEPS : USER_STEPS} />
+      </section>
+
       <section {...stylex.props(s.section)}>
         <h2 {...stylex.props(ui.h2)}>Como o Sankhya MCP funciona</h2>
         <p {...stylex.props(s.lead)}>
@@ -94,24 +170,7 @@ export function Guide() {
           clientes, sem expor senha a ninguém: o portal guarda os segredos
           cifrados e decide quem acessa o quê. O caminho de uma chamada:
         </p>
-        <ol {...stylex.props(s.flow)}>
-          {FLOW.map((st, i) => {
-            const last = i === FLOW.length - 1;
-            return (
-              <li key={st.name} {...stylex.props(s.step)}>
-                <div aria-hidden="true" {...stylex.props(s.rail)}>
-                  <span {...stylex.props(s.num)}>{i + 1}</span>
-                  {!last && <span {...stylex.props(s.line)} />}
-                </div>
-                <div {...stylex.props(s.body, last && s.bodyLast)}>
-                  <span {...stylex.props(s.name)}>{st.name}</span>
-                  <p {...stylex.props(s.text)}>{st.text}</p>
-                  {st.host && <span {...stylex.props(s.host)}>{st.host}</span>}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+        <Steps items={FLOW} />
       </section>
 
       <section {...stylex.props(s.section)}>
@@ -141,31 +200,6 @@ export function Guide() {
             </dd>
           </div>
         </dl>
-      </section>
-
-      <section {...stylex.props(s.section)}>
-        <h2 {...stylex.props(ui.h2)}>Primeiros passos</h2>
-        <ol {...stylex.props(s.steps)}>
-          <li>
-            Em <a href="#/clientes" {...stylex.props(ui.link)}>Clientes</a> (admin), cadastre a
-            empresa/ambiente com a URL e as credenciais do ERP, guardadas no cofre.
-          </li>
-          <li>
-            Em <a href="#/usuarios" {...stylex.props(ui.link)}>Usuários</a> (admin), crie o
-            usuário; o painel de acessos abre em seguida para conceder leitura ou escrita em cada
-            cliente.
-          </li>
-          <li>
-            Em <a href="#/conectar" {...stylex.props(ui.link)}>Conectar</a>, escolha o cliente e o
-            agente, gere o token (só leitura, se o agente só vai consultar) ou use OAuth, e cole a
-            configuração no agente.
-          </li>
-          <li>
-            Em <a href="#/clientes" {...stylex.props(ui.link)}>Clientes</a>, teste a conexão. O
-            teste confere o alcance de rede antes do login e, se o ERP não responder, nem tenta
-            entrar, para não bloquear a conta.
-          </li>
-        </ol>
       </section>
     </div>
   );

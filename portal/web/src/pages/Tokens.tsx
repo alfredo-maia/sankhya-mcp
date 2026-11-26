@@ -10,8 +10,11 @@ import {
   Scroll,
   ConfirmDialog,
   PageHeader,
+  LoadError,
+  Skeleton,
   EnvBadge,
   AccessBadge,
+  EmptyState,
   relTime,
   ui,
 } from '../ui';
@@ -29,18 +32,20 @@ const s = stylex.create({
   // tabela no desktop; lista empilhada no celular (a tabela escondia Estado e Revogar)
   wide: { display: { default: 'block', [MOBILE]: 'none' } },
   narrow: { display: { default: 'none', [MOBILE]: 'block' }, listStyle: 'none', margin: 0, padding: 0 },
+  // no celular, como a lista de Clientes: linha de borda a borda, divisória cheia
   item: {
     display: 'flex',
     flexDirection: 'column',
     gap: 6,
-    paddingBlock: space.md,
+    paddingBlock: 12,
+    paddingInline: space.md,
     borderBottom: `1px solid ${colors.border}`,
   },
-  itemFirst: { paddingTop: 0 },
-  itemLast: { borderBottom: 'none', paddingBottom: 0 },
+  itemLast: { borderBottom: 'none' },
+  empty: { padding: `12px ${space.md}` },
   itemMeta: { fontSize: 13, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
   itemFoot: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  toggle: { display: 'inline-flex', alignItems: 'center', gap: space.sm, fontSize: 14 },
+  toggle: { display: 'flex', alignItems: 'center', gap: space.sm, fontSize: 14, padding: `${space.sm} ${space.md}`, borderBottom: `1px solid ${colors.border}` },
   nameCell: { fontWeight: 600 },
   reach: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 },
   // cliente + selos numa linha; quebra inteira, não no meio do selo
@@ -70,6 +75,7 @@ export function Tokens() {
   const [clients, setClients] = useState<MyClient[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const [showOld, setShowOld] = useState(false);
   const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
@@ -116,13 +122,18 @@ export function Tokens() {
   }
 
   async function load() {
+    setLoadErr(null);
     try {
       const [t, c] = await Promise.all([api.listTokens(), api.myClients()]);
       setTokens(t);
       setClients(c);
       setLoaded(true);
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Não foi possível carregar seus tokens.');
+      // sem conexão e sem permissão têm frase própria; o resto não aparece cru
+      const msg = e instanceof ApiError && (e.status === 0 || e.status === 403) ? e.message : 'Não foi possível carregar seus tokens.';
+      // primeira carga falhou: erro com "Tentar de novo" no lugar da lista
+      if (loaded) setErr(msg);
+      else setLoadErr(msg);
     }
   }
   useEffect(() => {
@@ -155,9 +166,7 @@ export function Tokens() {
       Conectar
     </a>
   );
-  const emptyText = !loaded ? (
-    'Carregando seus tokens…'
-  ) : old.length > 0 ? (
+  const emptyText = old.length > 0 ? (
     <>Nenhum token ativo. Gere um em {toConnect}.</>
   ) : (
     <>Nenhum token ainda. Gere o primeiro em {toConnect}.</>
@@ -202,11 +211,8 @@ export function Tokens() {
         title="Meus tokens de agente"
         lede="Cada token dá a um agente o acesso aos seus clientes. Revogue o que não usa mais: o agente configurado com ele perde o acesso na hora."
         actions={
-          // gerar acontece em Conectar; com tokens ativos vira ação secundária
-          <Button
-            variant={live.length > 0 ? 'default' : 'primary'}
-            onClick={() => (window.location.hash = '/conectar')}
-          >
+          // gerar acontece em Conectar; é a ação principal da tela
+          <Button variant="primary" onClick={() => (window.location.hash = '/conectar')}>
             Gerar token
           </Button>
         }
@@ -218,20 +224,27 @@ export function Tokens() {
       {live.some(soon) && (
         <Alert kind="warn">
           {live.filter(soon).length === 1 ? 'Um token vence' : `${live.filter(soon).length} tokens vencem`}{' '}
-          nos próximos 7 dias. Gere outro em Conectar e troque no agente antes que ele pare.
+          nos próximos 7 dias. Gere outro em {toConnect} e troque no agente antes que ele pare.
         </Alert>
       )}
 
-      <Card>
-        <div {...stylex.props(ui.stack)}>
+      {loadErr && <LoadError message={loadErr} onRetry={load} />}
+
+      {!loadErr && (
+      <Card xstyle={ui.tableCard}>
+        <div>
           {old.length > 0 && (
             <label {...stylex.props(s.toggle)}>
               <input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} />
               Mostrar revogados e expirados ({old.length})
             </label>
           )}
-          <div {...stylex.props(s.wide, ui.tableBleed)}>
-            <Scroll>
+          {loaded && rows.length === 0 ? (
+            <EmptyState>{emptyText}</EmptyState>
+          ) : (
+          <>
+          <div {...stylex.props(s.wide)}>
+            <Scroll xstyle={ui.tableEnd}>
               <table {...stylex.props(ui.table)}>
                 <thead>
                   <tr>
@@ -245,7 +258,18 @@ export function Tokens() {
                     </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody aria-busy={!loaded || undefined}>
+                  {!loaded &&
+                    [0, 1, 2].map((i) => (
+                      <tr key={`skel-${i}`} aria-hidden="true">
+                        <td {...stylex.props(ui.td)}><Skeleton width="70%" height={14} /></td>
+                        <td {...stylex.props(ui.td)}><Skeleton width="80%" /></td>
+                        <td {...stylex.props(ui.td)}><Skeleton width={72} /></td>
+                        <td {...stylex.props(ui.td)}><Skeleton width={64} /></td>
+                        <td {...stylex.props(ui.td)}><Skeleton width={48} /></td>
+                        <td {...stylex.props(ui.td)}><Skeleton width={52} /></td>
+                      </tr>
+                    ))}
                   {rows.map((t) => (
                     <tr key={t.id}>
                       <td {...stylex.props(ui.td, s.nameCell)}>{t.name}</td>
@@ -263,20 +287,21 @@ export function Tokens() {
                       <td {...stylex.props(ui.td, s.actionCell)}>{revokeBtn(t)}</td>
                     </tr>
                   ))}
-                  {rows.length === 0 && (
-                    <tr>
-                      <td {...stylex.props(ui.td)} colSpan={6}>
-                        <span {...stylex.props(ui.muted)}>{emptyText}</span>
-                      </td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
             </Scroll>
           </div>
-          <ul {...stylex.props(s.narrow)} aria-label="Tokens">
+          <ul {...stylex.props(s.narrow)} aria-label="Tokens" aria-busy={!loaded || undefined}>
+            {!loaded &&
+              [0, 1, 2].map((i) => (
+                <li key={`skel-${i}`} {...stylex.props(s.item)} aria-hidden="true">
+                  <Skeleton width="55%" height={14} />
+                  <Skeleton width="75%" />
+                  <Skeleton width="60%" />
+                </li>
+              ))}
             {rows.map((t, i) => (
-              <li key={t.id} {...stylex.props(s.item, i === 0 && s.itemFirst, i === rows.length - 1 && s.itemLast)}>
+              <li key={t.id} {...stylex.props(s.item, i === rows.length - 1 && s.itemLast)}>
                 <span {...stylex.props(s.nameCell)}>{t.name}</span>
                 {scopeCell(t.clientIds, t.maxAccess === 'read')}
                 <span {...stylex.props(s.itemMeta)}>
@@ -293,12 +318,12 @@ export function Tokens() {
                 </span>
               </li>
             ))}
-            {rows.length === 0 && (
-              <li {...stylex.props(ui.muted)}>{emptyText}</li>
-            )}
           </ul>
+          </>
+          )}
         </div>
       </Card>
+      )}
 
       <ConfirmDialog
         open={revoking !== null}

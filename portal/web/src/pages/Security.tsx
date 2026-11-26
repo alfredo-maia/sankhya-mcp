@@ -22,6 +22,7 @@ import {
   Status,
   EnvBadge,
   AccessBadge,
+  EmptyState,
   roleLabel,
   ui,
 } from '../ui';
@@ -33,18 +34,26 @@ type Tab = 'api' | 'tests' | 'audit';
 const MOBILE = '@media (max-width: 640px)';
 
 const s = stylex.create({
-  // abas numa linha só; no celular as abas quebram linha em vez de cortar
-  tabsRow: { display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
+  // abas sublinhadas numa linha só, com "Atualizar" no fim; no celular as abas rolam na horizontal
+  tabsRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.md,
+    marginBottom: space.md,
+    borderBottom: `1px solid ${colors.border}`,
+  },
   tabsScroll: {
-    flex: '0 1 auto',
+    flex: '1 1 auto',
     minWidth: 0,
-    overflowX: { default: 'auto', [MOBILE]: 'visible' },
+    overflowX: 'auto',
+    overflowY: 'hidden',
     scrollSnapType: 'x proximity',
     scrollbarWidth: 'none',
     '::-webkit-scrollbar': { display: 'none' },
   },
   // largura do conteúdo: a lista de abas não quebra linha dentro do rolador
-  tabsInner: { width: { default: 'max-content', [MOBILE]: 'auto' } },
+  tabsInner: { width: 'max-content' },
+  refresh: { flexShrink: 0, paddingBlock: { default: null, [MOBILE]: 6 }, paddingInline: { default: null, [MOBILE]: 12 } },
   // medida de leitura: ~68 caracteres por linha
   scope: { margin: `0 0 ${space.md}`, fontSize: 13, color: colors.textMuted, maxWidth: '68ch', lineHeight: 1.5, textWrap: 'pretty' },
   filters: {
@@ -72,13 +81,13 @@ const s = stylex.create({
   actPlain: { color: colors.text },
   // célula do token: nome em cima, etiquetas de acesso e motivo embaixo
   tokenCell: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3 },
-  // nome de usuário longo não empurra a tabela
+  // nome de usuário longo quebra antes dos pontos (como no rodapé do menu),
+  // sem cortar o nome nem empurrar a tabela
   whoTrunc: {
     display: 'inline-block',
-    maxWidth: 200,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
+    maxWidth: 280,
+    whiteSpace: 'normal',
+    overflowWrap: 'break-word',
     verticalAlign: 'bottom',
   },
   // rótulo da ação quebra em duas linhas quando a coluna aparece
@@ -117,7 +126,6 @@ const s = stylex.create({
     whiteSpace: 'nowrap',
     fontVariantNumeric: 'tabular-nums',
   },
-  empty: { padding: space.lg, textAlign: 'center', color: colors.textMuted },
   count: { fontSize: 12, color: colors.textMuted, marginTop: space.sm, fontVariantNumeric: 'tabular-nums' },
   // cabeçalho de dia dentro da tabela de acessos
   dayRow: {
@@ -206,6 +214,11 @@ function eventDetail(e: AuditEvent): { access?: 'read' | 'write'; tags: string[]
 }
 
 /** "1 chamada", "2 chamadas": número com separador pt-BR e a palavra certa. */
+// quebra opcional antes de cada ponto: "alfredo<wbr>.admin<wbr>.com"
+function breakAtDots(name: string) {
+  return name.split('.').map((part, i) => (i === 0 ? part : [<wbr key={i} />, `.${part}`]));
+}
+
 function plural(n: number, one: string, many: string): string {
   return `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
 }
@@ -291,15 +304,21 @@ export function Security() {
   const [shown, setShown] = useState(PAGE);
 
   const [users, setUsers] = useState<UserPublic[]>([]);
+  // "excluído" só quando a lista chegou e o id não está nela; lista que não
+  // carregou (ou falhou) mostra "—" com o id no title
+  const [clientsLoaded, setClientsLoaded] = useState(false);
+  const [usersLoaded, setUsersLoaded] = useState(false);
   const clientName = useMemo(() => {
     const m = new Map(clients.map((c) => [c.id, `${c.name} · ${envLabel(c.environment)}`]));
-    return (id: string | null) => (id ? m.get(id) ?? 'cliente excluído' : '—');
-  }, [clients]);
+    return (id: string | null) => (id ? m.get(id) ?? (clientsLoaded ? 'cliente excluído' : '—') : '—');
+  }, [clients, clientsLoaded]);
   // quem fez: nome do usuário (o log guarda o id; o papel sozinho não identifica)
   const userName = useMemo(() => {
     const m = new Map(users.map((u) => [u.id, u.username]));
-    return (id: string | null) => (id ? m.get(id) ?? 'usuário excluído' : null);
-  }, [users]);
+    return (id: string | null) => (id ? m.get(id) ?? (usersLoaded ? 'usuário excluído' : '—') : null);
+  }, [users, usersLoaded]);
+  // title do nome: o próprio nome, ou o id enquanto a lista não carregou
+  const userTip = (id: string | null) => (id && !usersLoaded ? id : userName(id) ?? undefined);
 
   const clientById = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients]);
   const filtered = useMemo(
@@ -336,11 +355,15 @@ export function Security() {
       const [r, cs, us] = await Promise.all([
         api.retentionInfo(),
         api.listClients(),
-        api.listUsers().catch(() => [] as UserPublic[]),
+        api.listUsers().catch(() => null),
       ]);
       setRetention(r);
       setClients(cs);
-      setUsers(us);
+      setClientsLoaded(true);
+      if (us) {
+        setUsers(us);
+        setUsersLoaded(true);
+      }
     } catch {
       /* não bloqueia as abas */
     }
@@ -421,7 +444,9 @@ export function Security() {
         {c.name} <EnvBadge environment={c.environment} />
       </span>
     ) : (
-      <span {...stylex.props(s.muted)}>cliente excluído</span>
+      <span {...stylex.props(s.muted)} title={clientsLoaded ? undefined : e.clientId}>
+        {clientName(e.clientId)}
+      </span>
     );
   }
   // nome do token + etiquetas curtas (nível, OAuth, teto) + motivo/detalhe;
@@ -467,16 +492,6 @@ export function Security() {
             </>
           ) : undefined
         }
-        actions={
-          <Button
-            variant="ghost"
-            disabled={loading}
-            aria-busy={loading}
-            onClick={() => { void loadMeta(); void loadTab(); }}
-          >
-            Atualizar
-          </Button>
-        }
       />
 
       <div {...stylex.props(s.tabsRow)}>
@@ -494,6 +509,15 @@ export function Security() {
             />
           </div>
         </div>
+        <Button
+          variant="ghost"
+          xstyle={s.refresh}
+          disabled={loading}
+          aria-busy={loading}
+          onClick={() => { void loadMeta(); void loadTab(); }}
+        >
+          Atualizar
+        </Button>
       </div>
       <p {...stylex.props(s.scope)}>{SCOPE[tab]}</p>
 
@@ -534,6 +558,7 @@ export function Security() {
               </button>
             )}
           </div>
+          {apiRows.length > 0 && (
           <Scroll xstyle={ui.tableBleed}>
             <table {...stylex.props(ui.table)}>
               <thead>
@@ -541,7 +566,7 @@ export function Security() {
                   <th {...stylex.props(ui.th)}>Hora</th>
                   <th {...stylex.props(ui.th)}>Método</th>
                   <th {...stylex.props(ui.th)}>Rota</th>
-                  <th {...stylex.props(ui.th)}>Status</th>
+                  <th {...stylex.props(ui.th)}>Resposta</th>
                   <th {...stylex.props(ui.th)}>Duração</th>
                   <th {...stylex.props(ui.th)}>Usuário</th>
                   <th {...stylex.props(ui.th)}>IP</th>
@@ -570,9 +595,9 @@ export function Security() {
                           {who ? (
                             <span
                               {...stylex.props(s.whoTrunc)}
-                              title={r.role ? `${who} · ${roleLabel(r.role)}` : who}
+                              title={r.role ? `${userTip(r.userId)} · ${roleLabel(r.role)}` : userTip(r.userId)}
                             >
-                              {who}
+                              {breakAtDots(who)}
                             </span>
                           ) : (
                             <span {...stylex.props(s.muted)}>anônimo</span>
@@ -588,17 +613,14 @@ export function Security() {
               </tbody>
             </table>
           </Scroll>
-          {loading && <div {...stylex.props(s.empty)} role="status">Carregando chamadas…</div>}
+          )}
+          {loading && <EmptyState role="status">Carregando chamadas…</EmptyState>}
           {!loading && apiRows.length === 0 && (
-            <div {...stylex.props(s.empty)}>
-              {method || statusClass || q ? (
-                <>
-                  Nenhuma chamada com estes filtros. Use Limpar filtros acima para ver todas.
-                </>
-              ) : (
-                'Nenhuma chamada registrada ainda.'
-              )}
-            </div>
+            <EmptyState>
+              {method || statusClass || q
+                ? 'Nenhuma chamada com estes filtros. Use Limpar filtros acima para ver todas.'
+                : 'Nenhuma chamada registrada ainda.'}
+            </EmptyState>
           )}
           {apiRows.length > 0 && (
             <div {...stylex.props(s.count)}>{plural(apiRows.length, 'linha', 'linhas')} (máx. 300)</div>
@@ -608,6 +630,7 @@ export function Security() {
 
       {tab === 'tests' && (
         <Card>
+          {tests.history.length > 0 && (
           <Scroll xstyle={ui.tableBleed}>
             <table {...stylex.props(ui.table)}>
               <thead>
@@ -631,7 +654,7 @@ export function Security() {
                           <EnvBadge environment={clientById.get(t.clientId)!.environment} />
                         </span>
                       ) : (
-                        clientName(t.clientId)
+                        <span title={clientsLoaded ? undefined : t.clientId}>{clientName(t.clientId)}</span>
                       )}
                     </td>
                     <td {...stylex.props(ui.td, s.cell, s.mono)}>{t.apiType}</td>
@@ -649,15 +672,16 @@ export function Security() {
               </tbody>
             </table>
           </Scroll>
-          {loading && <div {...stylex.props(s.empty)} role="status">Carregando testes…</div>}
+          )}
+          {loading && <EmptyState role="status">Carregando testes…</EmptyState>}
           {!loading && tests.history.length === 0 && (
-            <div {...stylex.props(s.empty)}>
+            <EmptyState>
               Nenhum teste ainda. Abra{' '}
               <a href="#/clientes" {...stylex.props(ui.link)}>
                 Clientes
               </a>{' '}
               e use Testar conexão em um cliente.
-            </div>
+            </EmptyState>
           )}
           {tests.history.length > 0 && (
             <div {...stylex.props(s.count)}>{plural(tests.history.length, 'teste', 'testes')} (máx. 300)</div>
@@ -724,7 +748,7 @@ export function Security() {
                 <option value="">Todas</option>
                 {actors.map((id) => (
                   <option key={id} value={id}>
-                    {userName(id)}
+                    {usersLoaded ? userName(id) : id}
                   </option>
                 ))}
               </select>
@@ -767,6 +791,7 @@ export function Security() {
           </div>
 
           <div {...stylex.props(s.wide, ui.tableBleed)}>
+            {filtered.length > 0 && (
             <Scroll>
               <table {...stylex.props(ui.table)}>
                 <thead>
@@ -797,8 +822,8 @@ export function Security() {
                           </td>
                           <td {...stylex.props(ui.td, s.cell)}>
                             {userName(e.actorUserId) ? (
-                              <span {...stylex.props(s.whoTrunc)} title={userName(e.actorUserId) ?? undefined}>
-                                {userName(e.actorUserId)}
+                              <span {...stylex.props(s.whoTrunc)} title={userTip(e.actorUserId)}>
+                                {breakAtDots(userName(e.actorUserId) ?? '')}
                               </span>
                             ) : (
                               <span {...stylex.props(s.muted)}>—</span>
@@ -819,6 +844,7 @@ export function Security() {
                 </tbody>
               </table>
             </Scroll>
+            )}
           </div>
 
           <ul {...stylex.props(s.narrow)} aria-label="Acessos dos agentes">
@@ -840,7 +866,7 @@ export function Security() {
                       <span {...stylex.props(s.num, e.result === 'denied' && s.deniedTime)} title={fmt(e.at)}>{hourMin(e.at)}</span>
                       {resultEl(e)}
                       <span {...stylex.props(s.itemSep)} aria-hidden="true">·</span>
-                      <span {...stylex.props(s.itemTrunc)} title={userName(e.actorUserId) ?? undefined}>
+                      <span {...stylex.props(s.itemTrunc)} title={userTip(e.actorUserId)}>
                         {userName(e.actorUserId) ?? 'Sem usuário'}
                       </span>
                       {det.access && <span {...stylex.props(s.itemEnd)}><AccessBadge access={det.access} /></span>}
@@ -860,13 +886,13 @@ export function Security() {
             })}
           </ul>
 
-          {loading && <div {...stylex.props(s.empty)} role="status">Carregando eventos…</div>}
+          {loading && <EmptyState role="status">Carregando eventos…</EmptyState>}
           {!loading && filtered.length === 0 && (
-            <div {...stylex.props(s.empty)}>
+            <EmptyState>
               {anyFilter
                 ? 'Nenhum acesso com estes filtros.'
                 : 'Nenhum acesso registrado ainda. Eles aparecem aqui quando um agente pede acesso pelo MCP.'}
-            </div>
+            </EmptyState>
           )}
           {!loading && filtered.length > shown && (
             <div {...stylex.props(s.more)}>

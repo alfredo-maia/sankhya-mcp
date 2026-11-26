@@ -26,6 +26,8 @@ import {
   CopyButton,
   PageHeader,
   Segmented,
+  LoadError,
+  Skeleton,
   roleLabel,
   ROLE_LABEL,
   ui,
@@ -65,7 +67,7 @@ const s = stylex.create({
   actions: { display: 'flex', gap: space.md, alignItems: 'center', justifyContent: 'flex-end', whiteSpace: 'nowrap' },
   // ação em texto na cor da marca (é ação, não rótulo)
   textAction: { color: colors.primary },
-  onlyMe: { margin: 0, marginTop: space.md, fontSize: 14, color: colors.textMuted },
+  onlyMe: { margin: 0, padding: `12px ${space.md}`, borderTop: `1px solid ${colors.border}`, fontSize: 14, color: colors.textMuted },
   // celular: cada linha vira um bloco empilhado, com as ações sempre à vista
   thead: {
     position: { default: 'static', [MOBILE]: 'absolute' },
@@ -82,8 +84,10 @@ const s = stylex.create({
     alignItems: 'center',
     columnGap: space.sm,
     rowGap: space.xs,
-    paddingTop: { default: 0, [MOBILE]: space.md },
-    paddingBottom: { default: 0, [MOBILE]: space.md },
+    // celular: como a lista de Clientes, linha de borda a borda e divisória cheia
+    paddingTop: { default: 0, [MOBILE]: 12 },
+    paddingBottom: { default: 0, [MOBILE]: 12 },
+    paddingInline: { default: 0, [MOBILE]: space.md },
     borderBottom: { default: 'none', [MOBILE]: `1px solid ${colors.border}` },
   },
   td: {
@@ -91,7 +95,7 @@ const s = stylex.create({
     padding: { default: space.sm, [MOBILE]: 0 },
     borderBottom: { default: `1px solid ${colors.border}`, [MOBILE]: 'none' },
   },
-  // 1ª e última coluna com o recuo da tabela encostada no cartão (ui.tableBleed)
+  // 1ª e última coluna com o recuo da tabela encostada no cartão (ui.tableCard)
   tdUser: { gridArea: 'user', minWidth: 0, overflowWrap: 'normal', wordBreak: 'normal', fontWeight: { default: 400, [MOBILE]: 600 }, paddingLeft: { default: null, '@media (min-width: 641px)': space.md } },
   tdActions: { gridArea: 'actions', paddingRight: { default: null, '@media (min-width: 641px)': space.md } },
   tdRole: { gridArea: 'role' },
@@ -244,6 +248,9 @@ export function Users({ meId }: { meId: string }) {
   const [role, setRole] = useState<Role>('leitor');
   const [showPw, setShowPw] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // primeira carga: esqueleto enquanto espera, erro com "Tentar de novo" se falhar
+  const [loaded, setLoaded] = useState(false);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [pwUser, setPwUser] = useState<UserPublic | null>(null);
@@ -274,6 +281,7 @@ export function Users({ meId }: { meId: string }) {
   };
 
   async function load() {
+    setLoadErr(null);
     try {
       const [us, cs] = await Promise.all([api.listUsers(), api.listClients()]);
       setUsers(us);
@@ -282,8 +290,12 @@ export function Users({ meId }: { meId: string }) {
         us.map((u) => api.listGrantsByUser(u.id).catch(() => [] as GrantRecord[])),
       );
       setGrantsByUser(Object.fromEntries(us.map((u, i) => [u.id, lists[i]])));
+      setLoaded(true);
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Não foi possível carregar os usuários.');
+      // sem conexão e sem permissão têm frase própria; o resto não aparece cru
+      const msg = e instanceof ApiError && (e.status === 0 || e.status === 403) ? e.message : 'Não foi possível carregar os usuários.';
+      if (loaded) setErr(msg);
+      else setLoadErr(msg);
     }
   }
   useEffect(() => {
@@ -472,9 +484,11 @@ export function Users({ meId }: { meId: string }) {
       />
       {err && <Alert kind="err">{err}</Alert>}
       {notice && <Alert kind="ok">{notice}</Alert>}
+      {loadErr && <LoadError message={loadErr} onRetry={load} />}
 
-      <Card>
-        <Scroll xstyle={ui.tableBleed}>
+      {!loadErr && (
+      <Card xstyle={ui.tableCard}>
+        <Scroll xstyle={ui.tableEnd}>
           <table {...stylex.props(ui.table)}>
             <thead {...stylex.props(s.thead)}>
               <tr>
@@ -487,7 +501,27 @@ export function Users({ meId }: { meId: string }) {
                 </th>
               </tr>
             </thead>
-            <tbody {...stylex.props(s.tbody)}>
+            <tbody {...stylex.props(s.tbody)} aria-busy={!loaded || undefined}>
+              {!loaded &&
+                [0, 1, 2].map((i) => (
+                  <tr key={`skel-${i}`} {...stylex.props(s.tr)} aria-hidden="true">
+                    <td {...stylex.props(ui.td, s.td, s.tdUser)}>
+                      <Skeleton width="60%" height={14} />
+                    </td>
+                    <td {...stylex.props(ui.td, s.td, s.tdRole)}>
+                      <Skeleton width={64} />
+                    </td>
+                    <td {...stylex.props(ui.td, s.td, s.tdAccess)}>
+                      <Skeleton width="70%" />
+                    </td>
+                    <td {...stylex.props(ui.td, s.td, s.tdStatus)}>
+                      <Skeleton width={48} />
+                    </td>
+                    <td {...stylex.props(ui.td, s.td, s.tdActions)}>
+                      <Skeleton width={56} />
+                    </td>
+                  </tr>
+                ))}
               {users.map((u) => {
                 // escrita em produção primeiro: é o que mais pesa se ficar escondido no "+N"
                 const weight = (g: GrantRecord) => {
@@ -588,6 +622,7 @@ export function Users({ meId }: { meId: string }) {
           </p>
         )}
       </Card>
+      )}
 
       <Drawer
         open={createOpen}
@@ -602,7 +637,7 @@ export function Users({ meId }: { meId: string }) {
               </span>
             )}
             <Button variant="primary" onClick={requestCreate} disabled={busy}>
-              {busy ? 'Salvando…' : 'Cadastrar'}
+              {busy ? 'Salvando…' : 'Cadastrar usuário'}
             </Button>
             <Button variant="ghost" onClick={() => setCreateOpen(false)} disabled={busy}>
               Cancelar

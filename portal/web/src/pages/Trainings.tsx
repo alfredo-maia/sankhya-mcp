@@ -78,7 +78,7 @@ const s = stylex.create({
   num: { fontVariantNumeric: 'tabular-nums' },
 });
 
-export function Trainings() {
+export function Trainings({ isAdmin = false }: { isAdmin?: boolean }) {
   const [manifest, setManifest] = useState<TrainingManifest | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [selId, setSelId] = useState<string | null>(null);
@@ -195,7 +195,7 @@ export function Trainings() {
             )
           ) : null}
 
-          {selected.kind === 'overview' && <Guide />}
+          {selected.kind === 'overview' && <Guide isAdmin={isAdmin} />}
         </>
       ) : manifest && episodes.length === 0 ? (
         <span {...stylex.props(ui.muted)}>Nenhum conteúdo disponível ainda.</span>
@@ -211,7 +211,7 @@ export function Trainings() {
     <div {...stylex.props(ui.stack)}>
       <PageHeader
         title="Documentação"
-        lede="Como o portal e o MCP funcionam, governança e primeiros passos."
+        lede="Primeiros passos, como o portal e o MCP funcionam e governança."
       />
       {err && <Alert kind="err">{err}</Alert>}
       {single ? (

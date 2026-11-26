@@ -2,23 +2,40 @@ import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
 import { api, ApiError, type MyClient, type OAuthPending } from '../api';
-import { Button, Card, Alert, EnvBadge, AccessBadge, ConfirmDialog, ui } from '../ui';
+import { Button, Alert, EnvBadge, AccessBadge, ConfirmDialog, Hint, ui } from '../ui';
 import { isProductionEnv } from '../env';
 import { useAuth } from '../auth';
 import { DmMark } from '../brand';
+import { inkTheme } from './Login';
+
+const PHONE = '@media (max-width: 480px)';
 
 const s = stylex.create({
   center: {
     minHeight: '100vh',
     display: 'grid',
     placeItems: 'center',
-    padding: space.lg,
+    padding: { default: space.lg, [PHONE]: space.md },
+    boxSizing: 'border-box',
+    backgroundColor: colors.bg,
   },
   box: { width: '100%', maxWidth: 560 },
+  // o mesmo cartão grafite do login (tokens escuros dentro, `authCard` por fora)
+  card: {
+    boxSizing: 'border-box',
+    backgroundColor: colors.authCard,
+    color: colors.text,
+    border: `1px solid ${colors.authCardBorder}`,
+    borderRadius: 12,
+    padding: { default: '28px 32px 32px', [PHONE]: '20px 20px 24px' },
+    // rádios nativos no tom escuro, também com a página clara
+    colorScheme: 'dark',
+  },
   title: { fontSize: 22, fontWeight: 700, margin: 0, letterSpacing: '-0.01em', lineHeight: 1.3 },
   brandRow: { display: 'flex', alignItems: 'center', gap: space.sm, fontSize: 14, fontWeight: 700 },
   brandBy: { fontWeight: 500, color: colors.textMuted },
-  optOff: { cursor: 'not-allowed', color: colors.disabledText, borderColor: colors.border },
+  // desativado pelo rádio e pela linha de ajuda; o rótulo segue legível (muted)
+  optOff: { cursor: 'not-allowed', color: colors.textMuted, borderColor: colors.border },
   connector: { fontWeight: 700, color: colors.text },
   set: { border: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: space.sm },
   legend: { padding: 0, marginBottom: space.sm, fontSize: 14, fontWeight: 700 },
@@ -33,7 +50,15 @@ const s = stylex.create({
   },
   optOn: { borderColor: colors.focus, boxShadow: `inset 0 0 0 1px ${colors.focus}`, backgroundColor: colors.primaryBg },
   optText: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 },
-  actions: { display: 'flex', gap: space.sm, justifyContent: 'space-between', flexWrap: 'wrap' },
+  // autorizar vem primeiro no DOM; no desktop fica à direita, no celular em cima
+  actions: {
+    display: 'flex',
+    flexDirection: { default: 'row-reverse', [PHONE]: 'column' },
+    alignItems: { default: 'center', [PHONE]: 'stretch' },
+    gap: space.sm,
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+  },
   who: { fontSize: 13, color: colors.textMuted },
   switchBtn: {
     appearance: 'none',
@@ -80,6 +105,8 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
   }, [requestId]);
 
   const allSelected = clientId === ALL;
+  // selo de acesso por cliente só quando os níveis variam (mesma regra do Conectar)
+  const mixedAccess = new Set(clients.map((c) => c.access)).size > 1;
   const writeAll = clients.filter((c) => c.access === 'write');
   const writeProdAll = writeAll.filter((c) => isProductionEnv(c.environment));
   const chosen = clients.find((c) => c.id === clientId);
@@ -118,7 +145,7 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
   return (
     <div {...stylex.props(s.center)}>
       <div {...stylex.props(s.box)}>
-        <Card>
+        <div {...stylex.props(inkTheme, s.card)} data-surface="ink">
           <div {...stylex.props(ui.stack)}>
             <div {...stylex.props(s.brandRow)}>
               <DmMark size={28} />
@@ -168,7 +195,7 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
                           <span {...stylex.props(ui.rowWrap)}>
                             <strong>{c.name}</strong>
                             <EnvBadge environment={c.environment} />
-                            <AccessBadge access={c.access} />
+                            {mixedAccess && <AccessBadge access={c.access} />}
                           </span>
                         </span>
                       </label>
@@ -251,22 +278,26 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
                   </fieldset>
                 )}
 
+                {clients.length > 0 && !clientId && (
+                  <Hint id="oauth-hint" text="Escolha um cliente acima para autorizar." />
+                )}
                 <div {...stylex.props(s.actions)}>
-                  <Button variant="ghost" onClick={() => decide(false)} disabled={busy}>
-                    Negar acesso
-                  </Button>
                   <Button
                     variant="primary"
                     onClick={requestApprove}
                     disabled={busy || clients.length === 0 || !clientId}
+                    aria-describedby={clients.length > 0 && !clientId ? 'oauth-hint' : undefined}
                   >
                     {busy
                       ? 'Autorizando…'
                       : !clientId
-                        ? 'Escolha um cliente'
+                        ? 'Autorizar'
                         : `Autorizar ${connAccess === 'write' ? 'escrita' : 'leitura'} em ${
                             allSelected ? 'todos' : chosen?.name ?? 'cliente'
                           }`}
+                  </Button>
+                  <Button variant="ghost" onClick={() => decide(false)} disabled={busy}>
+                    Negar acesso
                   </Button>
                 </div>
               </>
@@ -274,7 +305,7 @@ export function OAuthConsent({ requestId }: { requestId: string }) {
 
             {!pending && !err && <span {...stylex.props(ui.muted)}>Carregando…</span>}
           </div>
-        </Card>
+        </div>
       </div>
 
       <ConfirmDialog

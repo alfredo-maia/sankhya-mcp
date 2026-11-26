@@ -66,6 +66,19 @@ const s = stylex.create({
     outline: { default: 'none', ':focus': '2px solid transparent' },
     '::placeholder': { color: colors.placeholder, opacity: 1 },
   },
+  // inválido (aria-invalid): a borda fica vermelha também com foco; o anel de
+  // foco vai para fora dela (contorno com folga), então os dois aparecem.
+  inputInvalid: {
+    borderColor: { default: colors.danger, ':focus': colors.danger },
+    boxShadow: { default: 'none', ':focus': `0 0 0 1px ${colors.danger}` },
+    outline: { default: 'none', ':focus': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
+  },
+  // valores técnicos (host, CIDR, URL): digitados em mono, como aparecem nas listas
+  inputMono: {
+    fontFamily: fonts.mono,
+    fontSize: 13,
+  },
   label: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
   field: { display: 'flex', flexDirection: 'column', gap: space.xs },
 
@@ -110,6 +123,9 @@ const s = stylex.create({
   th: {
     textAlign: 'left',
     padding: space.sm,
+    // cabeçalho baixo, como o da lista de Clientes
+    paddingTop: space.xs,
+    paddingBottom: space.xs,
     borderBottom: `1px solid ${colors.border}`,
     color: colors.textMuted,
     fontWeight: 600,
@@ -129,6 +145,11 @@ const s = stylex.create({
   // Casca única das tabelas do admin: o cartão mantém o recuo (filtros, contagem),
   // a tabela vai de borda a borda como a lista de Clientes. No celular, sem sangria.
   tableBleed: { width: 'auto', marginInline: { default: `calc(-1 * ${space.lg})`, '@media (max-width: 640px)': 0 } },
+  // Cartão que é só a tabela (Clientes, Tokens, Usuários): sem recuo, cabeçalho
+  // encostado no topo, linhas e divisórias de borda a borda (também no celular).
+  tableCard: { padding: 0, overflow: 'hidden' },
+  // na última linha, a divisória some sob a borda do cartão (sem linha dupla)
+  tableEnd: { marginBottom: -1 },
 
   alert: {
     padding: `${space.sm} ${space.md}`,
@@ -193,11 +214,14 @@ const s = stylex.create({
     marginBottom: space.sm,
   },
   pageHeadText: { flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 },
-  pageLede: { margin: 0, color: colors.textMuted, fontSize: 14, maxWidth: '68ch', lineHeight: 1.5 },
+  pageLede: { margin: 0, color: colors.textMuted, fontSize: 14, maxWidth: '68ch', lineHeight: 1.5, textWrap: 'pretty' },
   pageActions: { display: 'flex', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
   // escolha segmentada (2–4 opções mutuamente exclusivas)
+  // colunas iguais: a largura não muda com a opção escolhida (linhas alinhadas)
   seg: {
-    display: 'inline-flex',
+    display: 'inline-grid',
+    gridAutoFlow: 'column',
+    gridAutoColumns: '1fr',
     borderRadius: 8,
     border: `1px solid ${colors.borderStrong}`,
     overflow: 'hidden',
@@ -216,7 +240,20 @@ const s = stylex.create({
     color: colors.textMuted,
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: -2,
+    // reserva a largura do rótulo em negrito: escolher não empurra as vizinhas
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    '::after': {
+      content: 'attr(data-label)',
+      fontWeight: 700,
+      height: 0,
+      overflow: 'hidden',
+      visibility: 'hidden',
+    },
   },
+  // obrigatório sem escolha (após tentar salvar): contorno vermelho
+  segInvalid: { borderColor: colors.danger, boxShadow: `0 0 0 1px ${colors.danger}` },
   // selecionado: fundo leve + contorno interno + peso 700 (não depende só da cor);
   // preenchimento sólido fica reservado a produção
   segOn: {
@@ -291,30 +328,29 @@ const s = stylex.create({
     whiteSpace: 'nowrap',
     borderWidth: 0,
   },
+  // abas sublinhadas: uma linha só, sem caixa; a linha de base fica com quem envolve (ver Segurança)
   tabs: {
-    display: 'inline-flex',
-    flexWrap: 'wrap',
-    gap: 2,
-    padding: 3,
-    borderRadius: 10,
-    backgroundColor: colors.surfaceAlt,
-    border: `1px solid ${colors.border}`,
+    display: 'flex',
+    flexWrap: 'nowrap',
+    gap: space.md,
   },
   tab: {
     appearance: 'none',
     border: 'none',
-    borderRadius: 8,
-    padding: `6px ${space.md}`,
+    borderBottom: '2px solid transparent',
+    borderRadius: 0,
+    padding: `10px ${space.xs} 8px`,
     fontSize: 14,
     fontWeight: 600,
+    whiteSpace: 'nowrap',
     cursor: 'pointer',
     backgroundColor: 'transparent',
-    color: colors.textMuted,
+    color: { default: colors.textMuted, ':hover': colors.text },
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
-    outlineOffset: 1,
+    outlineOffset: -2,
     scrollSnapAlign: 'start',
   },
-  tabOn: { backgroundColor: colors.surface, color: colors.text, boxShadow: colors.shadow },
+  tabOn: { color: colors.text, borderBottomColor: colors.primary },
   muted: { color: colors.textMuted, fontSize: 13 },
   mono: {
     fontFamily: fonts.mono,
@@ -384,12 +420,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   return <button ref={ref} {...rest} {...stylex.props(s.btn, v, xstyle)} />;
 });
 
-export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} {...stylex.props(s.input)} />;
+export function Input({ mono, ...props }: InputHTMLAttributes<HTMLInputElement> & { mono?: boolean }) {
+  const bad = props['aria-invalid'] === true || props['aria-invalid'] === 'true';
+  return <input {...props} {...stylex.props(s.input, mono && s.inputMono, bad && s.inputInvalid)} />;
 }
 
 /** Descrição de um campo: texto discreto, sem botão nem foco extra no Tab. */
-export function Hint({ text, id }: { text: string; id?: string }) {
+export function Hint({ text, id }: { text: ReactNode; id?: string }) {
   return (
     <span id={id} {...stylex.props(s.hint)}>
       {text}
@@ -427,7 +464,7 @@ export function Field({
   children,
 }: {
   label: string;
-  hint?: string;
+  hint?: ReactNode;
   children: ReactNode;
 }) {
   const hintId = useId();
@@ -519,16 +556,23 @@ export function Segmented<T extends string>({
   value,
   onChange,
   label,
+  invalid,
+  describedBy,
 }: {
   items: { id: T; label: ReactNode; tone?: 'prod' | 'warn' }[];
   value: T | null;
   onChange: (id: T) => void;
   label: string;
+  /** obrigatório não preenchido: borda vermelha + aria-invalid */
+  invalid?: boolean;
+  describedBy?: string;
 }) {
   return (
     <div
       role="radiogroup"
       aria-label={label}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       onKeyDown={(e) => {
         const i = items.findIndex((it) => it.id === value);
         const next = arrowIndex(e, i, items.length);
@@ -537,7 +581,7 @@ export function Segmented<T extends string>({
         onChange(items[next].id);
         (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
       }}
-      {...stylex.props(s.seg)}
+      {...stylex.props(s.seg, invalid && s.segInvalid)}
     >
       {items.map((it, i) => {
         const on = value === it.id;
@@ -549,6 +593,7 @@ export function Segmented<T extends string>({
             aria-checked={on}
             tabIndex={on || (value === null && i === 0) ? 0 : -1}
             onClick={() => onChange(it.id)}
+            data-label={typeof it.label === 'string' ? it.label : undefined}
             {...stylex.props(
               s.segBtn,
               on && (it.tone === 'prod' ? s.segOnProd : it.tone === 'warn' ? s.segOnWarn : s.segOn),
@@ -564,6 +609,42 @@ export function Segmented<T extends string>({
 
 export function Card({ children, xstyle }: { children: ReactNode; xstyle?: stylex.StyleXStyles }) {
   return <section {...stylex.props(s.card, xstyle)}>{children}</section>;
+}
+
+// ───────────── Estado vazio ─────────────
+// Um só padrão para "nada aqui ainda": frase centrada e, se houver, uma ação.
+// Sem cabeçalho de tabela vazio em cima.
+const se = stylex.create({
+  box: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: space.md,
+    paddingBlock: space.xl,
+    paddingInline: space.md,
+    textAlign: 'center',
+  },
+  text: { margin: 0, maxWidth: '52ch', fontSize: 14, lineHeight: 1.5, color: colors.textMuted },
+});
+
+export function EmptyState({
+  children,
+  action,
+  role,
+}: {
+  /** a frase: o que falta e onde resolver */
+  children: ReactNode;
+  /** no máximo uma ação (botão ou link) */
+  action?: ReactNode;
+  /** "status" para o texto de carregamento */
+  role?: 'status';
+}) {
+  return (
+    <div role={role} {...stylex.props(se.box)}>
+      <p {...stylex.props(se.text)}>{children}</p>
+      {action}
+    </div>
+  );
 }
 
 export function Badge({
@@ -694,24 +775,14 @@ const s2 = stylex.create({
     fontFamily: fonts.mono,
     fontSize: 12.5,
     lineHeight: 1.55,
-    // quebra a linha em vez de esconder: URL e token longos ficam visíveis no celular
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere',
+    // comando não quebra no meio da palavra: a linha longa rola dentro do bloco
+    whiteSpace: 'pre',
+    overflowX: 'auto',
+    scrollbarColor: `${colors.borderStrong} transparent`,
+    scrollbarWidth: 'thin',
   },
-  copyBtn: {
-    flexShrink: 0,
-    marginLeft: 'auto',
-    fontSize: 12,
-    fontWeight: 700,
-    padding: '4px 10px',
-    borderRadius: 7,
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    color: colors.text,
-    cursor: 'pointer',
-    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
-    outlineOffset: 2,
-  },
+  // Copiar à direita mesmo sem rótulo
+  copyBtn: { flexShrink: 0, marginLeft: 'auto' },
 });
 
 /** Faz a tabela rolar horizontalmente no celular sem quebrar o layout. */
@@ -871,7 +942,6 @@ export function SecretOnce({
 
 // esquema + primeiro pedaço do host ficam colados ("https://sankhya-"), para "https://" nunca quebrar
 const SCHEME_HEAD_RE = /^[a-z][a-z0-9+.-]*:\/\/[^/?#\s.-]*[.-]?/i;
-const URL_IN_TEXT_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`]+/gi;
 
 /** URL com pontos de quebra (<wbr>) depois de / ? & = (e de "." no host). "https://" nunca quebra. */
 export function breakableUrl(url: string): ReactNode[] {
@@ -892,21 +962,6 @@ export function breakableUrl(url: string): ReactNode[] {
   return out;
 }
 
-/** Texto livre (comando, JSON) com as URLs de dentro passadas por breakableUrl(). */
-function breakableText(text: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  let last = 0;
-  let k = 0;
-  for (const m of text.matchAll(URL_IN_TEXT_RE)) {
-    const i = m.index ?? 0;
-    if (i > last) out.push(text.slice(last, i));
-    out.push(<span key={`u${k++}`}>{breakableUrl(m[0])}</span>);
-    last = i + m[0].length;
-  }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
-}
-
 export function CodeBlock({
   text,
   label,
@@ -917,19 +972,16 @@ export function CodeBlock({
   label?: string;
   onCopied?: () => void;
 }) {
-  const { state, copy } = useCopy(onCopied);
   return (
     <div {...stylex.props(s2.code)}>
       <div {...stylex.props(s2.codeHead)}>
         {label && <span {...stylex.props(s2.codeLabel)}>{label}</span>}
-        <button type="button" onClick={() => copy(text)} {...stylex.props(s2.copyBtn)}>
-          <span aria-live="polite">
-            {state === 'ok' ? <Copied /> : state === 'fail' ? 'Não copiou' : 'Copiar'}
-          </span>
-        </button>
+        <span {...stylex.props(s2.copyBtn)}>
+          <CopyButton value={text} variant="ghost" onCopied={onCopied} />
+        </span>
       </div>
-      <pre {...stylex.props(s2.pre)}>
-        <code>{breakableText(text)}</code>
+      <pre tabIndex={0} {...stylex.props(s2.pre)}>
+        <code>{text}</code>
       </pre>
     </div>
   );

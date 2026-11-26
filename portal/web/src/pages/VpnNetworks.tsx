@@ -13,6 +13,9 @@ import {
   Drawer,
   EnvBadge,
   PageHeader,
+  EmptyState,
+  LoadError,
+  Skeleton,
   relTime,
   ui,
 } from '../ui';
@@ -38,8 +41,6 @@ const s = stylex.create({
   detailVal: { color: colors.text, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' },
   hint: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.45, fontWeight: 400 },
   footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
-  empty: { display: 'flex', alignItems: 'baseline', gap: space.sm, flexWrap: 'wrap', fontSize: 14, margin: 0 },
-  emptyText: { color: colors.textMuted },
   textAction: { color: colors.primary },
   checked: { fontSize: 13, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
   actions: { display: 'flex', alignItems: 'baseline', gap: space.md, flexShrink: 0 },
@@ -82,6 +83,10 @@ export function VpnNetworks() {
   const [clients, setClients] = useState<ClientPublic[]>([]);
   const [, setTick] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  // falha ao carregar a lista: nunca vira "nenhuma rede cadastrada"
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  // clientes não carregados: não afirmar "Nenhum cliente"
+  const [clientsOk, setClientsOk] = useState(false);
   const [form, setForm] = useState({ ...EMPTY });
   const [editing, setEditing] = useState<VpnNetwork | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -92,20 +97,26 @@ export function VpnNetworks() {
   const [refreshing, setRefreshing] = useState(false);
 
   async function load() {
+    setLoadErr(null);
     try {
       const [v, c] = await Promise.all([
         api.listVpn(),
-        api.listClients().catch(() => [] as ClientPublic[]),
+        api.listClients().catch(() => null),
       ]);
       setNets(v);
-      setClients(c);
-    } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Falha ao carregar redes VPN');
-    } finally {
+      setClients(c ?? []);
+      setClientsOk(c !== null);
       setLoaded(true);
+    } catch (e) {
+      // sem conexão e sem permissão têm frase própria; o resto não aparece cru
+      setLoadErr(
+        e instanceof ApiError && (e.status === 0 || e.status === 403)
+          ? e.message
+          : 'Não foi possível carregar as redes VPN.',
+      );
     }
   }
-  // botão Atualizar status: mesmo retorno de carregamento da Segurança
+  // botão Verificar túneis: mesmo retorno de carregamento da Segurança
   async function refresh() {
     setRefreshing(true);
     try {
@@ -224,7 +235,7 @@ export function VpnNetworks() {
           <>
             {nets.length > 0 && (
               <Button variant="ghost" disabled={refreshing} aria-busy={refreshing} onClick={() => void refresh()}>
-                Atualizar status
+                Verificar túneis
               </Button>
             )}
             <Button variant="primary" onClick={openForm}>
@@ -234,14 +245,27 @@ export function VpnNetworks() {
         }
       />
       {err && <Alert kind="err">{err}</Alert>}
+      {loadErr && <LoadError message={loadErr} onRetry={() => void refresh()} />}
 
-      {loaded && nets.length === 0 && (
-        <p {...stylex.props(s.empty)}>
-          <span {...stylex.props(s.emptyText)}>Nenhuma rede VPN cadastrada.</span>
-          <button type="button" onClick={openForm} {...stylex.props(ui.textAction, s.textAction)}>
-            Cadastrar a primeira rede
-          </button>
-        </p>
+      {!loaded && !loadErr && (
+        <Card>
+          <ul {...stylex.props(s.list)} aria-busy="true" aria-label="Carregando redes VPN">
+            {[0, 1].map((i) => (
+              <li key={i} {...stylex.props(s.item)} aria-hidden="true">
+                <Skeleton width="40%" height={14} />
+                <Skeleton width="70%" />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {loaded && !loadErr && nets.length === 0 && (
+        <Card>
+          <EmptyState action={<Button onClick={openForm}>Cadastrar a primeira rede</Button>}>
+            Nenhuma rede VPN cadastrada.
+          </EmptyState>
+        </Card>
       )}
 
       {nets.length > 0 && (
@@ -293,7 +317,7 @@ export function VpnNetworks() {
                         Teste <span {...stylex.props(s.detailVal)}>{n.probeTarget}</span>
                       </span>
                     )}
-                    {users.length === 0 && <span>Nenhum cliente</span>}
+                    {clientsOk && users.length === 0 && <span>Nenhum cliente</span>}
                   </div>
                   {users.length > 0 && (
                     <div {...stylex.props(s.usedBy)}>
@@ -350,7 +374,7 @@ export function VpnNetworks() {
             aria-invalid={(tried && !form.label.trim()) || undefined}
           />
           <span id="vpn-label-hint" {...stylex.props(s.hint)}>
-            Nome curto do túnel, ex.: social-lan
+            Nome curto do túnel, ex.: <code {...stylex.props(ui.mono, ui.monoWords)}>social-lan</code>
           </span>
         </Field>
         <Field label="Tipo">
@@ -365,6 +389,7 @@ export function VpnNetworks() {
         </Field>
         <Field label="Gateway">
           <Input
+            mono
             placeholder="ex.: vpn.cliente.com:443"
             value={form.gateway}
             onChange={(e) => set('gateway', e.target.value)}
@@ -372,30 +397,32 @@ export function VpnNetworks() {
             aria-invalid={(tried && !form.gateway.trim()) || undefined}
           />
           <span id="vpn-gw-hint" {...stylex.props(s.hint)}>
-            Endereço público do túnel, host:porta. A credencial do túnel não fica aqui: vai no{' '}
+            Endereço público do túnel, <code {...stylex.props(ui.mono, ui.monoWords)}>host:porta</code>. A credencial do túnel não fica aqui: vai no{' '}
             <span {...stylex.props(ui.mono)}>env_file</span> do sidecar openfortivpn, no deploy.
           </span>
         </Field>
         <Field label="Sub-redes da rede do cliente">
           <Input
+            mono
             value={form.subnets}
             onChange={(e) => set('subnets', e.target.value)}
             aria-describedby="vpn-subnets-hint"
             aria-invalid={(tried && !form.subnets.trim()) || undefined}
           />
           <span id="vpn-subnets-hint" {...stylex.props(s.hint)}>
-            Notação CIDR, separadas por vírgula, ex.: 192.168.100.0/24, 10.0.0.0/16
+            Notação CIDR, separadas por vírgula, ex.: <code {...stylex.props(ui.mono, ui.monoWords)}>192.168.100.0/24, 10.0.0.0/16</code>
           </span>
         </Field>
         <Field label="Endereço de teste (opcional)">
           <Input
+            mono
             placeholder="ex.: 192.168.100.92:8180"
             value={form.probeTarget}
             onChange={(e) => set('probeTarget', e.target.value)}
             aria-describedby="vpn-probe-hint"
           />
           <span id="vpn-probe-hint" {...stylex.props(s.hint)}>
-            host:porta na rede do cliente. Uma conexão TCP a este endereço diz se o túnel está no ar.
+            <code {...stylex.props(ui.mono, ui.monoWords)}>host:porta</code> na rede do cliente. Uma conexão TCP a este endereço diz se o túnel está no ar.
           </span>
         </Field>
         <Field label="Observações (opcional)">
