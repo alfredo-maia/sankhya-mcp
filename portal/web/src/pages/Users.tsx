@@ -65,6 +65,7 @@ const s = stylex.create({
   actions: { display: 'flex', gap: space.md, alignItems: 'center', justifyContent: 'flex-end', whiteSpace: 'nowrap' },
   // ação em texto na cor da marca (é ação, não rótulo)
   textAction: { color: colors.primary },
+  onlyMe: { margin: 0, marginTop: space.md, fontSize: 14, color: colors.textMuted },
   // celular: cada linha vira um bloco empilhado, com as ações sempre à vista
   thead: {
     position: { default: 'static', [MOBILE]: 'absolute' },
@@ -90,8 +91,9 @@ const s = stylex.create({
     padding: { default: space.sm, [MOBILE]: 0 },
     borderBottom: { default: `1px solid ${colors.border}`, [MOBILE]: 'none' },
   },
-  tdUser: { gridArea: 'user', minWidth: 0, overflowWrap: 'normal', wordBreak: 'normal', fontWeight: { default: 400, [MOBILE]: 600 } },
-  tdActions: { gridArea: 'actions' },
+  // 1ª e última coluna com o recuo da tabela encostada no cartão (ui.tableBleed)
+  tdUser: { gridArea: 'user', minWidth: 0, overflowWrap: 'normal', wordBreak: 'normal', fontWeight: { default: 400, [MOBILE]: 600 }, paddingLeft: { default: null, '@media (min-width: 641px)': space.md } },
+  tdActions: { gridArea: 'actions', paddingRight: { default: null, '@media (min-width: 641px)': space.md } },
   tdRole: { gridArea: 'role' },
   tdStatus: { gridArea: 'status' },
   tdAccess: { gridArea: 'access' },
@@ -472,7 +474,7 @@ export function Users({ meId }: { meId: string }) {
       {notice && <Alert kind="ok">{notice}</Alert>}
 
       <Card>
-        <Scroll>
+        <Scroll xstyle={ui.tableBleed}>
           <table {...stylex.props(ui.table)}>
             <thead {...stylex.props(s.thead)}>
               <tr>
@@ -577,12 +579,21 @@ export function Users({ meId }: { meId: string }) {
             </tbody>
           </table>
         </Scroll>
+        {users.length === 1 && users[0].id === meId && (
+          <p {...stylex.props(s.onlyMe)}>
+            Só você entra no portal por enquanto.{' '}
+            <button type="button" onClick={openCreate} {...stylex.props(ui.textAction, s.textAction)}>
+              Cadastrar outra pessoa
+            </button>
+          </p>
+        )}
       </Card>
 
       <Drawer
         open={createOpen}
         onClose={() => !busy && setCreateOpen(false)}
         title="Novo usuário"
+        size="sm"
         footer={
           <>
             {createErr && (
@@ -636,6 +647,7 @@ export function Users({ meId }: { meId: string }) {
         open={grantFor !== null}
         onClose={() => !dlgBusy && setGrantFor(null)}
         title={grantFor ? `Acessos de ${grantFor.username}` : 'Acessos'}
+        size="sm"
         footer={
           <>
             <Button variant="primary" onClick={requestSave} disabled={dlgBusy || changes.length === 0}>

@@ -6,66 +6,89 @@ import { ApiError } from '../api';
 import { Button, Input, Field, Alert, ui } from '../ui';
 import { DmMark } from '../brand';
 
-// O painel da marca é sempre grafite (a cor de fundo da DM), nos dois temas.
-const INK = '#080a0f';
-const ON_INK = '#e8edf3';
-const ON_INK_MUTED = '#b0bccc';
-const ON_INK_LINE = '#232a35';
-const NARROW = '@media (max-width: 820px)';
+// O cartão de credenciais é sempre grafite (a cor de fundo da DM), nos dois
+// temas. Dentro dele os tokens assumem os valores do tema escuro, para que
+// campos, alerta, botão e anel de foco tenham contraste sobre o grafite mesmo
+// com a página clara. Valores = coluna escura de tokens.stylex.ts.
+const inkTheme = stylex.createTheme(colors, {
+  bg: '#080a0f',
+  surface: '#0f131a',
+  surfaceAlt: '#161b22',
+  border: '#232a35',
+  borderStrong: '#6a778b',
+  text: '#e8edf3',
+  textMuted: '#b0bccc',
+  primary: '#4fd1c5',
+  primaryText: '#04201d',
+  primaryBg: '#0e2624',
+  focus: '#4fd1c5',
+  disabledBg: '#1b212a',
+  disabledText: '#6b7686',
+  danger: '#ff6b5e',
+  dangerBg: '#33171a',
+  warn: '#ff9d00',
+  warnBg: '#2e2410',
+});
 const PHONE = '@media (max-width: 480px)';
 
 const s = stylex.create({
-  wrap: {
+  page: {
     minHeight: '100vh',
-    display: 'grid',
-    gridTemplateColumns: 'minmax(320px, 5fr) 6fr',
-    [NARROW]: { gridTemplateColumns: '1fr', gridTemplateRows: 'auto 1fr' },
-  },
-  brandPane: {
-    backgroundColor: INK,
-    color: ON_INK,
-    padding: 'clamp(24px, 6vw, 72px)',
+    boxSizing: 'border-box',
     display: 'flex',
     flexDirection: 'column',
-    justifyContent: 'space-between',
-    gap: space.xl,
-    [NARROW]: { padding: `${space.lg} ${space.md}`, gap: space.lg },
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.lg,
+    padding: { default: `${space.xl} ${space.md}`, [PHONE]: `${space.md} ${space.md} ${space.lg}` },
+    backgroundColor: colors.bg,
+    [PHONE]: { justifyContent: 'flex-start' },
   },
-  markRow: { display: 'flex', alignItems: 'center', gap: 12 },
-  by: { fontSize: 14, fontWeight: 600, color: ON_INK_MUTED },
-  title: {
-    fontSize: 'clamp(32px, 4vw, 48px)',
-    fontWeight: 800,
-    letterSpacing: '-0.03em',
-    lineHeight: 1.05,
-    margin: 0,
-    maxWidth: '12ch',
+  card: {
+    width: '100%',
+    maxWidth: 400,
+    boxSizing: 'border-box',
+    backgroundColor: colors.bg,
+    color: colors.text,
+    border: `1px solid ${colors.border}`,
+    borderRadius: 12,
+    padding: { default: '28px 32px 32px', [PHONE]: '0 20px 24px' },
   },
-  pitch: { margin: '12px 0 0', fontSize: 16, lineHeight: 1.5, color: ON_INK_MUTED, maxWidth: '40ch' },
-  // tablet: lista compacta; celular: some, para o formulário ficar à vista
-  facts: { listStyle: 'none', margin: 0, padding: 0, maxWidth: '44ch', [PHONE]: { display: 'none' } },
-  fact: {
-    padding: { default: '14px 0', [NARROW]: '8px 0' },
-    borderTop: `1px solid ${ON_INK_LINE}`,
-    fontSize: { default: 14, [NARROW]: 13 },
-    lineHeight: 1.5,
-    color: ON_INK_MUTED,
-  },
-  factLead: { color: ON_INK, fontWeight: 700 },
-  formPane: {
+  // marca + nome: uma linha compacta no topo do cartão (56px no celular)
+  brand: {
     display: 'flex',
     alignItems: 'center',
-    padding: 'clamp(24px, 6vw, 72px)',
-    backgroundColor: colors.bg,
-    [NARROW]: { alignItems: 'flex-start', padding: `${space.lg} ${space.md}` },
+    gap: 10,
+    minHeight: { default: 0, [PHONE]: 56 },
+    marginBottom: { default: space.lg, [PHONE]: space.md },
+    paddingBottom: { default: space.md, [PHONE]: 0 },
+    borderBottom: `1px solid ${colors.border}`,
+    [PHONE]: { marginInline: -20, paddingInline: 20 },
   },
-  form: { width: '100%', maxWidth: 360 },
+  product: { fontSize: 16, fontWeight: 700, lineHeight: 1.2, margin: 0 },
+  by: { fontSize: 13, fontWeight: 600, color: colors.textMuted, lineHeight: 1.2, margin: 0 },
   formTitle: { fontSize: 22, fontWeight: 700, margin: 0, letterSpacing: '-0.01em' },
   labelRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   toggle: { padding: '0 2px', fontSize: 13 },
   toggleOn: { textDecorationLine: 'underline' },
   note: { margin: 0, fontSize: 13, lineHeight: 1.5, color: colors.warn },
   help: { color: colors.textMuted, fontSize: 13, lineHeight: 1.5, margin: 0, paddingTop: space.md, borderTop: `1px solid ${colors.border}` },
+  // os três fatos do produto: nota de rodapé discreta, fora do cartão
+  facts: {
+    listStyle: 'none',
+    margin: 0,
+    padding: 0,
+    width: '100%',
+    maxWidth: 400,
+    boxSizing: 'border-box',
+    paddingInline: { default: 4, [PHONE]: 0 },
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.xs,
+    fontSize: 13,
+    lineHeight: 1.5,
+    color: colors.textMuted,
+  },
 });
 
 export function Login() {
@@ -107,36 +130,16 @@ export function Login() {
   }
 
   return (
-    <div {...stylex.props(s.wrap)}>
-      <section {...stylex.props(s.brandPane)} aria-label="Sankhya MCP">
-        <div {...stylex.props(s.markRow)}>
-          <DmMark size={44} />
-          <span {...stylex.props(s.by)}>DM Tech</span>
+    <main {...stylex.props(s.page)}>
+      <div {...stylex.props(inkTheme, s.card)} data-surface="ink">
+        <div {...stylex.props(s.brand)}>
+          <DmMark size={32} />
+          <div>
+            <p {...stylex.props(s.product)}>Sankhya MCP</p>
+            <p {...stylex.props(s.by)}>DM Tech</p>
+          </div>
         </div>
-        <div>
-          <p {...stylex.props(s.title)} role="heading" aria-level={2}>Sankhya MCP</p>
-          <p {...stylex.props(s.pitch)}>
-            Seu agente de IA consultando e alterando o Sankhya, sem levar as senhas do ERP junto.
-          </p>
-        </div>
-        <ul {...stylex.props(s.facts)}>
-          <li {...stylex.props(s.fact)}>
-            <span {...stylex.props(s.factLead)}>Senhas ficam no cofre do portal.</span> O agente só
-            recebe a URL do MCP e um token.
-          </li>
-          <li {...stylex.props(s.fact)}>
-            <span {...stylex.props(s.factLead)}>Um token, vários clientes.</span> Você escolhe o
-            cliente dentro da sessão do agente.
-          </li>
-          <li {...stylex.props(s.fact)}>
-            <span {...stylex.props(s.factLead)}>Escrita só com concessão.</span> Em produção, o
-            portal pede confirmação antes de liberar.
-          </li>
-        </ul>
-      </section>
-
-      <main {...stylex.props(s.formPane)}>
-        <form {...stylex.props(ui.stack, s.form)} onSubmit={onSubmit} noValidate>
+        <form {...stylex.props(ui.stack)} onSubmit={onSubmit} noValidate>
           <h1 {...stylex.props(s.formTitle)}>Entrar no portal</h1>
           {err && <Alert kind="err">{err}</Alert>}
           {(userEmpty || passEmpty) && (
@@ -202,7 +205,12 @@ export function Login() {
             acessar.
           </p>
         </form>
-      </main>
-    </div>
+      </div>
+      <ul {...stylex.props(s.facts)} aria-label="Sobre o Sankhya MCP">
+        <li>Senhas ficam no cofre do portal; o agente só recebe a URL do MCP e um token.</li>
+        <li>Um token serve a vários clientes, escolhidos dentro da sessão do agente.</li>
+        <li>Escrita só com concessão; em produção, o portal pede confirmação antes de liberar.</li>
+      </ul>
+    </main>
   );
 }

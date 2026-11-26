@@ -118,7 +118,7 @@ export function Activator() {
           <ol {...stylex.props(s.steps)}>
             <li>Baixe o JAR acima e confira o SHA-256.</li>
             <li>
-              No ERP, abra <strong>Configurações → Módulos Adicionais</strong> e envie
+              No ERP, abra <strong>Configurações &gt; Módulos Adicionais</strong> e envie
               o JAR. Em cluster, faça em <strong>cada nó</strong>.
             </li>
             <li>

@@ -64,7 +64,7 @@ const s = stylex.create({
     borderColor: { default: colors.borderStrong, ':focus': colors.focus },
     boxShadow: { default: 'none', ':focus': `0 0 0 1px ${colors.focus}` },
     outline: { default: 'none', ':focus': '2px solid transparent' },
-    '::placeholder': { color: colors.textMuted, opacity: 1 },
+    '::placeholder': { color: colors.placeholder, opacity: 1 },
   },
   label: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
   field: { display: 'flex', flexDirection: 'column', gap: space.xs },
@@ -114,12 +114,21 @@ const s = stylex.create({
     color: colors.textMuted,
     fontWeight: 600,
     fontSize: 13,
+    // tabela encostada no cartão (tableBleed): 1ª e última coluna com o recuo
+    // da lista de Clientes, para o texto alinhar entre as telas
+    paddingLeft: { default: null, ':first-child': { default: null, '@media (min-width: 641px)': space.md } },
+    paddingRight: { default: null, ':last-child': { default: null, '@media (min-width: 641px)': space.md } },
   },
   td: {
     padding: space.sm,
     borderBottom: `1px solid ${colors.border}`,
     verticalAlign: 'middle',
+    paddingLeft: { default: null, ':first-child': { default: null, '@media (min-width: 641px)': space.md } },
+    paddingRight: { default: null, ':last-child': { default: null, '@media (min-width: 641px)': space.md } },
   },
+  // Casca única das tabelas do admin: o cartão mantém o recuo (filtros, contagem),
+  // a tabela vai de borda a borda como a lista de Clientes. No celular, sem sangria.
+  tableBleed: { width: 'auto', marginInline: { default: `calc(-1 * ${space.lg})`, '@media (max-width: 640px)': 0 } },
 
   alert: {
     padding: `${space.sm} ${space.md}`,
@@ -164,7 +173,7 @@ const s = stylex.create({
     backgroundColor: colors.prod,
     color: colors.prodText,
   },
-  envProdDetail: { fontWeight: 500, opacity: 0.9 },
+  envProdDetail: { fontWeight: 500, color: colors.prodText },
   // homologação: neutro, mas presente (fundo um tom acima, texto cheio)
   envOther: { backgroundColor: colors.border, color: colors.text },
   accessWrite: {
@@ -312,6 +321,9 @@ const s = stylex.create({
     fontSize: 13,
     wordBreak: 'break-all',
   },
+  // URL e identificador em linha: quebra em hífen ou nos <wbr> de breakableUrl(), nunca no meio de "https://"
+  monoWords: { wordBreak: 'normal', overflowWrap: 'break-word' },
+  monoUrlHead: { whiteSpace: 'nowrap' },
 
   // Seções de formulário
   section: { display: 'flex', flexDirection: 'column', gap: space.sm },
@@ -320,10 +332,12 @@ const s = stylex.create({
   sectionDesc: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.45 },
   sectionDivider: { borderTop: `1px solid ${colors.border}`, paddingTop: space.md },
   details: { display: 'block' },
+  // seta própria (Icon em [data-chevron], gira ao abrir; ver base.css)
   summary: {
     cursor: 'pointer',
-    listStylePosition: 'outside',
-    marginLeft: 16,
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: space.sm,
     borderRadius: 6,
     outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
     outlineOffset: 4,
@@ -452,6 +466,9 @@ export function Section({
         {...stylex.props(s.section, divider && s.sectionDivider, s.details)}
       >
         <summary {...stylex.props(s.summary)}>
+          <span data-chevron style={{ marginTop: 3 }}>
+            <Icon name="chevron-down" />
+          </span>
           <span {...stylex.props(s.sectionHead)}>
             <span {...stylex.props(s.sectionTitle)}>{title}</span>
             {desc && <span {...stylex.props(s.sectionDesc)}>{desc}</span>}
@@ -593,13 +610,16 @@ export function Status({
 export function Alert({
   kind,
   children,
+  live = true,
 }: {
   kind: 'err' | 'ok' | 'warn';
   children: ReactNode;
+  /** false: aviso que já vem com a página (não é anunciado como novidade) */
+  live?: boolean;
 }) {
   const tone = kind === 'err' ? s.alertErr : kind === 'warn' ? s.alertWarn : s.alertOk;
   return (
-    <div {...stylex.props(s.alert, tone)} role={kind === 'ok' ? 'status' : 'alert'}>
+    <div {...stylex.props(s.alert, tone)} role={live ? (kind === 'ok' ? 'status' : 'alert') : undefined}>
       {children}
     </div>
   );
@@ -695,8 +715,8 @@ const s2 = stylex.create({
 });
 
 /** Faz a tabela rolar horizontalmente no celular sem quebrar o layout. */
-export function Scroll({ children }: { children: ReactNode }) {
-  return <div {...stylex.props(s2.scroll)}>{children}</div>;
+export function Scroll({ children, xstyle }: { children: ReactNode; xstyle?: stylex.StyleXStyles }) {
+  return <div {...stylex.props(s2.scroll, xstyle)}>{children}</div>;
 }
 
 /**
@@ -796,7 +816,6 @@ const so = stylex.create({
     gap: space.sm,
     padding: space.md,
     borderRadius: 8,
-    border: `1px solid ${colors.warn}`,
     backgroundColor: colors.warnBg,
   },
   head: { color: colors.warn, fontSize: 14, lineHeight: 1.45 },
@@ -850,6 +869,44 @@ export function SecretOnce({
   );
 }
 
+// esquema + primeiro pedaço do host ficam colados ("https://sankhya-"), para "https://" nunca quebrar
+const SCHEME_HEAD_RE = /^[a-z][a-z0-9+.-]*:\/\/[^/?#\s.-]*[.-]?/i;
+const URL_IN_TEXT_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`]+/gi;
+
+/** URL com pontos de quebra (<wbr>) depois de / ? & = (e de "." no host). "https://" nunca quebra. */
+export function breakableUrl(url: string): ReactNode[] {
+  const head = SCHEME_HEAD_RE.exec(url)?.[0] ?? '';
+  const out: ReactNode[] = head ? [<span key="h" {...stylex.props(ui.monoUrlHead)}>{head}</span>, <wbr key="hw" />] : [];
+  let inHost = head !== '' && !/[/?#]/.test(url.slice(head.length, head.length + 1));
+  let seg = '';
+  let n = 0;
+  for (const ch of url.slice(head.length)) {
+    seg += ch;
+    if (ch === '/' || ch === '?' || ch === '#') inHost = false;
+    if (ch === '/' || ch === '?' || ch === '&' || ch === '=' || (inHost && ch === '.')) {
+      out.push(seg, <wbr key={`w${n++}`} />);
+      seg = '';
+    }
+  }
+  if (seg) out.push(seg);
+  return out;
+}
+
+/** Texto livre (comando, JSON) com as URLs de dentro passadas por breakableUrl(). */
+function breakableText(text: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  let k = 0;
+  for (const m of text.matchAll(URL_IN_TEXT_RE)) {
+    const i = m.index ?? 0;
+    if (i > last) out.push(text.slice(last, i));
+    out.push(<span key={`u${k++}`}>{breakableUrl(m[0])}</span>);
+    last = i + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
 export function CodeBlock({
   text,
   label,
@@ -872,7 +929,7 @@ export function CodeBlock({
         </button>
       </div>
       <pre {...stylex.props(s2.pre)}>
-        <code>{text}</code>
+        <code>{breakableText(text)}</code>
       </pre>
     </div>
   );
@@ -1066,6 +1123,8 @@ const m = stylex.create({
     animationDuration: { default: '200ms', [REDUCED]: '0s' },
     animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)',
   },
+  // formulário curto (poucos campos ou lista simples): painel estreito
+  drawerSm: { width: 'min(480px, 100vw)' },
   drawerBody: {
     flex: 1,
     overflowY: 'auto',
@@ -1139,12 +1198,15 @@ export function Drawer({
   title,
   onClose,
   footer,
+  size = 'md',
   children,
 }: {
   open: boolean;
   title: ReactNode;
   onClose: () => void;
   footer?: ReactNode;
+  /** sm ≈ 480px para formulários curtos; md = 720px (padrão) */
+  size?: 'sm' | 'md';
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -1156,7 +1218,7 @@ export function Drawer({
       <div {...stylex.props(m.drawerOverlay)} onClick={onClose} role="presentation" />
       <div
         ref={panelRef}
-        {...stylex.props(m.drawer)}
+        {...stylex.props(m.drawer, size === 'sm' && m.drawerSm)}
         role="dialog"
         aria-modal="true"
         aria-labelledby="drawer-title"
@@ -1434,7 +1496,7 @@ export function MenuButton({
   label = 'Mais',
   ariaLabel,
   actions,
-  trigger = 'button',
+  trigger = 'text',
 }: {
   label?: string;
   ariaLabel?: string;

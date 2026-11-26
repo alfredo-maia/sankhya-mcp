@@ -1,11 +1,18 @@
 /* Controles nativos não herdam a fonte da página por padrão (o botão
-   "Entrar" saía noutra fonte). Um reset mínimo, fora do StyleX. */
-button,
-input,
-select,
-textarea {
-  font: inherit;
-  letter-spacing: inherit;
+   "Entrar" saía noutra fonte). Um reset mínimo, fora do StyleX.
+   Vai dentro de priority1, a camada mais baixa que o StyleX declara
+   (@layer priority1, priority2, ... no topo do stylex.css). CSS fora de
+   camada vence qualquer @layer: solto, este reset apagava o fontSize e o
+   fontWeight dos botões e campos (saíam 400/15px em vez de 600/14px).
+   Na mesma camada, a classe do StyleX vence o seletor de elemento. */
+@layer priority1 {
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    letter-spacing: inherit;
+  }
 }
 
 /* Work Sans (fonte da DM), servida pelo portal: sem pedido a terceiros.
@@ -49,5 +56,69 @@ textarea:-webkit-autofill {
     -webkit-text-fill-color: #e8edf3;
     caret-color: #e8edf3;
     box-shadow: 0 0 0 1000px #0f131a inset;
+  }
+}
+
+/* Login: o cartão de credenciais é grafite nos dois temas (data-surface="ink"),
+   então o autofill dentro dele usa sempre as cores escuras. */
+[data-surface='ink'] input:-webkit-autofill,
+[data-surface='ink'] input:-webkit-autofill:hover,
+[data-surface='ink'] input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #e8edf3;
+  caret-color: #e8edf3;
+  box-shadow: 0 0 0 1000px #0f131a inset;
+}
+[data-surface='ink'] input:-webkit-autofill:focus {
+  box-shadow: 0 0 0 1000px #0f131a inset, 0 0 0 1px #4fd1c5; /* mantém o anel de foco */
+}
+
+/* Select sem a seta do navegador: seta desenhada igual ao Icon "chevron-down"
+   (traço 1.8, viewBox 16) na cor colors.textMuted de cada tema. Fica fora do
+   StyleX porque a cor vai dentro do data URI (não aceita var()). O seletor
+   (0,1,1) vence a classe atômica do ui.input só no padding da direita. */
+select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%234a5361' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); /* colors.textMuted */
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 14px 14px;
+  padding-right: 34px;
+  text-overflow: ellipsis;
+}
+@media (prefers-color-scheme: dark) {
+  select:not([multiple]) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23b0bccc' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+}
+select:not([multiple]):disabled {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%237c8693' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); /* colors.disabledText */
+}
+
+@media (prefers-color-scheme: dark) {
+  select:not([multiple]):disabled {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%236b7686' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+}
+
+/* <summary> sem o triângulo do navegador; a seta é um Icon "chevron-down"
+   dentro de [data-chevron], que gira quando o <details> abre. */
+summary {
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary [data-chevron] {
+  display: inline-flex;
+  flex-shrink: 0;
+  transition: transform 140ms ease-out;
+}
+details[open] > summary [data-chevron] {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  summary [data-chevron] {
+    transition: none;
   }
 }

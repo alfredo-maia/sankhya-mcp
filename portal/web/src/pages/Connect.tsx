@@ -20,6 +20,7 @@ import {
 import {
   Card,
   Alert,
+  Status,
   CodeBlock,
   Input,
   Field,
@@ -29,8 +30,10 @@ import {
   CopyButton,
   PageHeader,
   Button,
+  Icon,
   arrowIndex,
   ui,
+  breakableUrl,
 } from '../ui';
 import { useLeaveGuard } from '../leave-guard';
 import { envLabel, isProductionEnv } from '../env';
@@ -122,22 +125,26 @@ const s = stylex.create({
     boxShadow: `inset 0 0 0 1px ${colors.focus}`,
     backgroundColor: colors.primaryBg,
   },
-  // "Outro agente" com a mesma cara das outras opções: é uma escolha par
-  agentSelect: { minWidth: 200, paddingRight: space.sm },
-  waitNote: {
-    fontSize: 13,
-    color: colors.textMuted,
-    padding: `${space.sm} ${space.md}`,
-    borderRadius: 8,
-    border: `1px dashed ${colors.borderStrong}`,
-  },
+  agentGroups: { display: 'flex', flexDirection: 'column', gap: space.md },
+  agentGroup: { display: 'flex', flexDirection: 'column', gap: space.sm },
+  agentGroupHead: { display: 'flex', flexDirection: 'column', gap: 2 },
+  agentGroupLabel: { fontSize: 14, fontWeight: 700, color: colors.text },
+  agentGroupNote: { fontSize: 13, color: colors.textMuted },
+  // linha de estado da primeira chamada: ponto + texto, sem caixa
+  waitNote: { display: 'flex', flexDirection: 'column', gap: space.xs },
+  waitHint: { fontSize: 13, color: colors.textMuted, lineHeight: 1.45 },
+  elapsed: { fontVariantNumeric: 'tabular-nums', color: colors.textMuted },
   scopeSet: {
     border: 'none',
+    // 16px + o gap de 8px do passo = 24px acima da pergunta do grupo
     margin: 0,
+    marginTop: space.md,
     padding: 0,
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
     gap: space.sm,
+    // cartões na altura do próprio texto: sem bloco vazio no selecionado
+    alignItems: 'start',
   },
   scopeLegend: { padding: 0, marginBottom: space.sm, fontSize: 13, fontWeight: 700 },
   scopeOpt: {
@@ -155,6 +162,10 @@ const s = stylex.create({
   optsBody: { display: 'flex', flexDirection: 'column', gap: space.sm },
   optsSummary: {
     cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    width: 'fit-content',
     color: colors.textMuted,
     fontWeight: 600,
     borderRadius: 6,
@@ -177,10 +188,9 @@ const s = stylex.create({
     gap: space.sm,
     padding: space.md,
     borderRadius: 8,
-    border: `1px solid ${colors.warn}`,
     backgroundColor: colors.warnBg,
   },
-  secretDone: { borderColor: colors.border, backgroundColor: colors.surfaceAlt },
+  secretDone: { backgroundColor: colors.surfaceAlt },
   secretHead: { color: colors.warn, fontSize: 14, lineHeight: 1.45 },
   secretRow: {
     display: 'flex',
@@ -229,6 +239,19 @@ const s = stylex.create({
   olSteps: { margin: 0, paddingLeft: space.lg, display: 'flex', flexDirection: 'column', gap: space.xs, fontSize: 14 },
   lead: { fontSize: 14, lineHeight: 1.5, margin: 0 },
 });
+
+/** "há 12 s" / "há 2 min 05 s", recontado a cada segundo enquanto espera. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const sec = Math.max(0, Math.floor((now - since) / 1000));
+  const txt =
+    sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, '0')} s`;
+  return <span {...stylex.props(s.elapsed)}>há {txt}</span>;
+}
 
 function CopyField({
   label,
@@ -327,8 +350,23 @@ const EXPIRY_LABEL: Record<string, string> = {
   '365': '1 ano',
 };
 
-// os mais usados ficam à vista; o resto vai no seletor "Outro agente"
-const PRIMARY_AGENTS: AgentId[] = ['claude-code', 'codex', 'claude-desktop', 'cursor'];
+// todos os agentes à vista, agrupados pelo jeito de conectar (kind em connect.ts)
+const AGENT_GROUPS = [
+  {
+    id: 'token',
+    label: 'Com token',
+    note: 'Você cola o token de agente na configuração do agente.',
+    agents: AGENTS.filter((a) => a.kind !== 'oauth'),
+  },
+  {
+    id: 'oauth',
+    label: 'Com OAuth',
+    note: 'Você autoriza no portal, pelo navegador. Não precisa de token.',
+    agents: AGENTS.filter((a) => a.kind === 'oauth'),
+  },
+].filter((g) => g.agents.length > 0);
+// ordem das setas no radiogroup: a mesma em que aparecem na tela
+const AGENT_ORDER: AgentId[] = AGENT_GROUPS.flatMap((g) => g.agents.map((a) => a.id));
 
 // comando para conferir a conexão, para os agentes que têm um (ver notas em connect.ts)
 const VERIFY_CMD: Partial<Record<AgentId, string>> = {
@@ -380,7 +418,7 @@ export function Connect() {
   const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null);
   // primeira chamada do agente com o token recém-gerado (lastUsedAt na API)
   const [firstUse, setFirstUse] = useState<
-    { state: 'waiting' } | { state: 'ok'; at: string } | { state: 'timeout' } | null
+    { state: 'waiting'; since: number } | { state: 'ok'; at: string } | { state: 'timeout' } | null
   >(null);
   const heads = useRef<Record<number, HTMLHeadingElement | null>>({});
 
@@ -403,9 +441,9 @@ export function Connect() {
       setFirstUse(null);
       return;
     }
-    setFirstUse({ state: 'waiting' });
-    let stop = false;
     const started = Date.now();
+    setFirstUse({ state: 'waiting', since: started });
+    let stop = false;
     const LIMIT_MS = 10 * 60 * 1000;
     const tick = async () => {
       if (stop) return;
@@ -648,7 +686,7 @@ export function Connect() {
                 <EnvBadge environment={client.environment} />
               </span>
               <span {...stylex.props(ui.muted)}>
-                O agente sempre opera neste cliente. Mais seguro.
+                Mais seguro: o agente opera sempre neste cliente e não alcança os outros.
               </span>
             </span>
           </label>
@@ -722,6 +760,9 @@ export function Connect() {
       )}
       <details {...stylex.props(s.opts)}>
         <summary {...stylex.props(s.optsSummary)}>
+          <span data-chevron>
+            <Icon name="chevron-down" />
+          </span>
           Opções: validade {EXPIRY_LABEL[expiry]}
           {agentName.trim() ? `, apelido “${agentName.trim()}”` : ''}
         </summary>
@@ -879,63 +920,59 @@ export function Connect() {
               <div {...stylex.props(s.stepBody)}>
                 {title(2, 'Qual agente vai usar?', 'agent-label')}
                 <div
-                  {...stylex.props(s.agentRow)}
+                  {...stylex.props(s.agentGroups)}
                   role="radiogroup"
                   aria-labelledby="agent-label"
                   onKeyDown={(e) => {
-                    if ((e.target as HTMLElement).tagName === 'SELECT') return;
-                    const i = PRIMARY_AGENTS.findIndex((id) => id === agent);
-                    const next = arrowIndex(e, i, PRIMARY_AGENTS.length);
+                    const i = AGENT_ORDER.findIndex((id) => id === agent);
+                    const next = arrowIndex(e, i, AGENT_ORDER.length);
                     if (next === null) return;
                     e.preventDefault();
-                    setAgent(PRIMARY_AGENTS[next]);
+                    setAgent(AGENT_ORDER[next]);
                     setClientPicked(true);
-                    (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
+                    e.currentTarget.querySelectorAll<HTMLElement>('[role=radio]')[next]?.focus();
                   }}
                 >
-                  {PRIMARY_AGENTS.map((id) => {
-                    const a = AGENTS.find((x) => x.id === id)!;
-                    const on = agent === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        tabIndex={on || (!PRIMARY_AGENTS.includes(agent as AgentId) && id === PRIMARY_AGENTS[0]) ? 0 : -1}
-                        onClick={() => {
-                          setAgent(id);
-                          setClientPicked(true);
-                          setEditing(null);
-                        }}
-                        {...stylex.props(s.agentOpt, on && s.agentOn)}
-                      >
-                        {a.label}
-                      </button>
-                    );
-                  })}
-                  <select
-                    aria-label="Outro agente"
-                    value={agent && !PRIMARY_AGENTS.includes(agent) ? agent : ''}
-                    onChange={(e) => {
-                      if (!e.target.value) return;
-                      setAgent(e.target.value as AgentId);
-                      setClientPicked(true);
-                      setEditing(null);
-                    }}
-                    {...stylex.props(
-                      s.agentOpt,
-                      s.agentSelect,
-                      !!agent && !PRIMARY_AGENTS.includes(agent) && s.agentOn,
-                    )}
-                  >
-                    <option value="">Outro agente (ChatGPT, Gemini…)</option>
-                    {AGENTS.filter((a) => !PRIMARY_AGENTS.includes(a.id)).map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.label}
-                      </option>
-                    ))}
-                  </select>
+                  {AGENT_GROUPS.map((g) => (
+                    <div
+                      key={g.id}
+                      role="group"
+                      aria-labelledby={`agent-group-${g.id}`}
+                      aria-describedby={`agent-group-${g.id}-note`}
+                      {...stylex.props(s.agentGroup)}
+                    >
+                      <div {...stylex.props(s.agentGroupHead)}>
+                        <span id={`agent-group-${g.id}`} {...stylex.props(s.agentGroupLabel)}>
+                          {g.label}
+                        </span>
+                        <span id={`agent-group-${g.id}-note`} {...stylex.props(s.agentGroupNote)}>
+                          {g.note}
+                        </span>
+                      </div>
+                      <div {...stylex.props(s.agentRow)}>
+                        {g.agents.map((a) => {
+                          const on = agent === a.id;
+                          return (
+                            <button
+                              key={a.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={on}
+                              tabIndex={on || (!agent && a.id === AGENT_ORDER[0]) ? 0 : -1}
+                              onClick={() => {
+                                setAgent(a.id);
+                                setClientPicked(true);
+                                setEditing(null);
+                              }}
+                              {...stylex.props(s.agentOpt, on && s.agentOn)}
+                            >
+                              {a.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
                 {agentMismatch}
               </div>
@@ -959,7 +996,7 @@ export function Connect() {
                   </span>
                   <CopyField label="Server URL" value={oauthUrl()} />
                   <ol {...stylex.props(s.olSteps)}>
-                    <li>No ChatGPT: Settings → Connectors → Developer mode → Create.</li>
+                    <li>No ChatGPT: <strong>Settings &gt; Connectors &gt; Developer mode &gt; Create</strong>.</li>
                     <li>
                       Cole a <strong>Server URL</strong> acima.
                     </li>
@@ -1036,6 +1073,9 @@ export function Connect() {
                   )}
                   <details {...stylex.props(s.opts)}>
                     <summary {...stylex.props(s.optsSummary)}>
+                      <span data-chevron>
+                        <Icon name="chevron-down" />
+                      </span>
                       Alcance e validade do próximo token
                     </summary>
                     <div {...stylex.props(s.optsBody)}>
@@ -1126,28 +1166,39 @@ export function Connect() {
 
               <span {...stylex.props(ui.muted)}>
                 Nome do servidor no agente:{' '}
-                <code {...stylex.props(ui.mono)}>
+                <code {...stylex.props(ui.mono, ui.monoWords)}>
                   {cfgClientId ? serverName(client.environment, client.name) : serverName(null)}
                 </code>
                 {cfgClientId ? ' (um por cliente, para não misturar).' : ' (escolhe o cliente na sessão).'}{' '}
-                Endpoint: <span {...stylex.props(ui.mono)}>{endpointUrl(cfgClientId)}</span>
+                Endpoint: <span {...stylex.props(ui.mono, ui.monoWords)}>{breakableUrl(endpointUrl(cfgClientId))}</span>
               </span>
 
               {firstUse?.state === 'waiting' && (
-                <span {...stylex.props(s.waitNote)} role="status">
-                  Aguardando a primeira chamada do seu agente com este token… Cole a configuração,
-                  reinicie o agente e peça uma consulta simples ao Sankhya.
-                </span>
+                <div {...stylex.props(s.waitNote)}>
+                  <span role="status">
+                    <Status>
+                      Aguardando a primeira chamada ·{' '}
+                      <span aria-hidden="true">
+                        <Elapsed since={firstUse.since} />
+                      </span>
+                    </Status>
+                  </span>
+                  <span {...stylex.props(s.waitHint)}>
+                    Cole a configuração, reinicie o agente e peça uma consulta simples ao Sankhya.
+                  </span>
+                </div>
               )}
               {firstUse?.state === 'ok' && (
-                <Alert kind="ok">
-                  <strong>Seu agente conectou.</strong> Primeira chamada às{' '}
-                  {new Date(firstUse.at).toLocaleTimeString('pt-BR', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                  . Já pode usar o MCP por ele.
-                </Alert>
+                <div {...stylex.props(s.waitNote)} role="status">
+                  <Status tone="ok">
+                    Conectado · primeira chamada às{' '}
+                    {new Date(firstUse.at).toLocaleTimeString('pt-BR', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </Status>
+                  <span {...stylex.props(s.waitHint)}>Já pode usar o MCP por ele.</span>
+                </div>
               )}
               {firstUse?.state === 'timeout' && (
                 <Alert kind="warn">

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, fonts, space } from '../tokens.stylex';
 import {
@@ -33,30 +33,31 @@ type Tab = 'api' | 'tests' | 'audit';
 const MOBILE = '@media (max-width: 640px)';
 
 const s = stylex.create({
-  // abas + Atualizar numa linha só; no celular as abas rolam na horizontal
+  // abas numa linha só; no celular as abas quebram linha em vez de cortar
   tabsRow: { display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
   tabsScroll: {
     flex: '0 1 auto',
     minWidth: 0,
-    overflowX: 'auto',
+    overflowX: { default: 'auto', [MOBILE]: 'visible' },
     scrollSnapType: 'x proximity',
     scrollbarWidth: 'none',
     '::-webkit-scrollbar': { display: 'none' },
   },
   // largura do conteúdo: a lista de abas não quebra linha dentro do rolador
-  tabsInner: { width: 'max-content' },
-  refresh: { marginLeft: 'auto', flexShrink: 0 },
+  tabsInner: { width: { default: 'max-content', [MOBILE]: 'auto' } },
   // medida de leitura: ~68 caracteres por linha
   scope: { margin: `0 0 ${space.md}`, fontSize: 13, color: colors.textMuted, maxWidth: '68ch', lineHeight: 1.5, textWrap: 'pretty' },
   filters: {
     display: 'flex',
     gap: space.sm,
     flexWrap: 'wrap',
-    alignItems: 'center',
+    // rótulo visível em cima de cada select: alinha os controles pela base
+    alignItems: 'flex-end',
     marginBottom: space.md,
   },
+  filterField: { display: 'flex', flexDirection: 'column', gap: space.xs, minWidth: 0, width: { default: 'auto', [MOBILE]: '100%' } },
   // filtros compactos: mesmo campo do portal (ui.input), largura do conteúdo
-  filter: { width: 'auto', maxWidth: { default: 190, [MOBILE]: '100%' }, paddingBlock: 6, paddingInline: 10, fontSize: 13.5 },
+  filter: { width: { default: 'auto', [MOBILE]: '100%' }, maxWidth: { default: 190, [MOBILE]: '100%' }, paddingBlock: 6, paddingInline: 10, fontSize: 13.5 },
   filterText: { minWidth: 200, maxWidth: 260 },
   tokenTrunc: {
     display: 'inline-block',
@@ -87,8 +88,11 @@ const s = stylex.create({
   detailText: { fontSize: 13, color: colors.textMuted, whiteSpace: 'normal', maxWidth: '36ch', lineHeight: 1.4 },
   check: { display: 'inline-flex', alignItems: 'center', gap: space.xs, fontSize: 14 },
   spacer: { flex: '1 1 0', minWidth: 0 },
-  denied: { fontSize: 13.5, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
-  deniedOn: { color: colors.text },
+  // aviso de negados nas últimas 24 h, acima da lista
+  deniedAlert: { marginBottom: space.md },
+  deniedAlertRow: { display: 'flex', alignItems: 'baseline', gap: space.sm, flexWrap: 'wrap', fontVariantNumeric: 'tabular-nums' },
+  // hora do acesso negado em negrito, para a linha se destacar
+  deniedTime: { fontWeight: 600, color: colors.text },
   clientCell: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'nowrap' },
   more: { marginTop: space.sm },
   cell: { whiteSpace: 'nowrap', verticalAlign: 'middle' },
@@ -97,12 +101,22 @@ const s = stylex.create({
   path: {
     fontFamily: fonts.mono,
     fontSize: 12.5,
-    maxWidth: 360,
+    maxWidth: 260,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
   muted: { color: colors.textMuted },
+  // IP numa linha só: IPv4 cabe inteiro; IPv6 longo corta com o endereço no title
+  ip: {
+    display: 'block',
+    minWidth: 120,
+    maxWidth: 150,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums',
+  },
   empty: { padding: space.lg, textAlign: 'center', color: colors.textMuted },
   count: { fontSize: 12, color: colors.textMuted, marginTop: space.sm, fontVariantNumeric: 'tabular-nums' },
   // cabeçalho de dia dentro da tabela de acessos
@@ -111,7 +125,7 @@ const s = stylex.create({
     fontSize: 13,
     fontWeight: 600,
     color: colors.textMuted,
-    padding: `${space.md} ${space.sm} ${space.xs}`,
+    padding: `${space.md} ${space.md} ${space.xs}`,
     borderBottom: `1px solid ${colors.border}`,
   },
   // tabela no desktop; lista empilhada no celular
@@ -128,12 +142,16 @@ const s = stylex.create({
   item: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 4,
+    gap: 2,
     paddingBlock: space.sm,
     borderBottom: `1px solid ${colors.border}`,
     fontSize: 14,
   },
-  itemTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },
+  // celular: duas linhas por evento (hora · resultado · quem / cliente · token)
+  itemLine: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, whiteSpace: 'nowrap' },
+  itemSep: { color: colors.textMuted, flexShrink: 0 },
+  itemTrunc: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' },
+  itemEnd: { marginLeft: 'auto', flexShrink: 0, paddingLeft: space.xs },
   itemMeta: { fontSize: 13, color: colors.textMuted },
 });
 
@@ -144,7 +162,7 @@ const ACTION_LABEL: Record<string, string> = {
   'activator-nodes': 'Ativador registrou os nós do ERP',
 };
 const RESULT_LABEL: Record<string, string> = { ok: 'Liberado', denied: 'Negado', error: 'Erro' };
-const RESULT_TONE: Record<string, 'ok' | 'warn' | 'err'> = { ok: 'ok', denied: 'warn', error: 'err' };
+const RESULT_TONE: Record<string, 'ok' | 'warn' | 'err'> = { ok: 'ok', denied: 'err', error: 'err' };
 
 // O que cada aba mostra, numa frase (vem do que o backend registra em cada coleção).
 const SCOPE: Record<Tab, string> = {
@@ -217,6 +235,12 @@ function hourMin(at: string): string {
   return isNaN(d.getTime()) ? at : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 
+/** Hora com segundos para chamadas da API (várias por minuto). */
+function hourMinSec(at: string): string {
+  const d = new Date(at);
+  return isNaN(d.getTime()) ? at : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
 /** Token numa linha só: "ChatGPT · OAuth · só leitura". */
 function tokenLine(e: AuditEvent): string | null {
   if (!e.token) return null;
@@ -253,6 +277,11 @@ export function Security() {
   const [method, setMethod] = useState('');
   const [statusClass, setStatusClass] = useState('');
   const [q, setQ] = useState('');
+  // a busca por rota espera a pessoa parar de digitar (~300 ms) antes de consultar
+  const [qApplied, setQApplied] = useState('');
+  const apiSeq = useRef(0);
+  const apiFiltersMounted = useRef(false);
+  const anyApiFilter = !!(method || statusClass || q);
 
   // filtros da aba de acessos (no navegador)
   const [fResult, setFResult] = useState('');
@@ -322,14 +351,15 @@ export function Security() {
     setErr(null);
     try {
       if (which === 'api') {
-        setApiRows(
-          await api.apiLog({
-            limit: 300,
-            method: method || undefined,
-            statusClass: statusClass ? Number(statusClass) : undefined,
-            q: q || undefined,
-          }),
-        );
+        // só a resposta do pedido mais recente vale (filtros mudam enquanto carrega)
+        const seq = ++apiSeq.current;
+        const rows = await api.apiLog({
+          limit: 300,
+          method: method || undefined,
+          statusClass: statusClass ? Number(statusClass) : undefined,
+          q: q || undefined,
+        });
+        if (seq === apiSeq.current) setApiRows(rows);
       } else if (which === 'tests') {
         setTests(await api.allTests(300));
       } else {
@@ -348,6 +378,28 @@ export function Security() {
     void loadTab('audit');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => setQApplied(q), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  // filtros da aba API valem ao mudar, como na aba de acessos
+  useEffect(() => {
+    if (!apiFiltersMounted.current) {
+      apiFiltersMounted.current = true;
+      return;
+    }
+    if (tab === 'api') void loadTab('api');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [method, statusClass, qApplied]);
+
+  function clearApiFilters() {
+    setMethod('');
+    setStatusClass('');
+    setQ('');
+    setQApplied('');
+  }
 
   function switchTab(t: Tab) {
     setTab(t);
@@ -415,6 +467,16 @@ export function Security() {
             </>
           ) : undefined
         }
+        actions={
+          <Button
+            variant="ghost"
+            disabled={loading}
+            aria-busy={loading}
+            onClick={() => { void loadMeta(); void loadTab(); }}
+          >
+            Atualizar
+          </Button>
+        }
       />
 
       <div {...stylex.props(s.tabsRow)}>
@@ -432,13 +494,6 @@ export function Security() {
             />
           </div>
         </div>
-        <button
-          type="button"
-          {...stylex.props(ui.textAction, s.refresh)}
-          onClick={() => { void loadMeta(); void loadTab(); }}
-        >
-          Atualizar
-        </button>
       </div>
       <p {...stylex.props(s.scope)}>{SCOPE[tab]}</p>
 
@@ -447,30 +502,39 @@ export function Security() {
       {tab === 'api' && (
         <Card>
           <div {...stylex.props(s.filters)}>
-            <select {...stylex.props(ui.input, s.filter)} aria-label="Método HTTP" value={method} onChange={(e) => setMethod(e.target.value)}>
-              <option value="">Método (todos)</option>
-              {['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].map((m) => (
-                <option key={m} value={m}>{m}</option>
-              ))}
-            </select>
-            <select {...stylex.props(ui.input, s.filter)} aria-label="Faixa de status" value={statusClass} onChange={(e) => setStatusClass(e.target.value)}>
-              <option value="">Status (todos)</option>
-              <option value="2">2xx (ok)</option>
-              <option value="3">3xx (redir)</option>
-              <option value="4">4xx (cliente)</option>
-              <option value="5">5xx (servidor)</option>
-            </select>
+            <label {...stylex.props(s.filterField)}>
+              <span {...stylex.props(ui.label)}>Método</span>
+              <select {...stylex.props(ui.input, s.filter)} aria-label="Método HTTP" value={method} onChange={(e) => setMethod(e.target.value)}>
+                <option value="">Todos</option>
+                {['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            <label {...stylex.props(s.filterField)}>
+              <span {...stylex.props(ui.label)}>Status</span>
+              <select {...stylex.props(ui.input, s.filter)} aria-label="Faixa de status" value={statusClass} onChange={(e) => setStatusClass(e.target.value)}>
+                <option value="">Todas</option>
+                <option value="2">2xx (ok)</option>
+                <option value="3">3xx (redir)</option>
+                <option value="4">4xx (cliente)</option>
+                <option value="5">5xx (servidor)</option>
+              </select>
+            </label>
             <input
               {...stylex.props(ui.input, s.filter, s.filterText)}
-              placeholder="Buscar rota (ex. /oauth)"
+              placeholder="Buscar rota (ex.: /oauth)"
               aria-label="Buscar rota"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && loadTab('api')}
             />
-            <Button onClick={() => loadTab('api')}>Filtrar</Button>
+            {anyApiFilter && (
+              <button type="button" {...stylex.props(ui.textAction, s.actPlain)} onClick={clearApiFilters}>
+                Limpar filtros
+              </button>
+            )}
           </div>
-          <Scroll>
+          <Scroll xstyle={ui.tableBleed}>
             <table {...stylex.props(ui.table)}>
               <thead>
                 <tr>
@@ -484,38 +548,67 @@ export function Security() {
                 </tr>
               </thead>
               <tbody>
-                {apiRows.map((r) => (
-                  <tr key={r.id}>
-                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{fmt(r.at)}</td>
-                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.method}</td>
-                    <td {...stylex.props(ui.td, s.cell)} title={r.path}><div {...stylex.props(s.path)}>{r.path}</div></td>
-                    <td {...stylex.props(ui.td, s.cell)}><StatusChip status={r.status} /></td>
-                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.durationMs}ms</td>
-                    <td {...stylex.props(ui.td, s.cell)}>
-                      {r.userId ? (
-                        <>
-                          {userName(r.userId)}
-                          {r.role && <span {...stylex.props(s.muted)}> · {roleLabel(r.role)}</span>}
-                        </>
-                      ) : (
-                        <span {...stylex.props(s.muted)}>anônimo</span>
+                {apiRows.map((r, i) => {
+                  const newDay = i === 0 || dayKey(apiRows[i - 1].at) !== dayKey(r.at);
+                  const who = r.userId ? userName(r.userId) : null;
+                  return (
+                    <Fragment key={r.id}>
+                      {newDay && (
+                        <tr>
+                          <th colSpan={7} scope="colgroup" {...stylex.props(s.dayRow)}>
+                            {dayLabel(r.at, now)}
+                          </th>
+                        </tr>
                       )}
-                    </td>
-                    <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.ip ?? '—'}</td>
-                  </tr>
-                ))}
+                      <tr>
+                        <td {...stylex.props(ui.td, s.cell, s.num)} title={fmt(r.at)}>{hourMinSec(r.at)}</td>
+                        <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.method}</td>
+                        <td {...stylex.props(ui.td, s.cell)} title={r.path}><div {...stylex.props(s.path)}>{r.path}</div></td>
+                        <td {...stylex.props(ui.td, s.cell)}><StatusChip status={r.status} /></td>
+                        <td {...stylex.props(ui.td, s.cell, s.mono)}>{r.durationMs}ms</td>
+                        <td {...stylex.props(ui.td, s.cell)}>
+                          {who ? (
+                            <span
+                              {...stylex.props(s.whoTrunc)}
+                              title={r.role ? `${who} · ${roleLabel(r.role)}` : who}
+                            >
+                              {who}
+                            </span>
+                          ) : (
+                            <span {...stylex.props(s.muted)}>anônimo</span>
+                          )}
+                        </td>
+                        <td {...stylex.props(ui.td, s.cell, s.mono)} title={r.ip ?? undefined}>
+                          <span {...stylex.props(s.ip)}>{r.ip ?? '—'}</span>
+                        </td>
+                      </tr>
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </Scroll>
           {loading && <div {...stylex.props(s.empty)} role="status">Carregando chamadas…</div>}
-          {!loading && apiRows.length === 0 && <div {...stylex.props(s.empty)}>Sem chamadas registradas.</div>}
-          <div {...stylex.props(s.count)}>{plural(apiRows.length, 'linha', 'linhas')} (máx. 300)</div>
+          {!loading && apiRows.length === 0 && (
+            <div {...stylex.props(s.empty)}>
+              {method || statusClass || q ? (
+                <>
+                  Nenhuma chamada com estes filtros. Use Limpar filtros acima para ver todas.
+                </>
+              ) : (
+                'Nenhuma chamada registrada ainda.'
+              )}
+            </div>
+          )}
+          {apiRows.length > 0 && (
+            <div {...stylex.props(s.count)}>{plural(apiRows.length, 'linha', 'linhas')} (máx. 300)</div>
+          )}
         </Card>
       )}
 
       {tab === 'tests' && (
         <Card>
-          <Scroll>
+          <Scroll xstyle={ui.tableBleed}>
             <table {...stylex.props(ui.table)}>
               <thead>
                 <tr>
@@ -557,60 +650,104 @@ export function Security() {
             </table>
           </Scroll>
           {loading && <div {...stylex.props(s.empty)} role="status">Carregando testes…</div>}
-          {!loading && tests.history.length === 0 && <div {...stylex.props(s.empty)}>Nenhum teste registrado.</div>}
-          <div {...stylex.props(s.count)}>{plural(tests.history.length, 'teste', 'testes')} (máx. 300)</div>
+          {!loading && tests.history.length === 0 && (
+            <div {...stylex.props(s.empty)}>
+              Nenhum teste ainda. Abra{' '}
+              <a href="#/clientes" {...stylex.props(ui.link)}>
+                Clientes
+              </a>{' '}
+              e use Testar conexão em um cliente.
+            </div>
+          )}
+          {tests.history.length > 0 && (
+            <div {...stylex.props(s.count)}>{plural(tests.history.length, 'teste', 'testes')} (máx. 300)</div>
+          )}
         </Card>
+      )}
+
+      {tab === 'audit' && denied24 > 0 && (
+        <div {...stylex.props(s.deniedAlert)}>
+          <Alert kind="warn" live={false}>
+            <span {...stylex.props(s.deniedAlertRow)}>
+              {denied24 === 1
+                ? '1 acesso negado nas últimas 24 h.'
+                : `${denied24.toLocaleString('pt-BR')} acessos negados nas últimas 24 h.`}
+              {fResult !== 'denied' && (
+                <button
+                  type="button"
+                  {...stylex.props(ui.textAction, s.actLink)}
+                  aria-label="Ver só os acessos negados"
+                  onClick={() => {
+                    setFResult('denied');
+                    setShown(PAGE);
+                  }}
+                >
+                  Ver só os negados
+                </button>
+              )}
+            </span>
+          </Alert>
+        </div>
       )}
 
       {tab === 'audit' && (
         <Card>
           <div {...stylex.props(s.filters)}>
-            <select
-              {...stylex.props(ui.input, s.filter)}
-              aria-label="Resultado"
-              value={fResult}
-              onChange={(e) => {
-                setFResult(e.target.value);
-                setShown(PAGE);
-              }}
-            >
-              <option value="">Resultado (todos)</option>
-              <option value="ok">Liberado</option>
-              <option value="denied">Negado</option>
-              <option value="error">Erro</option>
-            </select>
-            <select
-              {...stylex.props(ui.input, s.filter)}
-              aria-label="Pessoa"
-              value={fUser}
-              onChange={(e) => {
-                setFUser(e.target.value);
-                setShown(PAGE);
-              }}
-            >
-              <option value="">Pessoa (todas)</option>
-              {actors.map((id) => (
-                <option key={id} value={id}>
-                  {userName(id)}
-                </option>
-              ))}
-            </select>
-            <select
-              {...stylex.props(ui.input, s.filter)}
-              aria-label="Cliente"
-              value={fClient}
-              onChange={(e) => {
-                setFClient(e.target.value);
-                setShown(PAGE);
-              }}
-            >
-              <option value="">Cliente (todos)</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} · {envLabel(c.environment)}
-                </option>
-              ))}
-            </select>
+            <label {...stylex.props(s.filterField)}>
+              <span {...stylex.props(ui.label)}>Resultado</span>
+              <select
+                {...stylex.props(ui.input, s.filter)}
+                aria-label="Resultado"
+                value={fResult}
+                onChange={(e) => {
+                  setFResult(e.target.value);
+                  setShown(PAGE);
+                }}
+              >
+                <option value="">Todos</option>
+                <option value="ok">Liberado</option>
+                <option value="denied">Negado</option>
+                <option value="error">Erro</option>
+              </select>
+            </label>
+            <label {...stylex.props(s.filterField)}>
+              <span {...stylex.props(ui.label)}>Pessoa</span>
+              <select
+                {...stylex.props(ui.input, s.filter)}
+                aria-label="Pessoa"
+                value={fUser}
+                onChange={(e) => {
+                  setFUser(e.target.value);
+                  setShown(PAGE);
+                }}
+              >
+                <option value="">Todas</option>
+                {actors.map((id) => (
+                  <option key={id} value={id}>
+                    {userName(id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label {...stylex.props(s.filterField)}>
+              <span {...stylex.props(ui.label)}>Cliente</span>
+              <select
+                {...stylex.props(ui.input, s.filter)}
+                aria-label="Cliente"
+                value={fClient}
+                onChange={(e) => {
+                  setFClient(e.target.value);
+                  setShown(PAGE);
+                }}
+              >
+                <option value="">Todos</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {envLabel(c.environment)}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label {...stylex.props(s.check)}>
               <input
                 type="checkbox"
@@ -627,32 +764,9 @@ export function Security() {
                 Limpar filtros
               </button>
             )}
-            <span {...stylex.props(s.spacer)} />
-            {/* negados nas últimas 24 h: texto + atalho que liga o filtro de resultado */}
-            <span {...stylex.props(s.denied, denied24 > 0 && s.deniedOn)}>
-              {denied24 > 0
-                ? `${plural(denied24, 'negado', 'negados')} em 24 h`
-                : 'Nenhum acesso negado em 24 h'}
-              {denied24 > 0 && fResult !== 'denied' && (
-                <>
-                  {' · '}
-                  <button
-                    type="button"
-                    {...stylex.props(ui.textAction, s.actLink)}
-                    aria-label="Ver só os acessos negados"
-                    onClick={() => {
-                      setFResult('denied');
-                      setShown(PAGE);
-                    }}
-                  >
-                    Ver
-                  </button>
-                </>
-              )}
-            </span>
           </div>
 
-          <div {...stylex.props(s.wide)}>
+          <div {...stylex.props(s.wide, ui.tableBleed)}>
             <Scroll>
               <table {...stylex.props(ui.table)}>
                 <thead>
@@ -678,7 +792,7 @@ export function Security() {
                           </tr>
                         )}
                         <tr>
-                          <td {...stylex.props(ui.td, s.cell, s.num)} title={fmt(e.at)}>
+                          <td {...stylex.props(ui.td, s.cell, s.num, e.result === 'denied' && s.deniedTime)} title={fmt(e.at)}>
                             {hourMin(e.at)}
                           </td>
                           <td {...stylex.props(ui.td, s.cell)}>
@@ -710,22 +824,36 @@ export function Security() {
           <ul {...stylex.props(s.narrow)} aria-label="Acessos dos agentes">
             {page.map((e, i) => {
               const newDay = i === 0 || dayKey(page[i - 1].at) !== dayKey(e.at);
+              const det = eventDetail(e);
+              // linha 2: token (ou ação, quando a página mistura ações)
+              const line2 = [
+                mixedActions ? ACTION_LABEL[e.action] ?? e.action : null,
+                e.token?.name ?? (e.tokenId ? 'token removido' : null),
+              ]
+                .filter(Boolean)
+                .join(' · ');
               return (
                 <Fragment key={e.id}>
                   {newDay && <li {...stylex.props(s.dayItem)}>{dayLabel(e.at, now)}</li>}
                   <li {...stylex.props(s.item)}>
-                    <span {...stylex.props(s.itemTop)}>
+                    <span {...stylex.props(s.itemLine)}>
+                      <span {...stylex.props(s.num, e.result === 'denied' && s.deniedTime)} title={fmt(e.at)}>{hourMin(e.at)}</span>
                       {resultEl(e)}
-                      <span {...stylex.props(s.itemMeta, s.num)} title={fmt(e.at)}>
-                        {hourMin(e.at)}
+                      <span {...stylex.props(s.itemSep)} aria-hidden="true">·</span>
+                      <span {...stylex.props(s.itemTrunc)} title={userName(e.actorUserId) ?? undefined}>
+                        {userName(e.actorUserId) ?? 'Sem usuário'}
                       </span>
+                      {det.access && <span {...stylex.props(s.itemEnd)}><AccessBadge access={det.access} /></span>}
                     </span>
-                    <span>
-                      {userName(e.actorUserId) ?? 'Sem usuário'}
-                      {mixedActions && ` · ${ACTION_LABEL[e.action] ?? e.action}`}
+                    <span {...stylex.props(s.itemLine, s.itemMeta)} title={e.detail || undefined}>
+                      {e.clientId ? clientEl(e) : null}
+                      {e.clientId && line2 && <span {...stylex.props(s.itemSep)} aria-hidden="true">·</span>}
+                      {line2 && <span {...stylex.props(s.itemTrunc)}>{line2}</span>}
+                      {!e.clientId && !line2 && '—'}
                     </span>
-                    {e.clientId && clientEl(e)}
-                    {(e.token || e.tokenId || e.detail) && <span {...stylex.props(s.itemMeta)}>{tokenEl(e)}</span>}
+                    {e.result !== 'ok' && det.text && det.text !== '—' && (
+                      <span {...stylex.props(s.itemMeta)}>{det.text}</span>
+                    )}
                   </li>
                 </Fragment>
               );
@@ -735,7 +863,9 @@ export function Security() {
           {loading && <div {...stylex.props(s.empty)} role="status">Carregando eventos…</div>}
           {!loading && filtered.length === 0 && (
             <div {...stylex.props(s.empty)}>
-              {anyFilter ? 'Nenhum evento com estes filtros.' : 'Sem eventos de auditoria.'}
+              {anyFilter
+                ? 'Nenhum acesso com estes filtros.'
+                : 'Nenhum acesso registrado ainda. Eles aparecem aqui quando um agente pede acesso pelo MCP.'}
             </div>
           )}
           {!loading && filtered.length > shown && (
@@ -743,12 +873,14 @@ export function Security() {
               <Button onClick={() => setShown((n) => n + PAGE)}>Mostrar mais {Math.min(PAGE, filtered.length - shown)}</Button>
             </div>
           )}
-          <div {...stylex.props(s.count)}>
-            {Math.min(shown, filtered.length).toLocaleString('pt-BR')} de{' '}
-            {plural(filtered.length, 'evento', 'eventos')}
-            {anyFilter ? ` (filtrados de ${events.length.toLocaleString('pt-BR')})` : ''}
-            {events.length >= AUDIT_FETCH ? ` · mostrando os ${AUDIT_FETCH.toLocaleString('pt-BR')} mais recentes` : ''}
-          </div>
+          {events.length > 0 && (
+            <div {...stylex.props(s.count)}>
+              {Math.min(shown, filtered.length).toLocaleString('pt-BR')} de{' '}
+              {plural(filtered.length, 'evento', 'eventos')}
+              {anyFilter ? ` (filtrados de ${events.length.toLocaleString('pt-BR')})` : ''}
+              {events.length >= AUDIT_FETCH ? ` · mostrando os ${AUDIT_FETCH.toLocaleString('pt-BR')} mais recentes` : ''}
+            </div>
+          )}
         </Card>
       )}
     </div>

@@ -12,7 +12,7 @@ import { VpnNetworks } from './pages/VpnNetworks';
 import { Activator } from './pages/Activator';
 import { Trainings } from './pages/Trainings';
 import { OAuthConsent } from './pages/OAuthConsent';
-import { Button, ConfirmDialog, roleLabel, ui, useDialog } from './ui';
+import { ConfirmDialog, Icon, roleLabel, ui, useDialog } from './ui';
 import { clearLeaveGuard, leaveGuardMessage } from './leave-guard';
 import { DmMark } from './brand';
 
@@ -64,7 +64,27 @@ const s = stylex.create({
     marginBottom: space.sm,
   },
   brand: { display: 'flex', flexDirection: 'column', lineHeight: 1.2, minWidth: 0 },
-  brandName: { fontWeight: 800, fontSize: 16, letterSpacing: '-0.01em' },
+  // fechar a gaveta por dentro dela (só no celular)
+  drawerClose: {
+    display: 'none',
+    marginLeft: 'auto',
+    // encosta na borda da gaveta (come o recuo da linha da marca)
+    marginRight: -8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    width: 36,
+    height: 36,
+    border: 'none',
+    borderRadius: 8,
+    backgroundColor: { default: 'transparent', ':hover': colors.surfaceAlt },
+    color: colors.text,
+    cursor: 'pointer',
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: -2,
+    [NARROW]: { display: 'inline-flex' },
+  },
+  brandName: { fontWeight: 800, fontSize: 16, letterSpacing: '-0.01em', whiteSpace: 'nowrap' },
   brandBy: { fontSize: 12, color: colors.textMuted },
 
   navCol: { display: 'flex', flexDirection: 'column', gap: space.lg },
@@ -161,13 +181,13 @@ const s = stylex.create({
     fontWeight: 800,
     [NARROW]: { display: 'inline-flex', alignItems: 'center', gap: space.sm },
   },
+  // nome inteiro, quebrando nos pontos (ou onde precisar) em vez de reticências
   userName: {
     fontSize: 13,
     fontWeight: 600,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
+    overflowWrap: 'anywhere',
   },
+  logout: { flexShrink: 0, alignSelf: 'center' },
 
   overlay: {
     position: 'fixed',
@@ -200,7 +220,7 @@ type View =
   | 'security';
 
 // Telas de tabela ficam mais largas; as de formulário e texto, mais estreitas.
-const DATA_VIEWS: View[] = ['clients', 'security', 'users', 'tokens'];
+const DATA_VIEWS: View[] = ['clients', 'security', 'users', 'tokens', 'vpn'];
 
 // Rotas por hash: F5 mantém a tela, Voltar funciona e dá para mandar o link.
 // Hash (e não path) para não depender de fallback no nginx nem colidir com
@@ -348,6 +368,14 @@ export function App() {
             <span {...stylex.props(s.brandName)}>Sankhya MCP</span>
             <span {...stylex.props(s.brandBy)}>DM Tech</span>
           </span>
+          <button
+            type="button"
+            {...stylex.props(s.drawerClose)}
+            onClick={() => setMenuOpen(false)}
+            aria-label="Fechar menu"
+          >
+            <Icon name="x" size={18} />
+          </button>
         </div>
         <nav {...stylex.props(s.navCol)} aria-label="Navegação principal">
           {groups.map((g) => (
@@ -381,13 +409,19 @@ export function App() {
           </span>
           <span {...stylex.props(s.userMeta)}>
             <span {...stylex.props(s.userName)} title={user.username}>
-              {user.username}
+              {user.username.split('.').map((part, i) =>
+                i === 0 ? part : [<wbr key={i} />, `.${part}`],
+              )}
             </span>
             <span {...stylex.props(s.userRole)}>{roleLabel(user.role)}</span>
           </span>
-          <Button variant="ghost" onClick={() => leave(logout)}>
+          <button
+            type="button"
+            {...stylex.props(ui.textAction, s.logout)}
+            onClick={() => leave(logout)}
+          >
             Sair
-          </Button>
+          </button>
         </div>
       </aside>
 

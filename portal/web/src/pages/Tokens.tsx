@@ -3,6 +3,7 @@ import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
 import { api, ApiError, type AgentTokenPublic, type MyClient } from '../api';
 import {
+  Button,
   Card,
   Alert,
   Status,
@@ -149,11 +150,18 @@ export function Tokens() {
   const old = tokens.filter((t) => statusOf(t) !== 'ativo');
   const rows = showOld ? tokens : live;
 
-  const emptyText = !loaded
-    ? 'Carregando seus tokens…'
-    : old.length > 0
-      ? 'Nenhum token ativo. Gere um em Conectar.'
-      : 'Nenhum token ainda. Gere o primeiro em Conectar.';
+  const toConnect = (
+    <a href="#/conectar" {...stylex.props(ui.link)}>
+      Conectar
+    </a>
+  );
+  const emptyText = !loaded ? (
+    'Carregando seus tokens…'
+  ) : old.length > 0 ? (
+    <>Nenhum token ativo. Gere um em {toConnect}.</>
+  ) : (
+    <>Nenhum token ainda. Gere o primeiro em {toConnect}.</>
+  );
 
   function expiryText(t: AgentTokenPublic): string {
     return t.expiresAt ? new Date(t.expiresAt).toLocaleDateString('pt-BR') : 'sem validade';
@@ -194,9 +202,13 @@ export function Tokens() {
         title="Meus tokens de agente"
         lede="Cada token dá a um agente o acesso aos seus clientes. Revogue o que não usa mais: o agente configurado com ele perde o acesso na hora."
         actions={
-          <a href="#/conectar" {...stylex.props(ui.linkBtn)}>
-            Gerar token em Conectar
-          </a>
+          // gerar acontece em Conectar; com tokens ativos vira ação secundária
+          <Button
+            variant={live.length > 0 ? 'default' : 'primary'}
+            onClick={() => (window.location.hash = '/conectar')}
+          >
+            Gerar token
+          </Button>
         }
       />
       {err && <Alert kind="err">{err}</Alert>}
@@ -218,7 +230,7 @@ export function Tokens() {
               Mostrar revogados e expirados ({old.length})
             </label>
           )}
-          <div {...stylex.props(s.wide)}>
+          <div {...stylex.props(s.wide, ui.tableBleed)}>
             <Scroll>
               <table {...stylex.props(ui.table)}>
                 <thead>

@@ -63,7 +63,7 @@ const FLOW: Step[] = [
   {
     name: 'Seu agente',
     text:
-      'Claude Code, Codex, Claude, Cursor, Gemini ou ChatGPT chamam o MCP com o token de agente no cabeçalho Authorization, ou por OAuth no ChatGPT.',
+      'Claude Code, Codex, Claude, Cursor, Gemini, Antigravity ou ChatGPT chamam o MCP com o token de agente no cabeçalho Authorization, ou por OAuth no ChatGPT.',
   },
   {
     name: 'MCP Sankhya',
@@ -129,7 +129,8 @@ export function Guide() {
             <dt {...stylex.props(s.dt)}>Auditoria</dt>
             <dd {...stylex.props(s.dd)}>
               Acessos ao portal e ao MCP (quem, quando, qual cliente, com qual token) e histórico dos
-              testes de conexão, na aba <strong>Segurança</strong>. As gravações no ERP não ficam
+              testes de conexão, na página{' '}
+              <a href="#/seguranca" {...stylex.props(ui.link)}>Segurança</a>. As gravações no ERP não ficam
               aqui: confira no próprio ERP. Nenhum segredo é gravado.
             </dd>
           </div>
@@ -160,8 +161,9 @@ export function Guide() {
             configuração no agente.
           </li>
           <li>
-            Em <a href="#/clientes" {...stylex.props(ui.link)}>Clientes</a>, teste a conexão, um
-            de cada vez para endpoints externos.
+            Em <a href="#/clientes" {...stylex.props(ui.link)}>Clientes</a>, teste a conexão. O
+            teste confere o alcance de rede antes do login e, se o ERP não responder, nem tenta
+            entrar, para não bloquear a conta.
           </li>
         </ol>
       </section>

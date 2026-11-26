@@ -36,6 +36,7 @@ import {
   roleLabel,
   vpnStatus,
   ui,
+  breakableUrl,
 } from '../ui';
 import { ToolTestModal } from './ToolTestModal';
 import { useLeaveGuard } from '../leave-guard';
@@ -49,11 +50,12 @@ const s = stylex.create({
   nowrap: { whiteSpace: 'nowrap' },
   steps: { display: 'flex', flexDirection: 'column', gap: space.sm, margin: 0, paddingLeft: '1.1rem' },
   footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
-  // no celular a busca vai para baixo do botão principal, em largura cheia
+  // busca antes do botão principal nas duas larguras; no celular, em largura cheia
   search: {
-    width: 300,
+    width: 320,
     maxWidth: '100%',
-    '@media (max-width: 640px)': { width: '100%', order: 1 },
+    flexShrink: 0,
+    '@media (max-width: 640px)': { width: '100%' },
   },
   modalActions: { display: 'flex', gap: space.sm, flexWrap: 'wrap', marginTop: space.md },
   envNote: {
@@ -221,7 +223,7 @@ const s = stylex.create({
     paddingLeft: { default: 36, '@media (max-width: 640px)': space.md },
     backgroundColor: colors.surfaceAlt,
   },
-  ledeSkel: { display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 4, paddingBottom: 4 },
+  adminNote: { margin: 0, marginTop: `calc(${space.sm} - ${space.lg})`, lineHeight: 1.5, maxWidth: '68ch' },
   skelRow: {
     minHeight: 47,
     boxSizing: 'border-box',
@@ -617,19 +619,9 @@ export function Clients() {
 
   return (
     <div {...stylex.props(s.grid)}>
-      {/* escrita implícita dos admins: dita uma vez aqui, não em cada linha */}
       <PageHeader
         title="Clientes"
-        lede={
-          !loaded && !loadErr ? (
-            <span {...stylex.props(s.ledeSkel)} aria-hidden="true">
-              <Skeleton width="min(560px, 100%)" />
-              <Skeleton width="min(340px, 70%)" />
-            </span>
-          ) : adminCount > 0
-            ? `${adminCount === 1 ? 'Há 1 administrador' : `Há ${adminCount} administradores`} com escrita em todos os clientes, inclusive produção, sem concessão. A coluna Acesso mostra só as demais pessoas.`
-            : undefined
-        }
+        lede="Cada ERP e ambiente que o MCP alcança, e quem tem acesso a cada um."
         actions={
           // lista vazia: o estado vazio já traz o único botão principal
           loaded && clients.length === 0 ? undefined : (
@@ -639,7 +631,7 @@ export function Clients() {
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Buscar por nome, ambiente ou URL"
+                  placeholder="Buscar nome, ambiente ou URL"
                   aria-label="Buscar clientes"
                   disabled={!!loadErr}
                 />
@@ -765,7 +757,6 @@ export function Clients() {
                   <Input
                     value={form.environment}
                     onChange={(e) => set('environment', e.target.value)}
-                    placeholder="ex.: producao-filial"
                     data-field="environment"
                     {...invalidProps('environment')}
                     autoFocus
@@ -804,7 +795,6 @@ export function Clients() {
                     data-field="baseUrl"
                     {...invalidProps('baseUrl')}
                     onChange={(e) => set('baseUrl', e.target.value)}
-                    placeholder="https://erp.cliente.com.br/mge"
                   />
                 </Field>
                 {errorText('baseUrl')}
@@ -1046,7 +1036,6 @@ export function Clients() {
                 <Input
                   value={form.actMasterEntity}
                   onChange={(e) => set('actMasterEntity', e.target.value)}
-                  placeholder="DMEXE"
                 />
               </Field>
               <Field
@@ -1125,7 +1114,11 @@ export function Clients() {
             <span>Acesso</span>
             <span />
           </div>
-          <ul {...stylex.props(s.list)} aria-label="Clientes cadastrados">
+          <ul
+            {...stylex.props(s.list)}
+            aria-label="Clientes cadastrados"
+            aria-describedby={adminCount > 0 ? 'clients-admin-note' : undefined}
+          >
             {visible.map((c) => (
               <ClientRow
                 key={c.id}
@@ -1143,6 +1136,16 @@ export function Clients() {
             ))}
           </ul>
         </Card>
+      )}
+      {/* escrita implícita dos admins: dita uma vez, junto da coluna Acesso */}
+      {visible.length > 0 && adminCount > 0 && (
+        <p id="clients-admin-note" {...stylex.props(ui.muted, s.adminNote)}>
+          O acesso de cada cliente não conta{' '}
+          {adminCount === 1
+            ? 'o administrador: ele tem'
+            : `os ${adminCount} administradores: eles têm`}{' '}
+          escrita em todos, inclusive produção, sem concessão.
+        </p>
       )}
       {loaded && clients.length > 0 && visible.length === 0 && (
         <Card>
@@ -1533,7 +1536,7 @@ function ClientRow({
       {open && (
       <div id={detailId} {...stylex.props(s.detail)}>
         <div {...stylex.props(s.detailHead)}>
-          <span {...stylex.props(ui.mono, s.url, ui.grow)}>{client.baseUrl}</span>
+          <span {...stylex.props(ui.mono, ui.monoWords, s.url, ui.grow)}>{breakableUrl(client.baseUrl)}</span>
           <Button variant="ghost" onClick={runTest} disabled={testing}>
             {testing ? 'Testando…' : 'Testar conexão'}
           </Button>
@@ -1616,6 +1619,7 @@ function ClientRow({
         <Drawer
           open={granting}
           onClose={() => !grantBusy && setGranting(false)}
+          size="sm"
           title={
             <span {...stylex.props(ui.rowWrap)}>
               Conceder acesso a {client.name} <EnvBadge environment={client.environment} />
