@@ -196,8 +196,28 @@ const s = stylex.create({
     zIndex: 40,
   },
 
+  // "Pular para o conteúdo": primeiro Tab da página; fora da tela até ter foco
+  skip: {
+    position: 'fixed',
+    top: space.sm,
+    left: space.sm,
+    zIndex: 60,
+    padding: `${space.sm} ${space.md}`,
+    borderRadius: 8,
+    fontSize: 14,
+    fontWeight: 600,
+    textDecoration: 'none',
+    backgroundColor: colors.primary,
+    color: colors.primaryText,
+    boxShadow: colors.shadow,
+    transform: { default: 'translateY(calc(-100% - 16px))', ':focus': 'none' },
+    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
+    outlineOffset: 2,
+  },
   main: {
     padding: space.lg,
+    // recebe foco (tabIndex -1) só como alvo do salto; sem anel em volta da página
+    outline: 'none',
     width: '100%',
     boxSizing: 'border-box',
     [NARROW]: { padding: space.md },
@@ -240,6 +260,20 @@ function viewFromHash(): View {
   const slug = window.location.hash.replace(/^#\/?/, '');
   const hit = (Object.keys(ROUTES) as View[]).find((v) => ROUTES[v] === slug);
   return hit ?? 'connect';
+}
+
+// Leva o foco ao título da tela (ou ao <main>), sem rolar nem mostrar anel:
+// o leitor de tela anuncia a página nova e o próximo Tab começa no conteúdo.
+function focusContent() {
+  const main = document.getElementById('conteudo');
+  if (!main) return;
+  const h1 = main.querySelector<HTMLElement>('h1');
+  const target = h1 ?? main;
+  if (h1 && !h1.hasAttribute('tabindex')) {
+    h1.setAttribute('tabindex', '-1');
+    h1.style.outline = 'none';
+  }
+  target.focus({ preventScroll: true });
 }
 
 
@@ -287,6 +321,18 @@ export function App() {
   useLayoutEffect(() => {
     contentRef.current?.toggleAttribute('inert', menuOpen);
   }, [menuOpen]);
+  // troca de tela (hash): foco no título da nova tela, não no topo do menu.
+  // Pula a 1ª renderização (abrir o portal não rouba o foco).
+  const firstView = useRef(true);
+  useEffect(() => {
+    if (firstView.current) {
+      firstView.current = false;
+      return;
+    }
+    // depois que a tela nova pintou (o h1 já existe)
+    const id = requestAnimationFrame(focusContent);
+    return () => cancelAnimationFrame(id);
+  }, [view]);
   useDialog(menuOpen, asideRef, () => setMenuOpen(false), undefined, 'nav a[aria-current="page"]');
   // ao alargar a janela com a gaveta aberta, fecha (no desktop o conteúdo nunca fica inerte)
   useEffect(() => {
@@ -357,6 +403,17 @@ export function App() {
 
   return (
     <div {...stylex.props(s.app)}>
+      <a
+        href="#conteudo"
+        onClick={(e) => {
+          // o hash é a rota: não deixa "#conteudo" trocar de tela
+          e.preventDefault();
+          focusContent();
+        }}
+        {...stylex.props(s.skip)}
+      >
+        Pular para o conteúdo
+      </a>
       {menuOpen && (
         <div {...stylex.props(s.overlay)} onClick={() => setMenuOpen(false)} />
       )}
@@ -453,6 +510,8 @@ export function App() {
         </header>
 
         <main
+          id="conteudo"
+          tabIndex={-1}
           {...stylex.props(
             s.main,
             DATA_VIEWS.includes(current) ? s.mainData : s.mainProse,
