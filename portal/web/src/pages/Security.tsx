@@ -291,15 +291,21 @@ export function Security() {
   const [shown, setShown] = useState(PAGE);
 
   const [users, setUsers] = useState<UserPublic[]>([]);
+  // "excluído" só quando a lista chegou e o id não está nela; lista que não
+  // carregou (ou falhou) mostra "—" com o id no title
+  const [clientsLoaded, setClientsLoaded] = useState(false);
+  const [usersLoaded, setUsersLoaded] = useState(false);
   const clientName = useMemo(() => {
     const m = new Map(clients.map((c) => [c.id, `${c.name} · ${envLabel(c.environment)}`]));
-    return (id: string | null) => (id ? m.get(id) ?? 'cliente excluído' : '—');
-  }, [clients]);
+    return (id: string | null) => (id ? m.get(id) ?? (clientsLoaded ? 'cliente excluído' : '—') : '—');
+  }, [clients, clientsLoaded]);
   // quem fez: nome do usuário (o log guarda o id; o papel sozinho não identifica)
   const userName = useMemo(() => {
     const m = new Map(users.map((u) => [u.id, u.username]));
-    return (id: string | null) => (id ? m.get(id) ?? 'usuário excluído' : null);
-  }, [users]);
+    return (id: string | null) => (id ? m.get(id) ?? (usersLoaded ? 'usuário excluído' : '—') : null);
+  }, [users, usersLoaded]);
+  // title do nome: o próprio nome, ou o id enquanto a lista não carregou
+  const userTip = (id: string | null) => (id && !usersLoaded ? id : userName(id) ?? undefined);
 
   const clientById = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients]);
   const filtered = useMemo(
@@ -336,11 +342,15 @@ export function Security() {
       const [r, cs, us] = await Promise.all([
         api.retentionInfo(),
         api.listClients(),
-        api.listUsers().catch(() => [] as UserPublic[]),
+        api.listUsers().catch(() => null),
       ]);
       setRetention(r);
       setClients(cs);
-      setUsers(us);
+      setClientsLoaded(true);
+      if (us) {
+        setUsers(us);
+        setUsersLoaded(true);
+      }
     } catch {
       /* não bloqueia as abas */
     }
@@ -421,7 +431,9 @@ export function Security() {
         {c.name} <EnvBadge environment={c.environment} />
       </span>
     ) : (
-      <span {...stylex.props(s.muted)}>cliente excluído</span>
+      <span {...stylex.props(s.muted)} title={clientsLoaded ? undefined : e.clientId}>
+        {clientName(e.clientId)}
+      </span>
     );
   }
   // nome do token + etiquetas curtas (nível, OAuth, teto) + motivo/detalhe;
@@ -570,7 +582,7 @@ export function Security() {
                           {who ? (
                             <span
                               {...stylex.props(s.whoTrunc)}
-                              title={r.role ? `${who} · ${roleLabel(r.role)}` : who}
+                              title={r.role ? `${userTip(r.userId)} · ${roleLabel(r.role)}` : userTip(r.userId)}
                             >
                               {who}
                             </span>
@@ -631,7 +643,7 @@ export function Security() {
                           <EnvBadge environment={clientById.get(t.clientId)!.environment} />
                         </span>
                       ) : (
-                        clientName(t.clientId)
+                        <span title={clientsLoaded ? undefined : t.clientId}>{clientName(t.clientId)}</span>
                       )}
                     </td>
                     <td {...stylex.props(ui.td, s.cell, s.mono)}>{t.apiType}</td>
@@ -724,7 +736,7 @@ export function Security() {
                 <option value="">Todas</option>
                 {actors.map((id) => (
                   <option key={id} value={id}>
-                    {userName(id)}
+                    {usersLoaded ? userName(id) : id}
                   </option>
                 ))}
               </select>
@@ -797,7 +809,7 @@ export function Security() {
                           </td>
                           <td {...stylex.props(ui.td, s.cell)}>
                             {userName(e.actorUserId) ? (
-                              <span {...stylex.props(s.whoTrunc)} title={userName(e.actorUserId) ?? undefined}>
+                              <span {...stylex.props(s.whoTrunc)} title={userTip(e.actorUserId)}>
                                 {userName(e.actorUserId)}
                               </span>
                             ) : (
@@ -840,7 +852,7 @@ export function Security() {
                       <span {...stylex.props(s.num, e.result === 'denied' && s.deniedTime)} title={fmt(e.at)}>{hourMin(e.at)}</span>
                       {resultEl(e)}
                       <span {...stylex.props(s.itemSep)} aria-hidden="true">·</span>
-                      <span {...stylex.props(s.itemTrunc)} title={userName(e.actorUserId) ?? undefined}>
+                      <span {...stylex.props(s.itemTrunc)} title={userTip(e.actorUserId)}>
                         {userName(e.actorUserId) ?? 'Sem usuário'}
                       </span>
                       {det.access && <span {...stylex.props(s.itemEnd)}><AccessBadge access={det.access} /></span>}

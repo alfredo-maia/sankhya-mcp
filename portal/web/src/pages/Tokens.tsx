@@ -10,6 +10,8 @@ import {
   Scroll,
   ConfirmDialog,
   PageHeader,
+  LoadError,
+  Skeleton,
   EnvBadge,
   AccessBadge,
   relTime,
@@ -70,6 +72,7 @@ export function Tokens() {
   const [clients, setClients] = useState<MyClient[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const [showOld, setShowOld] = useState(false);
   const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
@@ -116,13 +119,18 @@ export function Tokens() {
   }
 
   async function load() {
+    setLoadErr(null);
     try {
       const [t, c] = await Promise.all([api.listTokens(), api.myClients()]);
       setTokens(t);
       setClients(c);
       setLoaded(true);
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Não foi possível carregar seus tokens.');
+      // sem conexão e sem permissão têm frase própria; o resto não aparece cru
+      const msg = e instanceof ApiError && (e.status === 0 || e.status === 403) ? e.message : 'Não foi possível carregar seus tokens.';
+      // primeira carga falhou: erro com "Tentar de novo" no lugar da lista
+      if (loaded) setErr(msg);
+      else setLoadErr(msg);
     }
   }
   useEffect(() => {
@@ -155,9 +163,7 @@ export function Tokens() {
       Conectar
     </a>
   );
-  const emptyText = !loaded ? (
-    'Carregando seus tokens…'
-  ) : old.length > 0 ? (
+  const emptyText = old.length > 0 ? (
     <>Nenhum token ativo. Gere um em {toConnect}.</>
   ) : (
     <>Nenhum token ainda. Gere o primeiro em {toConnect}.</>
@@ -222,6 +228,9 @@ export function Tokens() {
         </Alert>
       )}
 
+      {loadErr && <LoadError message={loadErr} onRetry={load} />}
+
+      {!loadErr && (
       <Card>
         <div {...stylex.props(ui.stack)}>
           {old.length > 0 && (
@@ -245,7 +254,18 @@ export function Tokens() {
                     </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody aria-busy={!loaded || undefined}>
+                  {!loaded &&
+                    [0, 1, 2].map((i) => (
+                      <tr key={`skel-${i}`} aria-hidden="true">
+                        <td {...stylex.props(ui.td)}><Skeleton width="70%" height={14} /></td>
+                        <td {...stylex.props(ui.td)}><Skeleton width="80%" /></td>
+                        <td {...stylex.props(ui.td)}><Skeleton width={72} /></td>
+                        <td {...stylex.props(ui.td)}><Skeleton width={64} /></td>
+                        <td {...stylex.props(ui.td)}><Skeleton width={48} /></td>
+                        <td {...stylex.props(ui.td)}><Skeleton width={52} /></td>
+                      </tr>
+                    ))}
                   {rows.map((t) => (
                     <tr key={t.id}>
                       <td {...stylex.props(ui.td, s.nameCell)}>{t.name}</td>
@@ -263,7 +283,7 @@ export function Tokens() {
                       <td {...stylex.props(ui.td, s.actionCell)}>{revokeBtn(t)}</td>
                     </tr>
                   ))}
-                  {rows.length === 0 && (
+                  {loaded && rows.length === 0 && (
                     <tr>
                       <td {...stylex.props(ui.td)} colSpan={6}>
                         <span {...stylex.props(ui.muted)}>{emptyText}</span>
@@ -274,7 +294,15 @@ export function Tokens() {
               </table>
             </Scroll>
           </div>
-          <ul {...stylex.props(s.narrow)} aria-label="Tokens">
+          <ul {...stylex.props(s.narrow)} aria-label="Tokens" aria-busy={!loaded || undefined}>
+            {!loaded &&
+              [0, 1, 2].map((i) => (
+                <li key={`skel-${i}`} {...stylex.props(s.item, i === 0 && s.itemFirst, i === 2 && s.itemLast)} aria-hidden="true">
+                  <Skeleton width="55%" height={14} />
+                  <Skeleton width="75%" />
+                  <Skeleton width="60%" />
+                </li>
+              ))}
             {rows.map((t, i) => (
               <li key={t.id} {...stylex.props(s.item, i === 0 && s.itemFirst, i === rows.length - 1 && s.itemLast)}>
                 <span {...stylex.props(s.nameCell)}>{t.name}</span>
@@ -293,12 +321,13 @@ export function Tokens() {
                 </span>
               </li>
             ))}
-            {rows.length === 0 && (
+            {loaded && rows.length === 0 && (
               <li {...stylex.props(ui.muted)}>{emptyText}</li>
             )}
           </ul>
         </div>
       </Card>
+      )}
 
       <ConfirmDialog
         open={revoking !== null}

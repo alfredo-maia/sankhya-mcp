@@ -275,6 +275,8 @@ export function Clients() {
   const [users, setUsers] = useState<UserPublic[]>([]);
   const adminCount = users.filter((u) => u.role === 'admin' && u.active).length;
   const [vpns, setVpns] = useState<VpnNetwork[]>([]);
+  // lista de VPN falhou: cliente com VPN não pode aparecer como "direto"
+  const [vpnsFailed, setVpnsFailed] = useState(false);
   const [form, setForm] = useState({ ...EMPTY });
   const [editing, setEditing] = useState<ClientPublic | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -421,11 +423,12 @@ export function Clients() {
       const [c, u, v] = await Promise.all([
         api.listClients(),
         api.listUsers(),
-        api.listVpn().catch(() => [] as VpnNetwork[]),
+        api.listVpn().catch(() => null),
       ]);
       setClients(c);
       setUsers(u);
-      setVpns(v);
+      setVpns(v ?? []);
+      setVpnsFailed(v === null);
       setLoaded(true);
       setLoadErr(null);
     } catch (e) {
@@ -837,6 +840,11 @@ export function Clients() {
                     {...stylex.props(ui.input)}
                   >
                     <option value="">Nenhuma (acesso direto pela internet)</option>
+                    {form.vpnNetworkId && !vpns.some((v) => v.id === form.vpnNetworkId) && (
+                      <option value={form.vpnNetworkId}>
+                        {vpnsFailed ? 'Rede atual (lista de VPN não carregada)' : 'Rede atual (não encontrada)'}
+                      </option>
+                    )}
                     {vpns.map((v) => (
                       <option key={v.id} value={v.id}>
                         {v.label} ({v.subnets.join(', ')})
@@ -1125,6 +1133,7 @@ export function Clients() {
                 client={c}
                 users={users}
                 vpns={vpns}
+                vpnsFailed={vpnsFailed}
                 grants={allGrants === null ? null : grantsByClient.get(c.id) ?? []}
                 open={openId === c.id}
                 onToggle={() => setOpenId((cur) => (cur === c.id ? null : c.id))}
@@ -1321,6 +1330,7 @@ function ClientRow({
   client,
   users,
   vpns,
+  vpnsFailed,
   grants: grantsProp,
   open,
   onToggle,
@@ -1332,6 +1342,8 @@ function ClientRow({
   client: ClientPublic;
   users: UserPublic[];
   vpns: VpnNetwork[];
+  /** a lista de VPN não carregou: id sem rede vira "não carregada", não "direto" */
+  vpnsFailed: boolean;
   /** concessões deste cliente (vêm da página numa chamada só); null = carregando */
   grants: GrantRecord[] | null;
   open: boolean;
@@ -1505,13 +1517,18 @@ function ClientRow({
               </span>
             )}
           </span>
-          <span {...stylex.props(s.cell, !vpn && s.cellMuted, !vpn && s.cellEmptyMobile)}>
+          <span
+            {...stylex.props(s.cell, !vpn && s.cellMuted, !client.vpnNetworkId && s.cellEmptyMobile)}
+            title={!vpn && client.vpnNetworkId ? client.vpnNetworkId : undefined}
+          >
             {vpn ? (
               vpn.status === 'down' ? (
                 <Status tone="err">VPN {vpn.label} fora do ar</Status>
               ) : (
                 `VPN ${vpn.label}`
               )
+            ) : client.vpnNetworkId ? (
+              vpnsFailed ? 'VPN (não carregada)' : 'VPN (não encontrada)'
             ) : (
               'direto'
             )}
