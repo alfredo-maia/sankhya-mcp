@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { activationSelection, resolveActivationConfig, resolveRegistrationConfig, activationStatus } from '../core/activation-config.js';
+import { activationSelection, resolveActivationConfig, resolveRegistrationConfig, resolveInvalidationConfig, activationStatus } from '../core/activation-config.js';
 
 const entry = (baseUrl, actionId, cluster, expectedNodes) => ({ enabled: true, baseUrl, actionId,
     activatorModuleId: actionId + 100, masterEntity: 'DMEXE', cluster, expectedNodes });
@@ -68,4 +68,18 @@ assert.match(pendingStatus.orientacao, /mge_modulo_registrar_ativador/);
 const partialStatus = activationStatus({ profiles: { 'social-prod': { ...social, expectedNodes: ['S1'] } } }, s);
 assert.match(partialStatus.erroConfiguracao, /ao menos dois em cluster/);
 assert.match(partialStatus.orientacao, /mge_modulo_registrar_ativador/);
+// INVALIDATE: broadcast de clearCache não depende da lista de nós, mas exige habilitado.
+assert.equal(resolveInvalidationConfig(document, s).invalidateOnly, true);
+assert.deepEqual(resolveInvalidationConfig(document, s).expectedNodes, ['S1', 'S2']);
+// Aceita habilitado com expectedNodes vazio (Social antes do REGISTER), onde o ACTIVATE é bloqueado.
+assert.equal(resolveInvalidationConfig(pending, s).invalidateOnly, true);
+assert.deepEqual(resolveInvalidationConfig(pending, s).expectedNodes, []);
+assert.throws(() => resolveActivationConfig(pending, s), /nós esperados/s, 'ACTIVATE continua bloqueado sem nós');
+// Desabilitado e cadastro ausente retornam null (não dá para invalidar sem habilitar).
+assert.equal(resolveInvalidationConfig(document, { ...s, profile: 'social-hom' }), null);
+assert.equal(resolveInvalidationConfig(document, { ...s, profile: 'sem-cadastro' }), null);
+assert.equal(resolveInvalidationConfig(bootstrap, s), null, 'cadastro desabilitado não habilita invalidação');
+// Binding e cluster inválidos ainda barram.
+assert.throws(() => resolveInvalidationConfig(document, { ...s, baseUrl: r.baseUrl }), /URL.*difere/);
+assert.throws(() => resolveInvalidationConfig({ profiles: { 'social-prod': { ...social, cluster: 'sim' } } }, s), /cluster/);
 console.log('OK: seleção por perfil + URL, cluster/nó único, configuração desabilitada e compatibilidade de targets diretos.');

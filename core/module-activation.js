@@ -9,7 +9,7 @@ import { BASE_URL, envTarget } from './config.js';
 import { callJson } from './http.js';
 import { buildJarWrite, executeDmexe, safeDmexeError } from './dmexe.js';
 import { restartModuleEntities } from './entity-restart.js';
-import { resolveActivationConfig, resolveRegistrationConfig, activationStatus } from './activation-config.js';
+import { resolveActivationConfig, resolveRegistrationConfig, resolveInvalidationConfig, activationStatus } from './activation-config.js';
 import { callPortalInternal } from './portal-resolve.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -38,6 +38,9 @@ export async function activationConfig() {
 }
 export async function registrationConfig() {
     return resolveRegistrationConfig(await activationDocument(), activationContext());
+}
+export async function invalidationConfig() {
+    return resolveInvalidationConfig(await activationDocument(), activationContext());
 }
 export async function activatorStatus() {
     return activationStatus(await activationDocument(), activationContext());
@@ -138,6 +141,11 @@ export async function invokeActivator(config, operation, args = {}) {
         // Write-back: persiste os nós descobertos no cadastro do cliente (portal),
         // para que ACTIVATE/RESET_EVENTS validem contra eles sem digitação. Best-effort.
         out.nodesPersistidos = await persistDiscoveredNodes(config, nodes, out.cluster);
+    } else if (operation === 'INVALIDATE') {
+        // Invalidação é broadcast nativo: o nó atendente não precisa estar em expectedNodes
+        // (nenhum ACK por nó é aguardado). Confere apenas o tipo de topologia e a identidade do nó.
+        if (out.cluster !== config.cluster) throw new Error('O ativador respondeu por topologia diferente da configuração.');
+        if (typeof out.node !== 'string' || !out.node.trim()) throw new Error('O ativador não identificou o nó atendente.');
     } else if (out.cluster !== config.cluster || !config.expectedNodes.includes(out.node)) throw new Error('O ativador respondeu por nó ou topologia diferente da configuração.');
     return args.codModulo ? validateActivatorJarKey(out, args) : out;
 }

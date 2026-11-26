@@ -48,6 +48,23 @@ export function resolveRegistrationConfig(document, context) {
     return { ...resolved(document, config, context), expectedNodes: nodes, registrationOnly: true };
 }
 
+// INVALIDATE dispara a invalidação de cache de módulo em broadcast nativo (clearCache)
+// para todos os nós do cluster. Não depende da lista de nós (nenhum ACK por nó é
+// aguardado), mas exige o cadastro habilitado — por isso aceita expectedNodes vazio,
+// ao contrário de resolveActivationConfig, que exige a topologia completa para o ACTIVATE.
+export function resolveInvalidationConfig(document, context) {
+    const { entry: config } = activationSelection(document, context);
+    if (!config) return null;
+    if (typeof config.enabled !== 'boolean') throw new Error('Configuração inválida: enabled deve ser booleano.');
+    if (!config.enabled) return null;
+    validateBinding(config, context);
+    if (typeof config.cluster !== 'boolean') throw new Error('Configuração inválida: cluster.');
+    const nodes = config.expectedNodes ?? [];
+    if (!Array.isArray(nodes) || nodes.some(node => typeof node !== 'string' || !node.trim() || node !== node.trim() || node.includes(','))
+        || new Set(nodes).size !== nodes.length) throw new Error('Configuração inválida: expectedNodes.');
+    return { ...resolved(document, config, context), expectedNodes: nodes, invalidateOnly: true };
+}
+
 // Os nós não se digitam: o REGISTER lê a topologia do cluster no ERP. Na sessão
 // do portal ele grava os nós no cadastro do cliente (write-back).
 const REGISTER_HINT = 'Rode mge_modulo_registrar_ativador com confirm: o REGISTER descobre a topologia no ERP e, na sessão do portal, grava os nós no cadastro do cliente; depois reconecte o MCP. Fora do portal, copie os nós devolvidos para expectedNodes do module-activation.config.json.';

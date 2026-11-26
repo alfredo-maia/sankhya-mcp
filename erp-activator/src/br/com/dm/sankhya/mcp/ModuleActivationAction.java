@@ -25,7 +25,7 @@ import java.util.zip.CRC32;
 /** Install in a dedicated stable module. It never writes TSIJAR or runs business actions. */
 public final class ModuleActivationAction implements AcaoRotinaJava {
     public static final String PREFIX = "DM_MCP_ACTIVATION_V1:";
-    public static final String VERSION = "1.1.1";
+    public static final String VERSION = "1.2.0";
     private static final String EVENT = "dmMcpModuleActivationV2";
     private static final String MAP = "dm.mcp.module.activation.v2";
     private static final long MAX_BYTES = 25L * 1024 * 1024;
@@ -69,7 +69,7 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
         out.put("cluster", ClusterFactory.isClusterConfigured());
         if (ClusterFactory.isClusterConfigured()) out.put("serverId", Long.toString(ClusterFactory.getServerInstance().getId()));
         if ("REGISTER".equals(operation)) {
-            compatibility(); register(); out.put("javaVersion", System.getProperty("java.version")); out.put("registered", true); out.put("nodes", new ArrayList<String>(nodes())); out.put("capabilities", Arrays.asList("BACKUP", "INSPECT", "ACTIVATE", "RESET_EVENTS", "SQLSERVER_LOCK"));
+            compatibility(); register(); out.put("javaVersion", System.getProperty("java.version")); out.put("registered", true); out.put("nodes", new ArrayList<String>(nodes())); out.put("capabilities", Arrays.asList("BACKUP", "INSPECT", "ACTIVATE", "RESET_EVENTS", "SQLSERVER_LOCK", "INVALIDATE"));
         } else if ("RESET_EVENTS".equals(operation)) {
             out.putAll(resetEvents(entityNames(parameter(ctx, "ENTITIES")), csv(parameter(ctx, "EXPECTED_NODES")), caller));
         } else {
@@ -131,7 +131,45 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                         }
                     }
                 } finally { JdbcWrapper.closeSession(jdbc); }
-            } else throw new IllegalArgumentException("OPERACAO deve ser REGISTER, INSPECT, BACKUP, ACTIVATE ou RESET_EVENTS.");
+            } else if ("INVALIDATE".equals(operation)) {
+                // Invalidacao de cache de modulo em broadcast NATIVO, sem handshake por no.
+                // Confirma o JAR no no atendente (SHA/classe) e dispara ScheduledActionsUtils.clearCache,
+                // que publica o evento jobInfo/clearCache: em 4.36 (b145+) cada no executa
+                // CustomModuleLoader.invalidateModule incondicionalmente e recarrega do BLOB compartilhado.
+                // Nao precisa de EXPECTED_NODES porque nenhum ACK por no e aguardado.
+                final String sha = hash(parameter(ctx, "SHA256"));
+                final String[] expectedClasses = classes(parameter(ctx, "CLASSES"));
+                final boolean clustered = ClusterFactory.isClusterConfigured();
+                register();
+                JdbcWrapper jdbc = EntityFacadeFactory.getDWFFacade().getJdbcWrapper();
+                jdbc.openSession();
+                try {
+                    try (PreparedStatement ps = jdbc.getConnection().prepareStatement(DatabaseSql.moduleLock(jdbc.getConnection().getMetaData().getDatabaseProductName()))) {
+                        ps.setBigDecimal(1, module);
+                        try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new IllegalArgumentException("Modulo inexistente."); }
+                    }
+                    // No atendente: um no de fato confirmado (invalida, recarrega e verifica a classe nova).
+                    Map<String,Object> local = activateNode(module, jar, sha, expectedClasses);
+                    out.put("localNode", local);
+                    out.put("localVerified", Boolean.TRUE.equals(local.get("verified")));
+                    out.put("sha256", sha);
+                    if (clustered) {
+                        Collection<?> actions = ScheduledActionsUtils.moduleHasActions(module);
+                        if (actions != null && !actions.isEmpty()) ScheduledActionsUtils.updateScheduledActionsByModule(module, actions);
+                        try {
+                            ScheduledActionsUtils.clearCache(module);
+                            out.put("broadcast", "clearCache"); out.put("broadcastSent", true);
+                        } catch (Exception e) {
+                            out.put("broadcast", "clearCache"); out.put("broadcastSent", false);
+                            out.put("broadcastError", e.getClass().getSimpleName() + ": " + e.getMessage());
+                        }
+                    } else {
+                        out.put("broadcast", "single-node"); out.put("broadcastSent", false);
+                    }
+                } finally { JdbcWrapper.closeSession(jdbc); }
+                out.put("perNodeAck", false);
+                out.put("note", "Cache de modulo invalidado no no atendente (verificado) e, no cluster, em broadcast nativo (clearCache) para os demais nos. Cada no recarrega o JAR do BLOB compartilhado no proximo uso. Sem confirmacao por no: um no fora do barramento no momento do evento mantem a classe antiga ate o proximo clearCache ou reinicio.");
+            } else throw new IllegalArgumentException("OPERACAO deve ser REGISTER, INSPECT, BACKUP, ACTIVATE, RESET_EVENTS ou INVALIDATE.");
         }
         ctx.setMensagemRetorno(PREFIX + new JSONObject(out).toString());
     }
