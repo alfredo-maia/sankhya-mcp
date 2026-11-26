@@ -458,7 +458,7 @@ export function App() {
             DATA_VIEWS.includes(current) ? s.mainData : s.mainProse,
           )}
         >
-          {current === 'connect' && <Connect />}
+          {current === 'connect' && <Connect isAdmin={isAdmin} />}
           {current === 'trainings' && <Trainings />}
           {current === 'tokens' && <Tokens />}
           {current === 'clients' && isAdmin && <Clients />}

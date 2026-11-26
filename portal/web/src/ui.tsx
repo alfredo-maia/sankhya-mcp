@@ -566,6 +566,42 @@ export function Card({ children, xstyle }: { children: ReactNode; xstyle?: style
   return <section {...stylex.props(s.card, xstyle)}>{children}</section>;
 }
 
+// ───────────── Estado vazio ─────────────
+// Um só padrão para "nada aqui ainda": frase centrada e, se houver, uma ação.
+// Sem cabeçalho de tabela vazio em cima.
+const se = stylex.create({
+  box: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: space.md,
+    paddingBlock: space.xl,
+    paddingInline: space.md,
+    textAlign: 'center',
+  },
+  text: { margin: 0, maxWidth: '52ch', fontSize: 14, lineHeight: 1.5, color: colors.textMuted },
+});
+
+export function EmptyState({
+  children,
+  action,
+  role,
+}: {
+  /** a frase: o que falta e onde resolver */
+  children: ReactNode;
+  /** no máximo uma ação (botão ou link) */
+  action?: ReactNode;
+  /** "status" para o texto de carregamento */
+  role?: 'status';
+}) {
+  return (
+    <div role={role} {...stylex.props(se.box)}>
+      <p {...stylex.props(se.text)}>{children}</p>
+      {action}
+    </div>
+  );
+}
+
 export function Badge({
   children,
   tone,
@@ -694,24 +730,14 @@ const s2 = stylex.create({
     fontFamily: fonts.mono,
     fontSize: 12.5,
     lineHeight: 1.55,
-    // quebra a linha em vez de esconder: URL e token longos ficam visíveis no celular
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere',
+    // comando não quebra no meio da palavra: a linha longa rola dentro do bloco
+    whiteSpace: 'pre',
+    overflowX: 'auto',
+    scrollbarColor: `${colors.borderStrong} transparent`,
+    scrollbarWidth: 'thin',
   },
-  copyBtn: {
-    flexShrink: 0,
-    marginLeft: 'auto',
-    fontSize: 12,
-    fontWeight: 700,
-    padding: '4px 10px',
-    borderRadius: 7,
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    color: colors.text,
-    cursor: 'pointer',
-    outline: { default: 'none', ':focus-visible': `2px solid ${colors.focus}` },
-    outlineOffset: 2,
-  },
+  // Copiar à direita mesmo sem rótulo
+  copyBtn: { flexShrink: 0, marginLeft: 'auto' },
 });
 
 /** Faz a tabela rolar horizontalmente no celular sem quebrar o layout. */
@@ -871,7 +897,6 @@ export function SecretOnce({
 
 // esquema + primeiro pedaço do host ficam colados ("https://sankhya-"), para "https://" nunca quebrar
 const SCHEME_HEAD_RE = /^[a-z][a-z0-9+.-]*:\/\/[^/?#\s.-]*[.-]?/i;
-const URL_IN_TEXT_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`]+/gi;
 
 /** URL com pontos de quebra (<wbr>) depois de / ? & = (e de "." no host). "https://" nunca quebra. */
 export function breakableUrl(url: string): ReactNode[] {
@@ -892,21 +917,6 @@ export function breakableUrl(url: string): ReactNode[] {
   return out;
 }
 
-/** Texto livre (comando, JSON) com as URLs de dentro passadas por breakableUrl(). */
-function breakableText(text: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  let last = 0;
-  let k = 0;
-  for (const m of text.matchAll(URL_IN_TEXT_RE)) {
-    const i = m.index ?? 0;
-    if (i > last) out.push(text.slice(last, i));
-    out.push(<span key={`u${k++}`}>{breakableUrl(m[0])}</span>);
-    last = i + m[0].length;
-  }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
-}
-
 export function CodeBlock({
   text,
   label,
@@ -917,19 +927,16 @@ export function CodeBlock({
   label?: string;
   onCopied?: () => void;
 }) {
-  const { state, copy } = useCopy(onCopied);
   return (
     <div {...stylex.props(s2.code)}>
       <div {...stylex.props(s2.codeHead)}>
         {label && <span {...stylex.props(s2.codeLabel)}>{label}</span>}
-        <button type="button" onClick={() => copy(text)} {...stylex.props(s2.copyBtn)}>
-          <span aria-live="polite">
-            {state === 'ok' ? <Copied /> : state === 'fail' ? 'Não copiou' : 'Copiar'}
-          </span>
-        </button>
+        <span {...stylex.props(s2.copyBtn)}>
+          <CopyButton value={text} variant="ghost" onCopied={onCopied} />
+        </span>
       </div>
-      <pre {...stylex.props(s2.pre)}>
-        <code>{breakableText(text)}</code>
+      <pre tabIndex={0} {...stylex.props(s2.pre)}>
+        <code>{text}</code>
       </pre>
     </div>
   );

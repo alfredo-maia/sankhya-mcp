@@ -22,6 +22,7 @@ import {
   Status,
   EnvBadge,
   AccessBadge,
+  EmptyState,
   roleLabel,
   ui,
 } from '../ui';
@@ -117,7 +118,6 @@ const s = stylex.create({
     whiteSpace: 'nowrap',
     fontVariantNumeric: 'tabular-nums',
   },
-  empty: { padding: space.lg, textAlign: 'center', color: colors.textMuted },
   count: { fontSize: 12, color: colors.textMuted, marginTop: space.sm, fontVariantNumeric: 'tabular-nums' },
   // cabeçalho de dia dentro da tabela de acessos
   dayRow: {
@@ -534,6 +534,7 @@ export function Security() {
               </button>
             )}
           </div>
+          {apiRows.length > 0 && (
           <Scroll xstyle={ui.tableBleed}>
             <table {...stylex.props(ui.table)}>
               <thead>
@@ -588,17 +589,14 @@ export function Security() {
               </tbody>
             </table>
           </Scroll>
-          {loading && <div {...stylex.props(s.empty)} role="status">Carregando chamadas…</div>}
+          )}
+          {loading && <EmptyState role="status">Carregando chamadas…</EmptyState>}
           {!loading && apiRows.length === 0 && (
-            <div {...stylex.props(s.empty)}>
-              {method || statusClass || q ? (
-                <>
-                  Nenhuma chamada com estes filtros. Use Limpar filtros acima para ver todas.
-                </>
-              ) : (
-                'Nenhuma chamada registrada ainda.'
-              )}
-            </div>
+            <EmptyState>
+              {method || statusClass || q
+                ? 'Nenhuma chamada com estes filtros. Use Limpar filtros acima para ver todas.'
+                : 'Nenhuma chamada registrada ainda.'}
+            </EmptyState>
           )}
           {apiRows.length > 0 && (
             <div {...stylex.props(s.count)}>{plural(apiRows.length, 'linha', 'linhas')} (máx. 300)</div>
@@ -608,6 +606,7 @@ export function Security() {
 
       {tab === 'tests' && (
         <Card>
+          {tests.history.length > 0 && (
           <Scroll xstyle={ui.tableBleed}>
             <table {...stylex.props(ui.table)}>
               <thead>
@@ -649,15 +648,16 @@ export function Security() {
               </tbody>
             </table>
           </Scroll>
-          {loading && <div {...stylex.props(s.empty)} role="status">Carregando testes…</div>}
+          )}
+          {loading && <EmptyState role="status">Carregando testes…</EmptyState>}
           {!loading && tests.history.length === 0 && (
-            <div {...stylex.props(s.empty)}>
+            <EmptyState>
               Nenhum teste ainda. Abra{' '}
               <a href="#/clientes" {...stylex.props(ui.link)}>
                 Clientes
               </a>{' '}
               e use Testar conexão em um cliente.
-            </div>
+            </EmptyState>
           )}
           {tests.history.length > 0 && (
             <div {...stylex.props(s.count)}>{plural(tests.history.length, 'teste', 'testes')} (máx. 300)</div>
@@ -767,6 +767,7 @@ export function Security() {
           </div>
 
           <div {...stylex.props(s.wide, ui.tableBleed)}>
+            {filtered.length > 0 && (
             <Scroll>
               <table {...stylex.props(ui.table)}>
                 <thead>
@@ -819,6 +820,7 @@ export function Security() {
                 </tbody>
               </table>
             </Scroll>
+            )}
           </div>
 
           <ul {...stylex.props(s.narrow)} aria-label="Acessos dos agentes">
@@ -860,13 +862,13 @@ export function Security() {
             })}
           </ul>
 
-          {loading && <div {...stylex.props(s.empty)} role="status">Carregando eventos…</div>}
+          {loading && <EmptyState role="status">Carregando eventos…</EmptyState>}
           {!loading && filtered.length === 0 && (
-            <div {...stylex.props(s.empty)}>
+            <EmptyState>
               {anyFilter
                 ? 'Nenhum acesso com estes filtros.'
                 : 'Nenhum acesso registrado ainda. Eles aparecem aqui quando um agente pede acesso pelo MCP.'}
-            </div>
+            </EmptyState>
           )}
           {!loading && filtered.length > shown && (
             <div {...stylex.props(s.more)}>

@@ -383,7 +383,7 @@ const reducedMotion = () => {
   }
 };
 
-export function Connect() {
+export function Connect({ isAdmin = false }: { isAdmin?: boolean }) {
   const [clients, setClients] = useState<MyClient[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [tokens, setTokens] = useState<AgentTokenPublic[]>([]);
@@ -576,15 +576,14 @@ export function Connect() {
   // Qual passo está aberto e em foco. Passos concluídos viram uma linha.
   const step1Open = !client || !clientPicked || editing === 1;
   const step2Open = !!client && (!agentInfo || editing === 2);
-  const active: '1' | '2' | '3' | '3s' | '4' = step1Open
+  // com o token gerado, o passo ativo é o 4: a configuração já leva o token
+  const active: '1' | '2' | '3' | '4' = step1Open
     ? '1'
     : step2Open
       ? '2'
       : !plaintext || isOauth
         ? '3'
-        : keyCopied
-          ? '4'
-          : '3s';
+        : '4';
 
   // Ao mudar de passo, o foco vai para o título do passo que ficou ativo
   // (nunca no carregamento da página).
@@ -594,11 +593,13 @@ export function Connect() {
     const prev = prevActive.current;
     prevActive.current = active;
     if (prev === null || prev === active) return;
-    const n = active === '3s' ? 3 : Number(active);
+    const n = Number(active);
     const el = heads.current[n];
     if (!el) return;
     el.focus({ preventScroll: true });
-    (el.closest('section') ?? el).scrollIntoView({
+    // token recém-gerado: rola até o passo 3, para o token e o começo do passo 4 ficarem à vista
+    const from3 = n === 4 && prev === '3' ? heads.current[3] : null;
+    ((from3 ?? el).closest('section') ?? el).scrollIntoView({
       behavior: reducedMotion() ? 'auto' : 'smooth',
       block: n === 4 ? 'start' : 'nearest',
     });
@@ -830,10 +831,20 @@ export function Connect() {
             <div {...stylex.props(s.stepBody)}>
               {title(1, 'Escolha o cliente')}
               {!loaded ? null : clients.length === 0 ? (
-                <span {...stylex.props(ui.muted)}>
-                  Nenhum cliente liberado para você ainda. Peça a quem administra o portal para
-                  conceder acesso a um cliente; ele aparece aqui na próxima vez que abrir esta tela.
-                </span>
+                isAdmin ? (
+                  <span {...stylex.props(ui.muted)}>
+                    Nenhum cliente ativo ainda. Cadastre um cliente em{' '}
+                    <a href="#/clientes" {...stylex.props(ui.link)}>
+                      Clientes
+                    </a>
+                    ; ele aparece aqui na próxima vez que abrir esta tela.
+                  </span>
+                ) : (
+                  <span {...stylex.props(ui.muted)}>
+                    Nenhum cliente liberado para você ainda. Peça a quem administra o portal para
+                    conceder acesso a um cliente; ele aparece aqui na próxima vez que abrir esta tela.
+                  </span>
+                )
               ) : (
                 <>
                   {clients.length > 6 && (
@@ -985,7 +996,7 @@ export function Connect() {
       {client && agentInfo && (
         <Card>
           <div {...stylex.props(s.step)}>
-            {num(3, active === '3' || active === '3s')}
+            {num(3, active === '3')}
             <div {...stylex.props(s.stepBody)}>
               {isOauth ? (
                 <>
@@ -1035,7 +1046,7 @@ export function Connect() {
                 </>
               ) : (
                 <>
-                  {title(3, keyCopied ? 'Token copiado' : 'Copie o token')}
+                  {title(3, 'Token gerado')}
                   <div {...stylex.props(s.secret, keyCopied && s.secretDone)}>
                     {!keyCopied && (
                       <span {...stylex.props(s.secretHead)}>
@@ -1048,7 +1059,6 @@ export function Connect() {
                       <CopyButton
                         value={plaintext}
                         label="Copiar token"
-                        variant={keyCopied ? undefined : 'primary'}
                         onCopied={() => setKeyCopied(true)}
                       />
                     </div>

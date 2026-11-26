@@ -13,6 +13,7 @@ import {
   Drawer,
   EnvBadge,
   PageHeader,
+  EmptyState,
   relTime,
   ui,
 } from '../ui';
@@ -38,8 +39,6 @@ const s = stylex.create({
   detailVal: { color: colors.text, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' },
   hint: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.45, fontWeight: 400 },
   footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
-  empty: { display: 'flex', alignItems: 'baseline', gap: space.sm, flexWrap: 'wrap', fontSize: 14, margin: 0 },
-  emptyText: { color: colors.textMuted },
   textAction: { color: colors.primary },
   checked: { fontSize: 13, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
   actions: { display: 'flex', alignItems: 'baseline', gap: space.md, flexShrink: 0 },
@@ -236,12 +235,11 @@ export function VpnNetworks() {
       {err && <Alert kind="err">{err}</Alert>}
 
       {loaded && nets.length === 0 && (
-        <p {...stylex.props(s.empty)}>
-          <span {...stylex.props(s.emptyText)}>Nenhuma rede VPN cadastrada.</span>
-          <button type="button" onClick={openForm} {...stylex.props(ui.textAction, s.textAction)}>
-            Cadastrar a primeira rede
-          </button>
-        </p>
+        <Card>
+          <EmptyState action={<Button onClick={openForm}>Cadastrar a primeira rede</Button>}>
+            Nenhuma rede VPN cadastrada.
+          </EmptyState>
+        </Card>
       )}
 
       {nets.length > 0 && (
