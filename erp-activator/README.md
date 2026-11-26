@@ -8,21 +8,21 @@ Você vai trabalhar em dois lugares: no ERP, para instalar o JAR e criar o botã
 
 ## 1. Baixe e confira o arquivo
 
-Baixe o [JAR 1.6.0](artifacts/1.6.0/dm-mcp-module-activator-1.6.0.jar) e o [checksum SHA-256](artifacts/1.6.0/dm-mcp-module-activator-1.6.0.jar.sha256). No GitHub, abra cada arquivo e use **Download raw file**. Salve os dois na mesma pasta.
+Baixe o [JAR 1.7.0](artifacts/1.7.0/dm-mcp-module-activator-1.7.0.jar) e o [checksum SHA-256](artifacts/1.7.0/dm-mcp-module-activator-1.7.0.jar.sha256). No GitHub, abra cada arquivo e use **Download raw file**. Salve os dois na mesma pasta.
 
 No Linux, confira nessa pasta:
 
 ```bash
-sha256sum -c dm-mcp-module-activator-1.6.0.jar.sha256
+sha256sum -c dm-mcp-module-activator-1.7.0.jar.sha256
 ```
 
 No PowerShell, calcule o hash e compare com o conteúdo do arquivo `.sha256`:
 
 ```powershell
-Get-FileHash .\dm-mcp-module-activator-1.6.0.jar -Algorithm SHA256
+Get-FileHash .\dm-mcp-module-activator-1.7.0.jar -Algorithm SHA256
 ```
 
-O pacote foi compilado para Java 8 com bibliotecas 4.35b448 e contém somente nossas classes. Os [metadados do build](artifacts/1.6.0/build-info.json) identificam as dependências. A compatibilidade real será conferida no registro do componente; os testes locais não validam a versão do seu ERP.
+O pacote foi compilado para Java 8 com bibliotecas 4.35b448 e contém somente nossas classes. Os [metadados do build](artifacts/1.7.0/build-info.json) identificam as dependências. A compatibilidade real será conferida no registro do componente; os testes locais não validam a versão do seu ERP.
 
 ## 2. Defina o acesso pelo ERP
 
@@ -109,7 +109,7 @@ Se preferir registrar pelo MCP, prepare primeiro o cadastro local do passo 6 com
 | Social | Uma vez em cada nó do cluster | `registered=true`, `cluster=true`, `node` e a lista `nodes` |
 | RM | No nó único | `registered=true`, `cluster=false` e `node` |
 
-Confira `activatorVersion=1.4.0`, `authorizationMode=sankhya-button` e `clusterChannel=2`. Guarde o retorno de cada nó, incluindo `javaVersion` e `capabilities`. A lista de capacidades deve incluir `RESET_EVENTS`, `INVALIDATE` e `INVALIDATE_CLUSTER`. Os valores de `node`/`nodes` serão usados em `expectedNodes` no passo seguinte.
+Confira `activatorVersion=1.5.0`, `authorizationMode=sankhya-button` e `clusterChannel=2`. Guarde o retorno de cada nó, incluindo `javaVersion` e `capabilities`. A lista de capacidades deve incluir `RESET_EVENTS`, `INVALIDATE` e `INVALIDATE_CLUSTER`. Os valores de `node`/`nodes` serão usados em `expectedNodes` no passo seguinte.
 
 Uma chamada pelo balanceador pode atingir sempre o mesmo nó. Ela não registra o restante do cluster. Falta de permissão ou incompatibilidade nessa etapa precisa ser resolvida antes de habilitar o fluxo no MCP.
 

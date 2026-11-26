@@ -36,10 +36,14 @@ public final class ButtonAuthorization {
         Element source = ActionsButtonLoader.getSource(button);
         Element config = source == null ? null : source.getChild("actionConfig");
         Element java = config == null ? null : config.getChild("javaCall");
+        // O vinculo e garantido pelo cadastro (banco): classe e entityName do XML batem com a instancia do
+        // botao. masterEntityName e opcional no executeJava nativo e algumas telas (ex.: telas adicionais)
+        // nao o enviam; quando vier, precisa bater com a instancia.
+        String master = call.getAttributeValue("masterEntityName");
         boolean bound = java != null && expectedClassName.equals(java.getAttributeValue("className"))
             && button.asString("NOMEINSTANCIA") != null
             && button.asString("NOMEINSTANCIA").equals(java.getAttributeValue("entityName"))
-            && button.asString("NOMEINSTANCIA").equals(call.getAttributeValue("masterEntityName"));
+            && (master == null || master.trim().isEmpty() || button.asString("NOMEINSTANCIA").equals(master));
         String caller = auth.getUserID().stripTrailingZeros().toPlainString();
         // The native AccessControlUtil treats CODUSU=0 as SUP. Other users
         // must pass the resource/button domain, regardless of other role flags.
@@ -59,6 +63,17 @@ public final class ButtonAuthorization {
         String additional = System.getProperty("dm.mcp.moduleActivation.allowedUsers");
         if (additional != null) ActivationPolicy.requireUser(additional, caller);
         return caller;
+    }
+    /** actionID e instancia (NOMEINSTANCIA) do botao que originou a chamada atual; chamar apos require(). */
+    public static String[] currentButton() throws Exception {
+        ServiceContext service = ServiceContext.getCurrent();
+        Element request = service == null ? null : service.getRequestBody();
+        Element call = request == null ? null : request.getChild("javaCall");
+        String id = call == null ? null : call.getAttributeValue("actionID");
+        if (id == null || !id.matches("[1-9][0-9]*")) throw new SecurityException("Chamada nativa de botao obrigatoria.");
+        DynamicVO button = (DynamicVO) EntityFacadeFactory.getDWFFacade()
+            .findEntityByPrimaryKeyAsVO("BotaoAcao", new Object[] { new BigDecimal(id) });
+        return new String[] { id, button.asString("NOMEINSTANCIA") };
     }
     private ButtonAuthorization() { }
 }

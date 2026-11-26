@@ -25,7 +25,7 @@ import java.util.zip.CRC32;
 /** Install in a dedicated stable module. It never writes TSIJAR or runs business actions. */
 public final class ModuleActivationAction implements AcaoRotinaJava {
     public static final String PREFIX = "DM_MCP_ACTIVATION_V1:";
-    public static final String VERSION = "1.4.0";
+    public static final String VERSION = "1.5.0";
     private static final String EVENT = "dmMcpModuleActivationV2";
     private static final String MAP = "dm.mcp.module.activation.v2";
     private static final long MAX_BYTES = 25L * 1024 * 1024;
@@ -180,54 +180,84 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                 // confirmados. A credencial de SERVICO chega por PARAMETRO (o MCP ja a possui no cofre e
                 // a envia na chamada), com fallback para -D (dm.mcp.nodeauth.*). Este codigo NUNCA le nem
                 // desofusca senha do armazenamento do ERP; so usa a credencial que recebe ou a de -D.
-                final String sha = hash(parameter(ctx, "SHA256"));
-                final String[] expectedClasses = classes(parameter(ctx, "CLASSES"));
-                final String remoteActionId = parameter(ctx, "ACTION_ID");
-                final String remoteEntity = parameter(ctx, "MASTER_ENTITY");
-                if (!remoteActionId.matches("[1-9][0-9]{0,14}")) throw new IllegalArgumentException("ACTION_ID do botao invalido.");
-                if (!remoteEntity.matches("[A-Za-z_][A-Za-z0-9_.$]*")) throw new IllegalArgumentException("MASTER_ENTITY invalida.");
-                // parametro primeiro; -D como fallback. A senha nao e trimada nem logada.
-                String svcUser = parameter(ctx, "NODEAUTH_USER");
-                if (svcUser.isEmpty()) svcUser = System.getProperty("dm.mcp.nodeauth.user", "");
-                Object rawPass = ctx.getParam("NODEAUTH_PASS");
-                String svcPass = rawPass != null && !rawPass.toString().isEmpty() ? rawPass.toString() : System.getProperty("dm.mcp.nodeauth.pass");
-                final int svcPort = Integer.parseInt(parameter(ctx, "NODEAUTH_PORT").isEmpty()
-                    ? System.getProperty("dm.mcp.nodeauth.port", "8180") : parameter(ctx, "NODEAUTH_PORT"));
-                if (svcUser == null || svcUser.trim().isEmpty() || svcPass == null || svcPass.isEmpty())
-                    throw new IllegalStateException("Credencial de servico ausente: envie NODEAUTH_USER/NODEAUTH_PASS (o MCP faz isso) ou configure -Ddm.mcp.nodeauth.user/pass nos nos.");
-                final String classesCsv = join(expectedClasses);
-                final String localNode = node();
-                Map<String,Object> localResult;
-                JdbcWrapper jdbc = EntityFacadeFactory.getDWFFacade().getJdbcWrapper();
-                jdbc.openSession();
-                try {
-                    try (PreparedStatement ps = jdbc.getConnection().prepareStatement(DatabaseSql.moduleLock(jdbc.getConnection().getMetaData().getDatabaseProductName()))) {
-                        ps.setBigDecimal(1, module);
-                        try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new IllegalArgumentException("Modulo inexistente."); }
-                    }
-                    localResult = activateNode(module, jar, sha, expectedClasses);
-                } finally { JdbcWrapper.closeSession(jdbc); }
+                // ATENCAO: nenhum parametro desta operacao pode comecar com "MASTER_". O ServerSideAction do
+                // Sankhya trata nomes MASTER_* como campos do registro mestre e tenta carrega-lo pela PK antes
+                // de chamar doAction ("Elemento de um EntityPrimaryKey nao pode ser nulo"). Por isso a entidade
+                // do botao vem em BTN_ENTITY (ou e derivada do proprio botao chamado).
+                // Diagnostico: cada passo e registrado; uma falha devolve passo/erro/stack em vez de estourar.
+                String step = "parametros";
                 Map<String,Object> perNode = new LinkedHashMap<String,Object>();
                 List<String> errors = new ArrayList<String>();
-                perNode.put(localNode, Boolean.TRUE.equals(localResult.get("verified")));
-                for (String n : nodes()) {
-                    if (n.equals(localNode)) continue;
+                List<String> steps = new ArrayList<String>();
+                try {
+                    final String sha = hash(parameter(ctx, "SHA256"));
+                    final String[] expectedClasses = classes(parameter(ctx, "CLASSES"));
+                    out.put("sha256", sha);
+                    step = "botao";
+                    String[] button = ButtonAuthorization.currentButton();
+                    String remoteActionId = parameter(ctx, "ACTION_ID");
+                    if (remoteActionId.isEmpty()) remoteActionId = button[0];
+                    String remoteEntity = parameter(ctx, "BTN_ENTITY");
+                    if (remoteEntity.isEmpty()) remoteEntity = button[1];
+                    if (remoteActionId == null || !remoteActionId.matches("[1-9][0-9]{0,14}")) throw new IllegalArgumentException("ACTION_ID do botao invalido.");
+                    if (remoteEntity == null || !remoteEntity.matches("[A-Za-z_][A-Za-z0-9_.$]*")) throw new IllegalArgumentException("Entidade do botao invalida.");
+                    steps.add("botao:" + remoteActionId + "@" + remoteEntity);
+                    step = "credencial";
+                    // parametro primeiro; -D como fallback. A senha nao e trimada nem logada.
+                    String svcUser = parameter(ctx, "NODEAUTH_USER");
+                    if (svcUser.isEmpty()) svcUser = System.getProperty("dm.mcp.nodeauth.user", "");
+                    Object rawPass = ctx.getParam("NODEAUTH_PASS");
+                    String svcPass = rawPass != null && !rawPass.toString().isEmpty() ? rawPass.toString() : System.getProperty("dm.mcp.nodeauth.pass");
+                    final int svcPort = Integer.parseInt(parameter(ctx, "NODEAUTH_PORT").isEmpty()
+                        ? System.getProperty("dm.mcp.nodeauth.port", "8180") : parameter(ctx, "NODEAUTH_PORT"));
+                    if (svcUser == null || svcUser.trim().isEmpty() || svcPass == null || svcPass.isEmpty())
+                        throw new IllegalStateException("Credencial de servico ausente: envie NODEAUTH_USER/NODEAUTH_PASS (o MCP faz isso) ou configure -Ddm.mcp.nodeauth.user/pass nos nos.");
+                    steps.add("credencial:ok");
+                    final String classesCsv = join(expectedClasses);
+                    step = "no-local";
+                    final String localNode = node();
+                    step = "invalidacao-local";
+                    Map<String,Object> localResult;
+                    JdbcWrapper jdbc = EntityFacadeFactory.getDWFFacade().getJdbcWrapper();
+                    jdbc.openSession();
                     try {
-                        boolean ok = remoteInvalidate("http://" + n + ":" + svcPort, svcUser, svcPass, remoteActionId, remoteEntity,
-                            module.toPlainString(), jar.toPlainString(), sha, classesCsv);
-                        perNode.put(n, Boolean.valueOf(ok));
-                        if (!ok) errors.add(n + ": no respondeu sem verified=true");
-                    } catch (Exception e) {
-                        perNode.put(n, Boolean.FALSE);
-                        errors.add(n + ": " + e.getClass().getSimpleName() + (e.getMessage() != null ? " " + e.getMessage() : ""));
+                        try (PreparedStatement ps = jdbc.getConnection().prepareStatement(DatabaseSql.moduleLock(jdbc.getConnection().getMetaData().getDatabaseProductName()))) {
+                            ps.setBigDecimal(1, module);
+                            try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new IllegalArgumentException("Modulo inexistente."); }
+                        }
+                        localResult = activateNode(module, jar, sha, expectedClasses);
+                    } finally { JdbcWrapper.closeSession(jdbc); }
+                    perNode.put(localNode, Boolean.TRUE.equals(localResult.get("verified")));
+                    steps.add("invalidacao-local:" + localNode);
+                    step = "topologia";
+                    Set<String> members = nodes();
+                    steps.add("topologia:" + members.size() + " nos");
+                    for (String n : members) {
+                        if (n.equals(localNode)) continue;
+                        step = "remoto:" + n;
+                        try {
+                            String reason = remoteInvalidate("http://" + n + ":" + svcPort, svcUser, svcPass, remoteActionId, remoteEntity,
+                                module.toPlainString(), jar.toPlainString(), sha, classesCsv);
+                            perNode.put(n, Boolean.valueOf(reason == null));
+                            if (reason != null) errors.add(n + ": " + reason);
+                        } catch (Exception e) {
+                            perNode.put(n, Boolean.FALSE);
+                            errors.add(n + ": " + e.getClass().getSimpleName() + (e.getMessage() != null ? " " + e.getMessage() : ""));
+                        }
                     }
+                    step = "concluido";
+                } catch (Exception e) {
+                    out.put("failedStep", step);
+                    out.put("error", e.getClass().getSimpleName() + ": " + e.getMessage());
+                    out.put("trace", shortTrace(e));
                 }
                 int confirmados = 0; for (Object v : perNode.values()) if (Boolean.TRUE.equals(v)) confirmados++;
-                out.put("sha256", sha); out.put("strategy", "fan-out-interno");
+                out.put("strategy", "fan-out-interno");
+                out.put("steps", steps);
                 out.put("perNode", perNode); out.put("errors", errors);
                 out.put("confirmados", confirmados); out.put("total", perNode.size());
-                out.put("completo", confirmados == perNode.size() && errors.isEmpty());
-                out.put("note", "Fan-out interno a partir do no atendente (sem VPN). Credencial de servico recebida por parametro (do MCP) ou via -Ddm.mcp.nodeauth.*. completo=true so com todos os nos confirmados; idempotente, pode repetir.");
+                out.put("completo", "concluido".equals(step) && !perNode.isEmpty() && confirmados == perNode.size() && errors.isEmpty());
+                out.put("note", "Fan-out interno a partir do no atendente (sem VPN). Credencial de servico recebida por parametro (do MCP) ou via -Ddm.mcp.nodeauth.*. completo=true so com todos os nos confirmados; idempotente, pode repetir. Em falha, veja failedStep/error/trace.");
             } else throw new IllegalArgumentException("OPERACAO deve ser REGISTER, INSPECT, BACKUP, ACTIVATE, RESET_EVENTS, INVALIDATE ou INVALIDATE_CLUSTER.");
         }
         ctx.setMensagemRetorno(PREFIX + new JSONObject(out).toString());
@@ -405,7 +435,8 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
     private static String join(String[] values) { StringBuilder out = new StringBuilder(); for (String s : values) { if (out.length() > 0) out.append(','); out.append(s); } return out.toString(); }
     // Chamada HTTP interna (LAN do cluster) para rodar INVALIDATE no botao de um outro no.
     // A senha de servico so trafega aqui, para login; nunca e logada.
-    private static boolean remoteInvalidate(String base, String user, String pass, String actionId, String entity,
+    // Devolve null quando o no confirmou; senao, o motivo (mensagem do proprio no, sem segredos).
+    private static String remoteInvalidate(String base, String user, String pass, String actionId, String entity,
             String module, String jar, String sha, String classesCsv) throws Exception {
         JSONObject loginBody = new JSONObject().put("serviceName", "MobileLoginSP.login")
             .put("requestBody", new JSONObject().put("NOMUSU", new JSONObject().put("$", user)).put("INTERNO", new JSONObject().put("$", pass)));
@@ -413,7 +444,7 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
         JSONObject body = loginResp.optJSONObject("responseBody");
         JSONObject jsess = body == null ? null : body.optJSONObject("jsessionid");
         String session = jsess == null ? null : jsess.optString("$", null);
-        if (session == null || session.isEmpty()) throw new IllegalStateException("login recusado (status " + loginResp.opt("status") + ")");
+        if (session == null || session.isEmpty()) return "login recusado (status " + loginResp.opt("status") + "): " + serviceMessage(loginResp);
         try {
             org.json.JSONArray params = new org.json.JSONArray();
             params.put(param("OPERACAO", "INVALIDATE")).put(param("CODMODULO", module)).put(param("CODJAR", jar))
@@ -424,16 +455,13 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                 .put("requestBody", new JSONObject().put("javaCall", javaCall));
             JSONObject resp = httpPostJson(base + "/mge/service.sbr?serviceName=ActionButtonsSP.executeJava&outputType=json&mgeSession=" + enc(session), req.toString(), session);
             String status = resp.has("status") ? String.valueOf(resp.get("status")) : "";
-            if (!"1".equals(status) && !"2".equals(status)) return false;
-            Object smObj = resp.opt("statusMessage");
-            String msg = smObj instanceof JSONObject ? ((JSONObject) smObj).optString("$", "") : (smObj == null ? "" : String.valueOf(smObj));
-            msg = msg.trim();
-            if (!msg.startsWith(PREFIX)) {
-                try { String decoded = new String(java.util.Base64.getDecoder().decode(msg), "UTF-8"); if (decoded.contains(PREFIX)) msg = decoded.trim(); } catch (Exception ignore) { /* nao e base64 */ }
-            }
-            if (!msg.startsWith(PREFIX)) return false;
+            String msg = serviceMessage(resp);
+            if (!"1".equals(status) && !"2".equals(status)) return "INVALIDATE recusado (status " + status + "): " + msg;
+            if (!msg.startsWith(PREFIX)) return "resposta sem protocolo do ativador (versao antiga no no?): " + msg;
             JSONObject payload = new JSONObject(msg.substring(PREFIX.length()));
-            return Boolean.TRUE.equals(payload.opt("localVerified")) && sha.equals(payload.optString("sha256", ""));
+            if (!Boolean.TRUE.equals(payload.opt("localVerified"))) return "no nao verificou a classe: " + payload.optString("error", "sem detalhe");
+            if (!sha.equals(payload.optString("sha256", ""))) return "SHA divergente no no";
+            return null;
         } finally {
             try { httpPostJson(base + "/mge/service.sbr?serviceName=MobileLoginSP.logout&outputType=json&mgeSession=" + enc(session),
                 new JSONObject().put("serviceName", "MobileLoginSP.logout").put("requestBody", new JSONObject()).toString(), session); }
@@ -441,6 +469,29 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
         }
     }
     private static JSONObject param(String name, String value) { return new JSONObject().put("paramName", name).put("type", "S").put("$", value); }
+    // Mensagem de status de um servico Sankhya (texto ou base64), sem HTML, limitada.
+    private static String serviceMessage(JSONObject resp) {
+        Object smObj = resp.opt("statusMessage");
+        String msg = smObj instanceof JSONObject ? ((JSONObject) smObj).optString("$", "") : (smObj == null ? "" : String.valueOf(smObj));
+        msg = msg.trim();
+        if (!msg.startsWith(PREFIX) && msg.matches("[A-Za-z0-9+/=\\s]+") && msg.length() % 4 == 0) {
+            try { String decoded = new String(java.util.Base64.getDecoder().decode(msg.replaceAll("\\s", "")), "UTF-8"); if (!decoded.contains("�")) msg = decoded.trim(); } catch (Exception ignore) { /* nao e base64 */ }
+        }
+        if (msg.startsWith(PREFIX)) return msg;
+        msg = msg.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+        return msg.length() > 300 ? msg.substring(0, 300) : msg;
+    }
+    // Primeiras linhas do stack (para diagnostico), sem mensagens de excecoes aninhadas com dados.
+    private static List<String> shortTrace(Throwable t) {
+        List<String> lines = new ArrayList<String>();
+        for (Throwable c = t; c != null && lines.size() < 12; c = c.getCause()) {
+            if (c != t) lines.add("causa: " + c.getClass().getName() + ": " + c.getMessage());
+            StackTraceElement[] st = c.getStackTrace();
+            for (int i = 0; i < st.length && i < 6 && lines.size() < 12; i++) lines.add("  at " + st[i].toString());
+            if (c.getCause() == c) break;
+        }
+        return lines;
+    }
     private static String enc(String s) throws Exception { return URLEncoder.encode(s, "UTF-8"); }
     private static JSONObject httpPostJson(String url, String jsonBody, String session) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();

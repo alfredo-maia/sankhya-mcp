@@ -125,7 +125,9 @@ export async function invokeActivator(config, operation, args = {}) {
         // INVALIDATE_CLUSTER faz o fan-out interno nó-a-nó por dentro do ERP: precisa saber
         // qual botão (actionID/entidade) replicar nos outros nós, e recebe a credencial de
         // serviço que o MCP já tem (o ativador não lê senha do ERP). -D nos nós é só fallback.
-        ...(operation === 'INVALIDATE_CLUSTER' ? { ACTION_ID: config.actionId, MASTER_ENTITY: config.masterEntity,
+        // Nunca use nomes "MASTER_*": o Sankhya os trata como campos do registro mestre e tenta
+        // carregá-lo pela PK antes da ação ("Elemento de um EntityPrimaryKey não pode ser nulo").
+        ...(operation === 'INVALIDATE_CLUSTER' ? { ACTION_ID: config.actionId, BTN_ENTITY: config.masterEntity,
             ...(SANKHYA_USER && SANKHYA_PASS ? { NODEAUTH_USER: SANKHYA_USER, NODEAUTH_PASS: SANKHYA_PASS } : {}) } : {}),
         EXPECTED_NODES: config.expectedNodes.join(',') };
     const result = await callJson('ActionButtonsSP.executeJava', { javaCall: {
