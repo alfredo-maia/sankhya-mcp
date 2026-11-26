@@ -206,7 +206,7 @@ const s = stylex.create({
     marginBottom: space.sm,
   },
   pageHeadText: { flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 },
-  pageLede: { margin: 0, color: colors.textMuted, fontSize: 14, maxWidth: '68ch', lineHeight: 1.5 },
+  pageLede: { margin: 0, color: colors.textMuted, fontSize: 14, maxWidth: '68ch', lineHeight: 1.5, textWrap: 'pretty' },
   pageActions: { display: 'flex', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
   // escolha segmentada (2–4 opções mutuamente exclusivas)
   // colunas iguais: a largura não muda com a opção escolhida (linhas alinhadas)

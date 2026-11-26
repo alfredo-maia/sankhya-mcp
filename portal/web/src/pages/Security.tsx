@@ -549,7 +549,7 @@ export function Security() {
                   <th {...stylex.props(ui.th)}>Hora</th>
                   <th {...stylex.props(ui.th)}>Método</th>
                   <th {...stylex.props(ui.th)}>Rota</th>
-                  <th {...stylex.props(ui.th)}>Status</th>
+                  <th {...stylex.props(ui.th)}>Resposta</th>
                   <th {...stylex.props(ui.th)}>Duração</th>
                   <th {...stylex.props(ui.th)}>Usuário</th>
                   <th {...stylex.props(ui.th)}>IP</th>

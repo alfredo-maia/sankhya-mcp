@@ -518,7 +518,7 @@ export function App() {
           )}
         >
           {current === 'connect' && <Connect isAdmin={isAdmin} />}
-          {current === 'trainings' && <Trainings />}
+          {current === 'trainings' && <Trainings isAdmin={isAdmin} />}
           {current === 'tokens' && <Tokens />}
           {current === 'clients' && isAdmin && <Clients />}
           {current === 'users' && isAdmin && <Users meId={user.id} />}

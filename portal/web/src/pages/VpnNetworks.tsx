@@ -104,7 +104,7 @@ export function VpnNetworks() {
       setLoaded(true);
     }
   }
-  // botão Atualizar status: mesmo retorno de carregamento da Segurança
+  // botão Verificar túneis: mesmo retorno de carregamento da Segurança
   async function refresh() {
     setRefreshing(true);
     try {
@@ -223,7 +223,7 @@ export function VpnNetworks() {
           <>
             {nets.length > 0 && (
               <Button variant="ghost" disabled={refreshing} aria-busy={refreshing} onClick={() => void refresh()}>
-                Atualizar status
+                Verificar túneis
               </Button>
             )}
             <Button variant="primary" onClick={openForm}>
