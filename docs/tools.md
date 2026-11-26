@@ -31,6 +31,8 @@
 | `mge_modulo_ativar_jar` | Conferir o BLOB e retomar ativação, sem reenviar o arquivo. |
 | `mge_modulo_reverter_jar` | Restaurar explicitamente o backup anterior e ativá-lo. |
 | `mge_modulo_registrar_ativador` | Registrar o processador no nó que atender a chamada. |
+| `mge_modulo_invalidar_cache` | Invalidar o cache do módulo SOMENTE no nó atendente (local, confirmado). Para nó único ou diagnóstico. |
+| `mge_modulo_invalidar_cluster` | Solução definitiva: invalidar o cache em CADA nó por chamada direta ao IP, com confirmação por nó. Exige expectedNodes e acesso do MCP aos nós. |
 | `mge_dd_reiniciar_cache_eventos` | Retomar o reset dos eventos sem repetir a escrita. |
 
 As ferramentas de estado local não consultam o ERP e não provam que outra implantação não tenha mudado o banco depois. As demais operações acima estão sujeitas à política de escrita, mesmo quando alteram apenas caches.

@@ -1,0 +1,17 @@
+{
+  "artifact": "dm-mcp-module-activator-1.4.0.jar",
+  "version": "1.4.0",
+  "sha256": "ee2b38f353bfaa902c5ad68f98cd95f68798e7eb2f5ddc4f269674557a19643a",
+  "javaTarget": 8,
+  "compileOnly": {
+    "ejb/mge-modelcore-4.35b448.jar": "fbe3fda4cdbdd8283987833f72d3fd047853623b04303ae536925ccc1e1589b1",
+    "lib/jape-4.35b448.jar": "132bc82d9252975f93445e26cef4abc104b9b7197a6e48cd1ab15445a12f2889",
+    "lib/SankhyaW-extensions.jar": "3e0a95a1500d1fa3cb6448d3c42ea7869f0336b70dc3692f9ef1e7bbd8203cf6",
+    "lib/sancluster.jar": "5c212e21f05e4e29c2a74280b05f7621a247a24e7f48fcf2bb62e33ef93c6f43",
+    "lib/json-20140107.jar": "8e5aa0a368bee60347b5a4ad861d9f68c7793f60deeea89efd449eb70d5ae622",
+    "lib/cuckoo.jar": "3150ff01144aa56756faa065f1f2d5e2fae66a0ee1d2f0258829844004abdf63",
+    "lib/javax.ejb.jar": "2ac40e9243126cba9999b1bfddb09a261b0dba4426dfa7eb6f73494913170635",
+    "lib/sanws-4.35b448.jar": "77ecda083714c299aec650753fcea363dd8801e861199ef6003c385e90df1869",
+    "lib/jdom-1.0.jar": "3b23bc3979aec14a952a12aafc483010dc57579775f2ffcacef5256a90eeda02"
+  }
+}

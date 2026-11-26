@@ -25,7 +25,7 @@ import java.util.zip.CRC32;
 /** Install in a dedicated stable module. It never writes TSIJAR or runs business actions. */
 public final class ModuleActivationAction implements AcaoRotinaJava {
     public static final String PREFIX = "DM_MCP_ACTIVATION_V1:";
-    public static final String VERSION = "1.1.1";
+    public static final String VERSION = "1.2.0";
     private static final String EVENT = "dmMcpModuleActivationV2";
     private static final String MAP = "dm.mcp.module.activation.v2";
     private static final long MAX_BYTES = 25L * 1024 * 1024;
@@ -69,7 +69,7 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
         out.put("cluster", ClusterFactory.isClusterConfigured());
         if (ClusterFactory.isClusterConfigured()) out.put("serverId", Long.toString(ClusterFactory.getServerInstance().getId()));
         if ("REGISTER".equals(operation)) {
-            compatibility(); register(); out.put("javaVersion", System.getProperty("java.version")); out.put("registered", true); out.put("nodes", new ArrayList<String>(nodes())); out.put("capabilities", Arrays.asList("BACKUP", "INSPECT", "ACTIVATE", "RESET_EVENTS", "SQLSERVER_LOCK"));
+            compatibility(); register(); out.put("javaVersion", System.getProperty("java.version")); out.put("registered", true); out.put("nodes", new ArrayList<String>(nodes())); out.put("capabilities", Arrays.asList("BACKUP", "INSPECT", "ACTIVATE", "RESET_EVENTS", "SQLSERVER_LOCK", "INVALIDATE"));
         } else if ("RESET_EVENTS".equals(operation)) {
             out.putAll(resetEvents(entityNames(parameter(ctx, "ENTITIES")), csv(parameter(ctx, "EXPECTED_NODES")), caller));
         } else {
@@ -131,7 +131,49 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                         }
                     }
                 } finally { JdbcWrapper.closeSession(jdbc); }
-            } else throw new IllegalArgumentException("OPERACAO deve ser REGISTER, INSPECT, BACKUP, ACTIVATE ou RESET_EVENTS.");
+            } else if ("INVALIDATE".equals(operation)) {
+                // Invalidacao LOCAL e CONFIRMADA do no que atende esta chamada: confere o SHA do BLOB,
+                // invalida o cache, recarrega do BLOB compartilhado e verifica que a classe nova carregou.
+                // E a primitiva confiavel da solucao definitiva: o chamador externo (MCP) invoca esta
+                // operacao no IP DIRETO de CADA no do cluster (mge_modulo_invalidar_cluster), de modo que
+                // cada no e invalidado por uma operacao puramente local — sem depender do broadcast
+                // best-effort (Hazelcast ITopic) nem de processador registrado por no.
+                // BROADCAST=true (opcional) dispara, ADICIONALMENTE, o clearCache nativo (melhor esforco,
+                // sem ACK): fica desligado por padrao justamente por ser a parte nao confiavel.
+                final String sha = hash(parameter(ctx, "SHA256"));
+                final String[] expectedClasses = classes(parameter(ctx, "CLASSES"));
+                final boolean broadcast = "true".equalsIgnoreCase(parameter(ctx, "BROADCAST"));
+                final boolean clustered = ClusterFactory.isClusterConfigured();
+                JdbcWrapper jdbc = EntityFacadeFactory.getDWFFacade().getJdbcWrapper();
+                jdbc.openSession();
+                try {
+                    try (PreparedStatement ps = jdbc.getConnection().prepareStatement(DatabaseSql.moduleLock(jdbc.getConnection().getMetaData().getDatabaseProductName()))) {
+                        ps.setBigDecimal(1, module);
+                        try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new IllegalArgumentException("Modulo inexistente."); }
+                    }
+                    Map<String,Object> local = activateNode(module, jar, sha, expectedClasses);
+                    out.put("localNode", local);
+                    out.put("localVerified", Boolean.TRUE.equals(local.get("verified")));
+                    out.put("sha256", sha);
+                    if (broadcast && clustered) {
+                        register();
+                        Collection<?> actions = ScheduledActionsUtils.moduleHasActions(module);
+                        if (actions != null && !actions.isEmpty()) ScheduledActionsUtils.updateScheduledActionsByModule(module, actions);
+                        try {
+                            ScheduledActionsUtils.clearCache(module);
+                            out.put("broadcast", "clearCache"); out.put("broadcastSent", true);
+                        } catch (Exception e) {
+                            out.put("broadcast", "clearCache"); out.put("broadcastSent", false);
+                            out.put("broadcastError", e.getClass().getSimpleName() + ": " + e.getMessage());
+                        }
+                    } else {
+                        out.put("broadcast", broadcast ? "single-node" : "disabled");
+                        out.put("broadcastSent", false);
+                    }
+                } finally { JdbcWrapper.closeSession(jdbc); }
+                out.put("perNodeAck", false);
+                out.put("note", "Invalidacao LOCAL do no atendente, verificada. Para cobrir o cluster de forma confiavel, chame esta operacao no IP direto de cada no (mge_modulo_invalidar_cluster): cada chamada e local e confirmada, sem depender do broadcast.");
+            } else throw new IllegalArgumentException("OPERACAO deve ser REGISTER, INSPECT, BACKUP, ACTIVATE, RESET_EVENTS ou INVALIDATE.");
         }
         ctx.setMensagemRetorno(PREFIX + new JSONObject(out).toString());
     }
