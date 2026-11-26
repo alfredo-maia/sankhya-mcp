@@ -33,18 +33,26 @@ type Tab = 'api' | 'tests' | 'audit';
 const MOBILE = '@media (max-width: 640px)';
 
 const s = stylex.create({
-  // abas numa linha só; no celular as abas quebram linha em vez de cortar
-  tabsRow: { display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
+  // abas sublinhadas numa linha só, com "Atualizar" no fim; no celular as abas rolam na horizontal
+  tabsRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.md,
+    marginBottom: space.md,
+    borderBottom: `1px solid ${colors.border}`,
+  },
   tabsScroll: {
-    flex: '0 1 auto',
+    flex: '1 1 auto',
     minWidth: 0,
-    overflowX: { default: 'auto', [MOBILE]: 'visible' },
+    overflowX: 'auto',
+    overflowY: 'hidden',
     scrollSnapType: 'x proximity',
     scrollbarWidth: 'none',
     '::-webkit-scrollbar': { display: 'none' },
   },
   // largura do conteúdo: a lista de abas não quebra linha dentro do rolador
-  tabsInner: { width: { default: 'max-content', [MOBILE]: 'auto' } },
+  tabsInner: { width: 'max-content' },
+  refresh: { flexShrink: 0, paddingBlock: { default: null, [MOBILE]: 6 }, paddingInline: { default: null, [MOBILE]: 12 } },
   // medida de leitura: ~68 caracteres por linha
   scope: { margin: `0 0 ${space.md}`, fontSize: 13, color: colors.textMuted, maxWidth: '68ch', lineHeight: 1.5, textWrap: 'pretty' },
   filters: {
@@ -467,16 +475,6 @@ export function Security() {
             </>
           ) : undefined
         }
-        actions={
-          <Button
-            variant="ghost"
-            disabled={loading}
-            aria-busy={loading}
-            onClick={() => { void loadMeta(); void loadTab(); }}
-          >
-            Atualizar
-          </Button>
-        }
       />
 
       <div {...stylex.props(s.tabsRow)}>
@@ -494,6 +492,15 @@ export function Security() {
             />
           </div>
         </div>
+        <Button
+          variant="ghost"
+          xstyle={s.refresh}
+          disabled={loading}
+          aria-busy={loading}
+          onClick={() => { void loadMeta(); void loadTab(); }}
+        >
+          Atualizar
+        </Button>
       </div>
       <p {...stylex.props(s.scope)}>{SCOPE[tab]}</p>
 
