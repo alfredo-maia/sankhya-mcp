@@ -14,6 +14,8 @@ import {
   EnvBadge,
   PageHeader,
   EmptyState,
+  LoadError,
+  Skeleton,
   relTime,
   ui,
 } from '../ui';
@@ -81,6 +83,10 @@ export function VpnNetworks() {
   const [clients, setClients] = useState<ClientPublic[]>([]);
   const [, setTick] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  // falha ao carregar a lista: nunca vira "nenhuma rede cadastrada"
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  // clientes não carregados: não afirmar "Nenhum cliente"
+  const [clientsOk, setClientsOk] = useState(false);
   const [form, setForm] = useState({ ...EMPTY });
   const [editing, setEditing] = useState<VpnNetwork | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -91,17 +97,23 @@ export function VpnNetworks() {
   const [refreshing, setRefreshing] = useState(false);
 
   async function load() {
+    setLoadErr(null);
     try {
       const [v, c] = await Promise.all([
         api.listVpn(),
-        api.listClients().catch(() => [] as ClientPublic[]),
+        api.listClients().catch(() => null),
       ]);
       setNets(v);
-      setClients(c);
-    } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Falha ao carregar redes VPN');
-    } finally {
+      setClients(c ?? []);
+      setClientsOk(c !== null);
       setLoaded(true);
+    } catch (e) {
+      // sem conexão e sem permissão têm frase própria; o resto não aparece cru
+      setLoadErr(
+        e instanceof ApiError && (e.status === 0 || e.status === 403)
+          ? e.message
+          : 'Não foi possível carregar as redes VPN.',
+      );
     }
   }
   // botão Verificar túneis: mesmo retorno de carregamento da Segurança
@@ -233,8 +245,22 @@ export function VpnNetworks() {
         }
       />
       {err && <Alert kind="err">{err}</Alert>}
+      {loadErr && <LoadError message={loadErr} onRetry={() => void refresh()} />}
 
-      {loaded && nets.length === 0 && (
+      {!loaded && !loadErr && (
+        <Card>
+          <ul {...stylex.props(s.list)} aria-busy="true" aria-label="Carregando redes VPN">
+            {[0, 1].map((i) => (
+              <li key={i} {...stylex.props(s.item)} aria-hidden="true">
+                <Skeleton width="40%" height={14} />
+                <Skeleton width="70%" />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {loaded && !loadErr && nets.length === 0 && (
         <Card>
           <EmptyState action={<Button onClick={openForm}>Cadastrar a primeira rede</Button>}>
             Nenhuma rede VPN cadastrada.
@@ -291,7 +317,7 @@ export function VpnNetworks() {
                         Teste <span {...stylex.props(s.detailVal)}>{n.probeTarget}</span>
                       </span>
                     )}
-                    {users.length === 0 && <span>Nenhum cliente</span>}
+                    {clientsOk && users.length === 0 && <span>Nenhum cliente</span>}
                   </div>
                   {users.length > 0 && (
                     <div {...stylex.props(s.usedBy)}>

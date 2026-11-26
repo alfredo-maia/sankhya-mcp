@@ -26,6 +26,8 @@ import {
   CopyButton,
   PageHeader,
   Segmented,
+  LoadError,
+  Skeleton,
   roleLabel,
   ROLE_LABEL,
   ui,
@@ -244,6 +246,9 @@ export function Users({ meId }: { meId: string }) {
   const [role, setRole] = useState<Role>('leitor');
   const [showPw, setShowPw] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // primeira carga: esqueleto enquanto espera, erro com "Tentar de novo" se falhar
+  const [loaded, setLoaded] = useState(false);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [pwUser, setPwUser] = useState<UserPublic | null>(null);
@@ -274,6 +279,7 @@ export function Users({ meId }: { meId: string }) {
   };
 
   async function load() {
+    setLoadErr(null);
     try {
       const [us, cs] = await Promise.all([api.listUsers(), api.listClients()]);
       setUsers(us);
@@ -282,8 +288,12 @@ export function Users({ meId }: { meId: string }) {
         us.map((u) => api.listGrantsByUser(u.id).catch(() => [] as GrantRecord[])),
       );
       setGrantsByUser(Object.fromEntries(us.map((u, i) => [u.id, lists[i]])));
+      setLoaded(true);
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Não foi possível carregar os usuários.');
+      // sem conexão e sem permissão têm frase própria; o resto não aparece cru
+      const msg = e instanceof ApiError && (e.status === 0 || e.status === 403) ? e.message : 'Não foi possível carregar os usuários.';
+      if (loaded) setErr(msg);
+      else setLoadErr(msg);
     }
   }
   useEffect(() => {
@@ -472,7 +482,9 @@ export function Users({ meId }: { meId: string }) {
       />
       {err && <Alert kind="err">{err}</Alert>}
       {notice && <Alert kind="ok">{notice}</Alert>}
+      {loadErr && <LoadError message={loadErr} onRetry={load} />}
 
+      {!loadErr && (
       <Card>
         <Scroll xstyle={ui.tableBleed}>
           <table {...stylex.props(ui.table)}>
@@ -487,7 +499,27 @@ export function Users({ meId }: { meId: string }) {
                 </th>
               </tr>
             </thead>
-            <tbody {...stylex.props(s.tbody)}>
+            <tbody {...stylex.props(s.tbody)} aria-busy={!loaded || undefined}>
+              {!loaded &&
+                [0, 1, 2].map((i) => (
+                  <tr key={`skel-${i}`} {...stylex.props(s.tr)} aria-hidden="true">
+                    <td {...stylex.props(ui.td, s.td, s.tdUser)}>
+                      <Skeleton width="60%" height={14} />
+                    </td>
+                    <td {...stylex.props(ui.td, s.td, s.tdRole)}>
+                      <Skeleton width={64} />
+                    </td>
+                    <td {...stylex.props(ui.td, s.td, s.tdAccess)}>
+                      <Skeleton width="70%" />
+                    </td>
+                    <td {...stylex.props(ui.td, s.td, s.tdStatus)}>
+                      <Skeleton width={48} />
+                    </td>
+                    <td {...stylex.props(ui.td, s.td, s.tdActions)}>
+                      <Skeleton width={56} />
+                    </td>
+                  </tr>
+                ))}
               {users.map((u) => {
                 // escrita em produção primeiro: é o que mais pesa se ficar escondido no "+N"
                 const weight = (g: GrantRecord) => {
@@ -588,6 +620,7 @@ export function Users({ meId }: { meId: string }) {
           </p>
         )}
       </Card>
+      )}
 
       <Drawer
         open={createOpen}
