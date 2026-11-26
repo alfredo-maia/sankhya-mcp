@@ -122,6 +122,9 @@ export async function invokeActivator(config, operation, args = {}) {
     const params = { OPERACAO: operation, ...(args.codModulo ? { CODMODULO: args.codModulo, CODJAR: args.codJar } : {}),
         ...(args.sha256 ? { SHA256: args.sha256 } : {}), ...(args.classes ? { CLASSES: args.classes.join(',') } : {}),
         ...(args.entities ? { ENTITIES: args.entities.join(',') } : {}),
+        // INVALIDATE_CLUSTER faz o fan-out interno nó-a-nó por dentro do ERP: precisa saber
+        // qual botão (actionID/entidade) replicar nos outros nós.
+        ...(operation === 'INVALIDATE_CLUSTER' ? { ACTION_ID: config.actionId, MASTER_ENTITY: config.masterEntity } : {}),
         EXPECTED_NODES: config.expectedNodes.join(',') };
     const result = await callJson('ActionButtonsSP.executeJava', { javaCall: {
         actionID: String(config.actionId), masterEntityName: config.masterEntity, rows: { row: [] },
@@ -144,6 +147,11 @@ export async function invokeActivator(config, operation, args = {}) {
     } else if (operation === 'INVALIDATE') {
         // Invalidação é broadcast nativo: o nó atendente não precisa estar em expectedNodes
         // (nenhum ACK por nó é aguardado). Confere apenas o tipo de topologia e a identidade do nó.
+        if (out.cluster !== config.cluster) throw new Error('O ativador respondeu por topologia diferente da configuração.');
+        if (typeof out.node !== 'string' || !out.node.trim()) throw new Error('O ativador não identificou o nó atendente.');
+    } else if (operation === 'INVALIDATE_CLUSTER') {
+        // Fan-out interno: o nó atendente é o que o balanceador escolheu (não precisa estar em
+        // expectedNodes); o próprio ERP descobre os nós e replica a invalidação internamente.
         if (out.cluster !== config.cluster) throw new Error('O ativador respondeu por topologia diferente da configuração.');
         if (typeof out.node !== 'string' || !out.node.trim()) throw new Error('O ativador não identificou o nó atendente.');
     } else if (out.cluster !== config.cluster || !config.expectedNodes.includes(out.node)) throw new Error('O ativador respondeu por nó ou topologia diferente da configuração.');

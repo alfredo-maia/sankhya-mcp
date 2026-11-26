@@ -73,5 +73,21 @@ export default [
         async (config, args) => {
             const r = await invalidateCluster(config, args);
             return { ...jsonResult(r), ...(r.sucessoParcial ? { isError: true } : {}) };
-        })
+        }),
+    tool('mge_modulo_invalidar_cluster_interno', 'Invalidação em cluster SEM VPN: chama UMA vez o ativador pela URL pública; o próprio ERP (nó atendente) faz o fan-out interno na LAN — invalida localmente e, para cada outro nó, faz login + INVALIDATE por dentro, devolvendo confirmação por nó (perNode) e completo=true só com todos. O servidor MCP NÃO precisa alcançar os IPs dos nós. Requer o ativador 1.5.0+ instalado e a credencial de serviço nos nós via -Ddm.mcp.nodeauth.user/pass (NÃO lê senha do ERP). Idempotente. Não grava JAR. ESCRITA NO ERP (altera cache em runtime); dry-run por padrão.',
+        { codModulo: { type: 'integer', minimum: 1, description: 'Módulo alvo cujo cache será invalidado em todos os nós.' },
+          codJar: { type: 'integer', minimum: 1, description: 'CODJAR do artefato gravado, conferido em cada nó.' },
+          sha256Esperado: { type: 'string', description: 'SHA-256 do JAR gravado; conferido em cada nó.' },
+          classesEsperadas: { type: 'array', minItems: 1, maxItems: 30, items: { type: 'string' }, description: 'Classes do JAR novo que devem carregar em cada nó.' } },
+        ['codModulo', 'codJar', 'sha256Esperado', 'classesEsperadas'],
+        async (config, args) => {
+            const out = await invokeActivator(config, 'INVALIDATE_CLUSTER', { codModulo: args.codModulo, codJar: args.codJar,
+                sha256: String(args.sha256Esperado || '').toLowerCase(), classes: validateClasses(args.classesEsperadas) });
+            const sucessoParcial = out.completo !== true;
+            return { ...jsonResult({ ...out, sucessoParcial,
+                orientacao: sucessoParcial
+                    ? 'Nem todos os nós confirmaram. Veja perNode/errors e repita (idempotente). Se faltou credencial, configure -Ddm.mcp.nodeauth.* nos nós.'
+                    : 'Todos os nós do cluster invalidaram e verificaram a classe nova, por fan-out interno (sem VPN).' }),
+                ...(sucessoParcial ? { isError: true } : {}) };
+        }, false, 'invalidation')
 ];
