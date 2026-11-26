@@ -944,7 +944,11 @@ export function Connect({ isAdmin = false }: { isAdmin?: boolean }) {
             <div {...stylex.props(s.step)}>
               {num(2, active === '2')}
               <div {...stylex.props(s.stepBody)}>
-                {title(2, 'Qual agente vai usar?', 'agent-label')}
+                {title(2, 'Para qual agente você está montando?', 'agent-label')}
+                <span {...stylex.props(ui.muted)}>
+                  Isso só define o trecho de configuração e o nome do token. O token em si
+                  não fica preso a um agente: vale para qualquer um dos seus.
+                </span>
                 <div
                   {...stylex.props(s.agentGroups)}
                   role="radiogroup"
@@ -1041,7 +1045,8 @@ export function Connect({ isAdmin = false }: { isAdmin?: boolean }) {
                   {title(3, 'Gere o token de agente')}
                   <span {...stylex.props(ui.muted)}>
                     O token é pessoal: identifica você no MCP e só alcança clientes concedidos a
-                    você. Um por agente, para revogar um sem derrubar os outros.
+                    você — vale para qualquer um dos seus agentes. Gere um por agente só para
+                    revogar o de um sem derrubar os outros.
                   </span>
                   {tokenOptions}
                   <div>
