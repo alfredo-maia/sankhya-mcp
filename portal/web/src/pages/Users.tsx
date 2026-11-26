@@ -602,7 +602,7 @@ export function Users({ meId }: { meId: string }) {
               </span>
             )}
             <Button variant="primary" onClick={requestCreate} disabled={busy}>
-              {busy ? 'Salvando…' : 'Cadastrar'}
+              {busy ? 'Salvando…' : 'Cadastrar usuário'}
             </Button>
             <Button variant="ghost" onClick={() => setCreateOpen(false)} disabled={busy}>
               Cancelar

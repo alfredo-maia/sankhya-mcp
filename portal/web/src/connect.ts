@@ -36,6 +36,7 @@ export interface AgentInfo {
   label: string;
   kind: AgentKind;
   file: string; // onde colar (json) ou caminho na interface (ui-headers/oauth)
+  /** texto corrido; trechos entre crases viram <code> na tela */
   note: string;
 }
 
@@ -45,14 +46,14 @@ export const AGENTS: AgentInfo[] = [
     label: 'Claude Code',
     kind: 'cli',
     file: 'terminal, dentro da pasta do projeto',
-    note: 'Rode o comando abaixo e confira com "claude mcp list". Dentro do Claude Code, /mcp mostra o estado da conexão.',
+    note: 'Rode o comando abaixo e confira com `claude mcp list`. Dentro do Claude Code, `/mcp` mostra o estado da conexão.',
   },
   {
     id: 'codex',
     label: 'Codex',
     kind: 'toml',
     file: '~/.codex/config.toml',
-    note: `O Codex lê o token de uma variável de ambiente: defina ${CODEX_TOKEN_ENV} antes de abrir o Codex. Confira com "codex mcp list".`,
+    note: `O Codex lê o token de uma variável de ambiente: defina ${CODEX_TOKEN_ENV} antes de abrir o Codex. Confira com \`codex mcp list\`.`,
   },
   {
     id: 'claude-desktop',
@@ -87,21 +88,21 @@ export const AGENTS: AgentInfo[] = [
     label: 'Gemini',
     kind: 'json',
     file: '~/.gemini/settings.json',
-    note: 'Gemini CLI / Code Assist. Rode "gemini mcp list" para conferir.',
+    note: 'Gemini CLI / Code Assist. Rode `gemini mcp list` para conferir.',
   },
   {
     id: 'antigravity',
     label: 'Antigravity',
     kind: 'json',
     file: 'mcp_config.json (Agent > MCP Servers > Manage MCP Servers > View raw config)',
-    note: 'Junte o trecho abaixo ao objeto "mcpServers" do arquivo e salve.',
+    note: 'Junte o trecho abaixo ao objeto `mcpServers` do arquivo e salve.',
   },
   {
     id: 'multica',
     label: 'Multica',
     kind: 'json',
     file: 'Settings > MCP servers > Add MCP Server > aba JSON',
-    note: 'Dê um nome ao servidor (letras, números, - e _) e cole na aba JSON só o objeto abaixo, sem "mcpServers". Também pode salvar na biblioteca do workspace e reusar por agente.',
+    note: 'Dê um nome ao servidor (letras, números, - e _) e cole na aba JSON só o objeto abaixo, sem `mcpServers`. Também pode salvar na biblioteca do workspace e reusar por agente.',
   },
 ];
 

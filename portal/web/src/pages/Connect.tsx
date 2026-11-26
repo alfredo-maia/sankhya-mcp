@@ -240,7 +240,22 @@ const s = stylex.create({
   lead: { fontSize: 14, lineHeight: 1.5, margin: 0 },
 });
 
-/** "há 12 s" / "há 2 min 05 s", recontado a cada segundo enquanto espera. */
+/** Nota do agente (connect.ts): trechos entre crases viram <code>. */
+function NoteText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split('`').map((part, i) =>
+        i % 2 === 1 ? (
+          <code key={i} {...stylex.props(ui.mono)}>{part}</code>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
+/** "agora" nos primeiros segundos; depois "há 12 s" / "há 2 min 05 s", recontado a cada segundo. */
 function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -250,7 +265,7 @@ function Elapsed({ since }: { since: number }) {
   const sec = Math.max(0, Math.floor((now - since) / 1000));
   const txt =
     sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, '0')} s`;
-  return <span {...stylex.props(s.elapsed)}>há {txt}</span>;
+  return <span {...stylex.props(s.elapsed)}>{sec < 5 ? 'agora' : `há ${txt}`}</span>;
 }
 
 function CopyField({
@@ -998,7 +1013,7 @@ export function Connect() {
                   <ol {...stylex.props(s.olSteps)}>
                     <li>No ChatGPT: <strong>Settings &gt; Connectors &gt; Developer mode &gt; Create</strong>.</li>
                     <li>
-                      Cole a <strong>Server URL</strong> acima.
+                      Cole a <strong>Server URL</strong> (endereço do servidor) acima.
                     </li>
                     <li>
                       Authentication: <strong>OAuth</strong>.
@@ -1060,7 +1075,7 @@ export function Connect() {
                     )}
                   </div>
                   <span {...stylex.props(ui.muted)}>
-                    Nome: <strong>{createdName}</strong>
+                    Nome do token: <strong>{createdName}</strong>
                   </span>
                   {createdScope !== effScope && (
                     <Alert kind="warn">
@@ -1121,7 +1136,7 @@ export function Connect() {
             <div {...stylex.props(s.stepBody)}>
               {title(4, `Configure o ${agentInfo.label}`)}
               <p {...stylex.props(s.lead)}>
-                Onde colar: <strong>{agentInfo.file}</strong>. {agentInfo.note}
+                Onde colar: <strong>{agentInfo.file}</strong>. <NoteText text={agentInfo.note} />
               </p>
 
               {agentInfo.id === 'codex' && (

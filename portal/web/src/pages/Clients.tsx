@@ -223,7 +223,7 @@ const s = stylex.create({
     paddingLeft: { default: 36, '@media (max-width: 640px)': space.md },
     backgroundColor: colors.surfaceAlt,
   },
-  adminNote: { margin: 0, marginTop: `calc(${space.sm} - ${space.lg})`, lineHeight: 1.5, maxWidth: '68ch' },
+  adminNote: { margin: 0, marginTop: `calc(${space.sm} - ${space.lg})`, lineHeight: 1.5, maxWidth: '68ch', textWrap: 'pretty' },
   skelRow: {
     minHeight: 47,
     boxSizing: 'border-box',
@@ -1725,8 +1725,10 @@ function ClientRow({
             <dd {...stylex.props(s.dd)}>
               {WRITE_LABEL[client.writeStrategy ?? 'auto']}
               {client.relayActionId
-                ? ` · Botão de Ação ${client.relayActionId}`
-                : ' · Botão de Ação não configurado'}
+                ? ` (ID ${client.relayActionId})`
+                : (client.writeStrategy ?? 'auto') === 'direct'
+                  ? ''
+                  : ', mas o botão ainda não foi configurado'}
             </dd>
             <dt {...stylex.props(s.dt)}>Ativador de caches</dt>
             <dd {...stylex.props(s.dd)}>
