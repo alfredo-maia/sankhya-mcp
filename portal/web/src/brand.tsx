@@ -1,14 +1,23 @@
 import { useId } from 'react';
+import * as stylex from '@stylexjs/stylex';
+import { colors } from './tokens.stylex';
+
+// contorno de 1px do ladrilho: cor do token `markRing` (transparente no claro;
+// visível onde o fundo em volta também é grafite)
+const s = stylex.create({ ring: { fill: 'none', stroke: colors.markRing, strokeWidth: 1 } });
 
 /**
  * Marca DM Tech: o monograma "DM" do site (dmtecnologia.com.br/LOGO_DM_ICON.svg),
  * traço em degradê teal → ciano sobre o grafite da marca. O ladrilho escuro vale
  * nos dois temas: o degradê claro some sobre branco. Sem o brilho neon do site,
- * que borra em 24–32 px.
+ * que borra em 24–32 px. O contorno (`markRing`) separa o ladrilho de um fundo
+ * do mesmo grafite.
  */
 export function DmMark({ size = 32, title }: { size?: number; title?: string }) {
   const id = useId().replace(/:/g, '');
   const grad = `dm-grad-${id}`;
+  // meio pixel para dentro, em unidades do viewBox, para o traço não ser cortado
+  const inset = (0.5 * 110) / size;
   return (
     <svg
       width={size}
@@ -26,6 +35,15 @@ export function DmMark({ size = 32, title }: { size?: number; title?: string }) 
         </linearGradient>
       </defs>
       <rect width="110" height="100" rx="22" fill="#080A0F" />
+      <rect
+        x={inset}
+        y={inset}
+        width={110 - 2 * inset}
+        height={100 - 2 * inset}
+        rx={22 - inset}
+        vectorEffect="non-scaling-stroke"
+        {...stylex.props(s.ring)}
+      />
       <g
         fill="none"
         stroke={`url(#${grad})`}
