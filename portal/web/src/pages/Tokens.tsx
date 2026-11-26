@@ -32,18 +32,20 @@ const s = stylex.create({
   // tabela no desktop; lista empilhada no celular (a tabela escondia Estado e Revogar)
   wide: { display: { default: 'block', [MOBILE]: 'none' } },
   narrow: { display: { default: 'none', [MOBILE]: 'block' }, listStyle: 'none', margin: 0, padding: 0 },
+  // no celular, como a lista de Clientes: linha de borda a borda, divisória cheia
   item: {
     display: 'flex',
     flexDirection: 'column',
     gap: 6,
-    paddingBlock: space.md,
+    paddingBlock: 12,
+    paddingInline: space.md,
     borderBottom: `1px solid ${colors.border}`,
   },
-  itemFirst: { paddingTop: 0 },
-  itemLast: { borderBottom: 'none', paddingBottom: 0 },
+  itemLast: { borderBottom: 'none' },
+  empty: { padding: `12px ${space.md}` },
   itemMeta: { fontSize: 13, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' },
   itemFoot: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  toggle: { display: 'inline-flex', alignItems: 'center', gap: space.sm, fontSize: 14 },
+  toggle: { display: 'flex', alignItems: 'center', gap: space.sm, fontSize: 14, padding: `${space.sm} ${space.md}`, borderBottom: `1px solid ${colors.border}` },
   nameCell: { fontWeight: 600 },
   reach: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 },
   // cliente + selos numa linha; quebra inteira, não no meio do selo
@@ -229,8 +231,8 @@ export function Tokens() {
       {loadErr && <LoadError message={loadErr} onRetry={load} />}
 
       {!loadErr && (
-      <Card>
-        <div {...stylex.props(ui.stack)}>
+      <Card xstyle={ui.tableCard}>
+        <div>
           {old.length > 0 && (
             <label {...stylex.props(s.toggle)}>
               <input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} />
@@ -241,8 +243,8 @@ export function Tokens() {
             <EmptyState>{emptyText}</EmptyState>
           ) : (
           <>
-          <div {...stylex.props(s.wide, ui.tableBleed)}>
-            <Scroll>
+          <div {...stylex.props(s.wide)}>
+            <Scroll xstyle={ui.tableEnd}>
               <table {...stylex.props(ui.table)}>
                 <thead>
                   <tr>
@@ -292,14 +294,14 @@ export function Tokens() {
           <ul {...stylex.props(s.narrow)} aria-label="Tokens" aria-busy={!loaded || undefined}>
             {!loaded &&
               [0, 1, 2].map((i) => (
-                <li key={`skel-${i}`} {...stylex.props(s.item, i === 0 && s.itemFirst, i === 2 && s.itemLast)} aria-hidden="true">
+                <li key={`skel-${i}`} {...stylex.props(s.item)} aria-hidden="true">
                   <Skeleton width="55%" height={14} />
                   <Skeleton width="75%" />
                   <Skeleton width="60%" />
                 </li>
               ))}
             {rows.map((t, i) => (
-              <li key={t.id} {...stylex.props(s.item, i === 0 && s.itemFirst, i === rows.length - 1 && s.itemLast)}>
+              <li key={t.id} {...stylex.props(s.item, i === rows.length - 1 && s.itemLast)}>
                 <span {...stylex.props(s.nameCell)}>{t.name}</span>
                 {scopeCell(t.clientIds, t.maxAccess === 'read')}
                 <span {...stylex.props(s.itemMeta)}>

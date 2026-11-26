@@ -123,6 +123,9 @@ const s = stylex.create({
   th: {
     textAlign: 'left',
     padding: space.sm,
+    // cabeçalho baixo, como o da lista de Clientes
+    paddingTop: space.xs,
+    paddingBottom: space.xs,
     borderBottom: `1px solid ${colors.border}`,
     color: colors.textMuted,
     fontWeight: 600,
@@ -142,6 +145,11 @@ const s = stylex.create({
   // Casca única das tabelas do admin: o cartão mantém o recuo (filtros, contagem),
   // a tabela vai de borda a borda como a lista de Clientes. No celular, sem sangria.
   tableBleed: { width: 'auto', marginInline: { default: `calc(-1 * ${space.lg})`, '@media (max-width: 640px)': 0 } },
+  // Cartão que é só a tabela (Clientes, Tokens, Usuários): sem recuo, cabeçalho
+  // encostado no topo, linhas e divisórias de borda a borda (também no celular).
+  tableCard: { padding: 0, overflow: 'hidden' },
+  // na última linha, a divisória some sob a borda do cartão (sem linha dupla)
+  tableEnd: { marginBottom: -1 },
 
   alert: {
     padding: `${space.sm} ${space.md}`,
