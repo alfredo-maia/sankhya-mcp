@@ -28,6 +28,11 @@ function validateBinding(config, context) {
     if (typeof config.masterEntity !== 'string' || !config.masterEntity.trim()) throw new Error('Configure masterEntity do botão ativador.');
     if (config.resourceId != null && (typeof config.resourceId !== 'string' || !config.resourceId.trim()
         || config.resourceId !== config.resourceId.trim() || config.resourceId.length > 300)) throw new Error('Configuração inválida: resourceId.');
+    // nodeUrls (opcional): URLs diretas por nó para a invalidação nó-a-nó, quando não
+    // dá para derivar de expectedNodes + porta/esquema da baseUrl.
+    if (config.nodeUrls != null && (!Array.isArray(config.nodeUrls) || !config.nodeUrls.length
+        || !config.nodeUrls.every(u => { try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; } })))
+        throw new Error('Configuração inválida: nodeUrls (lista de URLs http/https por nó).');
 }
 
 function resolved(document, config, context) {
@@ -52,6 +57,17 @@ export function resolveRegistrationConfig(document, context) {
 // para todos os nós do cluster. Não depende da lista de nós (nenhum ACK por nó é
 // aguardado), mas exige o cadastro habilitado — por isso aceita expectedNodes vazio,
 // ao contrário de resolveActivationConfig, que exige a topologia completa para o ACTIVATE.
+// Alvos da invalidação nó-a-nó: URLs diretas de config.nodeUrls, senão derivadas de
+// expectedNodes (hosts/IPs) com o esquema e a porta da baseUrl. Função pura.
+export function nodeTargets(config) {
+    if (Array.isArray(config.nodeUrls) && config.nodeUrls.length) {
+        return config.nodeUrls.map(u => ({ node: new URL(u).hostname, url: u.replace(/\/+$/, '') }));
+    }
+    const base = new URL(config.baseUrl);
+    const port = base.port ? `:${base.port}` : '';
+    return (config.expectedNodes || []).map(node => ({ node, url: `${base.protocol}//${node}${port}` }));
+}
+
 export function resolveInvalidationConfig(document, context) {
     const { entry: config } = activationSelection(document, context);
     if (!config) return null;

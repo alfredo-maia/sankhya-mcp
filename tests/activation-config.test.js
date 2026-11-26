@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { activationSelection, resolveActivationConfig, resolveRegistrationConfig, resolveInvalidationConfig, activationStatus } from '../core/activation-config.js';
+import { activationSelection, resolveActivationConfig, resolveRegistrationConfig, resolveInvalidationConfig, nodeTargets, activationStatus } from '../core/activation-config.js';
 
 const entry = (baseUrl, actionId, cluster, expectedNodes) => ({ enabled: true, baseUrl, actionId,
     activatorModuleId: actionId + 100, masterEntity: 'DMEXE', cluster, expectedNodes });
@@ -82,4 +82,18 @@ assert.equal(resolveInvalidationConfig(bootstrap, s), null, 'cadastro desabilita
 // Binding e cluster inválidos ainda barram.
 assert.throws(() => resolveInvalidationConfig(document, { ...s, baseUrl: r.baseUrl }), /URL.*difere/);
 assert.throws(() => resolveInvalidationConfig({ profiles: { 'social-prod': { ...social, cluster: 'sim' } } }, s), /cluster/);
+// nodeTargets: derivação dos IPs/hosts para a invalidação nó-a-nó.
+assert.deepEqual(nodeTargets({ baseUrl: 'http://pub.example:8180', expectedNodes: ['10.0.0.1', '10.0.0.2'] }),
+    [{ node: '10.0.0.1', url: 'http://10.0.0.1:8180' }, { node: '10.0.0.2', url: 'http://10.0.0.2:8180' }]);
+// sem porta na baseUrl → URL do nó sem porta.
+assert.deepEqual(nodeTargets({ baseUrl: 'https://pub.example', expectedNodes: ['10.0.0.1'] }),
+    [{ node: '10.0.0.1', url: 'https://10.0.0.1' }]);
+// nodeUrls explícito tem precedência e normaliza a barra final.
+assert.deepEqual(nodeTargets({ baseUrl: 'http://pub.example:8180', expectedNodes: ['x'], nodeUrls: ['http://a:9/', 'https://b:8443'] }),
+    [{ node: 'a', url: 'http://a:9' }, { node: 'b', url: 'https://b:8443' }]);
+// nodeUrls inválido é barrado na validação da configuração.
+assert.throws(() => resolveActivationConfig({ profiles: { 'social-prod': { ...social, nodeUrls: ['não-é-url'] } } }, s), /nodeUrls/);
+assert.throws(() => resolveActivationConfig({ profiles: { 'social-prod': { ...social, nodeUrls: [] } } }, s), /nodeUrls/);
+assert.deepEqual(resolveActivationConfig({ profiles: { 'social-prod': { ...social, nodeUrls: ['http://10.0.0.1:8180', 'http://10.0.0.2:8180'] } } }, s).nodeUrls,
+    ['http://10.0.0.1:8180', 'http://10.0.0.2:8180']);
 console.log('OK: seleção por perfil + URL, cluster/nó único, configuração desabilitada e compatibilidade de targets diretos.');

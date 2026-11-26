@@ -1,4 +1,5 @@
 import { activationConfig, registrationConfig, invalidationConfig, activatorStatus, deploymentState, finishDeployment, invokeActivator, rollbackDeployment, summary, listDeployments, validateClasses } from '../core/module-activation.js';
+import { invalidateCluster } from '../core/cluster-invalidate.js';
 import { errorResult, jsonResult, runGuardedWrite } from '../core/http.js';
 import { safeDmexeError } from '../core/dmexe.js';
 
@@ -47,21 +48,30 @@ export default [
         async (config, args) => result(await rollbackDeployment(config, await deploymentState(config, args.deploymentId), args.classesEsperadas))),
     tool('mge_modulo_registrar_ativador', 'Registra o processador no nó atendente e descobre a topologia completa do cluster. É o passo certo quando o upload ou o status diz que faltam os nós esperados. Permite cadastro desabilitado e expectedNodes vazio, mas exige perfil/URL e IDs válidos. Na sessão do portal grava os nós descobertos no cadastro do cliente (reconecte depois). Não habilita ativação automaticamente. No cluster, o processador só fica ativo no nó que atendeu: registre CADA nó por acesso direto após instalação/reinício. Não grava JAR/eventos. Dry-run por padrão.',
         {}, [], async config => jsonResult(await invokeActivator(config, 'REGISTER'))),
-    tool('mge_modulo_invalidar_cache', 'Invalida o cache do módulo Java em TODOS os nós do cluster por broadcast NATIVO (clearCache), sem exigir expectedNodes. Use depois de gravar o JAR por upload NÃO gerenciado (que não dispara invalidação), ou quando a topologia completa ainda não foi registrada. Confere SHA-256 e a classe no nó atendente (um nó confirmado) e dispara o evento que faz cada nó recarregar o JAR do BLOB compartilhado no próximo uso. NÃO há confirmação por nó: um nó fora do barramento no momento mantém a classe antiga até o próximo clearCache ou reinício — para confirmação por nó use o fluxo gerenciado (mge_modulo_ativar_jar) com expectedNodes. Não grava JAR. ESCRITA NO ERP (altera cache em runtime); dry-run por padrão.',
+    tool('mge_modulo_invalidar_cache', 'Invalida o cache do módulo Java SOMENTE no nó que atender esta chamada (o balanceador costuma mandar sempre para o mesmo nó). Confere SHA-256, invalida, recarrega do BLOB e verifica a classe nova — operação LOCAL e confirmada naquele nó. Use em nó único (RM) ou como peça de diagnóstico; para cobrir TODOS os nós de um cluster use mge_modulo_invalidar_cluster. Não dispara broadcast por padrão. Não grava JAR. ESCRITA NO ERP (altera cache em runtime); dry-run por padrão.',
         { codModulo: { type: 'integer', minimum: 1, description: 'Módulo alvo cujo cache será invalidado.' },
-          codJar: { type: 'integer', minimum: 1, description: 'CODJAR do artefato recém-gravado, para conferir o BLOB no nó atendente.' },
-          sha256Esperado: { type: 'string', description: 'SHA-256 do JAR gravado; conferido no nó atendente antes do broadcast.' },
+          codJar: { type: 'integer', minimum: 1, description: 'CODJAR do artefato gravado, para conferir o BLOB no nó atendente.' },
+          sha256Esperado: { type: 'string', description: 'SHA-256 do JAR gravado; conferido no nó atendente.' },
           classesEsperadas: { type: 'array', minItems: 1, maxItems: 30, items: { type: 'string' }, description: 'Classes do JAR novo que devem carregar no nó atendente.' } },
         ['codModulo', 'codJar', 'sha256Esperado', 'classesEsperadas'],
         async (config, args) => {
             const out = await invokeActivator(config, 'INVALIDATE', { codModulo: args.codModulo, codJar: args.codJar,
                 sha256: String(args.sha256Esperado || '').toLowerCase(), classes: validateClasses(args.classesEsperadas) });
-            const broadcastOk = out.broadcastSent === true || out.broadcast === 'single-node';
-            const sucessoParcial = !(out.localVerified === true && broadcastOk);
+            const sucessoParcial = out.localVerified !== true;
             return { ...jsonResult({ ...out, sucessoParcial,
                 orientacao: sucessoParcial
-                    ? 'Nó atendente ou broadcast não confirmados. Confira broadcastError/localNode e repita; para garantia por nó, registre a topologia e use o fluxo gerenciado.'
-                    : 'Cache invalidado no nó atendente e em broadcast para o cluster. Os demais nós recarregam o JAR do BLOB no próximo uso, sem confirmação por nó.' }),
+                    ? 'Nó atendente não confirmou a classe nova. Confira localNode e repita (idempotente).'
+                    : 'Cache invalidado e classe nova verificada NO NÓ ATENDENTE. Para os demais nós do cluster, use mge_modulo_invalidar_cluster.' }),
                 ...(sucessoParcial ? { isError: true } : {}) };
-        }, false, 'invalidation')
+        }, false, 'invalidation'),
+    tool('mge_modulo_invalidar_cluster', 'SOLUÇÃO DEFINITIVA de invalidação em cluster: invalida o cache do módulo em CADA nó por chamada DIRETA ao IP do nó (contornando o balanceador). Cada nó faz uma operação LOCAL e confirmada (confere SHA-256, invalida, recarrega do BLOB e verifica a classe) — sem depender do broadcast best-effort nem de processador registrado por nó. Devolve confirmação por nó (porNo) e completo=true só quando TODOS confirmam; é idempotente, pode repetir. Exige expectedNodes preenchido (a lista de nós) e que o servidor MCP alcance os IPs/hosts dos nós. Use depois de gravar o JAR. Não grava JAR. ESCRITA NO ERP (altera cache em runtime); dry-run por padrão.',
+        { codModulo: { type: 'integer', minimum: 1, description: 'Módulo alvo cujo cache será invalidado em todos os nós.' },
+          codJar: { type: 'integer', minimum: 1, description: 'CODJAR do artefato gravado, conferido em cada nó.' },
+          sha256Esperado: { type: 'string', description: 'SHA-256 do JAR gravado; conferido em cada nó.' },
+          classesEsperadas: { type: 'array', minItems: 1, maxItems: 30, items: { type: 'string' }, description: 'Classes do JAR novo que devem carregar em cada nó.' } },
+        ['codModulo', 'codJar', 'sha256Esperado', 'classesEsperadas'],
+        async (config, args) => {
+            const r = await invalidateCluster(config, args);
+            return { ...jsonResult(r), ...(r.sucessoParcial ? { isError: true } : {}) };
+        })
 ];

@@ -2,27 +2,29 @@
 
 [JAR](dm-mcp-module-activator-1.4.0.jar) · [SHA-256](dm-mcp-module-activator-1.4.0.jar.sha256) · [Metadados](build-info.json) · [Instalação](../../README.md)
 
-Esta versão adiciona a operação **`INVALIDATE`** à ação `ModuleActivationAction`: invalida o cache do módulo Java em **todos os nós do cluster por broadcast nativo**, sem exigir `expectedNodes` e sem handshake por nó. A versão reportada do protocolo passa a **`1.2.0`** e a capacidade `INVALIDATE` entra na lista do `REGISTER`. Mantém intactos `ACTIVATE`, `RESET_EVENTS`, `REGISTER`, `INSPECT`, `BACKUP` e o relay `SAVE_RECORD`/`QUERY` da 1.3.0.
+Esta versão adiciona a operação **`INVALIDATE`** à ação `ModuleActivationAction` como **primitiva de invalidação LOCAL confirmada por nó**. Combinada com o driver do MCP (`mge_modulo_invalidar_cluster`), é a **solução definitiva** para fazer um JAR novo valer em TODOS os nós do cluster. A versão do protocolo passa a **`1.2.0`** e a capacidade `INVALIDATE` entra na lista do `REGISTER`. Mantém intactos `ACTIVATE`, `RESET_EVENTS`, `REGISTER`, `INSPECT`, `BACKUP` e o relay `SAVE_RECORD`/`QUERY` da 1.3.0.
 
-## Motivação
+## O problema
 
-O upload de JAR por SQL (DMEXE, fluxo não gerenciado do MCP) grava o BLOB em `TSIJAR` mas **não** dispara o `ArquivoModuloListener`, então nenhum nó invalida o módulo em memória: cada nó continua com a classe antiga até reiniciar. O `ACTIVATE` resolve isso, mas exige a topologia completa (`expectedNodes`) e confirmação por nó — o que bloqueia quando os nós ainda não foram registrados um a um.
+Num cluster Sankhya, a propagação de invalidação de cache de módulo entre nós passa por um `Hazelcast ITopic` (`clearCache` → evento `jobInfo`). `ITopic` é **best-effort, sem garantia de entrega**: um nó momentaneamente fora do barramento perde a mensagem e **mantém a classe antiga em silêncio**. Por isso, subir o JAR (pela tela ou por SQL) muitas vezes só atualiza o nó atendente e o de jobs, deixando os demais com a versão velha — mesmo na 4.36. O `ACTIVATE` compensa isso com ACK+retry sobre um `IMap`, mas exige o processador registrado em cada nó (perdido a cada reinício).
 
-`INVALIDATE` cobre o caso intermediário: depois de gravar o JAR, dispara a invalidação de cache que o próprio ERP usa, alcançando todos os nós com uma chamada.
+## A solução definitiva: invalidação NÓ A NÓ
 
-## Como funciona
+Em vez de depender de qualquer mensagem de cluster, invalida-se **cada nó por chamada direta ao IP dele**. `INVALIDATE` faz, no nó que atende a chamada, uma operação **puramente local e confirmada**:
 
-1. **Nó atendente (confirmado):** confere o SHA-256 do BLOB, invalida, recarrega pelo `CustomModuleLoader` e valida que a classe nova carregou daquele JAR (reusa `activateNode`). Um nó de fato verificado.
-2. **Broadcast nativo:** chama `ScheduledActionsUtils.clearCache(módulo)` → `ClusterSchedulerRuntime.clearCache` → evento `jobInfo`/`clearCache` publicado no cluster. No **4.36 (b145+)** o `JobsEventProcessor` executa `CustomModuleLoader.invalidateModule` **incondicionalmente em todo nó** que recebe o evento (a trava de nó-de-jobs é furada para `clearCache`). Cada nó recarrega o JAR do BLOB compartilhado no próximo uso.
+1. Confere o SHA-256 do BLOB em `TSIJAR`.
+2. `CustomModuleLoader.invalidateModule` (drop do cache local).
+3. Recarrega via `getModule` (lê o BLOB compartilhado → JAR novo).
+4. `Class.forName` + confere o SHA do code-source: a classe nova carregou daquele JAR.
 
-> **Sensível à versão.** No fonte **4.14** o `JobsEventProcessor` retorna cedo em todo método quando o nó não roda jobs — lá o `clearCache` só invalidaria o nó de jobs. A invalidação cluster-wide depende do comportamento da 4.36 (confirmado no bytecode b145). Em nó único a operação apenas invalida localmente.
-
-## Limite honesto
-
-**Não há confirmação por nó.** Um nó desconectado do barramento no momento do evento mantém a classe antiga até o próximo `clearCache` ou reinício. Para garantia por nó (ACK), registre a topologia (`REGISTER` em cada nó) e use o fluxo gerenciado `ACTIVATE`. O retorno traz `broadcastSent` e `localVerified` para o chamador decidir.
+Não usa broadcast, não precisa de processador registrado, não depende de ACK remoto. O MCP (`mge_modulo_invalidar_cluster`) percorre os IPs/hosts dos nós, chama `INVALIDATE` em cada um e agrega a confirmação — `completo=true` só quando todos confirmam. É idempotente.
 
 ## Parâmetros
 
-`OPERACAO=INVALIDATE`, `CODMODULO`, `CODJAR`, `SHA256`, `CLASSES` (CSV). Nenhum parâmetro novo de botão: reaproveita os já cadastrados. Não grava JAR nem eventos.
+`OPERACAO=INVALIDATE`, `CODMODULO`, `CODJAR`, `SHA256`, `CLASSES` (CSV). Opcional `BROADCAST=true` dispara, **adicionalmente**, o `clearCache` nativo (melhor-esforço, sem ACK) — desligado por padrão, por ser a parte não confiável. Nenhum parâmetro novo de botão: reaproveita os já cadastrados. Não grava JAR.
 
-Os testes Java (`ActivationTests`) continuam passando; a operação não altera o protocolo de cluster do `ACTIVATE` (canal `dmMcpModuleActivationV2`) — usa o canal nativo de jobs do ERP.
+## Por que não um executor Hazelcast em todos os membros
+
+Cada nó do ERP é um membro Hazelcast, mas as classes do ativador vivem no classloader do módulo, não no do membro; sem `UserCodeDeployment` (não habilitado no Sankhya), uma task enviada a `submitToAllMembers` falharia ao desserializar no membro. Por isso a via correta é a chamada HTTP direta por nó, de fora.
+
+Os testes Java (`ActivationTests`) continuam passando; a operação não altera o protocolo de cluster do `ACTIVATE`.

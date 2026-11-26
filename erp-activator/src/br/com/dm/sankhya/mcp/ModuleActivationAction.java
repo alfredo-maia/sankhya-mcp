@@ -132,15 +132,18 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                     }
                 } finally { JdbcWrapper.closeSession(jdbc); }
             } else if ("INVALIDATE".equals(operation)) {
-                // Invalidacao de cache de modulo em broadcast NATIVO, sem handshake por no.
-                // Confirma o JAR no no atendente (SHA/classe) e dispara ScheduledActionsUtils.clearCache,
-                // que publica o evento jobInfo/clearCache: em 4.36 (b145+) cada no executa
-                // CustomModuleLoader.invalidateModule incondicionalmente e recarrega do BLOB compartilhado.
-                // Nao precisa de EXPECTED_NODES porque nenhum ACK por no e aguardado.
+                // Invalidacao LOCAL e CONFIRMADA do no que atende esta chamada: confere o SHA do BLOB,
+                // invalida o cache, recarrega do BLOB compartilhado e verifica que a classe nova carregou.
+                // E a primitiva confiavel da solucao definitiva: o chamador externo (MCP) invoca esta
+                // operacao no IP DIRETO de CADA no do cluster (mge_modulo_invalidar_cluster), de modo que
+                // cada no e invalidado por uma operacao puramente local — sem depender do broadcast
+                // best-effort (Hazelcast ITopic) nem de processador registrado por no.
+                // BROADCAST=true (opcional) dispara, ADICIONALMENTE, o clearCache nativo (melhor esforco,
+                // sem ACK): fica desligado por padrao justamente por ser a parte nao confiavel.
                 final String sha = hash(parameter(ctx, "SHA256"));
                 final String[] expectedClasses = classes(parameter(ctx, "CLASSES"));
+                final boolean broadcast = "true".equalsIgnoreCase(parameter(ctx, "BROADCAST"));
                 final boolean clustered = ClusterFactory.isClusterConfigured();
-                register();
                 JdbcWrapper jdbc = EntityFacadeFactory.getDWFFacade().getJdbcWrapper();
                 jdbc.openSession();
                 try {
@@ -148,12 +151,12 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                         ps.setBigDecimal(1, module);
                         try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new IllegalArgumentException("Modulo inexistente."); }
                     }
-                    // No atendente: um no de fato confirmado (invalida, recarrega e verifica a classe nova).
                     Map<String,Object> local = activateNode(module, jar, sha, expectedClasses);
                     out.put("localNode", local);
                     out.put("localVerified", Boolean.TRUE.equals(local.get("verified")));
                     out.put("sha256", sha);
-                    if (clustered) {
+                    if (broadcast && clustered) {
+                        register();
                         Collection<?> actions = ScheduledActionsUtils.moduleHasActions(module);
                         if (actions != null && !actions.isEmpty()) ScheduledActionsUtils.updateScheduledActionsByModule(module, actions);
                         try {
@@ -164,11 +167,12 @@ public final class ModuleActivationAction implements AcaoRotinaJava {
                             out.put("broadcastError", e.getClass().getSimpleName() + ": " + e.getMessage());
                         }
                     } else {
-                        out.put("broadcast", "single-node"); out.put("broadcastSent", false);
+                        out.put("broadcast", broadcast ? "single-node" : "disabled");
+                        out.put("broadcastSent", false);
                     }
                 } finally { JdbcWrapper.closeSession(jdbc); }
                 out.put("perNodeAck", false);
-                out.put("note", "Cache de modulo invalidado no no atendente (verificado) e, no cluster, em broadcast nativo (clearCache) para os demais nos. Cada no recarrega o JAR do BLOB compartilhado no proximo uso. Sem confirmacao por no: um no fora do barramento no momento do evento mantem a classe antiga ate o proximo clearCache ou reinicio.");
+                out.put("note", "Invalidacao LOCAL do no atendente, verificada. Para cobrir o cluster de forma confiavel, chame esta operacao no IP direto de cada no (mge_modulo_invalidar_cluster): cada chamada e local e confirmada, sem depender do broadcast.");
             } else throw new IllegalArgumentException("OPERACAO deve ser REGISTER, INSPECT, BACKUP, ACTIVATE, RESET_EVENTS ou INVALIDATE.");
         }
         ctx.setMensagemRetorno(PREFIX + new JSONObject(out).toString());
