@@ -65,7 +65,7 @@ const s = stylex.create({
   actions: { display: 'flex', gap: space.md, alignItems: 'center', justifyContent: 'flex-end', whiteSpace: 'nowrap' },
   // ação em texto na cor da marca (é ação, não rótulo)
   textAction: { color: colors.primary },
-  onlyMe: { margin: 0, marginTop: space.md, fontSize: 14, color: colors.textMuted },
+  onlyMe: { margin: 0, padding: `12px ${space.md}`, borderTop: `1px solid ${colors.border}`, fontSize: 14, color: colors.textMuted },
   // celular: cada linha vira um bloco empilhado, com as ações sempre à vista
   thead: {
     position: { default: 'static', [MOBILE]: 'absolute' },
@@ -82,8 +82,10 @@ const s = stylex.create({
     alignItems: 'center',
     columnGap: space.sm,
     rowGap: space.xs,
-    paddingTop: { default: 0, [MOBILE]: space.md },
-    paddingBottom: { default: 0, [MOBILE]: space.md },
+    // celular: como a lista de Clientes, linha de borda a borda e divisória cheia
+    paddingTop: { default: 0, [MOBILE]: 12 },
+    paddingBottom: { default: 0, [MOBILE]: 12 },
+    paddingInline: { default: 0, [MOBILE]: space.md },
     borderBottom: { default: 'none', [MOBILE]: `1px solid ${colors.border}` },
   },
   td: {
@@ -91,7 +93,7 @@ const s = stylex.create({
     padding: { default: space.sm, [MOBILE]: 0 },
     borderBottom: { default: `1px solid ${colors.border}`, [MOBILE]: 'none' },
   },
-  // 1ª e última coluna com o recuo da tabela encostada no cartão (ui.tableBleed)
+  // 1ª e última coluna com o recuo da tabela encostada no cartão (ui.tableCard)
   tdUser: { gridArea: 'user', minWidth: 0, overflowWrap: 'normal', wordBreak: 'normal', fontWeight: { default: 400, [MOBILE]: 600 }, paddingLeft: { default: null, '@media (min-width: 641px)': space.md } },
   tdActions: { gridArea: 'actions', paddingRight: { default: null, '@media (min-width: 641px)': space.md } },
   tdRole: { gridArea: 'role' },
@@ -473,8 +475,8 @@ export function Users({ meId }: { meId: string }) {
       {err && <Alert kind="err">{err}</Alert>}
       {notice && <Alert kind="ok">{notice}</Alert>}
 
-      <Card>
-        <Scroll xstyle={ui.tableBleed}>
+      <Card xstyle={ui.tableCard}>
+        <Scroll xstyle={ui.tableEnd}>
           <table {...stylex.props(ui.table)}>
             <thead {...stylex.props(s.thead)}>
               <tr>

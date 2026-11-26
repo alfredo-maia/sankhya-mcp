@@ -72,13 +72,13 @@ const s = stylex.create({
   actPlain: { color: colors.text },
   // célula do token: nome em cima, etiquetas de acesso e motivo embaixo
   tokenCell: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3 },
-  // nome de usuário longo não empurra a tabela
+  // nome de usuário longo quebra antes dos pontos (como no rodapé do menu),
+  // sem cortar o nome nem empurrar a tabela
   whoTrunc: {
     display: 'inline-block',
-    maxWidth: 200,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
+    maxWidth: 280,
+    whiteSpace: 'normal',
+    overflowWrap: 'break-word',
     verticalAlign: 'bottom',
   },
   // rótulo da ação quebra em duas linhas quando a coluna aparece
@@ -206,6 +206,11 @@ function eventDetail(e: AuditEvent): { access?: 'read' | 'write'; tags: string[]
 }
 
 /** "1 chamada", "2 chamadas": número com separador pt-BR e a palavra certa. */
+// quebra opcional antes de cada ponto: "alfredo<wbr>.admin<wbr>.com"
+function breakAtDots(name: string) {
+  return name.split('.').map((part, i) => (i === 0 ? part : [<wbr key={i} />, `.${part}`]));
+}
+
 function plural(n: number, one: string, many: string): string {
   return `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
 }
@@ -572,7 +577,7 @@ export function Security() {
                               {...stylex.props(s.whoTrunc)}
                               title={r.role ? `${who} · ${roleLabel(r.role)}` : who}
                             >
-                              {who}
+                              {breakAtDots(who)}
                             </span>
                           ) : (
                             <span {...stylex.props(s.muted)}>anônimo</span>
@@ -798,7 +803,7 @@ export function Security() {
                           <td {...stylex.props(ui.td, s.cell)}>
                             {userName(e.actorUserId) ? (
                               <span {...stylex.props(s.whoTrunc)} title={userName(e.actorUserId) ?? undefined}>
-                                {userName(e.actorUserId)}
+                                {breakAtDots(userName(e.actorUserId) ?? '')}
                               </span>
                             ) : (
                               <span {...stylex.props(s.muted)}>—</span>
