@@ -124,6 +124,11 @@ describe('ClientsService', () => {
     const rec3 = await clients.findRecord(c.id);
     expect(rec3?.activator?.enabled).toBe(true);
     expect(rec3?.activator?.expectedNodes).toEqual(['10.0.0.1', '10.0.0.2']);
+    // clusterInvalidation: grava e sobrevive a um save seguinte que não traz o campo
+    await clients.update(c.id, { activator: { actionId: '1109', moduleId: '264', cluster: true, enabled: true, clusterInvalidation: 'internal' } } as any);
+    expect((await clients.findRecord(c.id))?.activator?.clusterInvalidation).toBe('internal');
+    await clients.update(c.id, { activator: { actionId: '1109', moduleId: '264', cluster: true, enabled: true } } as any);
+    expect((await clients.findRecord(c.id))?.activator?.clusterInvalidation).toBe('internal');
   });
 
   it('write-back exige ativador cadastrado', async () => {

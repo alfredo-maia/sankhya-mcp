@@ -46,6 +46,7 @@ export interface ClientPublic {
     enabled: boolean;
     attempts?: 1 | 2;
     expectedNodes: string[];
+    clusterInvalidation?: 'activate' | 'internal';
   } | null;
   secretFields: string[];
   createdAt: string;
