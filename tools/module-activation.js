@@ -27,7 +27,7 @@ function tool(name, description, properties, required, execute, read = false) {
 export default [
     {
         definition: { name: 'mge_modulo_status_ativador',
-            description: 'Consulta somente a configuração LOCAL do ativador selecionada pelo perfil e URL desta sessão. Informa botão, módulo e topologia, inclusive cadastro ausente/desabilitado. Não chama o ERP, não registra nós nem confirma instalação do JAR.',
+            description: 'Consulta somente a configuração do ativador selecionada pelo perfil e URL desta sessão (cadastro do portal ou arquivo local). Informa botão, módulo, topologia, erro de configuração e o próximo passo, inclusive cadastro ausente, desabilitado ou sem nós. Não chama o ERP, não registra nós nem confirma instalação do JAR.',
             inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
         handler: async () => {
             try { return jsonResult(await activatorStatus()); }
@@ -44,6 +44,6 @@ export default [
     tool('mge_modulo_reverter_jar', 'Restaura o JAR anterior do backup privado deste deployment e ativa a versão restaurada. Bloqueia se outra versão substituiu o artefato no banco. Não remove JAR novo sem versão anterior. ESCRITA NO ERP; dry-run por padrão.',
         { deploymentId, classesEsperadas: { type: 'array', minItems: 1, maxItems: 30, items: { type: 'string' }, description: 'Classes existentes no JAR ANTERIOR, para verificar a versão restaurada.' } }, ['deploymentId', 'classesEsperadas'],
         async (config, args) => result(await rollbackDeployment(config, await deploymentState(config, args.deploymentId), args.classesEsperadas))),
-    tool('mge_modulo_registrar_ativador', 'Registra o processador no nó atendente e descobre a topologia. Permite cadastro local desabilitado e expectedNodes vazio, mas exige perfil/URL e IDs válidos. Não habilita ativação automaticamente. No cluster deve registrar CADA nó por acesso direto após instalação/reinício; o balanceador não registra todos. Não grava JAR/eventos. Dry-run por padrão.',
+    tool('mge_modulo_registrar_ativador', 'Registra o processador no nó atendente e descobre a topologia completa do cluster. É o passo certo quando o upload ou o status diz que faltam os nós esperados. Permite cadastro desabilitado e expectedNodes vazio, mas exige perfil/URL e IDs válidos. Na sessão do portal grava os nós descobertos no cadastro do cliente (reconecte depois). Não habilita ativação automaticamente. No cluster, o processador só fica ativo no nó que atendeu: registre CADA nó por acesso direto após instalação/reinício. Não grava JAR/eventos. Dry-run por padrão.',
         {}, [], async config => jsonResult(await invokeActivator(config, 'REGISTER')))
 ];

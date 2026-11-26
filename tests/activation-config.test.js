@@ -56,4 +56,16 @@ for (const [change, message] of [
     assert.throws(() => resolveActivationConfig({ profiles: { 'social-prod': { ...social, ...change } } }, s), message);
 }
 assert.throws(() => resolveActivationConfig({ profiles: { 'rm-prod': { ...rm, expectedNodes: ['R1', 'R2'] } } }, r), /nós esperados/);
+// Habilitado sem nós (cadastro refeito antes do REGISTER): erro e status apontam o REGISTER.
+const pending = { profiles: { 'social-prod': { ...social, expectedNodes: [] } } };
+assert.throws(() => resolveActivationConfig(pending, s), /nós esperados.*mge_modulo_registrar_ativador/s);
+const pendingStatus = activationStatus(pending, s);
+assert.equal(pendingStatus.configurado, false);
+assert.equal(pendingStatus.habilitado, true);
+assert.equal(pendingStatus.cadastroValidoParaRegistro, true);
+assert.match(pendingStatus.erroConfiguracao, /lista vazia/);
+assert.match(pendingStatus.orientacao, /mge_modulo_registrar_ativador/);
+const partialStatus = activationStatus({ profiles: { 'social-prod': { ...social, expectedNodes: ['S1'] } } }, s);
+assert.match(partialStatus.erroConfiguracao, /ao menos dois em cluster/);
+assert.match(partialStatus.orientacao, /mge_modulo_registrar_ativador/);
 console.log('OK: seleção por perfil + URL, cluster/nó único, configuração desabilitada e compatibilidade de targets diretos.');

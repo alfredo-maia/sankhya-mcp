@@ -15,7 +15,7 @@
 // credenciais entre clientes — cada cliente roda isolado no seu processo.
 import "dotenv/config";
 import express from "express";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -68,11 +68,28 @@ if (!portalConfigured()) {
 
 // Pool de clientes MCP "upstream": 1 processo filho index.js por agentAccess.key
 // (cliente + leitura/escrita + tipo de API + banco), reaproveitado entre sessões.
-const upstreamPool = new Map(); // key: agentAccess.key -> { client, transport }
+const upstreamPool = new Map(); // key: agentAccess.key -> { client, transport, activatorFingerprint }
+
+// O cadastro do ativador muda sem trocar a chave do pool: o REGISTER grava os
+// nós descobertos no portal e o admin pode editar o cadastro. O filho lê o
+// ativador da env só na partida, então uma impressão diferente troca o filho.
+function activatorFingerprint(agentAccess) {
+    return createHash("sha256").update(agentAccess.env?.SANKHYA_MODULE_ACTIVATION_INLINE || "").digest("hex");
+}
+
+function retireUpstream(name) {
+    // O filho antigo não é encerrado: sessões abertas guardam a referência a ele
+    // e continuariam chamando um processo fechado. Sai do pool (sessões novas
+    // usam o filho novo) e termina no próximo reinício do gateway. Troca rara:
+    // só quando o cadastro do ativador muda.
+    console.error(`[gateway] upstream substituído (cadastro do ativador mudou): ${name}`);
+}
 
 async function getUpstreamClient(agentAccess) {
     const key = agentAccess.key;
-    if (upstreamPool.has(key)) return upstreamPool.get(key);
+    const fingerprint = activatorFingerprint(agentAccess);
+    const pooled = upstreamPool.get(key);
+    if (pooled && pooled.activatorFingerprint === fingerprint) return pooled;
 
     // agentAccess.env sobrescreve tudo que identifica o cliente (URL, usuário,
     // senha, banco, escrita); nada de credencial do processo do gateway vaza.
@@ -92,8 +109,9 @@ async function getUpstreamClient(agentAccess) {
         process.stderr.write(`[upstream ${key}] ${chunk}`);
     });
 
-    const entry = { client, transport };
+    const entry = { client, transport, activatorFingerprint: fingerprint };
     upstreamPool.set(key, entry);
+    if (pooled) retireUpstream(agentAccess.name);
     console.error(`[gateway] upstream iniciado: ${agentAccess.name}`);
     return entry;
 }

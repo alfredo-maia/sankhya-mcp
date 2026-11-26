@@ -48,6 +48,12 @@ export function resolveRegistrationConfig(document, context) {
     return { ...resolved(document, config, context), expectedNodes: nodes, registrationOnly: true };
 }
 
+// Os nós não se digitam: o REGISTER lê a topologia do cluster no ERP. Na sessão
+// do portal ele grava os nós no cadastro do cliente (write-back).
+const REGISTER_HINT = 'Rode mge_modulo_registrar_ativador com confirm: o REGISTER descobre a topologia no ERP e, na sessão do portal, grava os nós no cadastro do cliente; depois reconecte o MCP. Fora do portal, copie os nós devolvidos para expectedNodes do module-activation.config.json.';
+const MISSING_NODES = `Ativador habilitado sem os nós esperados (lista vazia). ${REGISTER_HINT}`;
+const INVALID_NODES = `Configure todos os nós esperados: ao menos dois em cluster ou exatamente um em nó único. Confira a topologia real com mge_modulo_registrar_ativador.`;
+
 export function resolveActivationConfig(document, context) {
     const { entry: config } = activationSelection(document, context);
     if (!config) return null;
@@ -58,14 +64,16 @@ export function resolveActivationConfig(document, context) {
         || config.expectedNodes.some(node => typeof node !== 'string' || !node.trim() || node !== node.trim() || node.includes(','))
         || new Set(config.expectedNodes).size !== config.expectedNodes.length
         || config.expectedNodes.length < (config.cluster ? 2 : 1) || (!config.cluster && config.expectedNodes.length !== 1)) {
-        throw new Error('Configure todos os nós esperados: ao menos dois em cluster ou exatamente um em nó único.');
+        throw new Error(Array.isArray(config.expectedNodes) && config.expectedNodes.length === 0 ? MISSING_NODES : INVALID_NODES);
     }
     return resolved(document, config, context);
 }
 
 export function activationStatus(document, context) {
     const selection = activationSelection(document, context);
-    const config = resolveActivationConfig(document, context);
+    let config = null, configError = null;
+    try { config = resolveActivationConfig(document, context); }
+    catch (e) { configError = e.message; }
     const entry = selection.entry;
     let registrationReady = false;
     try { registrationReady = !!resolveRegistrationConfig(document, context); } catch { /* cadastro incompleto continua visível no diagnóstico */ }
@@ -74,7 +82,10 @@ export function activationStatus(document, context) {
         habilitado: entry?.enabled === true, configurado: !!config, cadastroValidoParaRegistro: registrationReady, instalacaoNoErpVerificada: false,
         ...(entry ? { actionId: entry.actionId, activatorModuleId: entry.activatorModuleId,
             masterEntity: entry.masterEntity, resourceId: entry.resourceId, cluster: entry.cluster, expectedNodes: entry.expectedNodes } : {}),
+        ...(configError ? { erroConfiguracao: configError } : {}),
         orientacao: config ? 'Configuração local selecionada e validada. Isso não comprova instalação ou registro no ERP.'
+            : registrationReady && entry?.enabled === true && Array.isArray(entry.expectedNodes) && entry.expectedNodes.length === 0 ? MISSING_NODES
+            : registrationReady && configError ? `${configError} O cadastro permite mge_modulo_registrar_ativador para conferir a topologia.`
             : registrationReady ? 'O cadastro permite mge_modulo_registrar_ativador, com confirmação e permissão de escrita, mesmo desabilitado. Use REGISTER para obter a topologia, confira todos os nós e só então habilite ativação/cache.'
                 : `Complete URL, actionId, activatorModuleId e masterEntity em ${selection.source}[${JSON.stringify(selection.key)}]. REGISTER permite descobrir os nós antes de habilitar ativação/cache.` };
 }

@@ -107,7 +107,8 @@ async function persistDiscoveredNodes(config, nodes, cluster) {
         const res = await callPortalInternal(
             `/internal/clients/${encodeURIComponent(clientId)}/activator-nodes`, body);
         if (!res.ok) return { ok: false, motivo: `portal respondeu HTTP ${res.status}` };
-        return { ok: true, nos: nodes.length, cluster: body.cluster };
+        return { ok: true, nos: nodes.length, cluster: body.cluster,
+            proximoPasso: 'Nós gravados no cadastro do cliente. Esta sessão ainda usa o cadastro anterior: reconecte o MCP (nova sessão) antes do upload gerenciado.' };
     } catch (e) {
         return { ok: false, motivo: e.message };
     }
