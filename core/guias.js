@@ -256,11 +256,11 @@ A escrita SQL não dispara ArquivoModuloListener nem invalida CustomModuleLoader
 
 ## Ativação gerenciada (requer componente instalado)
 Pacote erp-activator/: backup, ZIP/CRC, checksum do BLOB e confirmação do classloader por nó.
-Habilitar a configuração só após instalação/REGISTER na Social (todos os nós) e RM (nó único), com URL exata e permissões.
+Na sessão do portal o ativador vem do cadastro do cliente. Nós esperados vazios ou incompletos: rode mge_modulo_registrar_ativador (REGISTER) com confirm; ele lê a topologia no ERP e grava os nós no cadastro. Depois reconecte o MCP. Não digite nós nem edite module-activation.config.json numa sessão do portal.
 Upload gerenciado exige classesEsperadas e SHA-256 revisado. Retorna deploymentId.
 Após falha, NÃO reenvie: mge_modulo_ativar_jar confere o BLOB e retoma somente ativação e reinício.
 Se o cliente perdeu a resposta/UUID, mge_modulo_listar_deploys localiza os registros locais por módulo e SHA, sem reenviar. mge_modulo_status_deploy lê apenas o estado local. mge_modulo_reverter_jar restaura o backup anterior explicitamente e confere as classes da versão antiga.
-mge_modulo_registrar_ativador registra um nó; no cluster execute por acesso direto em cada nó após instalação/reinício.
+Um REGISTER pelo balanceador descobre todos os nós, mas liga o processador de eventos só no nó que atendeu; no cluster, cada nó precisa do próprio REGISTER por acesso direto após instalação/reinício, senão o ACTIVATE fica sem confirmação dos demais.
 Sem configuração habilitada, permanece o fluxo com ativacaoRuntimeConfirmada=false. A entrega do pacote não prova instalação nem compatibilidade com a versão do ERP.
 
 ## Upload recusado com HTTP 413

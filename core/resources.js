@@ -43,8 +43,13 @@ compatibilidade com a ponte de cada cliente.
 ## Ativação gerenciada (opcional, exige instalação prévia)
 
 O pacote Java erp-activator/ deve ser instalado e registrado no ERP antes de
-habilitar module-activation.config.json. Social usa cluster com todos os nós
-esperados; RM usa nó único. Cada configuração confere a URL exata do ambiente.
+habilitar a ativação. Na sessão do portal, o ativador vem do cadastro do
+cliente (não do module-activation.config.json, que vale só fora do portal).
+Os nós não se digitam: mge_modulo_registrar_ativador (REGISTER) lê a topologia
+do cluster no ERP e grava os nós no cadastro; depois reconecte o MCP.
+Se o upload ou mge_modulo_status_ativador disser que faltam os nós esperados,
+o próximo passo é esse REGISTER, não editar arquivo. Social usa cluster;
+RM usa nó único. Cada configuração confere a URL exata do ambiente.
 Com esse fluxo habilitado, informe classesEsperadas e SHA-256 revisado. O MCP
 valida ZIP/CRC, salva backup privado, grava, confere o BLOB e exige confirmação
 do classloader real por nó antes de reiniciar as entidades.
@@ -55,8 +60,11 @@ Use mge_modulo_status_deploy para ler o registro
 local, mge_modulo_ativar_jar para retomar sem reenviar e mge_modulo_reverter_jar
 para restaurar explicitamente o anterior. São necessárias classes da versão
 anterior para conferir rollback. Não há remoção automática de JAR novo.
-O registro mge_modulo_registrar_ativador deve ser feito em cada nó após reinício
-do ERP; não basta uma chamada pelo balanceador. Fonte/testes locais não são
+Uma chamada de REGISTER pelo balanceador já descobre e grava todos os nós,
+mas liga o processador de eventos só no nó que atendeu. Em cluster, cada nó
+precisa do próprio REGISTER por acesso direto após instalação ou reinício do
+ERP; sem isso o ACTIVATE fica sem a confirmação dos demais nós (retome com
+mge_modulo_ativar_jar, sem reenviar o JAR). Fonte/testes locais não são
 prova de instalação ou compatibilidade com o ERP de cada cliente.
 
 ## Arquivo no Windows ou em outro runtime do cliente
