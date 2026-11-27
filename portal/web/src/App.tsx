@@ -224,7 +224,10 @@ const s = stylex.create({
   },
   // Largura por tipo de tela, alinhada à esquerda junto da barra lateral:
   // tabelas ganham espaço, formulários e texto mantêm uma medida legível.
+  // Intermediária: formulários com 2 colunas ou mídia (os textos internos já
+  // têm medida própria de ~68ch, então a leitura segue protegida).
   mainData: { maxWidth: 1280 },
+  mainWide: { maxWidth: 1080 },
   mainProse: { maxWidth: 880 },
   center: { minHeight: '100vh', display: 'grid', placeItems: 'center' },
 });
@@ -241,6 +244,8 @@ type View =
 
 // Telas de tabela ficam mais largas; as de formulário e texto, mais estreitas.
 const DATA_VIEWS: View[] = ['clients', 'security', 'users', 'tokens', 'vpn'];
+// Formulários com 2 colunas ou mídia: faixa intermediária entre dados e prosa.
+const WIDE_VIEWS: View[] = ['connect', 'trainings'];
 
 // Rotas por hash: F5 mantém a tela, Voltar funciona e dá para mandar o link.
 // Hash (e não path) para não depender de fallback no nginx nem colidir com
@@ -514,7 +519,11 @@ export function App() {
           tabIndex={-1}
           {...stylex.props(
             s.main,
-            DATA_VIEWS.includes(current) ? s.mainData : s.mainProse,
+            DATA_VIEWS.includes(current)
+              ? s.mainData
+              : WIDE_VIEWS.includes(current)
+                ? s.mainWide
+                : s.mainProse,
           )}
         >
           {current === 'connect' && <Connect isAdmin={isAdmin} />}
