@@ -220,9 +220,12 @@ const s = stylex.create({
     outline: 'none',
     width: '100%',
     boxSizing: 'border-box',
+    // coluna centrada no espaço de conteúdo: a sobra fica igual dos dois lados,
+    // em vez de um bloco vazio só à direita.
+    marginInline: 'auto',
     [NARROW]: { padding: space.md },
   },
-  // Largura por tipo de tela, alinhada à esquerda junto da barra lateral:
+  // Largura por tipo de tela, centrada no espaço de conteúdo:
   // tabelas ganham espaço, formulários e texto mantêm uma medida legível.
   // Intermediária: formulários com 2 colunas ou mídia (os textos internos já
   // têm medida própria de ~68ch, então a leitura segue protegida).
