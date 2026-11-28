@@ -313,6 +313,27 @@ describe('MemoryService', () => {
     expect(r2.results).toHaveLength(0);
   });
 
+  // BUG corrigido: forget sem escopo deve achar no TIME (fallback) e nunca dar
+  // sucesso falso para id inexistente.
+  it('forget sem escopo apaga memória de TIME (fallback) e nega id inexistente', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+    const w = await memory.remember({ agentToken: tok, clientId, scope: 'team', text: 'nota de time maçã' });
+    expect(w.scope).toBe('team');
+
+    // esquecer SEM escopo → tenta pessoal (não acha) e depois time (acha, remove)
+    const f = await memory.forget({ agentToken: tok, clientId, id: w.id });
+    expect(f.deleted).toBe(true);
+    expect(f.scope).toBe('team');
+    const r = await memory.recall({ agentToken: tok, clientId, query: 'maçã' });
+    expect(r.results).toHaveLength(0);
+
+    // id inexistente → deleted:false (sem "removida" enganoso)
+    const none = await memory.forget({ agentToken: tok, clientId, id: 'notes/nao-existe.md' });
+    expect(none.deleted).toBe(false);
+  });
+
   it('recall mescla pessoal + time', async () => {
     const u = await writeUser();
     await grants.upsert(u.id, clientId, 'write');

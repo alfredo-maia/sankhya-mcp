@@ -33,6 +33,12 @@ async function run() {
     assert.equal(ent.cliente, undefined);
     assert.equal(ent.nomeTabela, undefined); // longo demais
 
+    // whitelist ampliada: captura `chave` (estrutural) e NEGA `valor` (dado gravado)
+    const ent2 = captureEntities({ chave: 'PRECALLSERV', valor: 'segredo-123', nuNota: 456, senha: 'x' });
+    assert.deepEqual(ent2, { chave: 'PRECALLSERV', nuNota: 456 });
+    assert.equal(ent2.valor, undefined, 'valor é dado, não deve ser capturado');
+    assert.equal(ent2.senha, undefined, 'senha nunca capturada');
+
     // isCapturable: só write + sucesso
     assert.equal(isCapturable(WRITE_TOOL, okResult), true);
     assert.equal(isCapturable(READ_TOOL, okResult), false);

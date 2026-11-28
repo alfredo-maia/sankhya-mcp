@@ -112,12 +112,23 @@ assert.deepEqual(last.body, { agentToken: 'smcp_tokA', clientId: 'cli-1', scope:
 assert.match(r.content[0].text, /Memórias pessoais/);
 assert.match(r.content[0].text, /1\. \[pessoal\] nota pessoal/);
 
-// 3d. esquecer → path forget + id
-mockPortal(() => fakeRes(true, 200, { ok: true }));
+// 3d. esquecer (pessoal) → path forget + id, SEM scope; só confirma se deleted
+mockPortal(() => fakeRes(true, 200, { deleted: true, scope: 'personal' }));
 r = await handleMemoryCall('sankhya_memoria_esquecer', { id: 'z9' }, agent);
 assert.equal(last.path, '/internal/memory/forget');
 assert.deepEqual(last.body, { agentToken: 'smcp_tokA', clientId: 'cli-1', id: 'z9' });
-assert.equal(r.content[0].text, 'Memória removida.');
+assert.equal(r.content[0].text, 'Memória removida (pessoal).');
+
+// 3d-bis. esquecer equipe:true → manda scope 'team'; confirma "do time"
+mockPortal(() => fakeRes(true, 200, { deleted: true, scope: 'team' }));
+r = await handleMemoryCall('sankhya_memoria_esquecer', { id: 'z9', equipe: true }, agent);
+assert.equal(last.body.scope, 'team', 'equipe=true no esquecer deveria mandar scope team');
+assert.equal(r.content[0].text, 'Memória removida (do time).');
+
+// 3d-ter. nada removido → NÃO diz "removida" (sem sucesso falso)
+mockPortal(() => fakeRes(true, 200, { deleted: false, scope: 'personal' }));
+r = await handleMemoryCall('sankhya_memoria_esquecer', { id: 'inexistente' }, agent);
+assert.match(r.content[0].text, /Não encontrei essa memória/);
 
 // ---------- 4. equipe:true → scope 'team' ----------
 mockPortal(() => fakeRes(true, 200, { ok: true, id: 'm2' }));

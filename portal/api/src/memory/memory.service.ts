@@ -375,22 +375,39 @@ export class MemoryService {
     const id = await this.resolveIdentity(input);
     const tenant = await this.ensureTenant(id.userId, input.clientId);
 
-    const scope: MemoryScope = input.scope ?? 'personal';
-    if (scope === 'team' && id.access !== 'write') {
+    const tryDelete = async (scope: MemoryScope): Promise<boolean> => {
+      const project = this.projectFor(tenant, scope);
+      if (scope === 'team') {
+        await this.grantOnce(id.userId, tenant.username, tenant.workspace, project, 'write');
+      }
+      const out = await this.wrap(() =>
+        this.client.deletePage(tenant.aimKey, {
+          workspace: tenant.workspace,
+          project,
+          path: input.id,
+        }),
+      );
+      return out.deleted;
+    };
+
+    // Escopo explícito: só ele (time exige escrita). Sem escopo: tenta pessoal e,
+    // se não achou, o time (quando há escrita) — o id pode ser de qualquer um.
+    // deleted=true só quando uma página foi REALMENTE removida (pre_checkpoint).
+    const requested = input.scope;
+    if (requested === 'team' && id.access !== 'write') {
       throw new ForbiddenException('remoção no time exige concessão de escrita');
     }
-    const project = this.projectFor(tenant, scope);
-    if (scope === 'team') {
-      await this.grantOnce(id.userId, tenant.username, tenant.workspace, project, 'write');
+    const order: MemoryScope[] = requested
+      ? [requested]
+      : id.access === 'write'
+        ? ['personal', 'team']
+        : ['personal'];
+    for (const scope of order) {
+      if (await tryDelete(scope)) {
+        return { id: input.id, deleted: true, scope };
+      }
     }
-    const out = await this.wrap(() =>
-      this.client.deletePage(tenant.aimKey, {
-        workspace: tenant.workspace,
-        project,
-        path: input.id,
-      }),
-    );
-    return { id: out.path, deleted: out.deleted, scope };
+    return { id: input.id, deleted: false, scope: requested ?? 'personal' };
   }
 
   /** Lista as páginas mais recentes de um escopo. */
