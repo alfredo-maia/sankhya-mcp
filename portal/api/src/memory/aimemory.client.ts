@@ -444,11 +444,12 @@ export class AiMemoryClient {
       project: a.project,
       path: a.path,
     })) as Record<string, unknown> | undefined;
-    // PROVADO: memory_delete_page responde `deleted: true` MESMO para path
-    // inexistente, mas com `pre_checkpoint: null`. O sinal real de "havia uma
-    // página e foi removida" é pre_checkpoint != null. Usar `deleted` cru daria
-    // sucesso falso (apagar algo que não existe naquele projeto).
-    const removed = !!(out && out.pre_checkpoint != null);
+    // PROVADO no servidor real: memory_delete_page responde `deleted: true`
+    // MESMO para path inexistente. O sinal confiável de remoção REAL é o campo
+    // `checkpoint` (novo checkpoint gerado pela remoção): não-null quando havia
+    // a página e foi removida; null em no-op (inexistente/já apagada).
+    // (`pre_checkpoint` é sempre null aqui — não serve.)
+    const removed = !!(out && out.checkpoint != null);
     return { path: a.path, deleted: removed };
   }
 
