@@ -12,6 +12,7 @@ import { GrantsService } from '../grants/grants.service';
 import { UsersService } from '../users/users.service';
 import { VaultService } from '../vault/vault.service';
 import { StoreService } from '../store/store.service';
+import { ClientsService } from '../clients/clients.service';
 import { Access, capAccess } from '../grants/grant.types';
 import {
   AiMemoryClient,
@@ -85,6 +86,7 @@ export class MemoryService {
     private readonly users: UsersService,
     private readonly vault: VaultService,
     private readonly store: StoreService,
+    private readonly clients: ClientsService,
     private readonly client: AiMemoryClient,
   ) {}
 
@@ -451,6 +453,51 @@ export class MemoryService {
       briefing = briefing.slice(0, input.maxChars);
     }
     return { scope, briefing };
+  }
+
+  /**
+   * CONSOLIDAÇÃO por empresa (manutenção server-side, best-effort). Manda o
+   * ai-memory compilar as observações do time em páginas duráveis
+   * (`memory_consolidate`) e, em seguida, propor lições (`memory_auto_improve`).
+   *
+   * É uma operação de MANUTENÇÃO: usa o ROOT token do client (não a chave `aim_`
+   * de um usuário) e NÃO resolve identidade de agente. O projeto é derivado de
+   * forma determinística, igual a `projectFor(tenant, 'team')`: workspace = a
+   * empresa (clientId) e projeto = `team` (o mesmo projeto onde `remember(team)`
+   * e `capture` gravam). Sem ensureTenant/credencial de usuário.
+   *
+   * DESLIGADO/no-op por default:
+   *  - sem `AI_MEMORY_ADMIN_TOKEN` (client não configurado) → `{ ok:false }`;
+   *  - empresa sem `features.memory.enabled === true` → `{ ok:false, skipped }`.
+   * NUNCA lança: qualquer erro do ai-memory vira `{ ok:false }` (best-effort).
+   */
+  async consolidate(input: { clientId: string }): Promise<{ ok: boolean; skipped?: string }> {
+    // ai-memory desligado neste ambiente → no-op (não lança).
+    if (!this.client.configured()) return { ok: false, skipped: 'não configurado' };
+
+    // Gate por empresa: só consolida quem tem a feature de memória ligada.
+    const rec = await this.clients.findRecord(input.clientId);
+    if (!rec) return { ok: false, skipped: 'cliente inexistente' };
+    if (rec.features?.memory?.enabled !== true) {
+      return { ok: false, skipped: 'memória desabilitada' };
+    }
+
+    // Projeto team derivado sem identidade de usuário (manutenção com root):
+    // workspace = empresa; projeto = `team` (mesmo de projectFor(_, 'team')).
+    const workspace = input.clientId;
+    const teamProject = 'team';
+    try {
+      const res = await this.client.consolidate(workspace, teamProject);
+      // auto_improve é opcional e best-effort: não derruba um consolidate que deu
+      // certo (projeto inexistente/erro aqui é tolerado).
+      await this.client.autoImprove(workspace, teamProject).catch(() => undefined);
+      // not-found no consolidate (time nunca escrito) → no-op neutro.
+      if (res.skipped) return { ok: false, skipped: res.skipped };
+      return { ok: true };
+    } catch {
+      // best-effort: erro de transporte/tool do ai-memory não propaga.
+      return { ok: false };
+    }
   }
 
   /**

@@ -107,6 +107,17 @@ export class CaptureDto extends MemoryBaseDto {
   entities?: Record<string, unknown>;
 }
 
+/**
+ * Consolidação por empresa (endpoint INTERNO de manutenção). Diferente dos
+ * demais, NÃO carrega token de usuário: é disparado server-side (cron/ops) com
+ * o ROOT token do ai-memory. Só precisa identificar a empresa (`clientId`).
+ */
+export class ConsolidateDto {
+  @IsString()
+  @IsUUID()
+  clientId!: string;
+}
+
 export class BriefingDto extends MemoryBaseDto {
   @IsOptional()
   @IsIn(['personal', 'team'])

@@ -158,6 +158,11 @@ export class AiMemoryClient {
     },
     // --- Runtime (JSON-RPC 2.0 em /mcp, Bearer = aim_) ---
     mcpEndpoint: '/mcp',
+    // --- Manutenção (tools chamadas com o ROOT token via /mcp) ---
+    // O root pode invocar tools em QUALQUER projeto via /mcp (provado). Estas
+    // compilam/propõem conhecimento a partir das observações já capturadas.
+    consolidateTool: 'memory_consolidate',
+    autoImproveTool: 'memory_auto_improve',
   } as const;
 
   /** Mensagem/código de erro do ai-memory que significa "não existe (ainda)". */
@@ -458,6 +463,55 @@ export class AiMemoryClient {
       return AiMemoryClient.asRecords(out, ['hits']);
     } catch (e) {
       if (AiMemoryClient.isNotFound(e)) return [];
+      throw e;
+    }
+  }
+
+  // ======================================================================
+  // ===== MANUTENÇÃO (admin/root via /mcp) ===============================
+  // Operações server-side (sem identidade de usuário): usam o ROOT bearer de
+  // `AI_MEMORY_ADMIN_TOKEN`, não uma chave `aim_`. Reaproveitam o helper de
+  // `/mcp` (`mcpCall`), passando o root token no header. Projeto inexistente é
+  // tratado como no-op NEUTRO (retorna `{ ok:false, skipped }`, nunca erro).
+  // ======================================================================
+
+  /**
+   * Compila as observações acumuladas do projeto em páginas duráveis
+   * (`memory_consolidate`). Chamada com o ROOT token. Passa `workspace`+`project`
+   * para escopar explicitamente (como as demais tools). Projeto inexistente
+   * (time nunca escrito) → no-op neutro.
+   */
+  async consolidate(
+    workspace: string,
+    project: string,
+  ): Promise<{ ok: boolean; skipped?: string }> {
+    return this.maintenanceCall(AiMemoryClient.SHAPES.consolidateTool, workspace, project);
+  }
+
+  /**
+   * Propõe lições duráveis a partir da sessão/observações do projeto
+   * (`memory_auto_improve`), com o ROOT token. Projeto inexistente → no-op neutro.
+   */
+  async autoImprove(
+    workspace: string,
+    project: string,
+  ): Promise<{ ok: boolean; skipped?: string }> {
+    return this.maintenanceCall(AiMemoryClient.SHAPES.autoImproveTool, workspace, project);
+  }
+
+  /** Dispara uma tool de manutenção com o ROOT bearer; not-found vira no-op. */
+  private async maintenanceCall(
+    tool: string,
+    workspace: string,
+    project: string,
+  ): Promise<{ ok: boolean; skipped?: string }> {
+    const cfg = this.admin();
+    if (!cfg) return { ok: false, skipped: 'não configurado' };
+    try {
+      await this.mcpCall(cfg.adminToken, tool, { workspace, project });
+      return { ok: true };
+    } catch (e) {
+      if (AiMemoryClient.isNotFound(e)) return { ok: false, skipped: 'projeto inexistente' };
       throw e;
     }
   }
