@@ -44,6 +44,7 @@ import {
 import { READ_TOOLS } from './core/tool-policy.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
+import { memoryBriefingBlock } from './core/memory-briefing.js';
 import {
     createJarUploadStore,
     prepareToolDef,
@@ -251,6 +252,13 @@ async function buildMcpServerFor(ctx) {
             ? (ctx.router.activeClientId?.() ?? null)
             : (ctx.agentAccess?.env?.SANKHYA_PROFILE ?? null);
 
+    // P3: no single (cliente fixo), anexa o briefing às instructions da sessão.
+    // No multi, o cliente ainda não foi escolhido na abertura — o briefing é
+    // anexado à resposta do sankhya_selecionar_cliente (ver CallTool).
+    if (ctx.mode !== 'multi') {
+        instructions = (instructions || '') + await memoryBriefingBlock(ctx, ctx.currentClientId());
+    }
+
     const label = ctx.mode === 'multi' ? 'multi' : 'single';
     const server = new Server(
         { name: `sankhya_mcp_http_${label}`, version: "1.0.0" },
@@ -373,7 +381,10 @@ async function buildMcpServerFor(ctx) {
             if (isRoutingTool(name)) {
                 if (name === ROUTING_TOOLS.list) return textResult(await router.listClientsText());
                 const r = await router.selectClient(args.cliente);
-                return textResult(r.text, !r.ok);
+                // P3: ao selecionar o cliente, anexa o briefing da memória do time
+                // da empresa agora ativa (best-effort; '' se desabilitado/vazio).
+                const brief = r.ok ? await memoryBriefingBlock(ctx, ctx.currentClientId()) : '';
+                return textResult(r.text + brief, !r.ok);
             }
             const act = router.requireActive();
             if (!act.ok) return textResult(act.text, true);
