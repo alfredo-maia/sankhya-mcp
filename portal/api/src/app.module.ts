@@ -8,6 +8,7 @@ import { ClientsModule } from './clients/clients.module';
 import { VpnModule } from './vpn/vpn.module';
 import { TokensModule } from './tokens/tokens.module';
 import { InternalModule } from './internal/internal.module';
+import { MemoryModule } from './memory/memory.module';
 import { OauthModule } from './oauth/oauth.module';
 import { TrainingsModule } from './trainings/trainings.module';
 import { ActivatorModule } from './activator/activator.module';
@@ -27,6 +28,7 @@ import { HealthController } from './health/health.controller';
     TrainingsModule,
     ActivatorModule,
     InternalModule,
+    MemoryModule,
   ],
   controllers: [HealthController],
 })

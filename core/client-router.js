@@ -187,6 +187,11 @@ export function createClientRouter({ identity, who, ensureChild }) {
         activeFeatures() {
             return active?.agentAccess?.features || null;
         },
+        // clientId (empresa) do cliente ativo. null = nenhum selecionado. Usado
+        // pelas tools de memória (P2) para escopar a memória por empresa.
+        activeClientId() {
+            return active?.item?.clientId || null;
+        },
 
         requireActive() {
             if (!active) {
