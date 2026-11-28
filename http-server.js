@@ -42,6 +42,7 @@ import {
     ROUTING_TOOLS,
 } from './core/client-router.js';
 import { READ_TOOLS } from './core/tool-policy.js';
+import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import {
     createJarUploadStore,
     prepareToolDef,
@@ -265,15 +266,24 @@ async function buildMcpServerFor(ctx) {
             const tools = list.map(withUploadIdArg);
             return tools.some((def) => def.name === UPLOAD_TOOL) ? [prepareToolDef(), ...tools] : tools;
         };
+        // Base de conhecimento (sankhya-ajuda): P1. Agregada como ferramentas de
+        // roteamento (independem de cliente/sessão ERP). best-effort: ajudaToolDefs
+        // nunca lança (ajuda fora do ar => []). Gate POR EMPRESA via features.
+        // Single: cliente fixo => gate pelo flag resolvido. Multi: o cliente ativo
+        // só é conhecido por chamada, então LISTA quando o infra está ligado e o
+        // CallTool faz o gate por empresa (conteúdo é a ajuda pública do Sankhya).
+        const ajudaDefs = async (gated) => (ajudaEnabled() && gated ? await ajudaToolDefs() : []);
         if (ctx.mode !== 'multi') {
             const listed = await ctx._upstream.listTools();
-            return { ...listed, tools: withUpload(listed.tools) };
+            const extra = await ajudaDefs(ctx.currentFeatures()?.knowledgeBase?.enabled);
+            return { ...listed, tools: [...withUpload(listed.tools), ...extra] };
         }
         const cat = await ctx.router.catalogChild();
         const base = cat ? withUpload((await cat.listTools()).tools) : [];
         // Ferramentas de escrita ganham o arg `cliente` (eco do alvo); leitura, não.
         const tools = base.map((def) => (READ_TOOLS.has(def.name) ? def : injectClienteArg(def)));
-        return { tools: [...routingToolDefs(), ...tools] };
+        const extra = await ajudaDefs(true);
+        return { tools: [...routingToolDefs(), ...tools, ...extra] };
     });
 
     // loginBlocked só faz sentido no single (1 credencial). No multi, cada
@@ -306,6 +316,22 @@ async function buildMcpServerFor(ctx) {
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const name = request.params.name;
         const args = request.params.arguments || {};
+
+        // Base de conhecimento (sankhya-ajuda): intercepta ANTES do roteamento e
+        // do write-gate — é read-only e independe de cliente/sessão ERP. Gate por
+        // empresa: exige features.knowledgeBase.enabled do cliente (single: fixo;
+        // multi: do cliente ativo — sem cliente selecionado => bloqueia). ajuda
+        // fora do ar não derruba o gateway (try/catch).
+        if (isAjudaTool(name)) {
+            if (!(ajudaEnabled() && ctx.currentFeatures()?.knowledgeBase?.enabled)) {
+                return textResult('Recurso "Base de conhecimento" não habilitado para este cliente.', true);
+            }
+            try {
+                return await callAjuda(name, args);
+            } catch (e) {
+                return textResult(`Base de conhecimento indisponível no momento: ${e?.message || e}`, true);
+            }
+        }
 
         if (ctx.mode === 'multi') {
             const router = ctx.router;
