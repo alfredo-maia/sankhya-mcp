@@ -1,7 +1,15 @@
 import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { InternalGuard } from '../internal/internal.guard';
 import { MemoryService } from './memory.service';
-import { BriefingDto, CaptureDto, ForgetDto, ListDto, RecallDto, RememberDto } from './dto';
+import {
+  BriefingDto,
+  CaptureDto,
+  ConsolidateDto,
+  ForgetDto,
+  ListDto,
+  RecallDto,
+  RememberDto,
+} from './dto';
 
 /**
  * API interna de memória (consumida pelo gateway do MCP). Protegida por
@@ -75,6 +83,14 @@ export class MemoryController {
       outcome: dto.outcome,
       entities: dto.entities,
     });
+  }
+
+  @Post('consolidate')
+  @HttpCode(200)
+  consolidate(@Body() dto: ConsolidateDto) {
+    // Manutenção por empresa (cron/ops): o service NUNCA lança → sempre 200.
+    // No-op quando o ai-memory não está configurado ou a feature está desligada.
+    return this.memory.consolidate({ clientId: dto.clientId });
   }
 
   @Post('briefing')

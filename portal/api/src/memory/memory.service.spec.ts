@@ -13,6 +13,7 @@ import { UsersService } from '../users/users.service';
 import { GrantsService } from '../grants/grants.service';
 import { TokensService } from '../tokens/tokens.service';
 import { OauthService } from '../oauth/oauth.service';
+import { ClientsService } from '../clients/clients.service';
 import { MemoryService } from './memory.service';
 import {
   AiMemoryClient,
@@ -42,8 +43,11 @@ class FakeAiMemoryClient {
     del: 0,
     list: 0,
     briefing: 0,
+    consolidate: 0,
+    autoImprove: 0,
   };
   grantsLog: Array<{ username: string; workspace: string; project: string; level: MemoryLevel }> = [];
+  consolidateLog: Array<{ workspace: string; project: string }> = [];
   private pages = new Map<string, Map<string, { path: string; body: string }>>();
 
   configured(): boolean {
@@ -98,6 +102,39 @@ class FakeAiMemoryClient {
     this.calls.list++;
     return [...this.bucket(a.workspace, a.project).values()].map((p) => ({ path: p.path }));
   }
+
+  // --- Manutenção (ROOT token; sem identidade de usuário) ---
+  async consolidate(
+    workspace: string,
+    project: string,
+  ): Promise<{ ok: boolean; skipped?: string }> {
+    this.calls.consolidate++;
+    this.consolidateLog.push({ workspace, project });
+    return { ok: true };
+  }
+  async autoImprove(
+    workspace: string,
+    project: string,
+  ): Promise<{ ok: boolean; skipped?: string }> {
+    this.calls.autoImprove++;
+    this.consolidateLog.push({ workspace, project });
+    return { ok: true };
+  }
+}
+
+/**
+ * Fake do ClientsService: só o necessário para o gate por empresa de
+ * `consolidate` — `findRecord(id)` devolve um registro com `features` (ou
+ * undefined). NÃO toca no Store real.
+ */
+class FakeClientsService {
+  records = new Map<string, { id: string; features?: { memory?: { enabled?: boolean } } }>();
+  setMemoryEnabled(id: string, enabled: boolean) {
+    this.records.set(id, { id, features: { memory: { enabled } } });
+  }
+  async findRecord(id: string) {
+    return this.records.get(id);
+  }
 }
 
 describe('MemoryService', () => {
@@ -109,6 +146,7 @@ describe('MemoryService', () => {
   let oauth: OauthService;
   let vault: VaultService;
   let fake: FakeAiMemoryClient;
+  let clientsFake: FakeClientsService;
   let memory: MemoryService;
   let clientId: string;
 
@@ -120,6 +158,7 @@ describe('MemoryService', () => {
       users,
       vault,
       store,
+      clientsFake as unknown as ClientsService,
       f as unknown as AiMemoryClient,
     );
   }
@@ -140,6 +179,7 @@ describe('MemoryService', () => {
     vault = new VaultService();
     oauth = new OauthService(store, grants);
     fake = new FakeAiMemoryClient();
+    clientsFake = new FakeClientsService();
     memory = build();
     clientId = randomUUID();
   });
@@ -422,6 +462,54 @@ describe('MemoryService', () => {
       tool: 'consultar',
       entities: { x: 1 },
     });
+    expect(out.ok).toBe(false);
+  });
+
+  // ===== P5: consolidação por empresa (manutenção, ROOT token) ==============
+
+  // (a) ai-memory não configurado => ok:false (sem lançar)
+  it('consolidate: ai-memory desligado → ok:false (no-op, não lança)', async () => {
+    fake.on = false;
+    clientsFake.setMemoryEnabled(clientId, true); // feature ligada, mas client off
+    const out = await memory.consolidate({ clientId });
+    expect(out.ok).toBe(false);
+    expect(out.skipped).toBeDefined();
+    expect(fake.calls.consolidate).toBe(0);
+  });
+
+  // (b) feature de memória desligada => ok:false skipped
+  it('consolidate: feature de memória desligada → ok:false skipped', async () => {
+    clientsFake.setMemoryEnabled(clientId, false);
+    const out = await memory.consolidate({ clientId });
+    expect(out.ok).toBe(false);
+    expect(out.skipped).toMatch(/desabilitada/);
+    expect(fake.calls.consolidate).toBe(0);
+
+    // empresa inexistente também é no-op (não lança)
+    const semEmpresa = await memory.consolidate({ clientId: randomUUID() });
+    expect(semEmpresa.ok).toBe(false);
+    expect(fake.calls.consolidate).toBe(0);
+  });
+
+  // (c) feature ligada => consolida o projeto `team` e retorna ok:true
+  it('consolidate: feature ligada → chama consolidate no projeto team e ok:true', async () => {
+    clientsFake.setMemoryEnabled(clientId, true);
+    const out = await memory.consolidate({ clientId });
+    expect(out.ok).toBe(true);
+    expect(fake.calls.consolidate).toBe(1);
+    // auto_improve é disparado em seguida (best-effort)
+    expect(fake.calls.autoImprove).toBe(1);
+    // workspace = empresa; projeto = `team` (sem identidade de usuário)
+    expect(fake.consolidateLog[0]).toEqual({ workspace: clientId, project: 'team' });
+  });
+
+  // (d) erro do client => ok:false (não lança)
+  it('consolidate: erro do ai-memory → ok:false (best-effort, não propaga)', async () => {
+    clientsFake.setMemoryEnabled(clientId, true);
+    fake.consolidate = async () => {
+      throw new Error('boom');
+    };
+    const out = await memory.consolidate({ clientId });
     expect(out.ok).toBe(false);
   });
 });
