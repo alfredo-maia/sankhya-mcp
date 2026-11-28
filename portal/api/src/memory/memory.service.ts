@@ -26,8 +26,8 @@ const AIM = 'aim_credentials';
 
 /**
  * Registro persistido por usuário. A chave `aim_` fica SEMPRE cifrada no Vault
- * (nunca em claro). `workspaces` registra para quais empresas já provisionamos
- * projetos/grants (idempotência entre reinícios); cada item é `clientId:teamLevel`.
+ * (nunca em claro). `workspaces` guarda os markers de provisionamento já aplicados
+ * (idempotência entre reinícios): `restrict:<ws>:<proj>` e `grant:<ws>:<proj>:<level>`.
  */
 interface AimCredentialRecord {
   userId: string;
@@ -40,6 +40,13 @@ interface AimCredentialRecord {
 export interface Identity {
   userId: string;
   access: Access;
+}
+
+/** Item normalizado entregue ao gateway (recall/list). `id` é o PATH da página. */
+export interface MemoryItem {
+  id: string;
+  text: string;
+  scope: MemoryScope;
 }
 
 interface Tenant {
@@ -69,7 +76,7 @@ export interface IdentityInput {
 export class MemoryService {
   // Cache em processo: evita bater no admin do ai-memory a cada chamada.
   private readonly keyCache = new Map<string, string>(); // userId -> aim_
-  private readonly provisioned = new Map<string, Set<string>>(); // userId -> {clientId:level}
+  private readonly provisioned = new Map<string, Set<string>>(); // userId -> {markers}
 
   constructor(
     private readonly tokens: TokensService,
@@ -131,34 +138,62 @@ export class MemoryService {
   // ======================================================================
 
   /**
-   * Garante o tenant do usuário na empresa (workspace=clientId):
-   *  - usuário humano no ai-memory + chave `aim_` (criada 1x, cifrada no Vault);
-   *  - projeto pessoal `user-<userId>` restricted + grant write ao usuário;
-   *  - projeto `team` restricted + grant (write se access==='write', senão read).
-   * Idempotente: reusa a chave do Store e pula projetos já provisionados.
+   * Resolve o tenant do usuário na empresa (workspace=clientId): nomes dos projetos
+   * (pessoal `user-<userId>` + `team`) + a credencial `aim_` (criada 1x, cifrada).
+   *
+   * NÃO provisiona projetos aqui: no ai-memory o projeto NASCE no 1º
+   * `memory_write_page` do usuário (não há criação administrativa — `POST
+   * /admin/projects` = 405). `restricted`/`grant` só valem depois que o projeto
+   * existe. A ordem correta (write cria → restricted → grant) é aplicada por
+   * operação em `restrictOnce`/`grantOnce`, chamadas de `remember`/`recall`/…
    */
-  private async ensureTenant(userId: string, clientId: string, access: Access): Promise<Tenant> {
+  private async ensureTenant(userId: string, clientId: string): Promise<Tenant> {
     const workspace = clientId;
     const personalProject = `user-${userId}`;
     const teamProject = 'team';
-    const teamLevel: MemoryLevel = access === 'write' ? 'write' : 'read';
-
     const { username, aimKey } = await this.ensureCredential(userId);
-
-    const marker = `${clientId}:${teamLevel}`;
-    const already = this.provisioned.get(userId);
-    if (!already || !already.has(marker)) {
-      await this.client.ensureProjectRestricted(workspace, personalProject);
-      await this.client.grant(username, workspace, personalProject, 'write');
-      await this.client.ensureProjectRestricted(workspace, teamProject);
-      await this.client.grant(username, workspace, teamProject, teamLevel);
-      await this.recordWorkspace(userId, marker);
-      const set = this.provisioned.get(userId) ?? new Set<string>();
-      set.add(marker);
-      this.provisioned.set(userId, set);
-    }
-
     return { workspace, personalProject, teamProject, username, aimKey };
+  }
+
+  /**
+   * Executa uma op de provisionamento (admin, idempotente) no máximo uma vez por
+   * `marker`, persistindo o marker no Store para sobreviver a reinícios. Só marca
+   * como feito quando a op REALMENTE surtiu efeito (`applied===true`): um no-op por
+   * "projeto ainda não existe" NÃO é marcado, para ser reaplicado quando existir.
+   */
+  private async onceIfApplied(
+    userId: string,
+    marker: string,
+    fn: () => Promise<boolean>,
+  ): Promise<void> {
+    const already = this.provisioned.get(userId);
+    if (already && already.has(marker)) return;
+    const applied = await this.wrap(fn);
+    if (!applied) return;
+    const set = this.provisioned.get(userId) ?? new Set<string>();
+    set.add(marker);
+    this.provisioned.set(userId, set);
+    await this.recordWorkspace(userId, marker);
+  }
+
+  /** Torna o projeto `restricted` (no máx. 1x). Chamar SEMPRE após o 1º write. */
+  private restrictOnce(userId: string, workspace: string, project: string): Promise<void> {
+    return this.onceIfApplied(userId, `restrict:${workspace}:${project}`, () =>
+      this.client.ensureProjectRestricted(workspace, project),
+    );
+  }
+
+  /** Concede o nível ao usuário no projeto (no máx. 1x por nível). */
+  private grantOnce(
+    userId: string,
+    username: string,
+    workspace: string,
+    project: string,
+    level: MemoryLevel,
+  ): Promise<void> {
+    return this.onceIfApplied(userId, `grant:${workspace}:${project}:${level}`, () =>
+      this.client.grant(username, workspace, project, level),
+    );
   }
 
   /** Recupera (ou cria 1x) a credencial `aim_` do usuário; nunca em claro no Store. */
@@ -226,6 +261,30 @@ export class MemoryService {
     return scope === 'team' ? t.teamProject : t.personalProject;
   }
 
+  /** Nível efetivo do usuário no projeto `team`: write se access write, senão read. */
+  private teamLevel(access: Access): MemoryLevel {
+    return access === 'write' ? 'write' : 'read';
+  }
+
+  /**
+   * Normaliza os registros do ai-memory (`{id,path,title,snippet}`) no formato que
+   * o gateway consome: `{id, text, scope}`. `id` é o PATH (o que `esquecer` recebe),
+   * `text` é o snippet (ou título) já sem a marcação `<mark>` da busca.
+   */
+  private normalize(records: MemoryRecord[], scope: MemoryScope): MemoryItem[] {
+    return records.map((r) => ({ id: r.path, text: this.textOf(r), scope }));
+  }
+
+  private textOf(r: MemoryRecord): string {
+    const raw =
+      typeof r.snippet === 'string'
+        ? r.snippet
+        : typeof r.title === 'string'
+          ? r.title
+          : '';
+    return raw.replace(/<\/?mark>/g, '').trim();
+  }
+
   /** Grava um texto na memória (pessoal por default; time exige access write). */
   async remember(
     input: IdentityInput & { scope?: MemoryScope; text: string },
@@ -236,7 +295,15 @@ export class MemoryService {
     if (scope === 'team' && id.access !== 'write') {
       throw new ForbiddenException('escrita no time exige concessão de escrita');
     }
-    const tenant = await this.ensureTenant(id.userId, input.clientId, id.access);
+    const tenant = await this.ensureTenant(id.userId, input.clientId);
+    const project = this.projectFor(tenant, scope);
+
+    // Time: o projeto pode já existir e estar `restricted` por outro criador — o
+    // grant de escrita precisa vir ANTES do write (senão o não-criador é negado).
+    // Se o projeto ainda não existe, o grant é no-op e este write o cria (criador).
+    if (scope === 'team') {
+      await this.grantOnce(id.userId, tenant.username, tenant.workspace, project, 'write');
+    }
 
     const title = input.text.split('\n')[0].slice(0, 80).trim() || 'nota';
     const path = `notes/mem-${Date.now()}-${randomUUID().slice(0, 8)}.md`;
@@ -245,21 +312,34 @@ export class MemoryService {
     const out = await this.wrap(() =>
       this.client.writePage(tenant.aimKey, {
         workspace: tenant.workspace,
-        project: this.projectFor(tenant, scope),
+        project,
         path,
         body,
       }),
     );
+    // O write criou o projeto (se não existia) — torná-lo privado agora.
+    await this.restrictOnce(id.userId, tenant.workspace, project);
     return { id: out.path, scope };
   }
 
   /** Busca na memória: mescla pessoal + time marcando a origem. */
   async recall(
     input: IdentityInput & { query: string; limit?: number },
-  ): Promise<{ results: Array<MemoryRecord & { scope: MemoryScope }> }> {
+  ): Promise<{ results: MemoryItem[] }> {
     this.ensureConfigured();
     const id = await this.resolveIdentity(input);
-    const tenant = await this.ensureTenant(id.userId, input.clientId, id.access);
+    const tenant = await this.ensureTenant(id.userId, input.clientId);
+
+    // O usuário é o CRIADOR do projeto pessoal (tem acesso sem grant). Para ler o
+    // `team` (restricted), se ele já existe o usuário precisa de grant — concede o
+    // nível efetivo antes de consultar (no-op se o time ainda não existe → []).
+    await this.grantOnce(
+      id.userId,
+      tenant.username,
+      tenant.workspace,
+      tenant.teamProject,
+      this.teamLevel(id.access),
+    );
 
     const personal = await this.wrap(() =>
       this.client.query(tenant.aimKey, {
@@ -279,8 +359,8 @@ export class MemoryService {
     );
 
     const results = [
-      ...personal.map((r) => ({ ...r, scope: 'personal' as const })),
-      ...team.map((r) => ({ ...r, scope: 'team' as const })),
+      ...this.normalize(personal, 'personal'),
+      ...this.normalize(team, 'team'),
     ];
     return { results };
   }
@@ -291,16 +371,20 @@ export class MemoryService {
   ): Promise<{ id: string; deleted: boolean; scope: MemoryScope }> {
     this.ensureConfigured();
     const id = await this.resolveIdentity(input);
-    const tenant = await this.ensureTenant(id.userId, input.clientId, id.access);
+    const tenant = await this.ensureTenant(id.userId, input.clientId);
 
     const scope: MemoryScope = input.scope ?? 'personal';
     if (scope === 'team' && id.access !== 'write') {
       throw new ForbiddenException('remoção no time exige concessão de escrita');
     }
+    const project = this.projectFor(tenant, scope);
+    if (scope === 'team') {
+      await this.grantOnce(id.userId, tenant.username, tenant.workspace, project, 'write');
+    }
     const out = await this.wrap(() =>
       this.client.deletePage(tenant.aimKey, {
         workspace: tenant.workspace,
-        project: this.projectFor(tenant, scope),
+        project,
         path: input.id,
       }),
     );
@@ -310,20 +394,30 @@ export class MemoryService {
   /** Lista as páginas mais recentes de um escopo. */
   async list(
     input: IdentityInput & { scope?: MemoryScope; limit?: number },
-  ): Promise<{ scope: MemoryScope; items: MemoryRecord[] }> {
+  ): Promise<{ scope: MemoryScope; items: MemoryItem[] }> {
     this.ensureConfigured();
     const scope: MemoryScope = input.scope ?? 'personal';
     const id = await this.resolveIdentity(input);
-    const tenant = await this.ensureTenant(id.userId, input.clientId, id.access);
+    const tenant = await this.ensureTenant(id.userId, input.clientId);
+    const project = this.projectFor(tenant, scope);
 
-    const items = await this.wrap(() =>
+    if (scope === 'team') {
+      await this.grantOnce(
+        id.userId,
+        tenant.username,
+        tenant.workspace,
+        project,
+        this.teamLevel(id.access),
+      );
+    }
+    const records = await this.wrap(() =>
       this.client.list(tenant.aimKey, {
         workspace: tenant.workspace,
-        project: this.projectFor(tenant, scope),
+        project,
         limit: input.limit,
       }),
     );
-    return { scope, items };
+    return { scope, items: this.normalize(records, scope) };
   }
 
   /** Snapshot (briefing) do escopo pessoal por default. `maxChars` trunca a saída. */
@@ -333,14 +427,26 @@ export class MemoryService {
     this.ensureConfigured();
     const scope: MemoryScope = input.scope ?? 'personal';
     const id = await this.resolveIdentity(input);
-    const tenant = await this.ensureTenant(id.userId, input.clientId, id.access);
+    const tenant = await this.ensureTenant(id.userId, input.clientId);
+    const project = this.projectFor(tenant, scope);
 
+    if (scope === 'team') {
+      await this.grantOnce(
+        id.userId,
+        tenant.username,
+        tenant.workspace,
+        project,
+        this.teamLevel(id.access),
+      );
+    }
     let briefing = await this.wrap(() =>
       this.client.briefing(tenant.aimKey, {
         workspace: tenant.workspace,
-        project: this.projectFor(tenant, scope),
+        project,
       }),
     );
+    // `memory_briefing` devolve um objeto estruturado (sem `maxChars`); se vier
+    // string (ex.: variação futura), truncamos client-side.
     if (input.maxChars && typeof briefing === 'string') {
       briefing = briefing.slice(0, input.maxChars);
     }
