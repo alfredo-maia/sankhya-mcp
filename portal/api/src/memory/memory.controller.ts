@@ -1,7 +1,7 @@
 import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { InternalGuard } from '../internal/internal.guard';
 import { MemoryService } from './memory.service';
-import { BriefingDto, ForgetDto, ListDto, RecallDto, RememberDto } from './dto';
+import { BriefingDto, CaptureDto, ForgetDto, ListDto, RecallDto, RememberDto } from './dto';
 
 /**
  * API interna de memória (consumida pelo gateway do MCP). Protegida por
@@ -60,6 +60,20 @@ export class MemoryController {
       clientId: dto.clientId,
       scope: dto.scope,
       limit: dto.limit,
+    });
+  }
+
+  @Post('capture')
+  @HttpCode(200)
+  capture(@Body() dto: CaptureDto) {
+    // Captura best-effort: o service NUNCA lança, então respondemos sempre 200.
+    return this.memory.capture({
+      agentToken: dto.agentToken,
+      oauthToken: dto.oauthToken,
+      clientId: dto.clientId,
+      tool: dto.tool,
+      outcome: dto.outcome,
+      entities: dto.entities,
     });
   }
 

@@ -1,6 +1,7 @@
 import {
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -83,6 +84,27 @@ export class ListDto extends MemoryBaseDto {
   @Min(1)
   @Max(100)
   limit?: number;
+}
+
+/**
+ * Captura automática de atividade (escrita pelo portal, best-effort). Grava uma
+ * OBSERVAÇÃO curta e estrutural no projeto `team`. `tool` é o nome da ferramenta
+ * chamada; `outcome` o resultado curto; `entities` um dicionário de escalares
+ * curtos (sanitizado no service — objeto/array/string longa são DESCARTADOS).
+ */
+export class CaptureDto extends MemoryBaseDto {
+  @IsString()
+  @MaxLength(80)
+  tool!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  outcome?: string;
+
+  @IsOptional()
+  @IsObject()
+  entities?: Record<string, unknown>;
 }
 
 export class BriefingDto extends MemoryBaseDto {

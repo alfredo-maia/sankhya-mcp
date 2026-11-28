@@ -5,7 +5,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { TokensService } from '../tokens/tokens.service';
 import { OauthService } from '../oauth/oauth.service';
 import { GrantsService } from '../grants/grants.service';
@@ -451,6 +451,118 @@ export class MemoryService {
       briefing = briefing.slice(0, input.maxChars);
     }
     return { scope, briefing };
+  }
+
+  /**
+   * Captura automática de atividade (escrita do portal, best-effort). Grava uma
+   * OBSERVAÇÃO curta e estrutural no projeto `team`. NUNCA lança: capture jamais
+   * deve quebrar o fluxo do agente, então qualquer falha (não configurado,
+   * identidade inválida, read-only, erro do ai-memory) vira `{ ok: false }`.
+   *
+   * O path é determinístico por dia + ferramenta + hash das entities sanitizadas,
+   * para DEDUP natural do ai-memory (a mesma atividade no mesmo dia sobrescreve a
+   * mesma página, em vez de acumular ruído).
+   */
+  async capture(
+    input: IdentityInput & {
+      tool: string;
+      outcome?: string;
+      entities?: Record<string, unknown>;
+    },
+  ): Promise<{ ok: boolean }> {
+    try {
+      // ai-memory desligado neste ambiente → no-op silencioso (não lança).
+      if (!this.client.configured()) return { ok: false };
+
+      const id = await this.resolveIdentity(input);
+      // Escrita no time exige 'write'; usuário read-only NÃO grava.
+      if (id.access !== 'write') return { ok: false };
+
+      const tenant = await this.ensureTenant(id.userId, input.clientId);
+      const project = this.projectFor(tenant, 'team');
+      // Grant de escrita no time ANTES do write (igual a remember/forget time).
+      await this.grantOnce(id.userId, tenant.username, tenant.workspace, project, 'write');
+
+      const tool = input.tool.slice(0, 80).trim() || 'tool';
+      const outcome = (input.outcome ?? '').slice(0, 40).trim() || 'ok';
+      const entities = this.sanitizeEntities(input.entities);
+
+      const day = new Date().toISOString().slice(0, 10); // yyyy-mm-dd (UTC)
+      const hash = this.hashEntities(tool, entities);
+      const path = `observations/${day}/${this.slug(tool)}-${hash}.md`;
+
+      const lines = [`# ${tool}`, '', `- resultado: ${outcome}`];
+      for (const [k, v] of Object.entries(entities)) lines.push(`- ${k}: ${v}`);
+      const body = lines.join('\n');
+
+      await this.client.writePage(tenant.aimKey, {
+        workspace: tenant.workspace,
+        project,
+        path,
+        body,
+      });
+      // O write pode ter criado o projeto time — torná-lo privado (no máx. 1x).
+      await this.restrictOnce(id.userId, tenant.workspace, project);
+      return { ok: true };
+    } catch {
+      // best-effort: nunca propaga (nem 502, nem 401/403) — capture é silenciosa.
+      return { ok: false };
+    }
+  }
+
+  /**
+   * Sanitiza as entities para captura: aceita SÓ pares cujo valor seja escalar
+   * curto (string<=60 chars / number finito / boolean). DESCARTA objeto, array,
+   * null e string longa — nunca entra SQL, payload, texto livre ou credencial.
+   * Limita a no máximo 8 chaves (as primeiras na ordem de inserção).
+   */
+  private sanitizeEntities(
+    entities?: Record<string, unknown>,
+  ): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    if (!entities || typeof entities !== 'object') return out;
+    const MAX_KEYS = 8;
+    const MAX_STR = 60;
+    for (const [rawKey, v] of Object.entries(entities)) {
+      if (Object.keys(out).length >= MAX_KEYS) break;
+      if (typeof rawKey !== 'string') continue;
+      const key = rawKey.slice(0, 40).trim();
+      if (!key) continue;
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        out[key] = v;
+      } else if (typeof v === 'boolean') {
+        out[key] = v;
+      } else if (typeof v === 'string') {
+        const s = v.trim();
+        if (s.length > 0 && s.length <= MAX_STR) out[key] = s;
+        // string vazia ou longa → descartada
+      }
+      // objeto / array / null / undefined / function → descartado
+    }
+    return out;
+  }
+
+  /** Hash curto (8 hex) determinístico de tool + entities (chaves ordenadas). */
+  private hashEntities(
+    tool: string,
+    entities: Record<string, string | number | boolean>,
+  ): string {
+    const canon = Object.keys(entities)
+      .sort()
+      .map((k) => `${k}=${entities[k]}`)
+      .join('&');
+    return createHash('sha256').update(`${tool}\n${canon}`).digest('hex').slice(0, 8);
+  }
+
+  /** Normaliza um nome de ferramenta para um segmento de path seguro. */
+  private slug(tool: string): string {
+    return (
+      tool
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 48) || 'tool'
+    );
   }
 
   /** Converte erros de transporte do ai-memory em 502 (nunca 500 cru). */

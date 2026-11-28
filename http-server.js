@@ -45,6 +45,7 @@ import { READ_TOOLS } from './core/tool-policy.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
 import { memoryBriefingBlock } from './core/memory-briefing.js';
+import { fireCapture } from './core/memory-capture.js';
 import {
     createJarUploadStore,
     prepareToolDef,
@@ -401,6 +402,8 @@ async function buildMcpServerFor(ctx) {
                 : await router.activeUpstream().callTool({ name, arguments: fwd });
             const p = router.activeProfile() || {};
             const context = `MCP=portal:${router.activeName()}; empresa=${p.company}; ambiente=${p.environment}; URL=${p.url}; usuário=${p.user}`;
+            // P4: captura automática (fire-and-forget) de escritas ERP bem-sucedidas.
+            if (!isUploadCall(name, fwd)) fireCapture(ctx, name, fwd, result);
             if (result.isError) return { ...result, content: [{ type: 'text', text: context }, ...result.content] };
             return result;
         }
@@ -418,6 +421,8 @@ async function buildMcpServerFor(ctx) {
         const { name: accName, profile } = agentAccess;
         const detail = JSON.stringify(result);
         const context = `MCP=${accName}; empresa=${profile.company}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}`;
+        // P4: captura automática (fire-and-forget) de escritas ERP bem-sucedidas.
+        if (!isUploadCall(name, args)) fireCapture(ctx, name, args, result);
         if (falhaDeLogin(result)) loginBlocked = `${context}; erro=${detail}; aguardar correção confirmada antes de uma nova sessão.`;
         if (result.isError || loginBlocked) return { ...result, content: [{ type: 'text', text: context }, ...result.content] };
         return result;
