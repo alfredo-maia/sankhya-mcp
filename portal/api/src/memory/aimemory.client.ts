@@ -1,0 +1,423 @@
+import { Injectable, Logger } from '@nestjs/common';
+
+/**
+ * Cliente HTTP para o servidor `ai-memory` (binário Rust em produção,
+ * `https://ai-memory.aponta.cloud`). Dois planos de uso:
+ *
+ *  - PROVISIONAMENTO (admin/root): usa o ROOT bearer de `AI_MEMORY_ADMIN_TOKEN`
+ *    contra a superfície `/admin/*` para criar projetos restricted, usuários,
+ *    grants e emitir chaves `aim_` por usuário.
+ *  - RUNTIME (como usuário): recebe a chave `aim_` do usuário e fala JSON-RPC 2.0
+ *    com as tools de memória em `POST /mcp` (`Authorization: Bearer <aim_>`).
+ *
+ * TUDO DESLIGADO por default: sem `AI_MEMORY_ADMIN_TOKEN`, `configured()` é
+ * `false` e a fachada responde "memória não configurada" (no-op seguro).
+ *
+ * O SHAPE EXATO da API do ai-memory (rotas `/admin/*`, corpos e nomes de campos,
+ * envelope JSON-RPC das tools) está ISOLADO no bloco `SHAPES` abaixo — é o único
+ * ponto a ajustar caso o contrato real difira do inferido pela doc/CLI do binário
+ * (`ai-memory user|api-key|project --help` + strings do binário). Ver NOTAS.
+ */
+
+/** Erro de transporte/HTTP do ai-memory. `status` é o HTTP dele (0 = rede/timeout). */
+export class AiMemoryError extends Error {
+  readonly status: number;
+  constructor(message: string, status = 0) {
+    super(message);
+    this.name = 'AiMemoryError';
+    this.status = status;
+  }
+}
+
+export type MemoryLevel = 'read' | 'write';
+
+export interface WritePageArgs {
+  workspace: string;
+  project: string;
+  path: string;
+  body: string;
+  tier?: string;
+  pinned?: boolean;
+}
+export interface QueryArgs {
+  workspace: string;
+  project: string;
+  query: string;
+  limit?: number;
+}
+export interface BriefingArgs {
+  workspace: string;
+  project: string;
+}
+export interface DeletePageArgs {
+  workspace: string;
+  project: string;
+  path: string;
+}
+export interface ListArgs {
+  workspace: string;
+  project: string;
+  limit?: number;
+}
+
+/** Linha de resultado do wiki (shape frouxo: `path` sempre presente). */
+export type MemoryRecord = { path: string } & Record<string, unknown>;
+
+interface AdminConfig {
+  url: string;
+  adminToken: string;
+}
+
+const DEFAULT_URL = 'https://ai-memory.aponta.cloud';
+
+@Injectable()
+export class AiMemoryClient {
+  private readonly log = new Logger('AiMemoryClient');
+
+  private timeoutMs(): number {
+    return Number(process.env.AI_MEMORY_TIMEOUT_MS || 15000);
+  }
+
+  /** URL base (sempre tem default); sem barra final. */
+  private baseUrl(): string {
+    return String(process.env.AI_MEMORY_URL || DEFAULT_URL).replace(/\/+$/, '');
+  }
+
+  /** Config admin ou null quando o root token não está presente (= desligado). */
+  private admin(): AdminConfig | null {
+    const adminToken = process.env.AI_MEMORY_ADMIN_TOKEN;
+    if (!adminToken || !adminToken.trim()) return null;
+    return { url: this.baseUrl(), adminToken: adminToken.trim() };
+  }
+
+  /** Fachada ligada só quando há URL (default) + ROOT token configurados. */
+  configured(): boolean {
+    return this.admin() !== null;
+  }
+
+  // ======================================================================
+  // ===== SHAPES: único ponto a ajustar contra o servidor real ===========
+  // Rotas e corpos inferidos de `ai-memory --help` (subcomandos user/api-key/
+  // project) e das strings do binário (crates/ai-memory-mcp/src/admin.rs).
+  // ======================================================================
+  private static readonly SHAPES = {
+    // --- Admin (ROOT bearer) ---
+    createProject: (workspace: string, project: string) => ({
+      path: '/admin/projects',
+      body: { workspace, project } as Record<string, unknown>,
+    }),
+    setProjectAccess: (workspace: string, project: string, mode: 'open' | 'restricted') => ({
+      path: '/admin/projects/access',
+      body: { workspace, project, mode } as Record<string, unknown>,
+    }),
+    createHumanUser: (username: string) => ({
+      path: '/admin/human-users',
+      body: { username } as Record<string, unknown>,
+    }),
+    grant: (username: string, workspace: string, project: string, level: MemoryLevel) => ({
+      // `/admin/users/{username}/grant` — corpo com workspace/project/level
+      path: `/admin/users/${encodeURIComponent(username)}/grant`,
+      body: { workspace, project, level } as Record<string, unknown>,
+    }),
+    createApiKey: (username: string, label: string) => ({
+      path: '/admin/api-credentials/',
+      body: { username, label } as Record<string, unknown>,
+    }),
+    /** Extrai o segredo `aim_` da resposta de criação de credencial (campo varia). */
+    extractAimKey: (payload: unknown): string | null => {
+      const p = (payload ?? {}) as Record<string, unknown>;
+      const candidates = [
+        p.secret,
+        p.credential,
+        p.token,
+        p.api_key,
+        p.apiKey,
+        p.plaintext,
+        p.value,
+        // às vezes aninhado em { credential: { secret } }
+        (p.credential as Record<string, unknown> | undefined)?.secret,
+      ];
+      for (const c of candidates) {
+        if (typeof c === 'string' && c.startsWith('aim_')) return c;
+      }
+      // fallback: qualquer string aim_ no payload
+      for (const v of Object.values(p)) {
+        if (typeof v === 'string' && v.startsWith('aim_')) return v;
+      }
+      return null;
+    },
+    // --- Runtime (JSON-RPC 2.0 em /mcp, Bearer = aim_) ---
+    mcpEndpoint: '/mcp',
+  } as const;
+
+  // ======================================================================
+  // ===== Transporte =====================================================
+  // ======================================================================
+
+  /** POST JSON autenticado; devolve o corpo já parseado (ou texto). Lança AiMemoryError. */
+  private async post(
+    path: string,
+    bearer: string,
+    body: unknown,
+    accept = 'application/json',
+  ): Promise<unknown> {
+    const url = `${this.baseUrl()}${path}`;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), this.timeoutMs());
+    let res: Awaited<ReturnType<typeof fetch>>;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: accept,
+          Authorization: `Bearer ${bearer}`,
+        },
+        body: JSON.stringify(body),
+        signal: ctl.signal,
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      throw new AiMemoryError(`ai-memory indisponível (${path}): ${msg}`, 0);
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const text = await res.text();
+    if (!res.ok) {
+      // Nunca logar o bearer; só status e um recorte curto do corpo.
+      throw new AiMemoryError(
+        `ai-memory ${res.status} em ${path}: ${text.slice(0, 300)}`,
+        res.status,
+      );
+    }
+    return AiMemoryClient.parseBody(text, res.headers.get('content-type'));
+  }
+
+  /** Suporta corpo JSON e SSE (text/event-stream) do transporte streamable HTTP. */
+  private static parseBody(text: string, contentType: string | null): unknown {
+    const ct = contentType || '';
+    if (ct.includes('text/event-stream')) {
+      // Pega o último frame `data:` e tenta parsear como JSON.
+      const frames = text
+        .split('\n')
+        .filter((l) => l.startsWith('data:'))
+        .map((l) => l.slice(5).trim())
+        .filter(Boolean);
+      const last = frames[frames.length - 1];
+      if (last) {
+        try {
+          return JSON.parse(last);
+        } catch {
+          return last;
+        }
+      }
+      return null;
+    }
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+
+  /** Chamada admin (ROOT bearer). Tolera idempotência via `okIfConflict`. */
+  private async adminPost(
+    path: string,
+    body: unknown,
+    okIfConflict = false,
+  ): Promise<unknown> {
+    const cfg = this.admin();
+    if (!cfg) throw new AiMemoryError('ai-memory não configurado (sem ADMIN token)', 503);
+    try {
+      return await this.post(path, cfg.adminToken, body);
+    } catch (e) {
+      if (
+        okIfConflict &&
+        e instanceof AiMemoryError &&
+        (e.status === 409 || /exist|already|unchanged/i.test(e.message))
+      ) {
+        return null; // já existia — idempotente
+      }
+      throw e;
+    }
+  }
+
+  /** `tools/call` JSON-RPC 2.0 no /mcp, autenticado como o usuário (aim_). */
+  private async mcpCall(
+    aimKey: string,
+    tool: string,
+    args: Record<string, unknown>,
+  ): Promise<unknown> {
+    const envelope = {
+      jsonrpc: '2.0',
+      id: Date.now(),
+      method: 'tools/call',
+      params: { name: tool, arguments: args },
+    };
+    const parsed = await this.post(
+      AiMemoryClient.SHAPES.mcpEndpoint,
+      aimKey,
+      envelope,
+      'application/json, text/event-stream',
+    );
+    return AiMemoryClient.unwrapMcp(parsed, tool);
+  }
+
+  /** Desembrulha o resultado JSON-RPC: erro → lança; result.content[].text → JSON. */
+  private static unwrapMcp(parsed: unknown, tool: string): unknown {
+    const r = (parsed ?? {}) as Record<string, unknown>;
+    if (r.error) {
+      const err = r.error as Record<string, unknown>;
+      throw new AiMemoryError(
+        `ai-memory tool ${tool}: ${String(err.message ?? JSON.stringify(err))}`,
+        typeof err.code === 'number' ? (err.code as number) : 0,
+      );
+    }
+    const result = (r.result ?? r) as Record<string, unknown>;
+    // structuredContent quando presente é o payload tipado.
+    if (result.structuredContent !== undefined) return result.structuredContent;
+    const content = result.content as Array<Record<string, unknown>> | undefined;
+    if (Array.isArray(content)) {
+      const textNode = content.find((c) => c && c.type === 'text' && typeof c.text === 'string');
+      if (textNode) {
+        const t = textNode.text as string;
+        try {
+          return JSON.parse(t);
+        } catch {
+          return t;
+        }
+      }
+    }
+    return result;
+  }
+
+  // ======================================================================
+  // ===== PROVISIONAMENTO (admin/root) ===================================
+  // ======================================================================
+
+  /** Cria o projeto (idempotente) e garante o modo `restricted`. */
+  async ensureProjectRestricted(workspace: string, project: string): Promise<void> {
+    const create = AiMemoryClient.SHAPES.createProject(workspace, project);
+    await this.adminPost(create.path, create.body, true);
+    const access = AiMemoryClient.SHAPES.setProjectAccess(workspace, project, 'restricted');
+    await this.adminPost(access.path, access.body, true);
+  }
+
+  /** Cria o usuário humano (idempotente). */
+  async ensureUser(username: string): Promise<void> {
+    const op = AiMemoryClient.SHAPES.createHumanUser(username);
+    await this.adminPost(op.path, op.body, true);
+  }
+
+  /** Concede read|write do usuário a um projeto (idempotente). */
+  async grant(
+    username: string,
+    workspace: string,
+    project: string,
+    level: MemoryLevel,
+  ): Promise<void> {
+    const op = AiMemoryClient.SHAPES.grant(username, workspace, project, level);
+    await this.adminPost(op.path, op.body, true);
+  }
+
+  /** Emite uma chave `aim_` para o usuário; devolve o segredo (mostrado UMA vez). */
+  async createApiKey(username: string, label: string): Promise<string> {
+    const op = AiMemoryClient.SHAPES.createApiKey(username, label);
+    const payload = await this.adminPost(op.path, op.body, false);
+    const key = AiMemoryClient.SHAPES.extractAimKey(payload);
+    if (!key) {
+      throw new AiMemoryError(
+        'ai-memory não retornou a chave aim_ ao criar a credencial (shape inesperado)',
+        502,
+      );
+    }
+    return key;
+  }
+
+  // ======================================================================
+  // ===== RUNTIME (como usuário, Bearer = aim_) ==========================
+  // ======================================================================
+
+  async writePage(aimKey: string, a: WritePageArgs): Promise<{ path: string }> {
+    const args: Record<string, unknown> = {
+      workspace: a.workspace,
+      project: a.project,
+      path: a.path,
+      body: a.body,
+    };
+    if (a.tier) args.tier = a.tier;
+    if (a.pinned) args.pinned = a.pinned;
+    const out = (await this.mcpCall(aimKey, 'memory_write_page', args)) as
+      | Record<string, unknown>
+      | undefined;
+    const path = (out && typeof out.path === 'string' ? out.path : a.path) as string;
+    return { path };
+  }
+
+  async query(aimKey: string, a: QueryArgs): Promise<MemoryRecord[]> {
+    const args: Record<string, unknown> = {
+      workspace: a.workspace,
+      project: a.project,
+      query: a.query,
+    };
+    if (a.limit) args.limit = a.limit;
+    const out = await this.mcpCall(aimKey, 'memory_query', args);
+    return AiMemoryClient.asRecords(out, ['hits', 'results', 'pages']);
+  }
+
+  async briefing(aimKey: string, a: BriefingArgs): Promise<unknown> {
+    return this.mcpCall(aimKey, 'memory_briefing', {
+      workspace: a.workspace,
+      project: a.project,
+    });
+  }
+
+  async deletePage(aimKey: string, a: DeletePageArgs): Promise<{ path: string; deleted: boolean }> {
+    const out = (await this.mcpCall(aimKey, 'memory_delete_page', {
+      workspace: a.workspace,
+      project: a.project,
+      path: a.path,
+    })) as Record<string, unknown> | undefined;
+    const deleted = out && typeof out.deleted === 'boolean' ? out.deleted : true;
+    return { path: a.path, deleted };
+  }
+
+  async list(aimKey: string, a: ListArgs): Promise<MemoryRecord[]> {
+    const args: Record<string, unknown> = {
+      workspace: a.workspace,
+      project: a.project,
+    };
+    if (a.limit) args.limit = a.limit;
+    const out = await this.mcpCall(aimKey, 'memory_recent', args);
+    return AiMemoryClient.asRecords(out, ['pages', 'recent', 'items']);
+  }
+
+  /** Normaliza a resposta de uma tool numa lista de registros com `path`. */
+  private static asRecords(out: unknown, keys: string[]): MemoryRecord[] {
+    let arr: unknown = out;
+    if (out && !Array.isArray(out) && typeof out === 'object') {
+      const o = out as Record<string, unknown>;
+      for (const k of keys) {
+        if (Array.isArray(o[k])) {
+          arr = o[k];
+          break;
+        }
+      }
+    }
+    if (!Array.isArray(arr)) return [];
+    return (arr as unknown[])
+      .filter((x) => x && typeof x === 'object')
+      .map((x) => {
+        const rec = x as Record<string, unknown>;
+        const path =
+          typeof rec.path === 'string'
+            ? rec.path
+            : typeof rec.id === 'string'
+              ? rec.id
+              : '';
+        return { ...rec, path } as MemoryRecord;
+      });
+  }
+}

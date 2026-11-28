@@ -43,6 +43,7 @@ import {
 } from './core/client-router.js';
 import { READ_TOOLS } from './core/tool-policy.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
+import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
 import {
     createJarUploadStore,
     prepareToolDef,
@@ -242,6 +243,14 @@ async function buildMcpServerFor(ctx) {
             ? (ctx.router.activeFeatures?.() ?? null)
             : (ctx.agentAccess?.features ?? null);
 
+    // clientId (empresa) ativo, por chamada. Single: o SANKHYA_PROFILE do perfil
+    // resolvido. Multi: o cliente selecionado (null se nenhum). As tools de
+    // memória (P2) passam este clientId ao portal junto da identidade.
+    ctx.currentClientId = () =>
+        ctx.mode === 'multi'
+            ? (ctx.router.activeClientId?.() ?? null)
+            : (ctx.agentAccess?.env?.SANKHYA_PROFILE ?? null);
+
     const label = ctx.mode === 'multi' ? 'multi' : 'single';
     const server = new Server(
         { name: `sankhya_mcp_http_${label}`, version: "1.0.0" },
@@ -273,16 +282,22 @@ async function buildMcpServerFor(ctx) {
         // só é conhecido por chamada, então LISTA quando o infra está ligado e o
         // CallTool faz o gate por empresa (conteúdo é a ajuda pública do Sankhya).
         const ajudaDefs = async (gated) => (ajudaEnabled() && gated ? await ajudaToolDefs() : []);
+        // Memória (P2): tools agregadas, independem do filho ERP (carregam a
+        // identidade + clientId via portal). Gate POR EMPRESA via features.memory.
+        // Single: gate pelo flag do cliente fixo. Multi: lista (o CallTool exige
+        // cliente ativo com a feature). Defs são estáticas (sem rede).
+        const memoriaDefs = (gated) => (gated ? memoryToolDefs() : []);
         if (ctx.mode !== 'multi') {
             const listed = await ctx._upstream.listTools();
-            const extra = await ajudaDefs(ctx.currentFeatures()?.knowledgeBase?.enabled);
+            const memOn = ctx.currentFeatures()?.memory?.enabled;
+            const extra = [...(await ajudaDefs(ctx.currentFeatures()?.knowledgeBase?.enabled)), ...memoriaDefs(memOn)];
             return { ...listed, tools: [...withUpload(listed.tools), ...extra] };
         }
         const cat = await ctx.router.catalogChild();
         const base = cat ? withUpload((await cat.listTools()).tools) : [];
         // Ferramentas de escrita ganham o arg `cliente` (eco do alvo); leitura, não.
         const tools = base.map((def) => (READ_TOOLS.has(def.name) ? def : injectClienteArg(def)));
-        const extra = await ajudaDefs(true);
+        const extra = [...(await ajudaDefs(true)), ...memoriaDefs(true)];
         return { tools: [...routingToolDefs(), ...tools, ...extra] };
     });
 
@@ -330,6 +345,26 @@ async function buildMcpServerFor(ctx) {
                 return await callAjuda(name, args);
             } catch (e) {
                 return textResult(`Base de conhecimento indisponível no momento: ${e?.message || e}`, true);
+            }
+        }
+
+        // Memória (P2): intercepta ANTES do roteamento/write-gate — as writes são
+        // do portal (ai-memory), não do ERP. Gate por empresa (features.memory.
+        // enabled) + exige clientId (empresa) resolvido. O gateway só repassa
+        // {kind, token} + clientId ao portal, que re-deriva o userId e opera no
+        // ai-memory como o usuário. best-effort: falha não derruba a sessão.
+        if (isMemoryTool(name)) {
+            if (!ctx.currentFeatures()?.memory?.enabled) {
+                return textResult('Recurso "Memória" não habilitado para este cliente.', true);
+            }
+            const clientId = ctx.currentClientId();
+            if (!clientId) {
+                return textResult('Selecione um cliente antes de usar a memória (sankhya_selecionar_cliente).', true);
+            }
+            try {
+                return await handleMemoryCall(name, args, { kind: ctx.identity.kind, token: ctx.identity.token, clientId });
+            } catch (e) {
+                return textResult(`Memória indisponível no momento: ${e?.message || e}`, true);
             }
         }
 
@@ -388,6 +423,11 @@ async function buildMcpServerFor(ctx) {
 async function openContext(req) {
     const ctx = await openRouting(req);
     ctx.publicBase = publicBaseFor(req);
+    // Identidade da sessão para as ferramentas de memória (P2): o gateway só
+    // repassa {kind, token} ao portal, que re-deriva o userId server-side (o
+    // gateway nunca conhece o userId — isolamento por desenho). Gravado uma vez
+    // por sessão; o clientId ativo é resolvido por chamada (ctx.currentClientId).
+    ctx.identity = { kind: req.identity.kind, token: req.identity.token };
     return ctx;
 }
 

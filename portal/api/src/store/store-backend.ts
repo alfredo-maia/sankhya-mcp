@@ -18,6 +18,13 @@ export interface StoreBackend {
 
 const NAME_RE = /^[a-z0-9_-]+$/i;
 
+/**
+ * Coleções do portal (document-store schemaless). A validação é por formato
+ * (NAME_RE), não por lista fechada, então novas coleções não exigem migração.
+ * Conhecidas: users, agent_tokens, oauth_tokens, grants, clients,
+ * client_secrets, vpn_networks, trainings, audit, `aim_credentials` (memória:
+ * doc por usuário com a chave `aim_` cifrada).
+ */
 export function assertCollection(collection: string): void {
   if (!NAME_RE.test(collection)) {
     throw new Error(`nome de coleção inválido: ${collection}`);

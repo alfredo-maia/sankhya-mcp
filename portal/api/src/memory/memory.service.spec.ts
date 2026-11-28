@@ -1,0 +1,308 @@
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { randomUUID } from 'crypto';
+import {
+  ForbiddenException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { StoreService } from '../store/store.service';
+import { VaultService } from '../vault/vault.service';
+import { UsersService } from '../users/users.service';
+import { GrantsService } from '../grants/grants.service';
+import { TokensService } from '../tokens/tokens.service';
+import { OauthService } from '../oauth/oauth.service';
+import { MemoryService } from './memory.service';
+import {
+  AiMemoryClient,
+  ListArgs,
+  QueryArgs,
+  WritePageArgs,
+  DeletePageArgs,
+  BriefingArgs,
+  MemoryLevel,
+  MemoryRecord,
+} from './aimemory.client';
+
+/**
+ * Fake do AiMemoryClient: injetado no lugar do client HTTP real. Conta chamadas
+ * (para provar idempotência) e mantém as páginas em memória por `ws:project`
+ * (para o roundtrip remember→recall). NÃO chama o ai-memory real.
+ */
+class FakeAiMemoryClient {
+  on = true;
+  calls = {
+    ensureUser: 0,
+    ensureProject: 0,
+    grant: 0,
+    createApiKey: 0,
+    write: 0,
+    query: 0,
+    del: 0,
+    list: 0,
+    briefing: 0,
+  };
+  grantsLog: Array<{ username: string; workspace: string; project: string; level: MemoryLevel }> = [];
+  private pages = new Map<string, Map<string, { path: string; body: string }>>();
+
+  configured(): boolean {
+    return this.on;
+  }
+
+  async ensureProjectRestricted(workspace: string, project: string): Promise<void> {
+    this.calls.ensureProject++;
+    this.bucket(workspace, project);
+  }
+  async ensureUser(_username: string): Promise<void> {
+    this.calls.ensureUser++;
+  }
+  async grant(username: string, workspace: string, project: string, level: MemoryLevel): Promise<void> {
+    this.calls.grant++;
+    this.grantsLog.push({ username, workspace, project, level });
+  }
+  async createApiKey(username: string, _label: string): Promise<string> {
+    this.calls.createApiKey++;
+    return `aim_${username}_${this.calls.createApiKey}`;
+  }
+
+  private bucket(ws: string, project: string) {
+    const k = `${ws}:${project}`;
+    if (!this.pages.has(k)) this.pages.set(k, new Map());
+    return this.pages.get(k)!;
+  }
+
+  async writePage(_aim: string, a: WritePageArgs): Promise<{ path: string }> {
+    this.calls.write++;
+    this.bucket(a.workspace, a.project).set(a.path, { path: a.path, body: a.body });
+    return { path: a.path };
+  }
+  async query(_aim: string, a: QueryArgs): Promise<MemoryRecord[]> {
+    this.calls.query++;
+    return [...this.bucket(a.workspace, a.project).values()]
+      .filter((p) => p.body.includes(a.query))
+      .map((p) => ({ path: p.path, snippet: p.body }));
+  }
+  async briefing(_aim: string, a: BriefingArgs): Promise<unknown> {
+    this.calls.briefing++;
+    return { workspace: a.workspace, project: a.project, pages: 0 };
+  }
+  async deletePage(_aim: string, a: DeletePageArgs): Promise<{ path: string; deleted: boolean }> {
+    this.calls.del++;
+    const had = this.bucket(a.workspace, a.project).delete(a.path);
+    return { path: a.path, deleted: had };
+  }
+  async list(_aim: string, a: ListArgs): Promise<MemoryRecord[]> {
+    this.calls.list++;
+    return [...this.bucket(a.workspace, a.project).values()].map((p) => ({ path: p.path }));
+  }
+}
+
+describe('MemoryService', () => {
+  let dir: string;
+  let store: StoreService;
+  let users: UsersService;
+  let grants: GrantsService;
+  let tokens: TokensService;
+  let oauth: OauthService;
+  let vault: VaultService;
+  let fake: FakeAiMemoryClient;
+  let memory: MemoryService;
+  let clientId: string;
+
+  function build(f: FakeAiMemoryClient = fake): MemoryService {
+    return new MemoryService(
+      tokens,
+      oauth,
+      grants,
+      users,
+      vault,
+      store,
+      f as unknown as AiMemoryClient,
+    );
+  }
+
+  async function newToken(userId: string, clientIds: string[] | null = null) {
+    return (await tokens.create({ userId, name: 't', clientIds })).plaintext;
+  }
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'portal-memory-'));
+    process.env.PORTAL_DATA_DIR = dir;
+    process.env.PORTAL_MASTER_KEY = VaultService.generateMasterKey();
+    store = new StoreService();
+    await store.onModuleInit();
+    users = new UsersService(store);
+    grants = new GrantsService(store);
+    tokens = new TokensService(store);
+    vault = new VaultService();
+    oauth = new OauthService(store, grants);
+    fake = new FakeAiMemoryClient();
+    memory = build();
+    clientId = randomUUID();
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    delete process.env.PORTAL_DATA_DIR;
+    delete process.env.PORTAL_MASTER_KEY;
+  });
+
+  async function writeUser(role: 'operador' | 'leitor' = 'operador') {
+    return users.create({
+      username: `u-${randomUUID().slice(0, 8)}`,
+      password: 'senha-forte1',
+      role,
+    });
+  }
+
+  // (a) fachada desligada
+  it('responde "memória não configurada" quando o client não está configurado', async () => {
+    fake.on = false;
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+    await expect(
+      memory.remember({ agentToken: tok, clientId, text: 'oi' }),
+    ).rejects.toThrow(ServiceUnavailableException);
+    await expect(
+      memory.remember({ agentToken: tok, clientId, text: 'oi' }),
+    ).rejects.toThrow(/não configurada/);
+  });
+
+  // (b) resolveIdentity
+  it('resolveIdentity: token válido → userId+access; sem concessão → 403', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+
+    const id = await memory.resolveIdentity({ agentToken: tok, clientId });
+    expect(id.userId).toBe(u.id);
+    expect(id.access).toBe('write');
+
+    const outro = randomUUID();
+    await expect(
+      memory.resolveIdentity({ agentToken: tok, clientId: outro }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('resolveIdentity: sem token nenhum → 401', async () => {
+    await expect(memory.resolveIdentity({ clientId })).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('resolveIdentity: admin tem write sem concessão', async () => {
+    const admin = await users.create({
+      username: 'admin',
+      password: 'admin-forte1',
+      role: 'admin',
+    });
+    const tok = await newToken(admin.id);
+    const id = await memory.resolveIdentity({ agentToken: tok, clientId });
+    expect(id.access).toBe('write');
+  });
+
+  // (c) ensureTenant idempotente
+  it('ensureTenant é idempotente: não recria a chave aim_ nem reprovisiona projetos', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+
+    await memory.remember({ agentToken: tok, clientId, text: 'primeira' });
+    expect(fake.calls.createApiKey).toBe(1);
+    expect(fake.calls.ensureUser).toBe(1);
+    expect(fake.calls.ensureProject).toBe(2); // pessoal + time
+    expect(fake.calls.write).toBe(1);
+
+    await memory.remember({ agentToken: tok, clientId, text: 'segunda' });
+    expect(fake.calls.createApiKey).toBe(1); // NÃO recriou
+    expect(fake.calls.ensureProject).toBe(2); // NÃO reprovisionou
+    expect(fake.calls.write).toBe(2);
+
+    // Novo service (simula reinício): lê a credencial do Store, não recria nada.
+    const memory2 = build();
+    await memory2.remember({ agentToken: tok, clientId, text: 'terceira' });
+    expect(fake.calls.createApiKey).toBe(1);
+    expect(fake.calls.ensureUser).toBe(1);
+    expect(fake.calls.ensureProject).toBe(2);
+    expect(fake.calls.write).toBe(3);
+  });
+
+  it('a chave aim_ é guardada cifrada no Store (nunca em claro)', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+    await memory.remember({ agentToken: tok, clientId, text: 'x' });
+
+    const rows = await store.readAll<{ aimKeyEnc: string; userId: string }>('aim_credentials');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].userId).toBe(u.id);
+    expect(rows[0].aimKeyEnc.startsWith('v1:')).toBe(true);
+    expect(rows[0].aimKeyEnc).not.toContain('aim_');
+    expect(vault.decrypt(rows[0].aimKeyEnc).startsWith('aim_')).toBe(true);
+  });
+
+  // (d) roundtrip remember→recall
+  it('remember→recall: devolve o que foi escrito, marcando a origem', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+
+    const w = await memory.remember({
+      agentToken: tok,
+      clientId,
+      text: 'cliente prefere boleto banana',
+    });
+    expect(w.scope).toBe('personal');
+    expect(w.id).toMatch(/^notes\/mem-/);
+
+    const r = await memory.recall({ agentToken: tok, clientId, query: 'banana' });
+    expect(r.results).toHaveLength(1);
+    expect(r.results[0].scope).toBe('personal');
+    expect(r.results[0].path).toBe(w.id);
+
+    // forget remove a página
+    const f = await memory.forget({ agentToken: tok, clientId, id: w.id });
+    expect(f.deleted).toBe(true);
+    const r2 = await memory.recall({ agentToken: tok, clientId, query: 'banana' });
+    expect(r2.results).toHaveLength(0);
+  });
+
+  it('recall mescla pessoal + time', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+    await memory.remember({ agentToken: tok, clientId, scope: 'personal', text: 'alvo pessoal' });
+    await memory.remember({ agentToken: tok, clientId, scope: 'team', text: 'alvo time' });
+
+    const r = await memory.recall({ agentToken: tok, clientId, query: 'alvo' });
+    const scopes = r.results.map((x) => x.scope).sort();
+    expect(scopes).toEqual(['personal', 'team']);
+  });
+
+  // (e) escrita no time exige write
+  it('escrever no time exige access write (read → 403), mas pessoal funciona', async () => {
+    const u = await writeUser('leitor');
+    await grants.upsert(u.id, clientId, 'read');
+    const tok = await newToken(u.id);
+
+    await expect(
+      memory.remember({ agentToken: tok, clientId, scope: 'team', text: 'nao pode' }),
+    ).rejects.toThrow(ForbiddenException);
+
+    const ok = await memory.remember({ agentToken: tok, clientId, scope: 'personal', text: 'pode' });
+    expect(ok.scope).toBe('personal');
+    // o grant do time saiu como 'read' (teto do acesso de leitura)
+    const team = fake.grantsLog.find((g) => g.project === 'team');
+    expect(team?.level).toBe('read');
+  });
+
+  it('token com escopo de cliente restrito → 403 fora do escopo', async () => {
+    const u = await writeUser();
+    const outro = randomUUID();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id, [outro]); // token preso em outro cliente
+    await expect(
+      memory.remember({ agentToken: tok, clientId, text: 'x' }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+});
