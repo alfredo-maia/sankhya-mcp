@@ -314,4 +314,114 @@ describe('MemoryService', () => {
       memory.remember({ agentToken: tok, clientId, text: 'x' }),
     ).rejects.toThrow(ForbiddenException);
   });
+
+  // ===== P4: captura automática (best-effort, escrita do portal) =============
+
+  // (a) capture grava no projeto time com as entities sanitizadas
+  it('capture: grava observação no projeto time com entities sanitizadas', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+
+    const out = await memory.capture({
+      agentToken: tok,
+      clientId,
+      tool: 'consultar_nota',
+      outcome: 'sucesso',
+      entities: { numnota: 456, uf: 'SP' },
+    });
+    expect(out.ok).toBe(true);
+    expect(fake.calls.write).toBe(1);
+
+    // A página está no projeto `team` (recall marca a origem).
+    const r = await memory.recall({ agentToken: tok, clientId, query: 'numnota' });
+    expect(r.results).toHaveLength(1);
+    expect(r.results[0].scope).toBe('team');
+    expect(r.results[0].text).toContain('resultado: sucesso');
+    expect(r.results[0].text).toContain('numnota: 456');
+    expect(r.results[0].text).toContain('uf: SP');
+  });
+
+  // (b) entities com valor objeto/array/string-longa são DESCARTADAS
+  it('capture: descarta objeto/array/string longa e mantém escalares curtos', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+
+    const out = await memory.capture({
+      agentToken: tok,
+      clientId,
+      tool: 'processar',
+      entities: {
+        ok_str: 'curto',
+        ok_num: 7,
+        ok_bool: true,
+        payload: { select: '*', from: 'TGFCAB' },
+        lista: [1, 2, 3],
+        longo: 'z'.repeat(100),
+      },
+    });
+    expect(out.ok).toBe(true);
+
+    const r = await memory.recall({ agentToken: tok, clientId, query: 'resultado' });
+    expect(r.results).toHaveLength(1);
+    const text = r.results[0].text;
+    // escalares curtos mantidos
+    expect(text).toContain('ok_str: curto');
+    expect(text).toContain('ok_num: 7');
+    expect(text).toContain('ok_bool: true');
+    // descartados: objeto, array, string longa
+    expect(text).not.toContain('payload');
+    expect(text).not.toContain('lista');
+    expect(text).not.toContain('longo');
+    expect(text).not.toContain('TGFCAB');
+    expect(text).not.toContain('z'.repeat(100));
+  });
+
+  // (c) usuário read-only não grava (ok:false)
+  it('capture: usuário read-only não grava (ok:false)', async () => {
+    const u = await writeUser('leitor');
+    await grants.upsert(u.id, clientId, 'read');
+    const tok = await newToken(u.id);
+
+    const out = await memory.capture({
+      agentToken: tok,
+      clientId,
+      tool: 'consultar',
+      entities: { x: 1 },
+    });
+    expect(out.ok).toBe(false);
+    expect(fake.calls.write).toBe(0);
+  });
+
+  // (d) não configurado => ok:false sem lançar
+  it('capture: ai-memory desligado → ok:false sem lançar (no-op)', async () => {
+    fake.on = false;
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+
+    const out = await memory.capture({ agentToken: tok, clientId, tool: 'x' });
+    expect(out.ok).toBe(false);
+    expect(fake.calls.write).toBe(0);
+  });
+
+  // (e) erro do client => ok:false (não lança)
+  it('capture: erro do ai-memory → ok:false (best-effort, não propaga)', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+
+    fake.writePage = async () => {
+      throw new Error('boom');
+    };
+
+    const out = await memory.capture({
+      agentToken: tok,
+      clientId,
+      tool: 'consultar',
+      entities: { x: 1 },
+    });
+    expect(out.ok).toBe(false);
+  });
 });
