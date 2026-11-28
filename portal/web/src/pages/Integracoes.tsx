@@ -1,0 +1,606 @@
+import { useEffect, useRef, useState } from 'react';
+import * as stylex from '@stylexjs/stylex';
+import { colors, space } from '../tokens.stylex';
+import { envLabel } from '../env';
+import {
+  api,
+  ApiError,
+  type ClientPublic,
+  type FeaturesConfig,
+  type FeatureLimits,
+  type MemoryFeature,
+} from '../api';
+import {
+  Button,
+  Input,
+  Field,
+  Section,
+  Card,
+  Alert,
+  Badge,
+  Status,
+  Drawer,
+  EnvBadge,
+  PageHeader,
+  LoadError,
+  Skeleton,
+  ConfirmDialog,
+  ui,
+} from '../ui';
+import { useLeaveGuard } from '../leave-guard';
+
+const s = stylex.create({
+  grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
+  search: {
+    width: 320,
+    maxWidth: '100%',
+    flexShrink: 0,
+    '@media (max-width: 640px)': { width: '100%' },
+  },
+  footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
+  actionInk: { color: colors.primary },
+
+  // lista densa: uma linha por empresa (grade de tabela)
+  listCard: { padding: 0, overflow: 'hidden' },
+  list: { listStyle: 'none', margin: 0, padding: 0 },
+  item: { borderBottom: `1px solid ${colors.border}`, ':last-child': { borderBottom: 'none' } },
+  itemSaved: { outline: `2px solid ${colors.focus}`, outlineOffset: -2 },
+  cols: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.8fr) 72px',
+    columnGap: space.md,
+    alignItems: 'center',
+    padding: `${space.sm} ${space.md}`,
+  },
+  headRow: {
+    fontSize: 12.5,
+    fontWeight: 600,
+    color: colors.textMuted,
+    borderBottom: `1px solid ${colors.border}`,
+    paddingTop: space.xs,
+    paddingBottom: space.xs,
+    '@media (max-width: 640px)': { display: 'none' },
+  },
+  row: {
+    '@media (max-width: 640px)': {
+      gridTemplateColumns: 'minmax(0, 1fr) auto',
+      rowGap: space.xs,
+    },
+  },
+  nameCell: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.sm,
+    flexWrap: 'wrap',
+    minWidth: 0,
+  },
+  rowName: { fontWeight: 700, overflowWrap: 'anywhere' },
+  // fatos: células da grade no desktop, uma linha corrida no celular
+  facts: {
+    display: { default: 'contents', '@media (max-width: 640px)': 'flex' },
+    gridColumn: { default: null, '@media (max-width: 640px)': '1 / -1' },
+    flexWrap: 'wrap',
+    columnGap: space.md,
+    rowGap: 2,
+  },
+  cell: { minWidth: 0, fontSize: 13.5, color: colors.text },
+  cellMuted: { color: colors.textMuted },
+  subFlags: { fontSize: 12.5, color: colors.textMuted },
+  actCell: {
+    justifySelf: 'end',
+    gridRow: { default: null, '@media (max-width: 640px)': 1 },
+    gridColumn: { default: null, '@media (max-width: 640px)': 2 },
+  },
+  skelRow: {
+    minHeight: 47,
+    boxSizing: 'border-box',
+    borderBottom: `1px solid ${colors.border}`,
+    ':last-child': { borderBottom: 'none' },
+  },
+
+  // formulário do editor
+  formGrid: {
+    gridColumn: '1 / -1',
+    display: 'grid',
+    gridTemplateColumns: {
+      default: 'repeat(2, minmax(0, 1fr))',
+      '@media (max-width: 640px)': 'minmax(0, 1fr)',
+    },
+    gap: space.md,
+    alignItems: 'start',
+  },
+  full: { gridColumn: '1 / -1' },
+  fieldNote: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.4 },
+});
+
+const onOffItems = (
+  <>
+    <option value="nao">Não</option>
+    <option value="sim">Sim</option>
+  </>
+);
+
+interface FeatureForm {
+  kbEnabled: boolean;
+  memEnabled: boolean;
+  memCapture: boolean;
+  memTeam: boolean;
+  memBriefing: boolean;
+  retentionDays: string;
+  briefingMaxChars: string;
+  recallLimit: string;
+}
+
+function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
+  const lim = f?.memory?.limits;
+  const num = (v: number | null | undefined) => (v != null ? String(v) : '');
+  return {
+    kbEnabled: f?.knowledgeBase?.enabled ?? false,
+    memEnabled: f?.memory?.enabled ?? false,
+    memCapture: f?.memory?.capture ?? false,
+    memTeam: f?.memory?.team ?? false,
+    memBriefing: f?.memory?.briefing ?? false,
+    retentionDays: num(lim?.retentionDays),
+    briefingMaxChars: num(lim?.briefingMaxChars),
+    recallLimit: num(lim?.recallLimit),
+  };
+}
+
+/** Monta o `features` a partir do formulário (vazio = sem limite/null). */
+function featuresFrom(form: FeatureForm): FeaturesConfig {
+  const numOrNull = (v: string) => {
+    const t = v.trim();
+    if (!t) return null;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  };
+  const limits: FeatureLimits = {
+    retentionDays: numOrNull(form.retentionDays),
+    briefingMaxChars: numOrNull(form.briefingMaxChars),
+    recallLimit: numOrNull(form.recallLimit),
+  };
+  const hasLimit =
+    limits.retentionDays != null ||
+    limits.briefingMaxChars != null ||
+    limits.recallLimit != null;
+  // sub-opções e limites só fazem sentido com a memória ligada
+  const memory: MemoryFeature = form.memEnabled
+    ? {
+        enabled: true,
+        capture: form.memCapture,
+        team: form.memTeam,
+        briefing: form.memBriefing,
+        limits: hasLimit ? limits : null,
+      }
+    : { enabled: false };
+  return {
+    knowledgeBase: { enabled: form.kbEnabled },
+    memory,
+  };
+}
+
+/** Resumo das sub-flags de memória ligadas, para a lista. */
+function memorySummary(f: FeaturesConfig | null | undefined): string {
+  const m = f?.memory;
+  if (!m?.enabled) return '';
+  const on: string[] = [];
+  if (m.capture) on.push('captura');
+  if (m.team) on.push('time');
+  if (m.briefing) on.push('briefing');
+  return on.join(', ');
+}
+
+export function Integracoes() {
+  const [clients, setClients] = useState<ClientPublic[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+
+  const [editing, setEditing] = useState<ClientPublic | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [form, setForm] = useState<FeatureForm>(formFrom(null));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const snapshot = useRef('');
+
+  async function load() {
+    setLoadErr(null);
+    try {
+      const c = await api.listClients();
+      setClients(c);
+      setLoaded(true);
+    } catch (e) {
+      setLoadErr(e instanceof ApiError ? e.message : 'Não foi possível carregar as empresas.');
+    }
+  }
+  useEffect(() => {
+    load();
+  }, []);
+
+  function set<K extends keyof FeatureForm>(k: K, v: FeatureForm[K]) {
+    setForm((f) => ({ ...f, [k]: v }));
+  }
+
+  const dirty = formOpen && JSON.stringify(form) !== snapshot.current;
+  useLeaveGuard(
+    dirty,
+    'As alterações de recursos desta empresa não foram salvas. Sair mesmo assim?',
+  );
+
+  function startEdit(c: ClientPublic) {
+    setErr(null);
+    setEditing(c);
+    const next = formFrom(c.features);
+    setForm(next);
+    snapshot.current = JSON.stringify(next);
+    setFormOpen(true);
+  }
+
+  function cancelEdit() {
+    setFormOpen(false);
+    setConfirmDiscard(false);
+    setEditing(null);
+    setErr(null);
+  }
+
+  function requestClose() {
+    if (busy) return;
+    if (JSON.stringify(form) !== snapshot.current) setConfirmDiscard(true);
+    else cancelEdit();
+  }
+
+  async function save() {
+    if (!editing) return;
+    setErr(null);
+    setBusy(true);
+    try {
+      const features = featuresFrom(form);
+      const saved = await api.updateClient(editing.id, { features });
+      setNotice(`Recursos de ${saved.name} salvos.`);
+      setSavedId(saved.id);
+      setFormOpen(false);
+      setEditing(null);
+      await load();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Não foi possível salvar os recursos.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const norm = (v: string) =>
+    v.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const q = norm(query.trim());
+  const visible = q
+    ? clients.filter((c) => norm(`${c.name} ${c.environment} ${envLabel(c.environment)}`).includes(q))
+    : clients;
+
+  return (
+    <div {...stylex.props(s.grid)}>
+      <PageHeader
+        title="Integrações / Recursos"
+        lede="Ligue ou desligue recursos opt-in por empresa — base de conhecimento e memória — e defina seus limites."
+        actions={
+          loaded && clients.length === 0 ? undefined : (
+            <div {...stylex.props(s.search)}>
+              <Input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar empresa ou ambiente"
+                aria-label="Buscar empresas"
+                disabled={!!loadErr}
+              />
+            </div>
+          )
+        }
+      />
+      {err && !formOpen && <Alert kind="err">{err}</Alert>}
+      {notice && !formOpen && <Alert kind="ok">{notice}</Alert>}
+
+      <Drawer
+        open={formOpen}
+        onClose={requestClose}
+        title={
+          editing ? (
+            <span {...stylex.props(ui.rowWrap)}>
+              Recursos de {editing.name} <EnvBadge environment={editing.environment} />
+            </span>
+          ) : (
+            'Recursos'
+          )
+        }
+        footer={
+          <>
+            {err && (
+              <span {...stylex.props(s.footErr)} role="alert">
+                {err}
+              </span>
+            )}
+            <Button variant="primary" onClick={save} disabled={busy}>
+              {busy ? 'Salvando…' : 'Salvar recursos'}
+            </Button>
+            <Button variant="ghost" onClick={requestClose} disabled={busy}>
+              Cancelar
+            </Button>
+          </>
+        }
+      >
+        <div {...stylex.props(ui.stack)}>
+          <span {...stylex.props(ui.muted)}>
+            Recursos desligados por padrão. Ligue só o que esta empresa contratou.
+          </span>
+
+          <Section
+            title="Base de conhecimento"
+            desc="Permite que os agentes consultem e gravem a base de conhecimento da empresa."
+          >
+            <div {...stylex.props(s.formGrid)}>
+              <Field
+                label="Base de conhecimento"
+                hint="Quando ligada, os agentes desta empresa têm acesso à base de conhecimento."
+              >
+                <select
+                  value={form.kbEnabled ? 'sim' : 'nao'}
+                  onChange={(e) => set('kbEnabled', e.target.value === 'sim')}
+                  {...stylex.props(ui.input)}
+                >
+                  {onOffItems}
+                </select>
+              </Field>
+            </div>
+          </Section>
+
+          <Section
+            title="Memória"
+            desc="Memória de projeto dos agentes: captura automática, memória do time, briefing e limites."
+            divider
+          >
+            <div {...stylex.props(s.formGrid)}>
+              <Field
+                label="Memória"
+                hint="Liga o recurso de memória. As sub-opções e os limites abaixo só valem com a memória ligada."
+              >
+                <select
+                  value={form.memEnabled ? 'sim' : 'nao'}
+                  onChange={(e) => set('memEnabled', e.target.value === 'sim')}
+                  {...stylex.props(ui.input)}
+                >
+                  {onOffItems}
+                </select>
+              </Field>
+              <Field
+                label="Captura automática"
+                hint="Captura observações da sessão automaticamente, sem pedido explícito."
+              >
+                <select
+                  value={form.memCapture ? 'sim' : 'nao'}
+                  onChange={(e) => set('memCapture', e.target.value === 'sim')}
+                  disabled={!form.memEnabled}
+                  {...stylex.props(ui.input)}
+                >
+                  {onOffItems}
+                </select>
+              </Field>
+              <Field
+                label="Memória do time"
+                hint="Compartilha a memória entre os agentes do time desta empresa."
+              >
+                <select
+                  value={form.memTeam ? 'sim' : 'nao'}
+                  onChange={(e) => set('memTeam', e.target.value === 'sim')}
+                  disabled={!form.memEnabled}
+                  {...stylex.props(ui.input)}
+                >
+                  {onOffItems}
+                </select>
+              </Field>
+              <Field
+                label="Briefing automático"
+                hint="Gera um briefing de contexto no início da sessão."
+              >
+                <select
+                  value={form.memBriefing ? 'sim' : 'nao'}
+                  onChange={(e) => set('memBriefing', e.target.value === 'sim')}
+                  disabled={!form.memEnabled}
+                  {...stylex.props(ui.input)}
+                >
+                  {onOffItems}
+                </select>
+              </Field>
+
+              <div {...stylex.props(s.full)}>
+                <span {...stylex.props(s.fieldNote)}>
+                  Limites — deixe em branco para não aplicar limite.
+                </span>
+              </div>
+              <Field
+                label="Retenção (dias)"
+                hint="Por quantos dias a memória é mantida. Vazio = sem limite."
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  value={form.retentionDays}
+                  disabled={!form.memEnabled}
+                  onChange={(e) => set('retentionDays', e.target.value)}
+                  placeholder="sem limite"
+                />
+              </Field>
+              <Field
+                label="Máx. de caracteres do briefing"
+                hint="Tamanho máximo do briefing gerado. Vazio = sem limite."
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  value={form.briefingMaxChars}
+                  disabled={!form.memEnabled}
+                  onChange={(e) => set('briefingMaxChars', e.target.value)}
+                  placeholder="sem limite"
+                />
+              </Field>
+              <Field
+                label="Limite de recall"
+                hint="Quantidade máxima de itens trazidos por consulta de memória. Vazio = sem limite."
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  value={form.recallLimit}
+                  disabled={!form.memEnabled}
+                  onChange={(e) => set('recallLimit', e.target.value)}
+                  placeholder="sem limite"
+                />
+              </Field>
+            </div>
+          </Section>
+        </div>
+      </Drawer>
+
+      {loadErr && <LoadError message={loadErr} onRetry={load} />}
+      {!loaded && !loadErr && (
+        <Card xstyle={s.listCard}>
+          <div aria-busy="true" aria-label="Carregando empresas" role="region">
+            <div {...stylex.props(s.cols, s.headRow)} aria-hidden="true">
+              <span>Empresa</span>
+              <span>Base de conhecimento</span>
+              <span>Memória</span>
+              <span />
+            </div>
+            {[0, 1, 2].map((i) => (
+              <div key={i} {...stylex.props(s.cols, s.row, s.skelRow)} aria-hidden="true">
+                <span>
+                  <Skeleton width="60%" height={14} />
+                </span>
+                <span {...stylex.props(s.facts)}>
+                  <Skeleton width={60} />
+                  <Skeleton width="70%" />
+                </span>
+                <span {...stylex.props(s.actCell)}>
+                  <Skeleton width={56} />
+                </span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {visible.length > 0 && (
+        <Card xstyle={s.listCard}>
+          <div {...stylex.props(s.cols, s.headRow)} aria-hidden="true">
+            <span>Empresa</span>
+            <span>Base de conhecimento</span>
+            <span>Memória</span>
+            <span />
+          </div>
+          <ul {...stylex.props(s.list)} aria-label="Empresas e recursos">
+            {visible.map((c) => {
+              const kbOn = c.features?.knowledgeBase?.enabled ?? false;
+              const memOn = c.features?.memory?.enabled ?? false;
+              const sub = memorySummary(c.features);
+              return (
+                <li key={c.id} {...stylex.props(s.item, savedId === c.id && s.itemSaved)}>
+                  <div {...stylex.props(s.cols, s.row)}>
+                    <span {...stylex.props(s.nameCell)}>
+                      <span {...stylex.props(s.rowName)}>{c.name}</span>
+                      <EnvBadge environment={c.environment} />
+                    </span>
+                    <div {...stylex.props(s.facts)}>
+                      <span {...stylex.props(s.cell)}>
+                        {kbOn ? (
+                          <Status tone="ok">Ligada</Status>
+                        ) : (
+                          <Badge tone="off">Desligada</Badge>
+                        )}
+                      </span>
+                      <span {...stylex.props(s.cell)}>
+                        {memOn ? (
+                          <>
+                            <Status tone="ok">Ligada</Status>
+                            {sub && <span {...stylex.props(s.subFlags)}> · {sub}</span>}
+                          </>
+                        ) : (
+                          <Badge tone="off">Desligada</Badge>
+                        )}
+                      </span>
+                    </div>
+                    <span {...stylex.props(s.actCell)}>
+                      <button
+                        type="button"
+                        onClick={() => startEdit(c)}
+                        {...stylex.props(ui.textAction, s.actionInk)}
+                      >
+                        {editing?.id === c.id ? 'Editando…' : 'Configurar'}
+                      </button>
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
+
+      {loaded && clients.length > 0 && visible.length === 0 && (
+        <Card>
+          <div {...stylex.props(ui.stack)}>
+            <span>Nenhuma empresa para “{query.trim()}”.</span>
+            <div>
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                {...stylex.props(ui.textAction, s.actionInk)}
+              >
+                Limpar busca
+              </button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {loaded && clients.length === 0 && (
+        <Card>
+          <div {...stylex.props(ui.stack)}>
+            <strong>Nenhuma empresa cadastrada ainda.</strong>
+            <span {...stylex.props(ui.muted)}>
+              Cadastre empresas em Clientes. Depois volte aqui para ligar os recursos de cada uma.
+            </span>
+          </div>
+        </Card>
+      )}
+
+      <ConfirmClose
+        open={confirmDiscard}
+        onConfirm={cancelEdit}
+        onCancel={() => setConfirmDiscard(false)}
+      />
+    </div>
+  );
+}
+
+function ConfirmClose({
+  open,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <ConfirmDialog
+      open={open}
+      tone="danger"
+      title="Descartar as alterações?"
+      confirmLabel="Descartar"
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      <span>As mudanças de recursos desta empresa serão perdidas.</span>
+    </ConfirmDialog>
+  );
+}

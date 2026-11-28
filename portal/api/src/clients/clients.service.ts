@@ -14,10 +14,13 @@ import {
   ClientPublic,
   ClientRecord,
   ClientSecretRecord,
+  FeatureLimits,
+  FeaturesConfig,
+  MemoryFeature,
   SECRET_FIELDS,
   toClientPublic,
 } from './client.types';
-import { ActivatorDto } from './dto';
+import { ActivatorDto, FeaturesDto } from './dto';
 import {
   testClientConnection,
   locateActionButton,
@@ -88,6 +91,47 @@ export class ClientsService {
     };
   }
 
+  /**
+   * Normaliza o DTO de features para o metadado persistido. Semântica:
+   * null explícito = tudo desligado (limpa); ausente = mantém o anterior.
+   * Quando um sub-objeto é informado sem `enabled`, assume `false` (opt-in).
+   */
+  private normalizeFeatures(
+    dto: FeaturesDto | null | undefined,
+    prev?: FeaturesConfig | null,
+  ): FeaturesConfig | null {
+    if (dto === null) return null; // null explícito limpa (tudo desligado)
+    if (dto === undefined) return prev ?? null; // ausente mantém
+    const out: FeaturesConfig = {};
+    // base de conhecimento (ajuda + developer + comunidade)
+    if (dto.knowledgeBase === null) out.knowledgeBase = null;
+    else if (dto.knowledgeBase !== undefined) {
+      out.knowledgeBase = { enabled: !!dto.knowledgeBase.enabled };
+    }
+    // memória: liga/desliga + sub-flags + limites
+    if (dto.memory === null) out.memory = null;
+    else if (dto.memory !== undefined) {
+      const m = dto.memory;
+      const memory: MemoryFeature = { enabled: !!m.enabled };
+      if (m.capture !== undefined) memory.capture = !!m.capture;
+      if (m.team !== undefined) memory.team = !!m.team;
+      if (m.briefing !== undefined) memory.briefing = !!m.briefing;
+      if (m.limits === null) memory.limits = null;
+      else if (m.limits !== undefined) {
+        const limits: FeatureLimits = {};
+        if (m.limits.retentionDays !== undefined)
+          limits.retentionDays = m.limits.retentionDays;
+        if (m.limits.briefingMaxChars !== undefined)
+          limits.briefingMaxChars = m.limits.briefingMaxChars;
+        if (m.limits.recallLimit !== undefined)
+          limits.recallLimit = m.limits.recallLimit;
+        memory.limits = limits;
+      }
+      out.memory = memory;
+    }
+    return out;
+  }
+
   private pickSecrets(
     apiType: ApiType,
     src: Record<string, string | undefined>,
@@ -134,6 +178,7 @@ export class ClientsService {
       relayActionId: dto.relayActionId?.trim() || null,
       writeStrategy: dto.writeStrategy ?? null,
       activator: this.normalizeActivator(dto.activator),
+      features: this.normalizeFeatures(dto.features),
       createdAt: now,
       updatedAt: now,
     };
@@ -242,6 +287,7 @@ export class ClientsService {
           ? existing.writeStrategy ?? null
           : dto.writeStrategy,
       activator: this.normalizeActivator(dto.activator, existing.activator),
+      features: this.normalizeFeatures(dto.features, existing.features),
       updatedAt: new Date().toISOString(),
     };
 

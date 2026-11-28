@@ -16,6 +16,7 @@ import {
   ActivatorConfig,
   ApiType,
   DatabaseType,
+  FeaturesConfig,
   isProductionEnv,
   WriteStrategy,
 } from '../clients/client.types';
@@ -30,6 +31,8 @@ export interface MyClientItem {
   isProduction: boolean;
   /** true quando a concessão é de escrita mas o token é só de leitura (teto). */
   tokenReadOnly: boolean;
+  /** Opt-in de features por empresa; null = tudo desligado. */
+  features?: FeaturesConfig | null;
 }
 
 /**
@@ -64,6 +67,8 @@ export interface ResolveResult {
   writeStrategy?: WriteStrategy | null;
   /** Ativador de eventos (cache); null = não cadastrado. */
   activator?: ActivatorConfig | null;
+  /** Opt-in de features por empresa; null = tudo desligado. */
+  features?: FeaturesConfig | null;
 }
 
 /**
@@ -264,6 +269,7 @@ export class InternalService {
           access,
           isProduction: isProductionEnv(c.environment),
           tokenReadOnly: granted === 'write' && access === 'read',
+          features: c.features ?? null,
         };
       });
 
@@ -374,6 +380,7 @@ export class InternalService {
       relayActionId: client.relayActionId ?? null,
       writeStrategy: client.writeStrategy ?? null,
       activator: client.activator ?? null,
+      features: client.features ?? null,
     };
   }
 

@@ -73,6 +73,68 @@ describe('ClientsService', () => {
     expect(rec3?.writeStrategy).toBe('auto');
   });
 
+  it('persiste features no create; update altera; update com null limpa', async () => {
+    const c = await clients.create({
+      name: 'Social',
+      environment: 'producao',
+      baseUrl: 'https://erp.social.com.br/mge/',
+      apiType: 'legacy',
+      erpUser: 'sup',
+      erpPassword: 'x',
+      features: {
+        knowledgeBase: { enabled: true },
+        memory: {
+          enabled: true,
+          capture: true,
+          team: false,
+          briefing: true,
+          limits: { retentionDays: 30, briefingMaxChars: 2000, recallLimit: 5 },
+        },
+      },
+    } as any);
+    const rec = await clients.findRecord(c.id);
+    expect(rec?.features?.knowledgeBase?.enabled).toBe(true);
+    expect(rec?.features?.memory?.enabled).toBe(true);
+    expect(rec?.features?.memory?.capture).toBe(true);
+    expect(rec?.features?.memory?.team).toBe(false);
+    expect(rec?.features?.memory?.briefing).toBe(true);
+    expect(rec?.features?.memory?.limits).toEqual({
+      retentionDays: 30,
+      briefingMaxChars: 2000,
+      recallLimit: 5,
+    });
+
+    // update altera (substitui o bloco de features informado)
+    await clients.update(c.id, {
+      features: { knowledgeBase: { enabled: false }, memory: { enabled: false } },
+    } as any);
+    const rec2 = await clients.findRecord(c.id);
+    expect(rec2?.features?.knowledgeBase?.enabled).toBe(false);
+    expect(rec2?.features?.memory?.enabled).toBe(false);
+
+    // update sem o campo mantém o existente
+    await clients.update(c.id, { name: 'Social 2' } as any);
+    const rec3 = await clients.findRecord(c.id);
+    expect(rec3?.features?.memory?.enabled).toBe(false);
+
+    // update com null limpa (tudo desligado)
+    await clients.update(c.id, { features: null } as any);
+    const rec4 = await clients.findRecord(c.id);
+    expect(rec4?.features).toBeNull();
+  });
+
+  it('cliente sem features cadastradas resolve como null (tudo desligado)', async () => {
+    const c = await clients.create({
+      name: 'SemFeatures',
+      environment: 'producao',
+      baseUrl: 'https://erp.sf.com.br/mge',
+      apiType: 'legacy',
+      erpUser: 'u',
+      erpPassword: 'p',
+    } as any);
+    expect((await clients.findRecord(c.id))?.features ?? null).toBeNull();
+  });
+
   it('persiste databaseType; update troca, mantém quando ausente e limpa com null', async () => {
     const c = await clients.create({
       name: 'Mota',

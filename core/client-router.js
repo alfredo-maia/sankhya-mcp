@@ -181,6 +181,12 @@ export function createClientRouter({ identity, who, ensureChild }) {
         activeAccessKey() {
             return active?.agentAccess?.key || null;
         },
+        // Recursos opt-in do cliente ativo (base de conhecimento, memória).
+        // null = nenhum cliente ativo ou nada liberado. O http-server usa isto
+        // como ctx.features no modo multi (por cliente selecionado).
+        activeFeatures() {
+            return active?.agentAccess?.features || null;
+        },
 
         requireActive() {
             if (!active) {

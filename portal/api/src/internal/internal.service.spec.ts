@@ -113,6 +113,39 @@ describe('InternalService.resolve', () => {
     expect(res2.activator?.cluster).toBe(true);
   });
 
+  it('resolve devolve features do cadastro (opt-in por empresa)', async () => {
+    const admin = await users.create({
+      username: 'admin-feat',
+      password: 'admin-forte1',
+      role: 'admin',
+    });
+    await clients.update(clientId, {
+      features: {
+        knowledgeBase: { enabled: true },
+        memory: {
+          enabled: true,
+          capture: true,
+          briefing: false,
+          limits: { retentionDays: 90, recallLimit: 10 },
+        },
+      },
+    } as any);
+    const res = await internal.resolve(await newToken(admin.id), clientId);
+    expect(res.features?.knowledgeBase?.enabled).toBe(true);
+    expect(res.features?.memory?.enabled).toBe(true);
+    expect(res.features?.memory?.capture).toBe(true);
+    expect(res.features?.memory?.briefing).toBe(false);
+    expect(res.features?.memory?.limits).toEqual({
+      retentionDays: 90,
+      recallLimit: 10,
+    });
+
+    // cliente sem features → null (tudo desligado)
+    await clients.update(clientId, { features: null } as any);
+    const res2 = await internal.resolve(await newToken(admin.id), clientId);
+    expect(res2.features).toBeNull();
+  });
+
   it('operador com concessão read resolve com access read', async () => {
     const op = await users.create({
       username: 'maria',
