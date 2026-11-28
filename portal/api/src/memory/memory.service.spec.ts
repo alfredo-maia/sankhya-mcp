@@ -50,16 +50,18 @@ class FakeAiMemoryClient {
     return this.on;
   }
 
-  async ensureProjectRestricted(workspace: string, project: string): Promise<void> {
+  async ensureProjectRestricted(workspace: string, project: string): Promise<boolean> {
     this.calls.ensureProject++;
     this.bucket(workspace, project);
+    return true;
   }
   async ensureUser(_username: string): Promise<void> {
     this.calls.ensureUser++;
   }
-  async grant(username: string, workspace: string, project: string, level: MemoryLevel): Promise<void> {
+  async grant(username: string, workspace: string, project: string, level: MemoryLevel): Promise<boolean> {
     this.calls.grant++;
     this.grantsLog.push({ username, workspace, project, level });
+    return true;
   }
   async createApiKey(username: string, _label: string): Promise<string> {
     this.calls.createApiKey++;
@@ -201,29 +203,32 @@ describe('MemoryService', () => {
     expect(id.access).toBe('write');
   });
 
-  // (c) ensureTenant idempotente
-  it('ensureTenant é idempotente: não recria a chave aim_ nem reprovisiona projetos', async () => {
+  // (c) provisionamento idempotente (lazy, dirigido por write)
+  it('provisionamento é idempotente: não recria a chave aim_ nem re-restringe o projeto', async () => {
     const u = await writeUser();
     await grants.upsert(u.id, clientId, 'write');
     const tok = await newToken(u.id);
 
+    // remember(personal): cria a credencial (1x) e restringe SÓ o projeto pessoal
+    // (o time só é provisionado quando tocado). O usuário é criador → sem grant.
     await memory.remember({ agentToken: tok, clientId, text: 'primeira' });
     expect(fake.calls.createApiKey).toBe(1);
     expect(fake.calls.ensureUser).toBe(1);
-    expect(fake.calls.ensureProject).toBe(2); // pessoal + time
+    expect(fake.calls.ensureProject).toBe(1); // só o pessoal
+    expect(fake.calls.grant).toBe(0); // criador do próprio projeto, sem grant
     expect(fake.calls.write).toBe(1);
 
     await memory.remember({ agentToken: tok, clientId, text: 'segunda' });
     expect(fake.calls.createApiKey).toBe(1); // NÃO recriou
-    expect(fake.calls.ensureProject).toBe(2); // NÃO reprovisionou
+    expect(fake.calls.ensureProject).toBe(1); // NÃO re-restringiu
     expect(fake.calls.write).toBe(2);
 
-    // Novo service (simula reinício): lê a credencial do Store, não recria nada.
+    // Novo service (simula reinício): lê a credencial e os markers do Store.
     const memory2 = build();
     await memory2.remember({ agentToken: tok, clientId, text: 'terceira' });
     expect(fake.calls.createApiKey).toBe(1);
     expect(fake.calls.ensureUser).toBe(1);
-    expect(fake.calls.ensureProject).toBe(2);
+    expect(fake.calls.ensureProject).toBe(1); // marker persistido → não re-restringe
     expect(fake.calls.write).toBe(3);
   });
 
@@ -258,7 +263,8 @@ describe('MemoryService', () => {
     const r = await memory.recall({ agentToken: tok, clientId, query: 'banana' });
     expect(r.results).toHaveLength(1);
     expect(r.results[0].scope).toBe('personal');
-    expect(r.results[0].path).toBe(w.id);
+    expect(r.results[0].id).toBe(w.id); // id normalizado = path da página
+    expect(r.results[0].text).toContain('banana'); // texto volta na busca
 
     // forget remove a página
     const f = await memory.forget({ agentToken: tok, clientId, id: w.id });
@@ -291,7 +297,10 @@ describe('MemoryService', () => {
 
     const ok = await memory.remember({ agentToken: tok, clientId, scope: 'personal', text: 'pode' });
     expect(ok.scope).toBe('personal');
-    // o grant do time saiu como 'read' (teto do acesso de leitura)
+
+    // Ao tocar no time (recall lê pessoal+time), o grant do time sai como 'read'
+    // (teto do acesso de leitura).
+    await memory.recall({ agentToken: tok, clientId, query: 'pode' });
     const team = fake.grantsLog.find((g) => g.project === 'team');
     expect(team?.level).toBe('read');
   });

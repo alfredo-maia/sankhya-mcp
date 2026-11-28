@@ -97,15 +97,21 @@ export class AiMemoryClient {
 
   // ======================================================================
   // ===== SHAPES: único ponto a ajustar contra o servidor real ===========
-  // Rotas e corpos inferidos de `ai-memory --help` (subcomandos user/api-key/
-  // project) e das strings do binário (crates/ai-memory-mcp/src/admin.rs).
+  // PROVADOS contra `https://ai-memory.aponta.cloud` (binário Rust 3.4.5), num
+  // workspace descartável, em 2026-11. NOTAS do que foi observado:
+  //  - NÃO existe criação administrativa de projeto: `POST /admin/projects` → 405
+  //    (allow: GET,HEAD). O WORKSPACE+PROJETO nascem no 1º `memory_write_page` do
+  //    usuário (que vira o CRIADOR e mantém acesso mesmo sob `restricted`).
+  //  - `POST /admin/projects/access {workspace,project,mode}` e
+  //    `POST /admin/users/{u}/grant {workspace,project,level}` só funcionam DEPOIS
+  //    que o projeto existe (senão 404 "workspace/project not found"). Por isso a
+  //    ordem é: write (cria) → restricted → grant. Ver PROVISIONAMENTO abaixo.
+  //  - `POST /admin/api-credentials` (SEM barra final; com barra = 404) devolve
+  //    `{ credential:{id,user_id,label,preview,created_at}, token:"aim_…" }` — o
+  //    segredo `aim_` vem UMA vez no campo de topo **`token`**.
   // ======================================================================
   private static readonly SHAPES = {
     // --- Admin (ROOT bearer) ---
-    createProject: (workspace: string, project: string) => ({
-      path: '/admin/projects',
-      body: { workspace, project } as Record<string, unknown>,
-    }),
     setProjectAccess: (workspace: string, project: string, mode: 'open' | 'restricted') => ({
       path: '/admin/projects/access',
       body: { workspace, project, mode } as Record<string, unknown>,
@@ -120,28 +126,32 @@ export class AiMemoryClient {
       body: { workspace, project, level } as Record<string, unknown>,
     }),
     createApiKey: (username: string, label: string) => ({
-      path: '/admin/api-credentials/',
+      // SEM barra final (com barra = 404).
+      path: '/admin/api-credentials',
       body: { username, label } as Record<string, unknown>,
     }),
-    /** Extrai o segredo `aim_` da resposta de criação de credencial (campo varia). */
+    /**
+     * Extrai o segredo `aim_` da resposta de criação de credencial. PROVADO: o
+     * segredo vem no campo de topo `token`. Mantemos fallbacks defensivos.
+     */
     extractAimKey: (payload: unknown): string | null => {
       const p = (payload ?? {}) as Record<string, unknown>;
+      const nested = (p.credential as Record<string, unknown> | undefined) ?? {};
       const candidates = [
+        p.token, // ← PROVADO
         p.secret,
-        p.credential,
-        p.token,
         p.api_key,
         p.apiKey,
         p.plaintext,
         p.value,
-        // às vezes aninhado em { credential: { secret } }
-        (p.credential as Record<string, unknown> | undefined)?.secret,
+        nested.token,
+        nested.secret,
       ];
       for (const c of candidates) {
         if (typeof c === 'string' && c.startsWith('aim_')) return c;
       }
-      // fallback: qualquer string aim_ no payload
-      for (const v of Object.values(p)) {
+      // fallback: qualquer string aim_ no payload (topo ou em credential)
+      for (const v of [...Object.values(p), ...Object.values(nested)]) {
         if (typeof v === 'string' && v.startsWith('aim_')) return v;
       }
       return null;
@@ -149,6 +159,14 @@ export class AiMemoryClient {
     // --- Runtime (JSON-RPC 2.0 em /mcp, Bearer = aim_) ---
     mcpEndpoint: '/mcp',
   } as const;
+
+  /** Mensagem/código de erro do ai-memory que significa "não existe (ainda)". */
+  private static isNotFound(e: unknown): boolean {
+    return (
+      e instanceof AiMemoryError &&
+      (e.status === 404 || e.status === -32602 || /not found/i.test(e.message))
+    );
+  }
 
   // ======================================================================
   // ===== Transporte =====================================================
@@ -297,12 +315,21 @@ export class AiMemoryClient {
   // ===== PROVISIONAMENTO (admin/root) ===================================
   // ======================================================================
 
-  /** Cria o projeto (idempotente) e garante o modo `restricted`. */
-  async ensureProjectRestricted(workspace: string, project: string): Promise<void> {
-    const create = AiMemoryClient.SHAPES.createProject(workspace, project);
-    await this.adminPost(create.path, create.body, true);
+  /**
+   * Garante o modo `restricted` do projeto. NÃO cria o projeto — ele nasce no 1º
+   * `memory_write_page` do usuário (não há criação administrativa de projeto no
+   * ai-memory). Chamar SEMPRE depois do primeiro write. Idempotente; tolera
+   * "não existe ainda" (ex.: projeto só-leitura nunca escrito) como no-op.
+   */
+  async ensureProjectRestricted(workspace: string, project: string): Promise<boolean> {
     const access = AiMemoryClient.SHAPES.setProjectAccess(workspace, project, 'restricted');
-    await this.adminPost(access.path, access.body, true);
+    try {
+      await this.adminPost(access.path, access.body, true);
+      return true;
+    } catch (e) {
+      if (!AiMemoryClient.isNotFound(e)) throw e;
+      return false; // projeto ainda não existe (sem páginas) — nada a restringir
+    }
   }
 
   /** Cria o usuário humano (idempotente). */
@@ -311,15 +338,25 @@ export class AiMemoryClient {
     await this.adminPost(op.path, op.body, true);
   }
 
-  /** Concede read|write do usuário a um projeto (idempotente). */
+  /**
+   * Concede read|write do usuário a um projeto. O projeto precisa existir (senão
+   * 404); tolera-se "não existe ainda" como no-op — o criador já tem acesso e os
+   * demais recebem o grant quando o projeto passa a existir. Idempotente.
+   */
   async grant(
     username: string,
     workspace: string,
     project: string,
     level: MemoryLevel,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const op = AiMemoryClient.SHAPES.grant(username, workspace, project, level);
-    await this.adminPost(op.path, op.body, true);
+    try {
+      await this.adminPost(op.path, op.body, true);
+      return true;
+    } catch (e) {
+      if (!AiMemoryClient.isNotFound(e)) throw e;
+      return false; // projeto ainda não existe — grant será reaplicado quando existir
+    }
   }
 
   /** Emite uma chave `aim_` para o usuário; devolve o segredo (mostrado UMA vez). */
@@ -340,6 +377,12 @@ export class AiMemoryClient {
   // ===== RUNTIME (como usuário, Bearer = aim_) ==========================
   // ======================================================================
 
+  /**
+   * Escreve (ou substitui) uma página. PROVADO: args `{workspace,project,path,
+   * body}`; resposta `{page_id,path,checkpoint}`. O 1º write de um projeto cria o
+   * workspace+projeto (e torna o usuário o CRIADOR). `tier`/`pinned` só são
+   * enviados se fornecidos (o service não os usa).
+   */
   async writePage(aimKey: string, a: WritePageArgs): Promise<{ path: string }> {
     const args: Record<string, unknown> = {
       workspace: a.workspace,
@@ -356,6 +399,11 @@ export class AiMemoryClient {
     return { path };
   }
 
+  /**
+   * Busca semântica. PROVADO: resposta `{hits:[{id,path,title,snippet,rank}]}`
+   * (campo é **`hits`**). Ignoramos `global_scope_hits` (páginas de perfil global,
+   * fora do projeto). Projeto/workspace inexistente → `[]` (no-op seguro).
+   */
   async query(aimKey: string, a: QueryArgs): Promise<MemoryRecord[]> {
     const args: Record<string, unknown> = {
       workspace: a.workspace,
@@ -363,15 +411,26 @@ export class AiMemoryClient {
       query: a.query,
     };
     if (a.limit) args.limit = a.limit;
-    const out = await this.mcpCall(aimKey, 'memory_query', args);
-    return AiMemoryClient.asRecords(out, ['hits', 'results', 'pages']);
+    try {
+      const out = await this.mcpCall(aimKey, 'memory_query', args);
+      return AiMemoryClient.asRecords(out, ['hits']);
+    } catch (e) {
+      if (AiMemoryClient.isNotFound(e)) return [];
+      throw e;
+    }
   }
 
+  /** Snapshot estruturado do projeto. Inexistente → `null` (no-op seguro). */
   async briefing(aimKey: string, a: BriefingArgs): Promise<unknown> {
-    return this.mcpCall(aimKey, 'memory_briefing', {
-      workspace: a.workspace,
-      project: a.project,
-    });
+    try {
+      return await this.mcpCall(aimKey, 'memory_briefing', {
+        workspace: a.workspace,
+        project: a.project,
+      });
+    } catch (e) {
+      if (AiMemoryClient.isNotFound(e)) return null;
+      throw e;
+    }
   }
 
   async deletePage(aimKey: string, a: DeletePageArgs): Promise<{ path: string; deleted: boolean }> {
@@ -384,14 +443,23 @@ export class AiMemoryClient {
     return { path: a.path, deleted };
   }
 
+  /**
+   * Páginas mais recentes. PROVADO: `memory_recent` responde `{hits:[{id,path,
+   * title,snippet}]}` (mesmo campo `hits` do query). Inexistente → `[]`.
+   */
   async list(aimKey: string, a: ListArgs): Promise<MemoryRecord[]> {
     const args: Record<string, unknown> = {
       workspace: a.workspace,
       project: a.project,
     };
     if (a.limit) args.limit = a.limit;
-    const out = await this.mcpCall(aimKey, 'memory_recent', args);
-    return AiMemoryClient.asRecords(out, ['pages', 'recent', 'items']);
+    try {
+      const out = await this.mcpCall(aimKey, 'memory_recent', args);
+      return AiMemoryClient.asRecords(out, ['hits']);
+    } catch (e) {
+      if (AiMemoryClient.isNotFound(e)) return [];
+      throw e;
+    }
   }
 
   /** Normaliza a resposta de uma tool numa lista de registros com `path`. */
