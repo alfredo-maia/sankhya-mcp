@@ -4,6 +4,7 @@ import { colors, space } from './tokens.stylex';
 import { useAuth } from './auth';
 import { Login } from './pages/Login';
 import { Clients } from './pages/Clients';
+import { Integracoes } from './pages/Integracoes';
 import { Users } from './pages/Users';
 import { Tokens } from './pages/Tokens';
 import { Connect } from './pages/Connect';
@@ -240,13 +241,14 @@ type View =
   | 'trainings'
   | 'tokens'
   | 'clients'
+  | 'integracoes'
   | 'users'
   | 'vpn'
   | 'activator'
   | 'security';
 
 // Telas de tabela ficam mais largas; as de formulário e texto, mais estreitas.
-const DATA_VIEWS: View[] = ['clients', 'security', 'users', 'tokens', 'vpn'];
+const DATA_VIEWS: View[] = ['clients', 'integracoes', 'security', 'users', 'tokens', 'vpn'];
 // Formulários com 2 colunas ou mídia: faixa intermediária entre dados e prosa.
 const WIDE_VIEWS: View[] = ['connect', 'trainings'];
 
@@ -258,6 +260,7 @@ const ROUTES: Record<View, string> = {
   trainings: 'documentacao',
   tokens: 'tokens',
   clients: 'clientes',
+  integracoes: 'integracoes',
   users: 'usuarios',
   vpn: 'vpn',
   activator: 'ativador',
@@ -370,7 +373,7 @@ export function App() {
   if (authorizeReq) return <OAuthConsent requestId={authorizeReq} />;
 
   const isAdmin = user.role === 'admin';
-  const adminViews: View[] = ['clients', 'users', 'vpn', 'activator', 'security'];
+  const adminViews: View[] = ['clients', 'integracoes', 'users', 'vpn', 'activator', 'security'];
   const current: View = !isAdmin && adminViews.includes(view) ? 'connect' : view;
 
   // "Meu acesso" (todo usuário) separado de "Administração" (só admin).
@@ -389,6 +392,7 @@ export function App() {
             label: 'Administração',
             items: [
               { id: 'clients' as View, label: 'Clientes' },
+              { id: 'integracoes' as View, label: 'Integrações' },
               { id: 'users' as View, label: 'Usuários' },
               { id: 'vpn' as View, label: 'Redes VPN' },
               { id: 'activator' as View, label: 'Ativador' },
@@ -533,6 +537,7 @@ export function App() {
           {current === 'trainings' && <Trainings isAdmin={isAdmin} />}
           {current === 'tokens' && <Tokens />}
           {current === 'clients' && isAdmin && <Clients />}
+          {current === 'integracoes' && isAdmin && <Integracoes />}
           {current === 'users' && isAdmin && <Users meId={user.id} />}
           {current === 'vpn' && isAdmin && <VpnNetworks />}
           {current === 'activator' && isAdmin && <Activator />}

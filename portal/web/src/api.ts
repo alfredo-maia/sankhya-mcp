@@ -25,6 +25,29 @@ export interface LoginResult {
   user: UserPublic;
 }
 
+/** Limites opcionais dos recursos opt-in (vazio/null = sem limite). */
+export interface FeatureLimits {
+  retentionDays?: number | null;
+  briefingMaxChars?: number | null;
+  recallLimit?: number | null;
+}
+/** Recurso de memória: ligado/desligado e sub-opções (só valem com `enabled`). */
+export interface MemoryFeature {
+  enabled: boolean;
+  capture?: boolean;
+  team?: boolean;
+  briefing?: boolean;
+  limits?: FeatureLimits | null;
+}
+export interface KnowledgeBaseFeature {
+  enabled: boolean;
+}
+/** Recursos opt-in por cliente. Ausente/null = tudo desligado. */
+export interface FeaturesConfig {
+  knowledgeBase?: KnowledgeBaseFeature | null;
+  memory?: MemoryFeature | null;
+}
+
 export interface ClientPublic {
   id: string;
   name: string;
@@ -48,6 +71,8 @@ export interface ClientPublic {
     expectedNodes: string[];
     clusterInvalidation?: 'activate' | 'internal';
   } | null;
+  /** Recursos opt-in (base de conhecimento, memória). Ausente/null = tudo desligado. */
+  features?: FeaturesConfig | null;
   secretFields: string[];
   createdAt: string;
   updatedAt: string;

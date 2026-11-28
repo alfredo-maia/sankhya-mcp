@@ -78,6 +78,46 @@ export interface ActivatorConfig {
 }
 
 /**
+ * Limites numéricos opcionais da feature de memória. Ausente/null = sem limite
+ * (o consumidor aplica seu próprio default). Espelha o contrato do frontend/gateway.
+ */
+export interface FeatureLimits {
+  /** Retenção de memórias em dias. null = sem limite. */
+  retentionDays?: number | null;
+  /** Tamanho máximo do briefing em caracteres. null = sem limite. */
+  briefingMaxChars?: number | null;
+  /** Quantidade máxima de itens no recall. null = sem limite. */
+  recallLimit?: number | null;
+}
+
+/**
+ * Feature de memória: liga/desliga geral (`enabled`) e sub-flags opcionais
+ * (`capture`/`team`/`briefing`), mais `limits`. Ausente/null = desligada.
+ */
+export interface MemoryFeature {
+  enabled: boolean;
+  capture?: boolean;
+  team?: boolean;
+  briefing?: boolean;
+  limits?: FeatureLimits | null;
+}
+
+/** Feature de base de conhecimento (ajuda + developer + comunidade). */
+export interface KnowledgeBaseFeature {
+  enabled: boolean;
+}
+
+/**
+ * Opt-in por empresa de features do produto. Ausente/null em `ClientRecord`
+ * = tudo desligado. Persistido como JSONB genérico (sem migração). Os nomes
+ * dos campos são contrato compartilhado com o frontend e o gateway.
+ */
+export interface FeaturesConfig {
+  knowledgeBase?: KnowledgeBaseFeature | null;
+  memory?: MemoryFeature | null;
+}
+
+/**
  * Campos de segredo por tipo de API. Guardados cifrados (cofre) na coleção
  * `client_secrets`, nunca no metadado e nunca devolvidos em claro pela API.
  */
@@ -107,6 +147,8 @@ export interface ClientRecord {
   writeStrategy?: WriteStrategy | null;
   /** Ativador de eventos (cache). null = não cadastrado. */
   activator?: ActivatorConfig | null;
+  /** Opt-in de features por empresa. null = tudo desligado. */
+  features?: FeaturesConfig | null;
   createdAt: string;
   updatedAt: string;
 }

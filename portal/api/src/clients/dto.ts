@@ -11,6 +11,7 @@ import {
   IsUUID,
   Matches,
   MaxLength,
+  Min,
   MinLength,
   ValidateNested,
 } from 'class-validator';
@@ -44,6 +45,34 @@ export class ActivatorDto {
   expectedNodes?: string[];
   @IsOptional() @IsIn(CLUSTER_INVALIDATIONS)
   clusterInvalidation?: ClusterInvalidation;
+}
+
+// ─── Features opt-in por empresa (contrato compartilhado c/ frontend e gateway) ───
+
+export class FeatureLimitsDto {
+  @IsOptional() @IsInt() @Min(0) retentionDays?: number | null;
+  @IsOptional() @IsInt() @Min(0) briefingMaxChars?: number | null;
+  @IsOptional() @IsInt() @Min(0) recallLimit?: number | null;
+}
+
+export class MemoryFeatureDto {
+  @IsBoolean() enabled!: boolean;
+  @IsOptional() @IsBoolean() capture?: boolean;
+  @IsOptional() @IsBoolean() team?: boolean;
+  @IsOptional() @IsBoolean() briefing?: boolean;
+  @IsOptional() @ValidateNested() @Type(() => FeatureLimitsDto)
+  limits?: FeatureLimitsDto | null;
+}
+
+export class KnowledgeBaseFeatureDto {
+  @IsBoolean() enabled!: boolean;
+}
+
+export class FeaturesDto {
+  @IsOptional() @ValidateNested() @Type(() => KnowledgeBaseFeatureDto)
+  knowledgeBase?: KnowledgeBaseFeatureDto | null;
+  @IsOptional() @ValidateNested() @Type(() => MemoryFeatureDto)
+  memory?: MemoryFeatureDto | null;
 }
 
 const URL_OPTS = { require_tld: false, require_protocol: true } as const;
@@ -81,6 +110,10 @@ export class CreateClientDto {
   @IsOptional() @ValidateNested() @Type(() => ActivatorDto)
   activator?: ActivatorDto;
 
+  // features opt-in por empresa; nulo/ausente = tudo desligado
+  @IsOptional() @ValidateNested() @Type(() => FeaturesDto)
+  features?: FeaturesDto | null;
+
   // segredos (obrigatoriedade validada no serviço conforme apiType)
   @IsString() @MaxLength(200) erpUser!: string;
   @IsString() @MaxLength(400) erpPassword!: string;
@@ -109,6 +142,10 @@ export class UpdateClientDto {
   // ativador de eventos (cache); ausente mantém, null desliga
   @IsOptional() @ValidateNested() @Type(() => ActivatorDto)
   activator?: ActivatorDto | null;
+
+  // features opt-in por empresa; ausente mantém, null limpa (tudo desligado)
+  @IsOptional() @ValidateNested() @Type(() => FeaturesDto)
+  features?: FeaturesDto | null;
 
   // rotação de segredos (todos opcionais; só os enviados são regravados)
   @IsOptional() @IsString() @MaxLength(200) erpUser?: string;

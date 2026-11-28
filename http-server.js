@@ -230,6 +230,17 @@ async function buildMcpServerFor(ctx) {
         instructions = client.getInstructions?.();
     }
 
+    // Recursos opt-in liberados por empresa (base de conhecimento, memória).
+    // Avaliado POR CHAMADA: no single vem do agentAccess resolvido; no multi,
+    // do cliente ativo (muda a cada sankhya_selecionar_cliente). As fases P1
+    // (ajuda) e P2 (memória) consultam ctx.currentFeatures() nos handlers
+    // ListTools/CallTool para montar e fazer o gate das ferramentas.
+    // null = nada liberado (default). Threading-only nesta fase (P0).
+    ctx.currentFeatures = () =>
+        ctx.mode === 'multi'
+            ? (ctx.router.activeFeatures?.() ?? null)
+            : (ctx.agentAccess?.features ?? null);
+
     const label = ctx.mode === 'multi' ? 'multi' : 'single';
     const server = new Server(
         { name: `sankhya_mcp_http_${label}`, version: "1.0.0" },

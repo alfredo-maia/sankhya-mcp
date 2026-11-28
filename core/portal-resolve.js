@@ -161,6 +161,11 @@ function buildAgentAccess(r, seed, clientId) {
         name: `portal:${r.name}/${r.environment}`,
         profile,
         env,
+        // Recursos opt-in liberados por empresa (base de conhecimento, memória).
+        // Vem do cadastro do cliente (ResolveResult.features). null = nada liberado.
+        // O gateway (http-server.js) lê isto como ctx.features para montar/gate
+        // das ferramentas de ajuda (P1) e memória (P2). Default: tudo desligado.
+        features: r.features ?? null,
     };
 }
 
