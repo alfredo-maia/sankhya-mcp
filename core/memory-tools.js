@@ -111,13 +111,18 @@ export function memoryToolDefs() {
         {
             name: ESQUECER,
             description:
-                'Remove uma memória pelo seu id (obtido em recuperar/listar). A remoção é definitiva.',
+                'Remove uma memória pelo seu id (obtido em recuperar/listar). A remoção é definitiva. ' +
+                'Sem "equipe", tenta na memória pessoal e, não achando, na do time. Use equipe=true para remover direto da memória do time.',
             inputSchema: {
                 type: 'object',
                 properties: {
                     id: {
                         type: 'string',
                         description: 'Identificador da memória a remover (obrigatório).',
+                    },
+                    equipe: {
+                        type: 'boolean',
+                        description: 'true remove da memória do time (exige acesso de escrita). Padrão: pessoal, com fallback para o time.',
                     },
                 },
                 required: ['id'],
@@ -167,6 +172,8 @@ export async function handleMemoryCall(name, args, memCtx) {
             ...ident,
             clientId: ctx.clientId,
             id: a.id,
+            // equipe=true força o escopo time; sem isso, a fachada tenta pessoal→time.
+            ...(a.equipe === true ? { scope: 'team' } : {}),
         };
         return finish('/internal/memory/forget', body, formatForget);
     }
@@ -230,8 +237,14 @@ function formatRemember(d) {
     return id ? `Memória salva. (id: ${id})` : 'Memória salva.';
 }
 
-function formatForget() {
-    return 'Memória removida.';
+function formatForget(d) {
+    // A fachada devolve { deleted, scope }. Só confirma quando removeu de fato —
+    // antes dizia "removida" sempre (sucesso falso, mesmo sem apagar nada).
+    if (d && d.deleted) {
+        const onde = d.scope === 'team' ? 'do time' : 'pessoal';
+        return `Memória removida (${onde}).`;
+    }
+    return 'Não encontrei essa memória para remover. Confira o id (de recuperar/listar); se for do time, tente com equipe=true.';
 }
 
 function formatRecall(d) {
