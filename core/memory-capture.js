@@ -63,9 +63,20 @@ export function fireCapture(ctx, name, args, result) {
         const tokenField = ctx.identity?.kind === 'oauth'
             ? { oauthToken: ctx.identity.token }
             : { agentToken: ctx.identity?.token };
-        const payload = { ...tokenField, clientId, tool: name, outcome: 'ok', entities: captureEntities(args) };
+        // P6: emite OBSERVAÇÃO de sessão via /hook (não mais página). session_id
+        // estável por sessão×empresa (ctx.uploadOwner = UUID da sessão MCP), para
+        // o ai-memory acumular observações e consolidar por sessão, no workspace
+        // ISOLADO da empresa (project=atividade).
+        const payload = {
+            ...tokenField,
+            clientId,
+            sessionId: `${ctx.uploadOwner}:${clientId}`,
+            event: 'post-tool-use',
+            tool: name,
+            entities: captureEntities(args),
+        };
         // fire-and-forget: não await; engole erro.
-        Promise.resolve(_caller('/internal/memory/capture', payload)).catch(() => {});
+        Promise.resolve(_caller('/internal/memory/observe', payload)).catch(() => {});
     } catch {
         /* best-effort — captura nunca quebra a chamada da tool */
     }

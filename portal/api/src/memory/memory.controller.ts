@@ -7,6 +7,7 @@ import {
   ConsolidateDto,
   ForgetDto,
   ListDto,
+  ObserveDto,
   RecallDto,
   RememberDto,
 } from './dto';
@@ -81,6 +82,21 @@ export class MemoryController {
       clientId: dto.clientId,
       tool: dto.tool,
       outcome: dto.outcome,
+      entities: dto.entities,
+    });
+  }
+
+  @Post('observe')
+  @HttpCode(200)
+  observe(@Body() dto: ObserveDto) {
+    // Observação de sessão best-effort: o service NUNCA lança → sempre 200.
+    return this.memory.observe({
+      agentToken: dto.agentToken,
+      oauthToken: dto.oauthToken,
+      clientId: dto.clientId,
+      sessionId: dto.sessionId,
+      event: dto.event,
+      tool: dto.tool,
       entities: dto.entities,
     });
   }
