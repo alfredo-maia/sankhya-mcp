@@ -15,6 +15,7 @@ const ctxOf = (feat, clientId = 'c1', identity = { kind: 'agent', token: 'smcp_x
     currentFeatures: () => feat,
     currentClientId: () => clientId,
     identity,
+    uploadOwner: 'sess-uuid', // id estável da sessão MCP (base do session_id ai-memory)
 });
 const on = { memory: { enabled: true, capture: true } };
 
@@ -60,12 +61,13 @@ async function run() {
     await fire(ctxOf(on, null), WRITE_TOOL, {}, okResult);
     assert.equal(captured, null);
 
-    // 6. write + sucesso + on => chama com payload certo (entities sanitizadas)
+    // 6. write + sucesso + on => emite OBSERVAÇÃO (/observe) com payload certo
     await fire(ctxOf(on), WRITE_TOOL, { nomeInstancia: 'Produto', senha: 'x', cliente: 'c1' }, okResult);
     assert.ok(captured, 'deveria capturar');
-    assert.equal(captured.path, '/internal/memory/capture');
+    assert.equal(captured.path, '/internal/memory/observe');
+    assert.equal(captured.payload.event, 'post-tool-use');
+    assert.equal(captured.payload.sessionId, 'sess-uuid:c1', 'session_id = uploadOwner:clientId');
     assert.equal(captured.payload.tool, WRITE_TOOL);
-    assert.equal(captured.payload.outcome, 'ok');
     assert.equal(captured.payload.clientId, 'c1');
     assert.equal(captured.payload.agentToken, 'smcp_x');
     assert.deepEqual(captured.payload.entities, { nomeInstancia: 'Produto' });

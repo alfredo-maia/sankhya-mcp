@@ -575,6 +575,57 @@ export class MemoryService {
   }
 
   /**
+   * OBSERVAÇÃO de sessão (ingestão leve, best-effort). Emite uma observação no
+   * projeto `atividade` da empresa via `/hook` do ai-memory — é o que alimenta a
+   * consolidação por LLM (observações de sessão). NUNCA lança: qualquer falha
+   * (não configurado, identidade inválida, erro do ai-memory) vira `{ ok:false }`.
+   *
+   * IDENTIDADE = só GATE: `resolveIdentity` confirma que o token é válido e tem
+   * acesso ao `clientId` (impede uma empresa injetar observação em outra). Basta
+   * um acesso válido (read|write): observar é leve e de alta frequência, não é uma
+   * escrita de conteúdo do usuário.
+   *
+   * WORKSPACE = LAZY (sem `ensureTenant`): observe usa o ROOT token (não a chave
+   * `aim_` do usuário), então não precisa provisionar credencial. O workspace da
+   * empresa já existe quando ela usou memória, e o `/hook` cria o projeto
+   * `atividade` sob ele se faltar. Evitamos o custo de `ensureTenant` nesse
+   * caminho de alta frequência.
+   */
+  async observe(
+    input: IdentityInput & {
+      sessionId: string;
+      event: string;
+      tool?: string;
+      entities?: Record<string, unknown>;
+    },
+  ): Promise<{ ok: boolean }> {
+    try {
+      // ai-memory desligado neste ambiente → no-op silencioso (não lança).
+      if (!this.client.configured()) return { ok: false };
+
+      // GATE: token válido + acesso ao clientId. Inválido → não grava (ok:false).
+      await this.resolveIdentity(input);
+
+      // Sanitiza server-side também (defesa em profundidade): só escalares curtos;
+      // objeto/array/string longa/vazia são DESCARTADOS antes de sair do portal.
+      const entities = this.sanitizeEntities(input.entities);
+
+      const out = await this.client.observe({
+        workspace: input.clientId,
+        project: 'atividade',
+        event: input.event,
+        sessionId: input.sessionId,
+        tool: input.tool,
+        entities,
+      });
+      return { ok: !!out.ok };
+    } catch {
+      // best-effort: nunca propaga (nem 401/403, nem erro do ai-memory).
+      return { ok: false };
+    }
+  }
+
+  /**
    * Sanitiza as entities para captura: aceita SÓ pares cujo valor seja escalar
    * curto (string<=60 chars / number finito / boolean). DESCARTA objeto, array,
    * null e string longa — nunca entra SQL, payload, texto livre ou credencial.

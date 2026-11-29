@@ -45,9 +45,18 @@ class FakeAiMemoryClient {
     briefing: 0,
     consolidate: 0,
     autoImprove: 0,
+    observe: 0,
   };
   grantsLog: Array<{ username: string; workspace: string; project: string; level: MemoryLevel }> = [];
   consolidateLog: Array<{ workspace: string; project: string }> = [];
+  observeLog: Array<{
+    workspace: string;
+    project: string;
+    event: string;
+    sessionId: string;
+    tool?: string;
+    entities?: Record<string, unknown>;
+  }> = [];
   private pages = new Map<string, Map<string, { path: string; body: string }>>();
 
   configured(): boolean {
@@ -118,6 +127,20 @@ class FakeAiMemoryClient {
   ): Promise<{ ok: boolean; skipped?: string }> {
     this.calls.autoImprove++;
     this.consolidateLog.push({ workspace, project });
+    return { ok: true };
+  }
+
+  // --- Observação de sessão (ROOT token; via /hook) ---
+  async observe(a: {
+    workspace: string;
+    project: string;
+    event: string;
+    sessionId: string;
+    tool?: string;
+    entities?: Record<string, unknown>;
+  }): Promise<{ ok: boolean }> {
+    this.calls.observe++;
+    this.observeLog.push(a);
     return { ok: true };
   }
 }
@@ -532,5 +555,94 @@ describe('MemoryService', () => {
     };
     const out = await memory.consolidate({ clientId });
     expect(out.ok).toBe(false);
+  });
+
+  // ===== P6a: observação de sessão (best-effort, via /hook, ROOT token) ======
+
+  // (a) observe chama client.observe com workspace=clientId, project='atividade'
+  it('observe: emite observação com workspace=clientId, project=atividade e event/sessionId certos', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+
+    const out = await memory.observe({
+      agentToken: tok,
+      clientId,
+      sessionId: 'sess-123',
+      event: 'post-tool-use',
+      tool: 'consultar_nota',
+      entities: { numnota: 456, uf: 'SP' },
+    });
+    expect(out.ok).toBe(true);
+    expect(fake.calls.observe).toBe(1);
+    const logged = fake.observeLog[0];
+    expect(logged.workspace).toBe(clientId);
+    expect(logged.project).toBe('atividade');
+    expect(logged.event).toBe('post-tool-use');
+    expect(logged.sessionId).toBe('sess-123');
+    expect(logged.tool).toBe('consultar_nota');
+    expect(logged.entities).toEqual({ numnota: 456, uf: 'SP' });
+  });
+
+  // (b) não configurado => ok:false (sem chamar observe)
+  it('observe: ai-memory desligado → ok:false (no-op, não lança)', async () => {
+    fake.on = false;
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+
+    const out = await memory.observe({
+      agentToken: tok,
+      clientId,
+      sessionId: 's',
+      event: 'post-tool-use',
+    });
+    expect(out.ok).toBe(false);
+    expect(fake.calls.observe).toBe(0);
+  });
+
+  // (c) token inválido (sem acesso ao clientId) => ok:false, sem chamar observe
+  it('observe: identidade sem acesso ao clientId → ok:false (não emite)', async () => {
+    const u = await writeUser();
+    // usuário SEM concessão para este cliente → resolveIdentity nega (gate)
+    const tok = await newToken(u.id);
+
+    const out = await memory.observe({
+      agentToken: tok,
+      clientId,
+      sessionId: 's',
+      event: 'post-tool-use',
+    });
+    expect(out.ok).toBe(false);
+    expect(fake.calls.observe).toBe(0);
+  });
+
+  // (d) entities sanitizadas (objeto/segredo/longa removidos; escalares curtos mantidos)
+  it('observe: sanitiza entities (descarta objeto/array/string longa)', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'write');
+    const tok = await newToken(u.id);
+
+    const out = await memory.observe({
+      agentToken: tok,
+      clientId,
+      sessionId: 's',
+      event: 'post-tool-use',
+      tool: 'processar',
+      entities: {
+        ok_str: 'curto',
+        ok_num: 7,
+        ok_bool: true,
+        payload: { select: '*', from: 'TGFCAB' },
+        lista: [1, 2, 3],
+        longo: 'z'.repeat(100),
+      },
+    });
+    expect(out.ok).toBe(true);
+    const ent = fake.observeLog[0].entities!;
+    expect(ent).toEqual({ ok_str: 'curto', ok_num: 7, ok_bool: true });
+    expect(ent.payload).toBeUndefined();
+    expect(ent.lista).toBeUndefined();
+    expect(ent.longo).toBeUndefined();
   });
 });

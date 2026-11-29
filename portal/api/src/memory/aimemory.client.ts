@@ -163,6 +163,17 @@ export class AiMemoryClient {
     // compilam/propõem conhecimento a partir das observações já capturadas.
     consolidateTool: 'memory_consolidate',
     autoImproveTool: 'memory_auto_improve',
+    // --- Ingestão de OBSERVAÇÃO de sessão (ROOT token, via /hook) ---
+    // PROVADO ao vivo + fonte (ai-memory-hooks/src/payload.rs `struct HookQuery`):
+    // o `/hook` honra `workspace`/`project`/`session_id`/`agent`/`event` como
+    // parâmetros de QUERY STRING (não no corpo). O corpo é o payload do evento
+    // (`cwd` + `tool_name`/`extra`). Resposta 202 "queued" (assíncrono).
+    hookPath: (event: string, workspace: string, project: string, sessionId: string): string =>
+      `/hook?event=${encodeURIComponent(event)}` +
+      `&agent=sankhya` +
+      `&workspace=${encodeURIComponent(workspace)}` +
+      `&project=${encodeURIComponent(project)}` +
+      `&session_id=${encodeURIComponent(sessionId)}`,
   } as const;
 
   /** Mensagem/código de erro do ai-memory que significa "não existe (ainda)". */
@@ -518,6 +529,46 @@ export class AiMemoryClient {
     } catch (e) {
       if (AiMemoryClient.isNotFound(e)) return { ok: false, skipped: 'projeto inexistente' };
       throw e;
+    }
+  }
+
+  /**
+   * Emite uma OBSERVAÇÃO de sessão no projeto da empresa via `/hook`, com o ROOT
+   * token (é INGESTÃO DE MANUTENÇÃO, de alta frequência — não a chave `aim_` do
+   * usuário). O `/hook` deriva a observação do evento; o servidor cria o projeto
+   * sob o workspace se ele ainda não existir. Monta a URL com workspace/project/
+   * session_id/event como QUERY STRING e envia o payload do evento no corpo
+   * (`{cwd:'', tool_name, extra}`). Resposta 202 "queued" (assíncrono) ⇒ `{ok:true}`.
+   *
+   * BEST-EFFORT: NUNCA lança. Sem ROOT token (`!configured()`) ou qualquer erro
+   * de transporte/HTTP ⇒ `{ok:false}` (no-op silencioso).
+   */
+  async observe(args: {
+    workspace: string;
+    project: string;
+    event: string;
+    sessionId: string;
+    tool?: string;
+    entities?: Record<string, unknown>;
+  }): Promise<{ ok: boolean }> {
+    const cfg = this.admin();
+    if (!cfg) return { ok: false };
+    const path = AiMemoryClient.SHAPES.hookPath(
+      args.event,
+      args.workspace,
+      args.project,
+      args.sessionId,
+    );
+    const body: Record<string, unknown> = { cwd: '' };
+    if (args.tool) body.tool_name = args.tool;
+    if (args.entities && Object.keys(args.entities).length > 0) body.extra = args.entities;
+    try {
+      // `post` aceita 2xx (202 inclusive) e devolve o corpo ("queued"); !ok lança.
+      await this.post(path, cfg.adminToken, body);
+      return { ok: true };
+    } catch {
+      // best-effort: erro de rede/HTTP do ai-memory não propaga.
+      return { ok: false };
     }
   }
 

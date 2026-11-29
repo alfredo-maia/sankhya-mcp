@@ -108,6 +108,32 @@ export class CaptureDto extends MemoryBaseDto {
 }
 
 /**
+ * OBSERVAÇÃO de sessão (endpoint INTERNO, best-effort). Emite uma observação no
+ * projeto `atividade` da empresa (via `/hook` do ai-memory), alimentando a
+ * consolidação por LLM. `sessionId` identifica a sessão do agente; `event` é o
+ * nome do evento (ex.: `post-tool-use`); `tool` a ferramenta chamada; `entities`
+ * um dicionário de escalares curtos (sanitizado no service).
+ */
+export class ObserveDto extends MemoryBaseDto {
+  @IsString()
+  @MaxLength(200)
+  sessionId!: string;
+
+  @IsString()
+  @MaxLength(40)
+  event!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  tool?: string;
+
+  @IsOptional()
+  @IsObject()
+  entities?: Record<string, unknown>;
+}
+
+/**
  * Consolidação por empresa (endpoint INTERNO de manutenção). Diferente dos
  * demais, NÃO carrega token de usuário: é disparado server-side (cron/ops) com
  * o ROOT token do ai-memory. Só precisa identificar a empresa (`clientId`).
