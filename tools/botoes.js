@@ -3,6 +3,7 @@
 import { buildLoadRecordsInner, buildRemoveRecordInner, callJson, callXml, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
 import { createButton } from '../core/button-write.js';
 import { withForbiddenDiagnostic } from '../core/action-button-diagnostic.js';
+import { confirmationParams, withConfirmationPrompt } from '../core/action-button-confirm.js';
 
 export default [
   {
@@ -77,7 +78,7 @@ export default [
   {
     definition: {
     name: "mge_executar_botao_acao",
-    description: "Simula a execução de um Botão de Ação. Monta o payload complexo (runScript, dbCall, rows array) sozinho a partir de parâmetros simples.",
+    description: "Executa um Botão de Ação (como o clique na tela). Monta o payload (runScript, javaCall, stpCall, rows) a partir de parâmetros simples. Se a rotina abrir pop-up de confirmação (Sim/Não), a resposta traz confirmacaoPendente com título, mensagem e as respostasConfirmacao prontas: leia a mensagem e reexecute com os mesmos argumentos + respostasConfirmacao para clicar Sim (ou Não). ESCRITA NO ERP: dry-run por padrão.",
     inputSchema: {
         type: "object",
         properties: {
@@ -94,6 +95,19 @@ export default [
                 type: "object",
                 description: "Dicionário opcional de parâmetros que a tela iria solicitar. Ex: {\"TIPO_CLIENTE\": \"VIP\", \"QTD\": 5}"
             },
+            respostasConfirmacao: {
+                type: "array",
+                description: "Respostas aos pop-ups de confirmação da rotina (o clique em Sim/Não). Use exatamente o que veio em confirmacaoPendente.respostasConfirmacao. Ex: [{\"sequencia\": 0, \"resposta\": \"S\", \"simNao\": true}]. Não passe a resposta dentro de parametros.",
+                items: {
+                    type: "object",
+                    properties: {
+                        sequencia: { type: "number", description: "confirmacaoPendente.sequencia" },
+                        resposta: { type: "string", enum: ["S", "N"], description: "S = Sim, N = Não (só quando permiteNao=true)" },
+                        simNao: { type: "boolean", description: "confirmacaoPendente.permiteNao" }
+                    },
+                    required: ["sequencia", "resposta", "simNao"]
+                }
+            },
             confirm: { type: "boolean", description: "true para executar de fato" }
         },
         required: ["actionID", "tipo", "masterEntityName", "linhasSelecionadas"]
@@ -107,7 +121,8 @@ export default [
     let payloadName = "";
     let serviceName = "";
     const callConfig = { actionID: args.actionID, masterEntityName: args.masterEntityName, rows: { row: rowsArr } };
-    
+    const confirmParams = confirmationParams(args.respostasConfirmacao);
+
     if (args.parametros) {
         const paramArr = Object.keys(args.parametros).map(k => {
             let val = args.parametros[k];
@@ -119,6 +134,9 @@ export default [
             return { type, paramName: k, "$": val.toString() };
         });
         callConfig.params = { param: paramArr };
+    }
+    if (confirmParams.length) {
+        callConfig.params = { param: [...(callConfig.params?.param || []), ...confirmParams] };
     }
 
     if (args.tipo === "SC") {
@@ -140,7 +158,8 @@ export default [
         args, toolName: "mge_executar_botao_acao", requestBody,
         execute: async () => {
             const result = await callJson(serviceName, requestBody, { module: "mge" });
-            return jsonResult(withForbiddenDiagnostic(result.data, { comLinhas: rowsArr.length > 0 }));
+            const data = withConfirmationPrompt(result.data, args.respostasConfirmacao);
+            return jsonResult(data.confirmacaoPendente ? data : withForbiddenDiagnostic(data, { comLinhas: rowsArr.length > 0 }));
         }
     });
     }
