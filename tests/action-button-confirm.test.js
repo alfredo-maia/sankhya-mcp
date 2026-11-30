@@ -85,4 +85,12 @@ for (const [tipo, el, extra] of [['SC', 'runScript', {}], ['SP', 'stpCall', { pr
     assert.deepEqual(call, [{ type: 'S', paramName: '__ESCOLHA_SIMNAO__', sequence: '0', $: 'N' }, { type: 'S', paramName: '__CONFIRMACAO__', sequence: '1', $: 'S' }], tipo);
 }
 
+// 8) o guia que o agente consulta antes de mexer com botões ensina o pop-up e os formatos que executam
+{
+    const { GUIAS: guias } = await import('../core/guias.js');
+    const txt = JSON.stringify(guias);
+    for (const re of [/confirmacaoPendente/, /respostasConfirmacao/, /ACT_ESCOLHER_SIMNAO/, /Nunca passe a resposta dentro de parametros/,
+        /runScript entityName=/, /dbCall name=\\"PROC\\" rootEntity=/]) assert.match(txt, re);
+}
+
 console.log('action-button-confirm: ok');
