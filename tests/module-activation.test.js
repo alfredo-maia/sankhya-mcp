@@ -22,7 +22,8 @@ const config = { stateDir: path.join(dir, 'states'), clients: { [target]: { enab
 writeFileSync(process.env.SANKHYA_MODULE_ACTIVATION_CONFIG, JSON.stringify(config));
 function fixture(version) {
     const file = path.join(dir, `v${version}.jar`);
-    execFileSync('python3', ['-c', "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w'); z.writestr('br/test/Action.class',('fixture-'+sys.argv[2]).encode()); z.close()", file, String(version)]);
+    // Cabeçalho de classe Java 8 (CAFEBABE, major 52): o upload recusa .class ilegível ou > 52.
+    execFileSync('python3', ['-c', "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w'); z.writestr('br/test/Action.class',b'\\xca\\xfe\\xba\\xbe\\x00\\x00\\x00\\x34'+('fixture-'+sys.argv[2]).encode()); z.close()", file, String(version)]);
     return readFileSync(file);
 }
 try {

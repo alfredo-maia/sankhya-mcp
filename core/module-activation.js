@@ -11,6 +11,7 @@ import { buildJarWrite, executeDmexe, safeDmexeError } from './dmexe.js';
 import { restartModuleEntities } from './entity-restart.js';
 import { resolveActivationConfig, resolveRegistrationConfig, resolveInvalidationConfig, activationStatus } from './activation-config.js';
 import { callPortalInternal } from './portal-resolve.js';
+import { readZipEntries } from './construtor-telas.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const runFile = promisify(execFile);
@@ -181,15 +182,60 @@ export async function deploymentState(config, id) {
         || (state.profile ?? null) !== (process.env.SANKHYA_PROFILE || null)) throw new Error('O deployment pertence a outro cliente/perfil/ambiente.');
     return state;
 }
+// Traduz a falha do validador local (java ArchiveChecks) separando a causa: antes,
+// "java ausente no servidor do MCP" e "JAR recusado" viravam a mesma mensagem, e o
+// diagnóstico ia para o servidor do ERP (onde não há nada a instalar).
+export function validatorFailure(error, javaCommand = 'java') {
+    const suffix = ' Nenhuma gravação enviada ao ERP.';
+    if (error?.code === 'ENOENT') {
+        return `Validador do JAR indisponível no servidor do MCP: comando "${javaCommand}" não encontrado. `
+            + 'O validador roda no próprio gateway (não no ERP): instale um JRE na imagem/host do MCP ou defina SANKHYA_ACTIVATOR_JAVA.' + suffix;
+    }
+    if (error?.killed || error?.signal) return 'Validador do JAR não respondeu em 30 s no servidor do MCP.' + suffix;
+    const stderr = String(error?.stderr || '');
+    const motivo = (stderr.match(/Exception[^:\n]*:\s*([^\n]+)/) || [])[1]
+        || stderr.split('\n').map(s => s.trim()).find(Boolean) || `saída ${error?.code ?? 'desconhecida'}`;
+    return `JAR recusado pelo validador (ZIP/CRC/classes): ${motivo.slice(0, 300)}.` + suffix;
+}
+
+// O ERP Sankhya roda Java 8: classe com major version > 52 (Java 9+) passa no
+// ZIP/CRC mas quebra no ERP com UnsupportedClassVersionError. O ArchiveChecks não
+// confere versão; conferimos aqui lendo o cabeçalho de cada .class. Ficam de fora
+// META-INF/versions/* (multi-release) e module-info.class: o Java 8 não os carrega.
+export const ERP_MAX_CLASS_MAJOR = 52;
+export function classVersionViolations(buffer, max = ERP_MAX_CLASS_MAJOR) {
+    const out = [];
+    for (const [name, data] of readZipEntries(buffer)) {
+        if (!name.endsWith('.class') || name.startsWith('META-INF/versions/') || /(^|\/)module-info\.class$/.test(name)) continue;
+        if (!data || data.length < 8 || data.readUInt32BE(0) !== 0xCAFEBABE) { out.push({ name, major: null }); continue; }
+        const major = data.readUInt16BE(6);
+        if (major > max) out.push({ name, major });
+    }
+    return out;
+}
+function describeViolations(violations) {
+    const shown = violations.slice(0, 5).map(v => v.major === null
+        ? `${v.name} (não é um .class legível)` : `${v.name} (versão ${v.major} = Java ${v.major - 44})`);
+    return shown.join(', ') + (violations.length > 5 ? ` e mais ${violations.length - 5}` : '');
+}
+
 async function validateCandidate(buffer, config, id, classes) {
     if (buffer.length > 25 * 1024 * 1024) throw new Error('Instalação gerenciada aceita JAR até 25 MiB.');
     const file = path.join(await directory(config, id), 'candidate.jar');
+    const javaCommand = process.env.SANKHYA_ACTIVATOR_JAVA || 'java';
     try {
         await fs.writeFile(file, buffer, { flag: 'wx', mode: 0o600 });
-        await runFile(process.env.SANKHYA_ACTIVATOR_JAVA || 'java', ['-cp', path.join(root, 'erp-activator/artifacts/1.1.1/dm-mcp-module-activator-1.1.1.jar'),
-            'br.com.dm.sankhya.mcp.ArchiveChecks', file, classes.join(',')], { timeout: 30000, maxBuffer: 64000 });
-    } catch { throw new Error('JAR inválido ou validador Java indisponível. Confira o build do ativador e o ZIP/CRC antes de gravar.'); }
-    finally { await fs.rm(file, { force: true }); }
+        try {
+            await runFile(javaCommand, ['-cp', path.join(root, 'erp-activator/artifacts/1.1.1/dm-mcp-module-activator-1.1.1.jar'),
+                'br.com.dm.sankhya.mcp.ArchiveChecks', file, classes.join(',')], { timeout: 30000, maxBuffer: 64000 });
+        } catch (e) { throw new Error(validatorFailure(e, javaCommand)); }
+    } finally { await fs.rm(file, { force: true }); }
+    // ZIP/CRC já aprovados pelo validador Java; agora a compatibilidade com o ERP.
+    const violations = classVersionViolations(buffer);
+    if (violations.length) {
+        throw new Error(`JAR incompatível com o ERP, que roda Java 8 (classes até a versão ${ERP_MAX_CLASS_MAJOR}): ${describeViolations(violations)}. `
+            + 'Recompile com --release 8 (ou -source 8 -target 8). Nenhuma gravação enviada ao ERP.');
+    }
 }
 
 export async function prepareDeployment(config, args, buffer, dependencies = {}) {

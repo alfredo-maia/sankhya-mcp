@@ -20,6 +20,11 @@ COPY --chown=node:node . .
 # (não-recursivo, instantâneo) — um `chown -R /app` recursa o node_modules
 # inteiro e, sob carga do host, estourava o timeout do job de CD.
 RUN mkdir -p /app/core/logs && chown node:node /app /app/core /app/core/logs
+# JRE do validador do ativador (core/module-activation.js -> ArchiveChecks): confere
+# ZIP/CRC e as classes do JAR ANTES da gravação gerenciada. Sem java na imagem,
+# todo upload gerenciado parava em "validador Java indisponível" (desde a ida
+# do gateway do host para o Docker). Java 8, o mesmo do ERP Sankhya (classe 52).
+RUN apk add --no-cache openjdk8-jre-base
 USER node
 EXPOSE 3107
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
