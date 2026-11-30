@@ -44,7 +44,7 @@ try {
         assert.throws(() => buildJarWrite(Buffer.alloc(0), { fileName: 'x.jar', codModulo: 1, codJar: 1 }));
 
         // CLOB chunks split on code points, never in the middle of UTF-8 bytes.
-        const config = `<actionConfig><runScript><![CDATA[${"ação d'água 😀\n".repeat(900)}]]></runScript></actionConfig>`;
+        const config = `<actionConfig><runScript entityName="Produto"><![CDATA[${"ação d'água 😀\n".repeat(900)}]]></runScript></actionConfig>`;
         const update = buildButtonUpdate(1037, { CONFIG: config, DESCRICAO: "d'ação", ORDEM: 0, CODMODULO: null });
         const text = [...update.matchAll(/v_text := UTL_I18N.RAW_TO_CHAR\(HEXTORAW\('([a-f0-9]+)'\), 'AL32UTF8'\)/g)]
             .map(([, hex]) => Buffer.from(hex, 'hex').toString('utf8')).join('');
@@ -55,6 +55,12 @@ try {
         const dry = await button.handler({ idBtnAcao: 1037, campos: { CONFIG: config } });
         assert.equal(JSON.parse(dry.content[0].text).dryRun, true);
         assert.equal(calls.length, 0);
+        // CONFIG de Script/Procedure sem o atributo de entidade grava mas não executa ("Erro interno.")
+        assert.throws(() => buildButtonUpdate(1, { CONFIG: '<actionConfig><runScript><![CDATA[x]]></runScript></actionConfig>' }), /exige o atributo entityName/);
+        assert.throws(() => buildButtonUpdate(1, { CONFIG: '<actionConfig><dbCall name="P"/></actionConfig>' }), /exige o atributo rootEntity/);
+        assert.throws(() => buildButtonUpdate(1, { CONFIG: '<actionConfig><dbCall name="P" rootEntity="A"/></actionConfig>', NOMEINSTANCIA: 'B' }), /difere da instância/);
+        assert.ok(buildButtonUpdate(1, { CONFIG: '<actionConfig><dbCall name="P" rootEntity="A"/></actionConfig>' }));
+        assert.ok(buildButtonUpdate(1, { CONFIG: '<actionConfig><javaCall codModulo="1" className="a.B" entityName="A"/></actionConfig>' }));
         for (const args of [
             { idBtnAcao: '1 OR 1=1', campos: { DESCRICAO: 'x' } },
             { idBtnAcao: 1, campos: {} },

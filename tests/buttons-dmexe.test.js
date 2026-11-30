@@ -30,9 +30,21 @@ try {
     assert.equal(plan.fields.CONFIG, xml);
     assert.equal(planButtonCreate({ ...args, controlaAcesso: undefined }).fields.CONTROLAACESSO, 'S');
     assert.ok(!plan.lookupSql.includes(args.descricao), 'texto com apóstrofo deve ser codificado em literal seguro');
-    for (const [tipo, config] of [['SC','<runScript><![CDATA[if (x < 1) x++;]]></runScript>'], ['SP','<dbCall name="PROC_TESTE"/>'], ['LC','<laucher resourceID="br.test.Tela"/>']]) {
+    const inst = args.nomeInstancia;
+    for (const [tipo, config] of [['SC',`<runScript entityName="${inst}" refreshType="SEL" txManual="false"><![CDATA[if (x < 1) x++;]]></runScript>`],
+        ['SP',`<dbCall name="PROC_TESTE" rootEntity="${inst}" refreshType="SEL" txManual="false"/>`], ['LC','<laucher resourceID="br.test.Tela"/>']]) {
         assert.ok(planButtonCreate({ ...args, tipo, actionConfigXml: '<actionConfig>'+config+'</actionConfig>' }).plsql);
     }
+    // SC sem runScript@entityName e SP sem dbCall@rootEntity gravam, mas o ERP responde "Erro interno."
+    // em toda execução (Social homologação, 2026-11-30): recusar antes de gravar, com o formato certo.
+    for (const [tipo, config, attr] of [['SC','<runScript><![CDATA[x]]></runScript>','entityName'], ['SP','<dbCall name="PROC_TESTE"/>','rootEntity']]) {
+        assert.throws(() => planButtonCreate({ ...args, tipo, actionConfigXml: '<actionConfig>'+config+'</actionConfig>' }),
+            new RegExp(`exige o atributo ${attr}.*Erro interno.*${attr}="${inst}"`));
+    }
+    assert.throws(() => planButtonCreate({ ...args, tipo: 'SC', actionConfigXml: '<actionConfig><runScript entityName="Outra"><![CDATA[x]]></runScript></actionConfig>' }), /difere da instância/);
+    assert.throws(() => planButtonCreate({ ...args, tipo: 'SP', actionConfigXml: '<actionConfig><dbCall name="P" rootEntity="Outra"/></actionConfig>' }), /difere da instância/);
+    assert.throws(() => planButtonCreate({ ...args, tipo: 'SP', actionConfigXml: '<actionConfig><runScript entityName="x"/></actionConfig>' }), /exige <dbCall>/);
+    assert.match(planButtonCreate({ ...args, tipo: 'SP', actionConfigXml: `<actionConfig><dbCall name="P" rootEntity="${inst}"/></actionConfig>` }).plsql, /@rootEntity/);
     for (const changes of [{ controlaAcesso: 'false' }, { descricao: '' }, { tipo: 'XX' },
         { actionConfigXml: '<eventConfig/>' }, { actionConfigXml: '<actionConfig><!DOCTYPE bad></actionConfig>' }]) {
         assert.throws(() => planButtonCreate({ ...args, ...changes }));

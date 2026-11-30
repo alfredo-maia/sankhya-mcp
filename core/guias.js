@@ -11,6 +11,7 @@ export const SERVER_INSTRUCTIONS = `MCP do ERP Sankhya (MGE). Regras:
 - VOCABULÁRIO: no Sankhya, "criar tabela", "criar tabela AD_", "criar tabela de log/configuração", "criar coluna", "adicionar campo", "CREATE TABLE" e "ALTER TABLE ADD" significam cadastrar no Construtor de Telas. Para criar tabela com campos use mge_tela_criar_tabela (uma chamada: o Sankhya faz o CREATE TABLE e o dicionário); para coluna nova, mge_dd_criar_campo. CREATE/ALTER/DROP TABLE pelo mge_dmexe ou serviço genérico é recusado. Numa SPEC ou entrega, descreva a tabela como lista de campos (nome, tipo, apresentação, opções, ligações) para estas ferramentas, não como script .sql.
 - Tabela, campo, lista de opções, propriedade de campo e ligação de TELA se fazem pelo Construtor de Telas (ferramentas mge_dd_* e mge_tela_*), nunca por DDL no mge_dmexe: o Sankhya grava o Dicionário de Dados e executa ele mesmo o CREATE/ALTER TABLE. Tabela criada por DDL fica fora do dicionário (JapeFactory não a enxerga); para corrigir use mge_tela_registrar_tabela_existente.
 - Antes de criar ou mudar tela, campo, opção, propriedade, ligação, botão ou evento, chame mge_guia com o tema: telas, campos, opcoes, propriedades, ligacoes, botoes-eventos, filtros-pesquisa, tabela-ddl, view, exportar-importar. Sem tema, mge_guia lista os guias.
+- Botão de ação que abre pop-up (Sim/Não, Confirmar): mge_executar_botao_acao devolve confirmacaoPendente; leia a mensagem e reexecute com os mesmos argumentos + respostasConfirmacao (detalhes: mge_guia botoes-eventos).
 - Módulo Java e JAR (inclusive upload recusado com 413): mge_guia tema="modulos"; detalhes do envio: tema="upload-jar". Corpo de saveRecord: mge_guia tema="save-record".`;
 
 const T = {};
@@ -161,8 +162,10 @@ Ordem certa: tabela e campos no dicionário → Módulo Java com o JAR (mge_modu
 mge_dd_listar_botoes, mge_dd_criar_botao, mge_tela_editar_botao, mge_dd_remover_botao, ordem: mge_tela_ordenar_registros entidade="BotaoAcao".
 TIPO: LC lançador, RJ rotina Java, SC JavaScript, SP procedure. CONFIG (<actionConfig>):
 - RJ: <javaCall codModulo="42" className="br.com.x.Classe" entityName="Produto" refreshType="NONE" txManual="false"/> (entityName deve corresponder a nomeInstancia; confira a classe com mge_tela_listar_classes_modulo; interface ActionButtonsCtx);
-- SP: <dbCall name="PROC"/> (esqueleto: mge_tela_criar_procedure_padrao; existe? mge_tela_procedure_existe);
-- SC: <runScript><![CDATA[...]]></runScript>; LC: <laucher resourceID="..."/> (grafia do produto).
+- SP: <dbCall name="PROC" rootEntity="Produto" refreshType="SEL" txManual="false"/> (rootEntity OBRIGATÓRIO = nomeInstancia; esqueleto: mge_tela_criar_procedure_padrao; existe? mge_tela_procedure_existe);
+- SC (JavaScript/Rhino): <runScript entityName="Produto" refreshType="SEL" txManual="false"><![CDATA[...]]></runScript> (entityName OBRIGATÓRIO = nomeInstancia);
+- LC: <laucher resourceID="..."/> (grafia do produto).
+Sem entityName (SC) ou rootEntity (SP) o botão grava, mas TODA execução volta "Erro interno." sem detalhe no log; as ferramentas de criação/edição recusam esse CONFIG.
 Parâmetros pedidos ao usuário: <params><promptParam label="" name="" paramType="S|I|F|D|E" required="true"/></params>.
 CONTROLAACESSO S/N; RESOURCEID limita em quais telas aparece.
 Pré-requisito DMEXE: configurar databaseType=oracle|sqlserver no perfil do gateway ou SANKHYA_DB_TYPE no MCP direto. O dry-run informa banco; sem tipo confirmado, não tente outro dialeto nem outra ferramenta para gravar.
@@ -174,6 +177,16 @@ a anterior e a nova, sem duplicar. Falha na descoberta prévia impede a edição
 Se o reinício falhar após gravar, o retorno informa gravadoNoBanco=true e
 naoRepetirGravacao=true: use mge_tela_reiniciar_entidade apenas nos nomes pendentes.
 Reabra a tela e valide. Remoção continua nativa. Criação/edição não executam a rotina do botão; o clique e a validação funcional são etapas separadas.
+
+## Executar (clicar) e pop-ups de confirmação
+Clique: mge_executar_botao_acao (tipo RJ/SC/SP; SP exige procName), dry-run por padrão, confirm=true executa. linhasSelecionadas = PKs das linhas marcadas; parametros = respostas do formulário (promptParam).
+Pop-up "Sim/Não" ou "Confirmar" da rotina (Java: contexto.confirmarSimNao/confirmar; Script: confirmarSimNao/confirmar; Procedure: ACT_ESCOLHER_SIMNAO/ACT_CONFIRMAR(titulo, texto, P_IDSESSAO, sequencia)):
+1. A execução volta com confirmacaoPendente (titulo, mensagem, sequencia, permiteNao, respostasConfirmacao). Não é erro: o ERP cancelou e espera a resposta. Com txManual=false nada foi gravado.
+2. Leia a mensagem (ela diz o que vai acontecer) e decida. Mostre ao usuário quando a decisão for dele.
+3. Reexecute com os MESMOS argumentos + confirm=true + respostasConfirmacao exatamente como veio (resposta "S" = Sim; "N" = Não só se permiteNao=true; pergunta sem Não: para desistir, não reexecute).
+4. Pode vir outra pergunta (outra sequencia): repita; a lista já vem acumulada. A rotina roda do zero a cada reenvio.
+Nunca passe a resposta dentro de parametros (ex.: clientEventAnswer): o ERP ignora e o pop-up volta.
+FORBIDDEN na execução: veja o campo diagnostico (Autorização de Customizações: DML no conteúdo da linha selecionada).
 
 ## Eventos
 mge_dd_listar_eventos, mge_dd_criar_evento, mge_tela_editar_evento, mge_dd_ativar_desativar_evento, mge_dd_remover_evento.

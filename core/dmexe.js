@@ -1,6 +1,7 @@
 // Ponte Oracle já existente no ERP. Escritas especializadas não repetem a chamada:
 // timeout/resposta perdida não provam rollback. O chamador aplica runGuardedWrite.
 import { databaseType } from './database.js';
+import { assertButtonConfigEntity } from './button-config.js';
 import { sqlServerButtonUpdate, sqlServerJarWrite } from './dmexe-sqlserver.js';
 import { callJson } from './http.js';
 
@@ -79,6 +80,7 @@ export function buildButtonUpdate(idBtnAcao, campos, dialect = databaseType()) {
     for (const [name, value] of Object.entries(campos)) {
         if (name === 'CONFIG') {
             if (typeof value !== 'string' || !/^\s*<actionConfig\b/.test(value)) throw new Error('CONFIG deve ser XML cru iniciado por <actionConfig>.');
+            assertButtonConfigEntity(value, campos.TIPO, campos.NOMEINSTANCIA);
             assignments.push('CONFIG = v_config');
         } else if (name === 'CODMODULO' || name === 'ORDEM') {
             if (value !== null && (!Number.isSafeInteger(value) || value < (name === 'ORDEM' ? 0 : 1))) throw new Error(`${name} inválido.`);
