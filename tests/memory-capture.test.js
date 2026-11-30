@@ -1,7 +1,7 @@
 // Teste da captura automática (P4). Offline via seam. fireCapture é
 // fire-and-forget, então esperamos um tick para o microtask rodar.
 import assert from 'node:assert/strict';
-import { fireCapture, captureEntities, isCapturable, __setPortalCaller, __reset } from '../core/memory-capture.js';
+import { fireCapture, fireSessionEndAll, captureEntities, isCapturable, __setPortalCaller, __reset } from '../core/memory-capture.js';
 import { READ_TOOLS } from '../core/tool-policy.js';
 
 const READ_TOOL = [...READ_TOOLS][0];       // uma tool de leitura real
@@ -83,8 +83,50 @@ async function run() {
     assert.doesNotThrow(() => fireCapture(ctxOf(on), WRITE_TOOL, {}, okResult));
     await tick();
 
+    // ===== P6b: lifecycle de sessão (session-start / session-end) =====
+    // Coletor de TODAS as chamadas (a sequência importa aqui).
+    let calls;
+    const collectAll = () => { calls = []; __setPortalCaller((path, payload) => { calls.push({ path, payload }); return Promise.resolve({ ok: true }); }); };
+
+    // 9. 1ª captura emite session-start ANTES do post-tool-use (1 empresa).
+    collectAll();
+    const ctxL = ctxOf(on); // ctx novo => _memStarted limpo
+    fireCapture(ctxL, WRITE_TOOL, { chave: 'K1' }, okResult);
+    await tick();
+    assert.equal(calls.length, 2, 'session-start + post-tool-use');
+    assert.equal(calls[0].payload.event, 'session-start');
+    assert.equal(calls[0].payload.sessionId, 'sess-uuid:c1');
+    assert.equal(calls[0].payload.tool, undefined, 'lifecycle não leva tool');
+    assert.equal(calls[0].payload.entities, undefined, 'lifecycle não leva entities');
+    assert.equal(calls[1].payload.event, 'post-tool-use');
+
+    // 10. 2ª captura na MESMA sessão/empresa NÃO reemite session-start.
+    calls = [];
+    fireCapture(ctxL, WRITE_TOOL, { chave: 'K2' }, okResult);
+    await tick();
+    assert.equal(calls.length, 1, 'só post-tool-use na 2ª');
+    assert.equal(calls[0].payload.event, 'post-tool-use');
+
+    // 11. fireSessionEndAll encerra as empresas abertas e é idempotente.
+    calls = [];
+    fireSessionEndAll(ctxL);
+    await tick();
+    assert.equal(calls.length, 1, 'session-end da empresa aberta');
+    assert.equal(calls[0].payload.event, 'session-end');
+    assert.equal(calls[0].payload.sessionId, 'sess-uuid:c1');
+    calls = [];
+    fireSessionEndAll(ctxL); // 2ª vez: nada (set já limpo)
+    await tick();
+    assert.equal(calls.length, 0, 'idempotente: não reenvia session-end');
+
+    // 12. sem nenhuma captura, não há session-end a enviar.
+    calls = [];
+    fireSessionEndAll(ctxOf(on));
+    await tick();
+    assert.equal(calls.length, 0, 'sem sessão aberta => nada');
+
     __reset();
-    console.log('OK: memory-capture (8 casos + entities/isCapturable)');
+    console.log('OK: memory-capture (12 casos + entities/isCapturable + lifecycle P6b)');
 }
 
 run().catch((e) => { console.error('FALHOU:', e.message); process.exit(1); });

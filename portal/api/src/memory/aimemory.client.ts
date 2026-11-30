@@ -556,6 +556,27 @@ export class AiMemoryClient {
   }): Promise<{ ok: boolean }> {
     const cfg = this.admin();
     if (!cfg) return { ok: false };
+    // LIFECYCLE (P6b): session-start / session-end são emitidos como o EVENTO
+    // REAL ao `/hook` (não como user-prompt). O ai-memory seta started_at /
+    // ended_at e, no session-end, consolida a sessão numa página de resumo
+    // (scheduler assíncrono) no projeto `atividade`. Corpo mínimo {cwd, session_id}.
+    if (args.event === 'session-start' || args.event === 'session-end') {
+      const lifePath = AiMemoryClient.SHAPES.hookPath(
+        args.event,
+        args.workspace,
+        args.project,
+        args.sessionId,
+      );
+      try {
+        await this.post(lifePath, cfg.adminToken, {
+          cwd: '',
+          session_id: args.sessionId,
+        });
+        return { ok: true };
+      } catch {
+        return { ok: false };
+      }
+    }
     // RESUMO ESTRUTURAL (P6a): o ai-memory, por desenho, só retém corpo livre de
     // eventos de TEXTO (user-prompt) e, para tools, descarta I/O de FAMÍLIA
     // desconhecida — nossas `mge_*` são desconhecidas, então um `post-tool-use`
