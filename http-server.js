@@ -45,7 +45,7 @@ import { READ_TOOLS } from './core/tool-policy.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
 import { memoryBriefingBlock } from './core/memory-briefing.js';
-import { fireCapture } from './core/memory-capture.js';
+import { fireCapture, fireSessionEndAll } from './core/memory-capture.js';
 import {
     createJarUploadStore,
     prepareToolDef,
@@ -499,6 +499,9 @@ app.post("/mcp", auth, async (req, res) => {
         });
 
         transport.onclose = () => {
+            // P6b: encerra as sessões de memória abertas (ai-memory marca ended_at
+            // e consolida a sessão numa página de resumo). Best-effort, não bloqueia.
+            fireSessionEndAll(ctx);
             jarUploads.dropOwner(ctx.uploadOwner);
             if (transport.sessionId) sessions.delete(transport.sessionId);
         };
