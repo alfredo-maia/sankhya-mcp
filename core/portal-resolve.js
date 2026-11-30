@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
+import { credentialTag } from './upstream-fingerprint.js';
 
 export function portalConfigured() {
     return Boolean(process.env.PORTAL_URL && process.env.PORTAL_INTERNAL_KEY);
@@ -121,7 +122,9 @@ function buildAgentAccess(r, seed, clientId) {
         SANKHYA_MGE_PASS: s.erpPassword || '',
         INFISICAL_CLIENT_ID: '',
         INFISICAL_CLIENT_SECRET: '',
-        SANKHYA_COOKIES_PATH: path.join(dir, 'cookies.json'),
+        // Sessão separada por credencial: trocar usuário/senha/URL no cadastro
+        // não reaproveita do disco o JSESSIONID do usuário anterior.
+        SANKHYA_COOKIES_PATH: path.join(dir, `cookies-${credentialTag(baseUrl, s.erpUser, s.erpPassword)}.json`),
         SANKHYA_LOG_PATH: path.join(dir, 'audit.log'),
         SANKHYA_ALLOW_WRITE: writeAllowed ? 'true' : 'false',
         // Por que é só leitura: 'token' = a pessoa tem escrita, mas gerou um

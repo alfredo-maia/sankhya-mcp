@@ -3,6 +3,7 @@
 // o mapeamento para o shape de agentAccess, o gating e o caminho de erro.
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import path from 'node:path';
 import { once } from 'node:events';
 
 const {
@@ -34,6 +35,7 @@ function fakeReq(headers) {
 }
 
 let received = null;
+let erpUserNoCadastro = 'mcp'; // simula o admin editando o usuário no /clientes
 const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
@@ -63,7 +65,7 @@ const server = http.createServer((req, res) => {
                         cluster: true, enabled: false, attempts: 2, expectedNodes: ['10.0.0.1', '10.0.0.2'] } }
                 : {}),
             secrets: {
-                erpUser: 'mcp',
+                erpUser: erpUserNoCadastro,
                 erpPassword: 's3nha',
                 ...(received.body.clientId === 'cli-gw'
                     ? { gwClientId: 'cid', gwClientSecret: 'csec', gwToken: 'xtok' }
@@ -95,6 +97,23 @@ try {
     assert.equal(legacy.env.SANKHYA_GATEWAY_X_TOKEN, '');
     assert.equal(legacy.env.SANKHYA_PROFILE, 'cli-legacy');
     assert.ok(legacy.key.startsWith('portal:cli-legacy:read:legacy'));
+
+    // admin corrige o usuário do ERP no portal: mesma chave de pool, mas a
+    // impressão da conexão muda (o gateway troca o filho) e a sessão em disco
+    // é outra (não reaproveita o JSESSIONID do usuário anterior).
+    {
+        const { upstreamFingerprint } = await import('../core/upstream-fingerprint.js');
+        erpUserNoCadastro = 'SUP';
+        const editado = await resolveViaPortalClient('smcp_tok_1', 'cli-legacy');
+        erpUserNoCadastro = 'mcp';
+        assert.equal(editado.env.SANKHYA_MGE_USER, 'SUP');
+        assert.equal(editado.key, legacy.key, 'a chave do pool não muda com a edição');
+        assert.notEqual(upstreamFingerprint(editado.env), upstreamFingerprint(legacy.env), 'usuário editado troca o filho');
+        assert.notEqual(editado.env.SANKHYA_COOKIES_PATH, legacy.env.SANKHYA_COOKIES_PATH, 'usuário editado = sessão nova');
+        assert.equal(path.dirname(editado.env.SANKHYA_COOKIES_PATH), path.dirname(legacy.env.SANKHYA_COOKIES_PATH));
+        assert.match(path.basename(legacy.env.SANKHYA_COOKIES_PATH), /^cookies-[a-f0-9]{16}\.json$/);
+        assert.ok(!legacy.env.SANKHYA_COOKIES_PATH.includes('s3nha'), 'senha não aparece no caminho');
+    }
     // banco do cadastro -> dialeto das escritas DMEXE (e chave do pool)
     assert.equal(legacy.env.SANKHYA_DB_TYPE, 'oracle');
     assert.equal(legacy.profile.databaseType, 'oracle');
