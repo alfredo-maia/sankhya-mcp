@@ -2,6 +2,7 @@
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
 import { buildLoadRecordsInner, buildRemoveRecordInner, callJson, callXml, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
 import { createButton } from '../core/button-write.js';
+import { withForbiddenDiagnostic } from '../core/action-button-diagnostic.js';
 
 export default [
   {
@@ -139,7 +140,7 @@ export default [
         args, toolName: "mge_executar_botao_acao", requestBody,
         execute: async () => {
             const result = await callJson(serviceName, requestBody, { module: "mge" });
-            return jsonResult(result.data);
+            return jsonResult(withForbiddenDiagnostic(result.data, { comLinhas: rowsArr.length > 0 }));
         }
     });
     }
@@ -201,7 +202,7 @@ export default [
         </stpCall>
     `;
     const result = await callXml("ActionButtonsSP.executeSTP", rawXml, { module: "mge" });
-    return jsonResult(result.data);
+    return jsonResult(withForbiddenDiagnostic(result.data, { comLinhas: rowsXml.length > 0 }));
     }
   }
 ];
