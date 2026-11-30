@@ -170,7 +170,10 @@ export class AiMemoryClient {
     // (`cwd` + `tool_name`/`extra`). Resposta 202 "queued" (assíncrono).
     hookPath: (event: string, workspace: string, project: string, sessionId: string): string =>
       `/hook?event=${encodeURIComponent(event)}` +
-      `&agent=sankhya` +
+      // agent=claude-code: o ai-memory só extrai/retém corpo de evento para
+      // agentes RECONHECIDOS (ClaudeCode-shaped). Com um nome não reconhecido
+      // ("sankhya") ele ignora o payload e grava a observação VAZIA.
+      `&agent=claude-code` +
       `&workspace=${encodeURIComponent(workspace)}` +
       `&project=${encodeURIComponent(project)}` +
       `&session_id=${encodeURIComponent(sessionId)}`,
@@ -553,23 +556,45 @@ export class AiMemoryClient {
   }): Promise<{ ok: boolean }> {
     const cfg = this.admin();
     if (!cfg) return { ok: false };
+    // RESUMO ESTRUTURAL (P6a): o ai-memory, por desenho, só retém corpo livre de
+    // eventos de TEXTO (user-prompt) e, para tools, descarta I/O de FAMÍLIA
+    // desconhecida — nossas `mge_*` são desconhecidas, então um `post-tool-use`
+    // viraria observação VAZIA. Então encodamos um resumo estrutural curto
+    // (tool + entidades da whitelist) e emitimos como `user-prompt`, que o
+    // ai-memory retém inteiro. NUNCA contém o VALOR gravado (barrado na captura
+    // e de novo em sanitizeEntities, no portal) — só estrutura.
+    const summary = AiMemoryClient.activitySummary(args.tool, args.entities);
+    if (!summary) return { ok: false };
     const path = AiMemoryClient.SHAPES.hookPath(
-      args.event,
+      'user-prompt',
       args.workspace,
       args.project,
       args.sessionId,
     );
-    const body: Record<string, unknown> = { cwd: '' };
-    if (args.tool) body.tool_name = args.tool;
-    if (args.entities && Object.keys(args.entities).length > 0) body.extra = args.entities;
     try {
       // `post` aceita 2xx (202 inclusive) e devolve o corpo ("queued"); !ok lança.
-      await this.post(path, cfg.adminToken, body);
+      await this.post(path, cfg.adminToken, { cwd: '', prompt: summary });
       return { ok: true };
     } catch {
       // best-effort: erro de rede/HTTP do ai-memory não propaga.
       return { ok: false };
     }
+  }
+
+  /**
+   * Monta o resumo estrutural de uma observação de atividade a partir do nome
+   * da tool e das entidades (já whitelisted/sanitizadas). Puro e determinístico.
+   * Ex.: `atividade ERP: mge_pref_salvar · chave=PRECALLSERV`.
+   * Retorna '' quando não há nada estrutural a registrar (o chamador então pula).
+   */
+  static activitySummary(tool?: string, entities?: Record<string, unknown>): string {
+    const t = (tool || '').trim();
+    const parts = Object.entries(entities || {})
+      .filter(([, v]) => v !== undefined && v !== null && v !== '')
+      .map(([k, v]) => `${k}=${String(v)}`);
+    if (!t && parts.length === 0) return '';
+    const tail = parts.length > 0 ? ` · ${parts.join(', ')}` : '';
+    return `atividade ERP: ${t || '(tool)'}${tail}`;
   }
 
   /** Normaliza a resposta de uma tool numa lista de registros com `path`. */
