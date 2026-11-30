@@ -92,7 +92,7 @@ jobs:
     # deploy só na main, por push OU pelo botão "Run workflow" (workflow_dispatch)
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, snkia]
-    timeout-minutes: 15
+    timeout-minutes: 25
     concurrency:
       group: deploy-snkia
       cancel-in-progress: false

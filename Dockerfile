@@ -12,11 +12,14 @@ FROM node:${NODE_VERSION} AS runtime
 ENV NODE_ENV=production \
     SANKHYA_HTTP_HOST=0.0.0.0
 WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 # fonte do MCP (o .dockerignore exclui portal/, data/, .git, .env, etc.)
-COPY . .
-# dirs graváveis para cookies/sessão e logs
-RUN mkdir -p /app/core/logs && chown -R node:node /app
+COPY --chown=node:node . .
+# dirs graváveis para cookies/sessão e logs. O dono dos CONTEÚDOS já vem de
+# `--chown` acima; aqui só garantimos o dono dos diretórios WORKDIR/novos
+# (não-recursivo, instantâneo) — um `chown -R /app` recursa o node_modules
+# inteiro e, sob carga do host, estourava o timeout do job de CD.
+RUN mkdir -p /app/core/logs && chown node:node /app /app/core /app/core/logs
 USER node
 EXPOSE 3107
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
