@@ -2,6 +2,7 @@ import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { InternalGuard } from '../internal/internal.guard';
 import { MemoryService } from './memory.service';
 import {
+  ActivityDto,
   BriefingDto,
   CaptureDto,
   ConsolidateDto,
@@ -107,6 +108,18 @@ export class MemoryController {
     // Manutenção por empresa (cron/ops): o service NUNCA lança → sempre 200.
     // No-op quando o ai-memory não está configurado ou a feature está desligada.
     return this.memory.consolidate({ clientId: dto.clientId });
+  }
+
+  @Post('activity')
+  @HttpCode(200)
+  activity(@Body() dto: ActivityDto) {
+    // P6c: atividade recente da empresa (best-effort) — o service NUNCA lança.
+    return this.memory.recentActivity({
+      agentToken: dto.agentToken,
+      oauthToken: dto.oauthToken,
+      clientId: dto.clientId,
+      limit: dto.limit,
+    });
   }
 
   @Post('briefing')

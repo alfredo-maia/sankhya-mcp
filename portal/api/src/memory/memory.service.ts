@@ -626,6 +626,38 @@ export class MemoryService {
   }
 
   /**
+   * ATIVIDADE RECENTE da empresa (P6c, leitura best-effort para o briefing).
+   * Devolve os títulos dos últimos RESUMOS DE SESSÃO do projeto `atividade`
+   * (gerados pela consolidação por sessão do P6b) — ex.: `atividade ERP:
+   * mge_pref_salvar · chave=PRECALLSERV`. Alimenta um bloco curto na abertura
+   * da sessão, dando continuidade ("o que foi feito recentemente").
+   *
+   * IDENTIDADE = só GATE (igual a observe): confirma token válido + acesso ao
+   * clientId; impede uma empresa ler a atividade de outra. LAZY/ROOT: lê com o
+   * ROOT token (atividade é gerido pelo /hook, não tem chave `aim_` de usuário);
+   * sem ensureTenant. NUNCA lança → `{ items: [] }` em qualquer falha.
+   */
+  async recentActivity(
+    input: IdentityInput & { limit?: number },
+  ): Promise<{ items: string[] }> {
+    try {
+      if (!this.client.configured()) return { items: [] };
+      // GATE: token válido + acesso ao clientId (inválido → sem itens).
+      await this.resolveIdentity(input);
+      const limit = Math.min(Math.max(input.limit ?? 3, 1), 5);
+      const recs = await this.client.recentActivityRoot(input.clientId, 'atividade', limit);
+      const items = recs
+        .map((r) => String((r as Record<string, unknown>).title ?? '').replace(/\s+/g, ' ').trim())
+        .filter((t) => t.length > 0)
+        .slice(0, limit);
+      return { items };
+    } catch {
+      // best-effort: o briefing nunca pode quebrar a abertura da sessão.
+      return { items: [] };
+    }
+  }
+
+  /**
    * Sanitiza as entities para captura: aceita SÓ pares cujo valor seja escalar
    * curto (string<=60 chars / number finito / boolean). DESCARTA objeto, array,
    * null e string longa — nunca entra SQL, payload, texto livre ou credencial.

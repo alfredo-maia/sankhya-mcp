@@ -486,6 +486,35 @@ export class AiMemoryClient {
     }
   }
 
+  /**
+   * P6c: páginas de atividade recentes de um projeto gerido com ROOT (lazy, como
+   * observe/consolidate — ex.: `atividade`, que nasce do `/hook` e não tem chave
+   * `aim_` de usuário). Lê via `memory_recent` com o ROOT token e filtra aos
+   * RESUMOS DE SESSÃO (`sessions/*.md`) — é o que a consolidação por sessão
+   * (P6b) gera. Best-effort: não configurado / inexistente / erro → `[]`
+   * (NUNCA lança; o briefing jamais pode quebrar a abertura da sessão).
+   */
+  async recentActivityRoot(
+    workspace: string,
+    project: string,
+    limit: number,
+  ): Promise<MemoryRecord[]> {
+    const cfg = this.admin();
+    if (!cfg) return [];
+    try {
+      const out = await this.mcpCall(cfg.adminToken, 'memory_recent', {
+        workspace,
+        project,
+        limit,
+      });
+      return AiMemoryClient.asRecords(out, ['hits']).filter(
+        (r) => typeof r.path === 'string' && r.path.startsWith('sessions/'),
+      );
+    } catch {
+      return [];
+    }
+  }
+
   // ======================================================================
   // ===== MANUTENÇÃO (admin/root via /mcp) ===============================
   // Operações server-side (sem identidade de usuário): usam o ROOT bearer de

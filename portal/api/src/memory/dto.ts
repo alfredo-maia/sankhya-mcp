@@ -144,6 +144,13 @@ export class ConsolidateDto {
   clientId!: string;
 }
 
+export class ActivityDto extends MemoryBaseDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  limit?: number;
+}
 export class BriefingDto extends MemoryBaseDto {
   @IsOptional()
   @IsIn(['personal', 'team'])

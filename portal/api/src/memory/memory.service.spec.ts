@@ -143,6 +143,15 @@ class FakeAiMemoryClient {
     this.observeLog.push(a);
     return { ok: true };
   }
+
+  // P6c: leitura root da atividade recente. `activityHits` é configurável pelo
+  // teste; registra o escopo pedido em `activityLog`.
+  activityHits: MemoryRecord[] = [];
+  activityLog: Array<{ workspace: string; project: string; limit: number }> = [];
+  async recentActivityRoot(workspace: string, project: string, limit: number): Promise<MemoryRecord[]> {
+    this.activityLog.push({ workspace, project, limit });
+    return this.activityHits.slice(0, limit);
+  }
 }
 
 /**
@@ -644,5 +653,75 @@ describe('MemoryService', () => {
     expect(ent.payload).toBeUndefined();
     expect(ent.lista).toBeUndefined();
     expect(ent.longo).toBeUndefined();
+  });
+
+  // ===== P6c: atividade recente da empresa (best-effort, ROOT, projeto atividade) =====
+
+  // (a) gate válido → títulos mapeados, escopo atividade, limit default 3
+  it('recentActivity: devolve títulos dos resumos de sessão, escopo atividade', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'read'); // basta acesso de leitura
+    const tok = await newToken(u.id);
+    fake.activityHits = [
+      { path: 'sessions/a.md', title: 'atividade ERP: mge_pref_salvar · chave=PRECALLSERV' },
+      { path: 'sessions/b.md', title: 'atividade ERP: mge_nota_incluir · nuNota=456' },
+    ];
+
+    const out = await memory.recentActivity({ agentToken: tok, clientId });
+    expect(out.items).toEqual([
+      'atividade ERP: mge_pref_salvar · chave=PRECALLSERV',
+      'atividade ERP: mge_nota_incluir · nuNota=456',
+    ]);
+    expect(fake.activityLog[0].workspace).toBe(clientId);
+    expect(fake.activityLog[0].project).toBe('atividade');
+    expect(fake.activityLog[0].limit).toBe(3);
+  });
+
+  // (b) limit é capado em [1,5]
+  it('recentActivity: limit é capado em [1,5]', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'read');
+    const tok = await newToken(u.id);
+    fake.activityHits = [];
+    await memory.recentActivity({ agentToken: tok, clientId, limit: 99 });
+    expect(fake.activityLog.at(-1)!.limit).toBe(5);
+    await memory.recentActivity({ agentToken: tok, clientId, limit: 0 });
+    expect(fake.activityLog.at(-1)!.limit).toBe(1);
+  });
+
+  // (c) não configurado → items vazio, sem ler
+  it('recentActivity: ai-memory desligado → vazio (no-op)', async () => {
+    fake.on = false;
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'read');
+    const tok = await newToken(u.id);
+    fake.activityLog = [];
+    const out = await memory.recentActivity({ agentToken: tok, clientId });
+    expect(out.items).toEqual([]);
+    expect(fake.activityLog.length).toBe(0);
+  });
+
+  // (d) identidade sem acesso ao clientId → vazio (gate), sem ler
+  it('recentActivity: sem acesso ao clientId → vazio (gate)', async () => {
+    const u = await writeUser();
+    const tok = await newToken(u.id); // sem grant
+    fake.activityLog = [];
+    const out = await memory.recentActivity({ agentToken: tok, clientId });
+    expect(out.items).toEqual([]);
+    expect(fake.activityLog.length).toBe(0);
+  });
+
+  // (e) títulos vazios/brancos são descartados
+  it('recentActivity: descarta títulos vazios/brancos', async () => {
+    const u = await writeUser();
+    await grants.upsert(u.id, clientId, 'read');
+    const tok = await newToken(u.id);
+    fake.activityHits = [
+      { path: 'sessions/a.md', title: '  ' },
+      { path: 'sessions/b.md', title: 'atividade ERP: mge_x' },
+      { path: 'sessions/c.md' } as MemoryRecord,
+    ];
+    const out = await memory.recentActivity({ agentToken: tok, clientId });
+    expect(out.items).toEqual(['atividade ERP: mge_x']);
   });
 });

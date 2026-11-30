@@ -13,6 +13,7 @@ export function __setPortalCaller(fn) { _caller = fn; }
 export function __reset() { _caller = callPortalInternal; }
 
 const MAX_ITEMS = 5;
+const MAX_ACTIVITY = 3; // P6c: no máx. 3 resumos de sessão recentes no briefing
 const MAX_LEN = 140;
 
 export async function memoryBriefingBlock(ctx, clientId) {
@@ -23,15 +24,38 @@ export async function memoryBriefingBlock(ctx, clientId) {
             ? { oauthToken: ctx.identity.token }
             : { agentToken: ctx.identity?.token };
         const res = await _caller('/internal/memory/list', { ...tokenField, clientId, scope: 'team', limit: MAX_ITEMS });
-        if (!res || !res.ok) return '';
-        const data = await res.json().catch(() => null);
+        const data = res && res.ok ? await res.json().catch(() => null) : null;
         const items = Array.isArray(data?.items) ? data.items : [];
-        if (!items.length) return '';
-        const lines = items
+        const teamLines = items
             .map((it) => `- ${String(it?.text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_LEN)}`)
             .filter((l) => l.length > 2)
             .join('\n');
-        return lines ? `\n\nMEMÓRIA DA EMPRESA (notas salvas do time — contexto):\n${lines}` : '';
+        const teamBlock = teamLines ? `\n\nMEMÓRIA DA EMPRESA (notas salvas do time — contexto):\n${teamLines}` : '';
+
+        // P6c: atividade recente da empresa (resumos de sessão do projeto
+        // `atividade`, gerados pela consolidação por sessão do P6b). Bloco curto,
+        // best-effort; melhora sozinho quando a consolidação por LLM enriquecer.
+        const activityBlock = await activityBlockFor(tokenField, clientId);
+
+        return teamBlock + activityBlock;
+    } catch {
+        return '';
+    }
+}
+
+// Bloco "Atividade recente da empresa" (P6c). Best-effort e isolado: qualquer
+// falha/recurso-off => '' (não derruba o briefing de time).
+async function activityBlockFor(tokenField, clientId) {
+    try {
+        const res = await _caller('/internal/memory/activity', { ...tokenField, clientId, limit: MAX_ACTIVITY });
+        if (!res || !res.ok) return '';
+        const data = await res.json().catch(() => null);
+        const items = Array.isArray(data?.items) ? data.items : [];
+        const lines = items
+            .map((t) => `- ${String(t || '').replace(/\s+/g, ' ').trim().slice(0, MAX_LEN)}`)
+            .filter((l) => l.length > 2)
+            .join('\n');
+        return lines ? `\n\nATIVIDADE RECENTE DA EMPRESA (últimas sessões — contexto):\n${lines}` : '';
     } catch {
         return '';
     }
