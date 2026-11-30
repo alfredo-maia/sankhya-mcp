@@ -75,4 +75,14 @@ assert.deepEqual(JSON.parse(params), [
 // resposta inválida para antes de qualquer chamada
 await assert.rejects(tool.handler({ actionID: '1', tipo: 'RJ', masterEntityName: 'X', linhasSelecionadas: [], respostasConfirmacao: [{ sequencia: 0, resposta: 'X', simNao: true }], confirm: true }), /"S" ou "N"/);
 
+// 7) mesmo mecanismo em Script (runScript) e Procedure (stpCall): provado ao vivo na Social homologação
+//    (botões 1092 SC e 1094 SP, duas perguntas em série, Sim/Não chegando à rotina).
+for (const [tipo, el, extra] of [['SC', 'runScript', {}], ['SP', 'stpCall', { procName: 'STP_X' }]]) {
+    const r = await tool.handler({ actionID: '1', tipo, masterEntityName: 'AD_X', linhasSelecionadas: [{ CODIGO: 1 }], ...extra,
+        respostasConfirmacao: [{ sequencia: 0, resposta: 'N', simNao: true }, { sequencia: 1, resposta: 'S', simNao: false }] });
+    const t = r.content.map(c => c.text).join('\n'); const b = JSON.parse(t.slice(t.indexOf('{')));
+    const call = JSON.stringify(b).includes(`"${el}"`) ? JSON.parse(JSON.stringify(b).match(new RegExp(`"param":(\\[[^\\]]*\\])`))[1]) : null;
+    assert.deepEqual(call, [{ type: 'S', paramName: '__ESCOLHA_SIMNAO__', sequence: '0', $: 'N' }, { type: 'S', paramName: '__CONFIRMACAO__', sequence: '1', $: 'S' }], tipo);
+}
+
 console.log('action-button-confirm: ok');

@@ -1,5 +1,6 @@
 import { databaseType } from './database.js';
 import { sqlServerButtonCreate } from './dmexe-sqlserver.js';
+import { assertButtonConfigEntity } from './button-config.js';
 import { textExpression, clobAppend, clobChunks, positiveId, executeDmexe, safeDmexeError } from './dmexe.js';
 import { callJson, errorResult, jsonResult, runGuardedWrite } from './http.js';
 import { restartEntities } from './entity-restart.js';
@@ -17,12 +18,13 @@ export function planButtonCreate(args, dialect = databaseType()) {
         throw new Error('actionConfigXml deve ser XML cru <actionConfig>, sem DTD/entidades externas.');
     }
     clobChunks(xml).forEach(textExpression);
+    assertButtonConfigEntity(xml, type, args.nomeInstancia);
     const fields = { NOMEINSTANCIA: args.nomeInstancia, DESCRICAO: args.descricao, TIPO: type,
         CONFIG: xml, CONTROLAACESSO: args.controlaAcesso === false ? 'N' : 'S' };
     if (databaseType(dialect) === 'sqlserver') return { fields, dialect, ...sqlServerButtonCreate(fields) };
     const name = textExpression(args.nomeInstancia), description = textExpression(args.descricao);
     const required = { RJ: 'javaCall[@codModulo and normalize-space(@className)!="" and normalize-space(@entityName)!=""]',
-        SP: 'dbCall[normalize-space(@name)!=""]', SC: 'runScript', LC: 'laucher[normalize-space(@resourceID)!=""]' }[type];
+        SP: 'dbCall[normalize-space(@name)!="" and normalize-space(@rootEntity)!=""]', SC: 'runScript[normalize-space(@entityName)!=""]', LC: 'laucher[normalize-space(@resourceID)!=""]' }[type];
     const cleanup = '  IF DBMS_LOB.ISTEMPORARY(v_config) = 1 THEN DBMS_LOB.FREETEMPORARY(v_config); END IF;';
     const plsql = `DECLARE
   v_config CLOB; v_text VARCHAR2(32767); v_xml SYS.XMLTYPE;
