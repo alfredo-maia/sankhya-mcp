@@ -88,5 +88,35 @@ services:
     depends_on:
       - portal-api
 
+  # Assistente Sankhya no WhatsApp (chat "Você", sempre reativo, só leitura). Opt-in:
+  # só sobe com COMPOSE_PROFILES=whatsapp em deploy/compose.env. Sem porta publicada:
+  # recebe os eventos pelo WebSocket do Evolution e consulta o ERP pelo mcp com token só leitura.
+  whatsapp:
+    profiles: ['whatsapp']
+    build:
+      context: ./whatsapp
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: ./whatsapp/.env      # CLAUDE_CODE_OAUTH_TOKEN/ANTHROPIC_API_KEY, EVOLUTION_API_KEY, WA_LINKS
+        required: false
+    environment:
+      WA_MCP_URL: http://mcp:3107/mcp
+      WA_DATA_DIR: /data
+      HOME: /data/home             # estado do Claude Code (sessões para continuar a conversa)
+    volumes:
+      - snkia_whatsapp_data:/data
+    networks:
+      - default
+      - evolution                  # fala com o Evolution (evolution-api:8080) por dentro do Docker
+    depends_on:
+      - mcp
+
+networks:
+  evolution:
+    name: ${EVOLUTION_NETWORK:-evolution_evolution_net}
+    external: true
+
 volumes:
   snkia_pg_data:
+  snkia_whatsapp_data:
