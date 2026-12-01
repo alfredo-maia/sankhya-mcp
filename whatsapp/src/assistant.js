@@ -7,6 +7,11 @@ import { claudeArgs } from './claude.js';
 
 export const SESSION_TTL_MS = 30 * 60 * 1000;
 export const MAX_REPLY_CHARS = 4000;
+// Trava contra loop (ex.: outro robô respondendo no mesmo chat "Você"): 5 perguntas em 60 s
+// pausam o assistente por 10 min, com um único aviso.
+export const BURST_MAX = 5;
+export const BURST_WINDOW_MS = 60 * 1000;
+export const BURST_PAUSE_MS = 10 * 60 * 1000;
 
 export function mcpConfigFor(link, mcpUrl) {
     const url = link.clientId ? `${mcpUrl}?profile=${encodeURIComponent(link.clientId)}` : mcpUrl;
@@ -60,6 +65,22 @@ export function createAssistant(link, deps) {
         }
     }
 
+    let recent = []; let pausedUntil = 0;
+    /** true = deve ignorar (pausado ou acabou de pausar). */
+    function burst() {
+        const t = now();
+        if (t < pausedUntil) return true;
+        recent = recent.filter((x) => t - x < BURST_WINDOW_MS);
+        recent.push(t);
+        if (recent.length > BURST_MAX) {
+            pausedUntil = t + BURST_PAUSE_MS; recent = [];
+            log('pausado por rajada', tag);
+            reply('Pausei por 10 minutos: chegaram muitas mensagens seguidas. Se houver outro robô respondendo neste chat, desligue-o.').catch(() => {});
+            return true;
+        }
+        return false;
+    }
+
     let queue = Promise.resolve();
     /** Recebe um evento do Evolution; devolve a promessa da resposta (para testes). */
     function onEvent(body) {
@@ -71,6 +92,7 @@ export function createAssistant(link, deps) {
         const r = classify(body, link, sentIds);
         if (!r) return queue;
         if (r.skip) { if (deps.debug) log('ignorada', { ...tag, motivo: r.skip }); return queue; }
+        if (burst()) return queue;
         log('pergunta', { ...tag, chars: r.text.length });
         queue = queue.then(() => answer(r.text)).catch((e) => log('falha-fila', { ...tag, erro: e.message }));
         return queue;
