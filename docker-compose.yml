@@ -98,10 +98,11 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
-      - path: ./whatsapp/.env      # CLAUDE_CODE_OAUTH_TOKEN/ANTHROPIC_API_KEY, EVOLUTION_API_KEY, WA_LINKS
+      - path: ./whatsapp/.env      # CLAUDE_CODE_OAUTH_TOKEN/ANTHROPIC_API_KEY, EVOLUTION_API_KEY, PORTAL_INTERNAL_KEY
         required: false
     environment:
       WA_MCP_URL: http://mcp:3107/mcp
+      PORTAL_URL: http://portal-api:3400   # vínculos (aba Conectar) e status, pela API interna
       WA_DATA_DIR: /data
       HOME: /data/home             # estado do Claude Code (sessões para continuar a conversa)
     volumes:
@@ -111,6 +112,7 @@ services:
       - evolution                  # fala com o Evolution (evolution-api:8080) por dentro do Docker
     depends_on:
       - mcp
+      - portal-api
 
 networks:
   evolution:

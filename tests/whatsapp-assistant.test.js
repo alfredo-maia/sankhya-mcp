@@ -6,11 +6,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { classify, digitsOf, REPLY_MARK } from '../whatsapp/src/filter.js';
 import { claudeArgs, READ_TOOLS, systemPrompt } from '../whatsapp/src/claude.js';
-import { parseLinks } from '../whatsapp/src/config.js';
+import { validLinks } from '../whatsapp/src/config.js';
+import { createLinkManager } from '../whatsapp/src/links.js';
+import { evolutionClient } from '../whatsapp/src/evolution.js';
 import { createAssistant, mcpConfigFor, SESSION_TTL_MS } from '../whatsapp/src/assistant.js';
 
 const OWNER = '5511912345678';
-const link = { instance: 'snkia-assist-teste', ownerNumber: OWNER, ownerName: 'Ana', empresa: 'Social',
+const link = { instance: 'snkia-teste01', ownerNumber: OWNER, ownerName: 'Ana', empresa: 'Social',
     clientId: '8e0dffc3-cb56-4f55-ae94-acf1ba796ea8', token: 'smcp_teste' };
 const msg = (key, text = 'saldo do produto 10') => ({ event: 'messages.upsert', data: { key: { id: 'M1', fromMe: true, ...key }, message: { conversation: text } } });
 
@@ -44,13 +46,15 @@ assert.equal(classify({ event: 'contacts.update' }, link), null);
     assert.equal(claudeArgs({ prompt: 'x', link, mcpConfigPath: 'm', resumeId: 'S1' }).at(-1), 'S1');
 }
 
-// 3) configuração: número só com dígitos, token de agente, sem instância repetida
-assert.deepEqual(parseLinks(''), []);
-assert.equal(parseLinks(JSON.stringify([link]))[0].ownerNumber, OWNER);
-assert.throws(() => parseLinks(JSON.stringify([{ ...link, ownerNumber: '(11) 91234-5678' }])), /só dígitos/);
-assert.throws(() => parseLinks(JSON.stringify([{ ...link, token: 'abc' }])), /token de agente/);
-assert.throws(() => parseLinks(JSON.stringify([link, link])), /repetida/);
-assert.throws(() => parseLinks(JSON.stringify([{ ...link, instance: '' }])), /instance/);
+// 3) vínculos do portal: inválidos são descartados, não derrubam o serviço
+{
+    const motivos = [];
+    const ok = validLinks([link, { ...link, instance: 'snkia-dois', ownerNumber: '(11) 9123' }, { ...link, instance: 'snkia-tres', token: 'abc' },
+        { ...link }, { ...link, instance: 'outra-coisa' }], (m, x) => motivos.push(x.motivo));
+    assert.deepEqual(ok.map((l) => l.instance), [link.instance]);
+    assert.deepEqual(motivos, ['número inválido', 'token inválido', 'instância repetida', 'instância inválida']);
+    assert.deepEqual(validLinks(null), []);
+}
 
 // 4) MCP por vínculo: com clientId fixa a empresa; sem ele, multi-cliente
 assert.equal(mcpConfigFor(link, 'http://mcp:3107/mcp').mcpServers.sankhya.url, `http://mcp:3107/mcp?profile=${link.clientId}`);
@@ -112,6 +116,42 @@ assert.equal(mcpConfigFor(link, 'u').mcpServers.sankhya.headers.Authorization, '
     assert.equal(sent.length, 1);
     assert.match(sent[0], /Não consegui consultar agora/);
     assert.doesNotMatch(sent[0], /token/);
+}
+
+// 7) gerente de vínculos: liga, mantém, recria quando muda e para quando sai do portal
+{
+    let portalLinks = [link];
+    const opened = []; const closed = [];
+    const m = createLinkManager({
+        fetchLinks: async () => portalLinks,
+        connect: (instance) => { opened.push(instance); return { close: () => closed.push(instance) }; },
+        makeAssistant: () => ({ onEvent: () => {} }),
+        log: () => {},
+    });
+    await m.sync(); assert.deepEqual(opened, [link.instance]);
+    await m.sync(); assert.equal(opened.length, 1, 'sem mudança, não reconecta');
+    portalLinks = [{ ...link, token: 'smcp_novo' }];
+    await m.sync(); assert.deepEqual(closed, [link.instance]); assert.equal(opened.length, 2, 'token novo: recria');
+    portalLinks = [];
+    await m.sync(); assert.equal(m.size, 0); assert.equal(closed.length, 2, 'desvinculado no portal: para');
+    const failing = createLinkManager({ fetchLinks: async () => { throw new Error('portal fora'); }, connect: () => ({ close() {} }), makeAssistant: () => ({}), log: () => {} });
+    assert.equal(await failing.sync(), false, 'portal fora do ar não derruba');
+}
+
+// 8) Evolution: cria a instância só se não existir, liga o WebSocket e pede o código para o número
+{
+    const calls = [];
+    const fake = async (url, init) => {
+        calls.push(`${init.method} ${url.replace('http://evo', '')}`);
+        if (url.includes('fetchInstances')) return new Response(JSON.stringify({ status: 404 }), { status: 404 });
+        if (url.includes('/instance/connect/')) return new Response(JSON.stringify({ pairingCode: 'WZYEH1YY', base64: 'data:image/png;base64,x' }));
+        return new Response('{}');
+    };
+    const evo = evolutionClient({ baseUrl: 'http://evo', apiKey: 'k', fetchImpl: fake });
+    await evo.ensure('snkia-teste01');
+    const r = await evo.pairingCode('snkia-teste01', OWNER);
+    assert.deepEqual(calls, ['GET /instance/fetchInstances?instanceName=snkia-teste01', 'POST /instance/create', 'POST /websocket/set/snkia-teste01', `GET /instance/connect/snkia-teste01?number=${OWNER}`]);
+    assert.equal(r.pairingCode, 'WZYEH1YY');
 }
 
 console.log('whatsapp-assistant: ok');

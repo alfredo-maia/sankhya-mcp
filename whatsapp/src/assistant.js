@@ -14,10 +14,11 @@ export function mcpConfigFor(link, mcpUrl) {
 }
 
 /**
- * deps: { evolution, runClaude, log, dataDir, mcpUrl, model, maxPerDay, now }
+ * deps: { evolution, runClaude, log, dataDir, mcpUrl, model, maxPerDay (padrão; link.maxPerDay vence), now, onAnswered }
  */
 export function createAssistant(link, deps) {
-    const { evolution, runClaude, log, dataDir, mcpUrl, model = 'sonnet', maxPerDay = 60, now = () => Date.now() } = deps;
+    const { evolution, runClaude, log, dataDir, mcpUrl, model = 'sonnet', now = () => Date.now(), onAnswered = () => {} } = deps;
+    const maxPerDay = link.maxPerDay ?? deps.maxPerDay ?? 60;
     const dir = path.join(dataDir, link.instance);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const mcpConfigPath = path.join(dir, 'mcp.json');
@@ -50,6 +51,7 @@ export function createAssistant(link, deps) {
             state.sessionId = r.session_id || state.sessionId; state.lastAt = now(); save();
             log('resposta', { ...tag, ms: now() - t0, turnos: r.num_turns, retomou: !!resumeId, erro: !!r.is_error });
             await reply(r.result || 'Não consegui responder agora.');
+            Promise.resolve(onAnswered(link)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });
             await reply('Não consegui consultar agora. Tente de novo em instantes.');

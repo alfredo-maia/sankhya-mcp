@@ -42,10 +42,35 @@ export interface MemoryFeature {
 export interface KnowledgeBaseFeature {
   enabled: boolean;
 }
+/** Assistente no WhatsApp (chat consigo mesmo, reativo, só leitura). */
+export interface WhatsappFeature {
+  enabled: boolean;
+  /** Perguntas por dia por usuário; null = padrão do serviço (60). */
+  maxPerDay?: number | null;
+}
 /** Recursos opt-in por cliente. Ausente/null = tudo desligado. */
 export interface FeaturesConfig {
   knowledgeBase?: KnowledgeBaseFeature | null;
   memory?: MemoryFeature | null;
+  whatsapp?: WhatsappFeature | null;
+}
+
+export type WhatsappStatus = 'pending' | 'connected' | 'disconnected';
+export interface WhatsappLink {
+  phoneMasked: string;
+  clientIds: string[];
+  status: WhatsappStatus;
+  createdAt: string;
+  connectedAt: string | null;
+  lastMessageAt: string | null;
+}
+export interface MyWhatsapp {
+  link: WhatsappLink | null;
+  eligibleClients: { id: string; name: string; environment: string }[];
+}
+export interface WhatsappPairing {
+  pairingCode: string | null;
+  qr: string | null;
 }
 
 export interface ClientPublic {
@@ -424,6 +449,13 @@ export const api = {
     access?: 'read' | 'write';
   }) => req<CreatedToken>('POST', '/me/tokens', dto),
   revokeToken: (id: string) => req<void>('DELETE', `/me/tokens/${id}`),
+
+  // assistente no WhatsApp (vínculo do próprio usuário)
+  myWhatsapp: () => req<MyWhatsapp>('GET', '/me/whatsapp'),
+  linkWhatsapp: (dto: { phone: string; clientIds: string[] }) =>
+    req<WhatsappPairing & { link: WhatsappLink }>('POST', '/me/whatsapp', dto),
+  whatsappCode: () => req<WhatsappPairing>('POST', '/me/whatsapp/code'),
+  unlinkWhatsapp: () => req<void>('DELETE', '/me/whatsapp'),
 
   // segurança / auditoria (admin)
   apiLog: (f: ApiLogFilter = {}) => {

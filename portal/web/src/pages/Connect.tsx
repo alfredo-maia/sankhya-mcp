@@ -36,6 +36,7 @@ import {
   breakableUrl,
 } from '../ui';
 import { useLeaveGuard } from '../leave-guard';
+import { WhatsappCard } from './WhatsappCard';
 import { envLabel, isProductionEnv } from '../env';
 
 const MOBILE = '@media (max-width: 640px)';
@@ -1164,6 +1165,9 @@ export function Connect({ isAdmin = false }: { isAdmin?: boolean }) {
           </details>
         </Card>
       )}
+
+      {/* outro canal, sem token para copiar: assistente no WhatsApp (só leitura) */}
+      <WhatsappCard />
 
       <ConfirmDialog
         open={confirmWrite}

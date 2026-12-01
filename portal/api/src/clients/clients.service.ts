@@ -129,6 +129,13 @@ export class ClientsService {
       }
       out.memory = memory;
     }
+    // assistente no WhatsApp: liga/desliga + limite diário opcional
+    if (dto.whatsapp === null) out.whatsapp = null;
+    else if (dto.whatsapp !== undefined) {
+      out.whatsapp = { enabled: !!dto.whatsapp.enabled };
+      if (dto.whatsapp.maxPerDay !== undefined)
+        out.whatsapp.maxPerDay = dto.whatsapp.maxPerDay;
+    }
     return out;
   }
 

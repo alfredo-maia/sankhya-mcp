@@ -47,7 +47,7 @@ const s = stylex.create({
   itemSaved: { outline: `2px solid ${colors.focus}`, outlineOffset: -2 },
   cols: {
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.8fr) 72px',
+    gridTemplateColumns: 'minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr) 72px',
     columnGap: space.md,
     alignItems: 'center',
     padding: `${space.sm} ${space.md}`,
@@ -129,6 +129,8 @@ interface FeatureForm {
   retentionDays: string;
   briefingMaxChars: string;
   recallLimit: string;
+  waEnabled: boolean;
+  waMaxPerDay: string;
 }
 
 function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
@@ -143,6 +145,8 @@ function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
     retentionDays: num(lim?.retentionDays),
     briefingMaxChars: num(lim?.briefingMaxChars),
     recallLimit: num(lim?.recallLimit),
+    waEnabled: f?.whatsapp?.enabled ?? false,
+    waMaxPerDay: num(f?.whatsapp?.maxPerDay),
   };
 }
 
@@ -176,6 +180,9 @@ function featuresFrom(form: FeatureForm): FeaturesConfig {
   return {
     knowledgeBase: { enabled: form.kbEnabled },
     memory,
+    whatsapp: form.waEnabled
+      ? { enabled: true, maxPerDay: numOrNull(form.waMaxPerDay) }
+      : { enabled: false },
   };
 }
 
@@ -282,7 +289,7 @@ export function Integracoes() {
     <div {...stylex.props(s.grid)}>
       <PageHeader
         title="Integrações / Recursos"
-        lede="Ligue ou desligue recursos opt-in por empresa — base de conhecimento e memória — e defina seus limites."
+        lede="Ligue ou desligue recursos opt-in por empresa — base de conhecimento, memória e assistente no WhatsApp — e defina seus limites."
         actions={
           loaded && clients.length === 0 ? undefined : (
             <div {...stylex.props(s.search)}>
@@ -458,6 +465,42 @@ export function Integracoes() {
               </Field>
             </div>
           </Section>
+
+          <Section
+            title="Assistente no WhatsApp"
+            desc="Cada usuário vincula o próprio número na aba Conectar e consulta o ERP pelo chat com ele mesmo. Só leitura e só responde quando o usuário escreve."
+            divider
+          >
+            <div {...stylex.props(s.formGrid)}>
+              <Field
+                label="Assistente no WhatsApp"
+                hint="Quando ligado, os usuários com acesso a esta empresa veem a opção na aba Conectar."
+              >
+                <select
+                  value={form.waEnabled ? 'sim' : 'nao'}
+                  onChange={(e) => set('waEnabled', e.target.value === 'sim')}
+                  {...stylex.props(ui.input)}
+                >
+                  {onOffItems}
+                </select>
+              </Field>
+              <Field
+                label="Perguntas por dia, por usuário"
+                hint="Vazio usa o padrão do servidor (60). Vale só com o assistente ligado."
+              >
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={1000}
+                  value={form.waMaxPerDay}
+                  disabled={!form.waEnabled}
+                  onChange={(e) => set('waMaxPerDay', e.target.value)}
+                  placeholder="60"
+                />
+              </Field>
+            </div>
+          </Section>
         </div>
       </Drawer>
 
@@ -469,6 +512,7 @@ export function Integracoes() {
               <span>Empresa</span>
               <span>Base de conhecimento</span>
               <span>Memória</span>
+              <span>WhatsApp</span>
               <span />
             </div>
             {[0, 1, 2].map((i) => (
@@ -479,6 +523,7 @@ export function Integracoes() {
                 <span {...stylex.props(s.facts)}>
                   <Skeleton width={60} />
                   <Skeleton width="70%" />
+                  <Skeleton width={60} />
                 </span>
                 <span {...stylex.props(s.actCell)}>
                   <Skeleton width={56} />
@@ -495,6 +540,7 @@ export function Integracoes() {
             <span>Empresa</span>
             <span>Base de conhecimento</span>
             <span>Memória</span>
+            <span>WhatsApp</span>
             <span />
           </div>
           <ul {...stylex.props(s.list)} aria-label="Empresas e recursos">
@@ -502,6 +548,8 @@ export function Integracoes() {
               const kbOn = c.features?.knowledgeBase?.enabled ?? false;
               const memOn = c.features?.memory?.enabled ?? false;
               const sub = memorySummary(c.features);
+              const waOn = c.features?.whatsapp?.enabled ?? false;
+              const waMax = c.features?.whatsapp?.maxPerDay;
               return (
                 <li key={c.id} {...stylex.props(s.item, savedId === c.id && s.itemSaved)}>
                   <div {...stylex.props(s.cols, s.row)}>
@@ -525,6 +573,16 @@ export function Integracoes() {
                           </>
                         ) : (
                           <Badge tone="off">Desligada</Badge>
+                        )}
+                      </span>
+                      <span {...stylex.props(s.cell)}>
+                        {waOn ? (
+                          <>
+                            <Status tone="ok">Ligado</Status>
+                            {waMax != null && <span {...stylex.props(s.subFlags)}> · {waMax}/dia</span>}
+                          </>
+                        ) : (
+                          <Badge tone="off">Desligado</Badge>
                         )}
                       </span>
                     </div>
