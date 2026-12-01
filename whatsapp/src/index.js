@@ -50,7 +50,7 @@ const manager = createLinkManager({
     fetchLinks: () => portal('/internal/whatsapp/links'),
     connect,
     makeAssistant: (link) => createAssistant(link, { evolution, runClaude, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
-        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug,
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, ownerJid: (i) => evolution.ownerJid(i),
         onAnswered: (l) => reportStatus(l.instance, { messageAt: true }) }),
     log,
 });
@@ -70,6 +70,10 @@ const routes = {
         const r = await evolution.pairingCode(instance, phone);
         log('codigo de pareamento gerado', { instance, comCodigo: !!r.pairingCode });
         return [200, { pairingCode: r.pairingCode, qr: r.qr }];
+    },
+    async '/internal/qr'({ instance }) {
+        if (!/^snkia-[a-z0-9-]+$/.test(instance ?? '')) return [400, { message: 'instância inválida' }];
+        return [200, await evolution.qr(instance)];
     },
     async '/internal/unpair'({ instance }) {
         if (!/^snkia-[a-z0-9-]+$/.test(instance ?? '')) return [400, { message: 'instância inválida' }];

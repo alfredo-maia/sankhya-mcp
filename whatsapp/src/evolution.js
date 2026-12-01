@@ -6,6 +6,17 @@ export const INSTANCE_SETTINGS = {
 };
 export const WEBSOCKET_EVENTS = ['MESSAGES_UPSERT', 'CONNECTION_UPDATE'];
 
+/**
+ * Número como a conta do WhatsApp costuma estar registrada. No Brasil, fora dos DDDs 11 a 28,
+ * a conta em geral NÃO tem o 9 adicional (55 62 9XXXX-XXXX vira 55 62 XXXX-XXXX). Pedir o código
+ * de pareamento no formato errado faz o celular rejeitar (no Baileys: "Invalid buffer").
+ */
+export function waPairNumber(number) {
+    const m = /^55(\d{2})9(\d{8})$/.exec(String(number));
+    return m && Number(m[1]) >= 31 ? `55${m[1]}${m[2]}` : String(number);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 export function evolutionClient({ baseUrl, apiKey, fetchImpl = fetch }) {
     async function call(method, path, body) {
         const res = await fetchImpl(`${baseUrl}${path}`, {
@@ -38,10 +49,27 @@ export function evolutionClient({ baseUrl, apiKey, fetchImpl = fetch }) {
             if (!(await api.exists(instance))) await call('POST', '/instance/create', { instanceName: instance, ...INSTANCE_SETTINGS });
             await call('POST', `/websocket/set/${instance}`, { websocket: { enabled: true, events: WEBSOCKET_EVENTS } });
         },
-        /** Código de pareamento (8 letras) para o número; o Evolution também devolve o QR. */
+        /**
+         * Código de pareamento (8 letras) NOVO para o número, mais o QR. Enquanto a instância está
+         * "conectando", o Evolution devolve sempre o mesmo código; por isso desconecta antes.
+         */
         async pairingCode(instance, number) {
-            const r = await call('GET', `/instance/connect/${instance}?number=${encodeURIComponent(number)}`);
-            return { pairingCode: r?.pairingCode ?? null, qr: r?.base64 ?? null, state: r?.instance?.state ?? null };
+            await call('DELETE', `/instance/logout/${instance}`).catch(() => {});
+            await sleep(1000);
+            const r = await call('GET', `/instance/connect/${instance}?number=${encodeURIComponent(waPairNumber(number))}`);
+            return { pairingCode: r?.pairingCode ?? null, qr: r?.base64 ?? null };
+        },
+        /** QR atual (renova sozinho a cada ~20 s no Evolution), sem reiniciar a conexão. */
+        async qr(instance) {
+            const r = await call('GET', `/instance/connect/${instance}`);
+            const open = r?.instance?.state === 'open';
+            return { qr: open ? null : r?.base64 ?? null, connected: open };
+        },
+        /** JID com que o WhatsApp registrou o dono (disponível depois de conectar). */
+        async ownerJid(instance) {
+            const list = await call('GET', `/instance/fetchInstances?instanceName=${encodeURIComponent(instance)}`);
+            const it = Array.isArray(list) ? list.find((i) => i.name === instance) : null;
+            return it?.ownerJid ?? null;
         },
         async remove(instance) {
             await call('DELETE', `/instance/logout/${instance}`).catch(() => {});

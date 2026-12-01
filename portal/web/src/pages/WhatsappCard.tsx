@@ -97,6 +97,18 @@ const s = stylex.create({
     [MOBILE]: { gridTemplateColumns: '1fr' },
   },
   codeBox: { display: 'flex', flexDirection: 'column', gap: space.xs },
+  pairText: { display: 'flex', flexDirection: 'column', gap: space.md, minWidth: 0 },
+  // QR sobre branco nos dois temas (a câmera do WhatsApp precisa do contraste)
+  qr: {
+    width: 176,
+    height: 176,
+    display: 'block',
+    padding: space.sm,
+    borderRadius: 8,
+    backgroundColor: '#ffffff',
+    border: `1px solid ${colors.border}`,
+    [MOBILE]: { width: 200, height: 200 },
+  },
   codeLabel: { fontSize: 13, fontWeight: 600, color: colors.textMuted },
   code: {
     fontFamily: fonts.mono,
@@ -165,6 +177,21 @@ export function WhatsappCard() {
     return () => clearInterval(t);
   }, [status, pairing, load]);
 
+  // o QR do WhatsApp renova a cada ~20 s: busca o atual a cada 15 s enquanto aguarda
+  useEffect(() => {
+    if (status !== 'pending' || !pairing) return;
+    const t = setInterval(async () => {
+      try {
+        const r = await api.whatsappQr();
+        if (r.connected) void load();
+        else if (r.qr) setPairing((p) => (p ? { ...p, qr: r.qr } : p));
+      } catch {
+        /* mantém o QR anterior; o código continua valendo */
+      }
+    }, 15000);
+    return () => clearInterval(t);
+  }, [status, pairing, load]);
+
   if (!data || (!data.link && data.eligibleClients.length === 0)) return null;
   const { link, eligibleClients } = data;
   const byId = new Map(eligibleClients.map((c) => [c.id, c]));
@@ -224,17 +251,26 @@ export function WhatsappCard() {
   const companies = (ids: string[]) =>
     ids.map((id) => byId.get(id)).filter((c): c is NonNullable<typeof c> => !!c);
 
-  const pairBlock = pairing?.pairingCode ? (
+  const pairBlock = pairing?.pairingCode || pairing?.qr ? (
     <div {...stylex.props(s.pair)}>
-      <div {...stylex.props(s.codeBox)}>
-        <span {...stylex.props(s.codeLabel)} id="wa-code-label">Código de pareamento</span>
-        <span {...stylex.props(s.code)} aria-labelledby="wa-code-label">{fmtCode(pairing.pairingCode)}</span>
+      {pairing.qr && (
+        <img src={pairing.qr} alt="QR para conectar o WhatsApp" {...stylex.props(s.qr)} />
+      )}
+      <div {...stylex.props(s.pairText)}>
+        <ol {...stylex.props(s.steps)}>
+          <li>No celular, abra o WhatsApp e vá em <strong>Aparelhos conectados</strong> › <strong>Conectar aparelho</strong>.</li>
+          <li>{pairing.qr ? 'Aponte a câmera para o QR.' : 'Toque em Conectar com número de telefone e digite o código abaixo.'}</li>
+          <li>Esta tela muda sozinha quando conectar.</li>
+        </ol>
+        {pairing.pairingCode && (
+          <div {...stylex.props(s.codeBox)}>
+            <span {...stylex.props(s.codeLabel)} id="wa-code-label">
+              {pairing.qr ? 'Sem câmera? Toque em Conectar com número de telefone e digite:' : 'Código de pareamento'}
+            </span>
+            <span {...stylex.props(s.code)} aria-labelledby="wa-code-label">{fmtCode(pairing.pairingCode)}</span>
+          </div>
+        )}
       </div>
-      <ol {...stylex.props(s.steps)}>
-        <li>No celular, abra o WhatsApp e vá em <strong>Aparelhos conectados</strong>.</li>
-        <li>Toque em <strong>Conectar aparelho</strong> e depois em <strong>Conectar com número de telefone</strong>.</li>
-        <li>Digite este código. Esta tela muda sozinha quando conectar.</li>
-      </ol>
     </div>
   ) : null;
 
@@ -317,7 +353,7 @@ export function WhatsappCard() {
   const linked = companies(link.clientIds);
   const tone = link.status === 'connected' ? 'ok' : 'warn';
   const statusLabel =
-    link.status === 'connected' ? 'Conectado' : link.status === 'pending' ? 'Aguardando o código' : 'Desconectado';
+    link.status === 'connected' ? 'Conectado' : link.status === 'pending' ? 'Aguardando conexão' : 'Desconectado';
 
   return (
     <Card>
@@ -361,7 +397,7 @@ export function WhatsappCard() {
                   : 'A sessão do WhatsApp caiu (o aparelho foi desconectado). Gere um código e digite no celular para voltar.'}
               </p>
             )}
-            {pairBlock && <span {...stylex.props(s.muted)}>O código expira em poucos minutos. Se expirar, gere outro.</span>}
+            {pairBlock && <span {...stylex.props(s.muted)}>O QR se renova sozinho. O código expira em poucos minutos; se expirar, gere outro.</span>}
           </>
         )}
 

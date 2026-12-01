@@ -36,6 +36,11 @@ export class WhatsappGatewayClient {
     return this.call('/internal/pair', { instance, phone });
   }
 
+  /** QR atual (renova sozinho), sem reiniciar a conexão. */
+  qr(instance: string): Promise<{ qr: string | null; connected: boolean }> {
+    return this.call('/internal/qr', { instance });
+  }
+
   /** Desconecta e remove a instância (best-effort no serviço). */
   unpair(instance: string): Promise<{ ok: boolean }> {
     return this.call('/internal/unpair', { instance });

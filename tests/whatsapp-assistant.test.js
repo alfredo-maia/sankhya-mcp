@@ -8,8 +8,8 @@ import { classify, digitsOf, REPLY_MARK } from '../whatsapp/src/filter.js';
 import { claudeArgs, READ_TOOLS, systemPrompt } from '../whatsapp/src/claude.js';
 import { validLinks } from '../whatsapp/src/config.js';
 import { createLinkManager } from '../whatsapp/src/links.js';
-import { evolutionClient } from '../whatsapp/src/evolution.js';
-import { createAssistant, mcpConfigFor, SESSION_TTL_MS } from '../whatsapp/src/assistant.js';
+import { evolutionClient, waPairNumber } from '../whatsapp/src/evolution.js';
+import { createAssistant, mcpConfigFor, SESSION_TTL_MS, BURST_MAX, BURST_PAUSE_MS } from '../whatsapp/src/assistant.js';
 
 const OWNER = '5511912345678';
 const link = { instance: 'snkia-teste01', ownerNumber: OWNER, ownerName: 'Ana', empresa: 'Social',
@@ -150,8 +150,44 @@ assert.equal(mcpConfigFor(link, 'u').mcpServers.sankhya.headers.Authorization, '
     const evo = evolutionClient({ baseUrl: 'http://evo', apiKey: 'k', fetchImpl: fake });
     await evo.ensure('snkia-teste01');
     const r = await evo.pairingCode('snkia-teste01', OWNER);
-    assert.deepEqual(calls, ['GET /instance/fetchInstances?instanceName=snkia-teste01', 'POST /instance/create', 'POST /websocket/set/snkia-teste01', `GET /instance/connect/snkia-teste01?number=${OWNER}`]);
+    assert.deepEqual(calls, ['GET /instance/fetchInstances?instanceName=snkia-teste01', 'POST /instance/create', 'POST /websocket/set/snkia-teste01',
+        'DELETE /instance/logout/snkia-teste01', `GET /instance/connect/snkia-teste01?number=${OWNER}`], 'desconecta antes: código novo a cada pedido');
     assert.equal(r.pairingCode, 'WZYEH1YY');
+}
+
+// 9) DDD fora de 11–28: conta registrada sem o 9 adicional
+{
+    assert.equal(waPairNumber('5562991230496'), '556291230496', 'DDD 62: código pedido sem o 9');
+    assert.equal(waPairNumber('5511912345678'), '5511912345678', 'DDD 11: mantém o 9');
+    assert.equal(waPairNumber('556291230496'), '556291230496');
+    const goias = { ...link, ownerNumber: '5562991230496' };
+    // chat "Você" chega com o JID sem o 9: ainda é o dono
+    assert.deepEqual(classify(msg({ remoteJid: '556291230496@s.whatsapp.net' }), goias), { text: 'saldo do produto 10' });
+    assert.equal(classify(msg({ remoteJid: '556291230000@s.whatsapp.net' }), goias).skip, 'outro-chat');
+    // depois de conectar, responde no número exatamente como o WhatsApp registrou
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'wa-test-'));
+    const sent = [];
+    const a = createAssistant(goias, { evolution: { sendText: async (i, n, t) => { sent.push(n); return {}; }, presence: async () => ({}) },
+        runClaude: async () => ({ result: 'ok', session_id: 'S' }), log: () => {}, dataDir, mcpUrl: 'u',
+        ownerJid: async () => '556291230496@s.whatsapp.net' });
+    await new Promise((r) => setTimeout(r, 0));
+    await a.onEvent(msg({ remoteJid: '556291230496@s.whatsapp.net' }));
+    assert.deepEqual(sent, ['556291230496']);
+}
+
+// 10) trava contra loop: rajada de mensagens pausa o assistente (outro robô no mesmo chat)
+{
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'wa-test-'));
+    const sent = []; let calls = 0; let clock = Date.UTC(2026, 11, 1, 12);
+    const a = createAssistant(link, { evolution: { sendText: async (i, n, t) => { sent.push(t); return {}; }, presence: async () => ({}) },
+        runClaude: async () => { calls++; return { result: 'ok', session_id: 'S' }; }, log: () => {}, dataDir, mcpUrl: 'u', maxPerDay: 100, now: () => clock });
+    for (let i = 0; i < BURST_MAX + 3; i++) { clock += 2000; await a.onEvent(msg({ id: `B${i}`, remoteJid: `${OWNER}@s.whatsapp.net` }, `pergunta ${i}`)); }
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(calls, BURST_MAX, 'só as 5 primeiras chamam o Claude');
+    assert.equal(sent.filter((t) => /Pausei por 10 minutos/.test(t)).length, 1, 'um único aviso');
+    clock += BURST_PAUSE_MS + 1;
+    await a.onEvent(msg({ id: 'B99', remoteJid: `${OWNER}@s.whatsapp.net` }, 'voltou?'));
+    assert.equal(calls, BURST_MAX + 1, 'depois da pausa volta a responder');
 }
 
 console.log('whatsapp-assistant: ok');
