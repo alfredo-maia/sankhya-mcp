@@ -10,6 +10,7 @@ import {
   IsUrl,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -68,11 +69,18 @@ export class KnowledgeBaseFeatureDto {
   @IsBoolean() enabled!: boolean;
 }
 
+export class WhatsappFeatureDto {
+  @IsBoolean() enabled!: boolean;
+  @IsOptional() @IsInt() @Min(1) @Max(1000) maxPerDay?: number | null;
+}
+
 export class FeaturesDto {
   @IsOptional() @ValidateNested() @Type(() => KnowledgeBaseFeatureDto)
   knowledgeBase?: KnowledgeBaseFeatureDto | null;
   @IsOptional() @ValidateNested() @Type(() => MemoryFeatureDto)
   memory?: MemoryFeatureDto | null;
+  @IsOptional() @ValidateNested() @Type(() => WhatsappFeatureDto)
+  whatsapp?: WhatsappFeatureDto | null;
 }
 
 const URL_OPTS = { require_tld: false, require_protocol: true } as const;

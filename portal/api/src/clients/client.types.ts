@@ -107,6 +107,13 @@ export interface KnowledgeBaseFeature {
   enabled: boolean;
 }
 
+/** Assistente no WhatsApp (chat consigo mesmo, reativo, só leitura). */
+export interface WhatsappFeature {
+  enabled: boolean;
+  /** Perguntas por dia por usuário. null/ausente = padrão do serviço (60). */
+  maxPerDay?: number | null;
+}
+
 /**
  * Opt-in por empresa de features do produto. Ausente/null em `ClientRecord`
  * = tudo desligado. Persistido como JSONB genérico (sem migração). Os nomes
@@ -115,6 +122,7 @@ export interface KnowledgeBaseFeature {
 export interface FeaturesConfig {
   knowledgeBase?: KnowledgeBaseFeature | null;
   memory?: MemoryFeature | null;
+  whatsapp?: WhatsappFeature | null;
 }
 
 /**
