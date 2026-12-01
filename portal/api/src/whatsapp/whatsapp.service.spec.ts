@@ -17,7 +17,7 @@ describe('WhatsappService', () => {
   let store: StoreService;
   let tokens: TokensService;
   let wa: WhatsappService;
-  let gateway: { pair: jest.Mock; unpair: jest.Mock; reload: jest.Mock };
+  let gateway: { pair: jest.Mock; unpair: jest.Mock; reload: jest.Mock; qr: jest.Mock };
   let clientsList: any[];
   let grantsByUser: Record<string, string[]>;
   const vault = new VaultService(Buffer.alloc(32, 7));
@@ -39,6 +39,7 @@ describe('WhatsappService', () => {
       pair: jest.fn().mockResolvedValue({ pairingCode: 'ABCD1234', qr: null }),
       unpair: jest.fn().mockResolvedValue({ ok: true }),
       reload: jest.fn().mockResolvedValue({ ok: true }),
+      qr: jest.fn().mockResolvedValue({ qr: 'data:image/png;base64,x', connected: false }),
     };
     wa = new WhatsappService(
       store, vault, tokens,
@@ -114,6 +115,14 @@ describe('WhatsappService', () => {
     expect(gateway.unpair).toHaveBeenCalledWith(link.instance);
     expect(await tokens.verifyAndTouch(link.token)).toBeNull();
     expect(await wa.serviceLinks()).toEqual([]);
+  });
+
+  it('QR atual só para quem tem vínculo', async () => {
+    await expect(wa.currentQr(ana)).rejects.toThrow(/Nenhum WhatsApp/);
+    await wa.link(ana, { phone: '11912345678', clientIds: [SOCIAL] });
+    const [rec] = await store.readAll<any>('whatsapp_links');
+    expect(await wa.currentQr(ana)).toEqual({ qr: 'data:image/png;base64,x', connected: false });
+    expect(gateway.qr).toHaveBeenCalledWith(rec.instance);
   });
 
   it('refazer o vínculo revoga o token anterior', async () => {

@@ -29,6 +29,12 @@ export class WhatsappController {
     return this.wa.newCode({ sub: user.sub, role: user.role });
   }
 
+  @Post('qr')
+  @HttpCode(200)
+  qr(@CurrentUser() user: AuthUser) {
+    return this.wa.currentQr({ sub: user.sub, role: user.role });
+  }
+
   @Delete()
   @HttpCode(204)
   async unlink(@CurrentUser() user: AuthUser): Promise<void> {

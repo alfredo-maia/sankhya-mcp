@@ -2,7 +2,7 @@
 // Fila de uma pergunta por vez, conversa que continua por 30 min, limite diário.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { REPLY_MARK, classify } from './filter.js';
+import { REPLY_MARK, classify, digitsOf } from './filter.js';
 import { claudeArgs } from './claude.js';
 
 export const SESSION_TTL_MS = 30 * 60 * 1000;
@@ -29,10 +29,12 @@ export function createAssistant(link, deps) {
     const save = () => writeFileSync(statePath, JSON.stringify(state), { mode: 0o600 });
     const sentIds = new Set();
     const tag = { instance: link.instance };
+    // responde no número exatamente como o WhatsApp registrou o dono (pode não ter o 9)
+    const replyTo = () => (link.ownerJid ? digitsOf(link.ownerJid) : link.ownerNumber);
 
     async function reply(text) {
         const body = `${REPLY_MARK} ${String(text).trim()}`.slice(0, MAX_REPLY_CHARS);
-        const out = await evolution.sendText(link.instance, link.ownerNumber, body);
+        const out = await evolution.sendText(link.instance, replyTo(), body);
         const id = out?.key?.id;
         if (id) { sentIds.add(id); if (sentIds.size > 500) sentIds.delete(sentIds.values().next().value); }
     }
@@ -44,7 +46,7 @@ export function createAssistant(link, deps) {
         if (state.count >= maxPerDay) return reply(`Limite de ${maxPerDay} perguntas por dia atingido. Volte amanhã.`);
         state.count++; save();
         const resumeId = state.sessionId && now() - state.lastAt < SESSION_TTL_MS ? state.sessionId : null;
-        evolution.presence(link.instance, link.ownerNumber).catch(() => {});
+        evolution.presence(link.instance, replyTo()).catch(() => {});
         const t0 = now();
         try {
             const r = await runClaude(claudeArgs({ prompt: text, link, mcpConfigPath, model, resumeId }), { cwd: dir });
@@ -61,7 +63,11 @@ export function createAssistant(link, deps) {
     let queue = Promise.resolve();
     /** Recebe um evento do Evolution; devolve a promessa da resposta (para testes). */
     function onEvent(body) {
-        if (body?.event === 'connection.update') { log('conexao', { ...tag, state: body.data?.state }); return queue; }
+        if (body?.event === 'connection.update') {
+            log('conexao', { ...tag, state: body.data?.state });
+            if (body.data?.state === 'open') learnOwner();
+            return queue;
+        }
         const r = classify(body, link, sentIds);
         if (!r) return queue;
         if (r.skip) { if (deps.debug) log('ignorada', { ...tag, motivo: r.skip }); return queue; }
@@ -70,5 +76,13 @@ export function createAssistant(link, deps) {
         return queue;
     }
 
-    return { onEvent, sentIds, get state() { return state; } };
+    /** Chamado ao conectar: guarda o JID real do dono (com ou sem o 9). */
+    function setOwnerJid(jid) { if (jid) link.ownerJid = jid; }
+    function learnOwner() {
+        if (!deps.ownerJid) return;
+        deps.ownerJid(link.instance).then((jid) => { if (jid) { setOwnerJid(jid); log('dono identificado', tag); } }).catch(() => {});
+    }
+    learnOwner(); // instância já conectada (reinício do serviço)
+
+    return { onEvent, setOwnerJid, sentIds, get state() { return state; } };
 }

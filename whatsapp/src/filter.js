@@ -7,6 +7,9 @@ export const REPLY_MARK = '🤖';
 /** Só os dígitos do número de um JID ("5511999990000:12@s.whatsapp.net" -> "5511999990000"). */
 export const digitsOf = (jid) => String(jid ?? '').split('@')[0].split(':')[0].replace(/\D/g, '');
 
+/** Forma canônica para comparar números do Brasil com ou sem o 9 adicional. */
+export const canonNumber = (d) => String(d ?? '').replace(/^55(\d{2})9(\d{8})$/, '55$1$2');
+
 /** Texto de uma mensagem do Baileys (conversa simples ou texto estendido). */
 export function textOf(message) {
     const t = message?.conversation ?? message?.extendedTextMessage?.text ?? null;
@@ -25,9 +28,11 @@ export function classify(body, link, sentIds = new Set()) {
     if (key.fromMe !== true) return { skip: 'nao-e-do-dono' };
     const jids = [key.remoteJid, key.remoteJidAlt, key.senderPn].filter(Boolean);
     if (jids.some((j) => String(j).endsWith('@g.us'))) return { skip: 'grupo' };
-    const owner = digitsOf(link.ownerNumber);
+    // o dono pode vir pelo número informado no portal, pelo JID registrado no WhatsApp (com ou
+    // sem o 9) ou pelo LID
+    const mine = new Set([link.ownerNumber, link.ownerJid].filter(Boolean).map((x) => canonNumber(digitsOf(x))));
     const lid = link.ownerLid ? digitsOf(link.ownerLid) : '';
-    const self = owner && jids.some((j) => digitsOf(j) === owner || (lid && digitsOf(j) === lid));
+    const self = mine.size > 0 && jids.some((j) => mine.has(canonNumber(digitsOf(j))) || (lid && digitsOf(j) === lid));
     if (!self) return { skip: 'outro-chat' };
     if (key.id && sentIds.has(key.id)) return { skip: 'resposta-propria' };
     const text = textOf(body.data?.message);

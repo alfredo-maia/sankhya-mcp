@@ -8,7 +8,7 @@ import { classify, digitsOf, REPLY_MARK } from '../whatsapp/src/filter.js';
 import { claudeArgs, READ_TOOLS, systemPrompt } from '../whatsapp/src/claude.js';
 import { validLinks } from '../whatsapp/src/config.js';
 import { createLinkManager } from '../whatsapp/src/links.js';
-import { evolutionClient } from '../whatsapp/src/evolution.js';
+import { evolutionClient, waPairNumber } from '../whatsapp/src/evolution.js';
 import { createAssistant, mcpConfigFor, SESSION_TTL_MS } from '../whatsapp/src/assistant.js';
 
 const OWNER = '5511912345678';
@@ -150,8 +150,29 @@ assert.equal(mcpConfigFor(link, 'u').mcpServers.sankhya.headers.Authorization, '
     const evo = evolutionClient({ baseUrl: 'http://evo', apiKey: 'k', fetchImpl: fake });
     await evo.ensure('snkia-teste01');
     const r = await evo.pairingCode('snkia-teste01', OWNER);
-    assert.deepEqual(calls, ['GET /instance/fetchInstances?instanceName=snkia-teste01', 'POST /instance/create', 'POST /websocket/set/snkia-teste01', `GET /instance/connect/snkia-teste01?number=${OWNER}`]);
+    assert.deepEqual(calls, ['GET /instance/fetchInstances?instanceName=snkia-teste01', 'POST /instance/create', 'POST /websocket/set/snkia-teste01',
+        'DELETE /instance/logout/snkia-teste01', `GET /instance/connect/snkia-teste01?number=${OWNER}`], 'desconecta antes: código novo a cada pedido');
     assert.equal(r.pairingCode, 'WZYEH1YY');
+}
+
+// 9) DDD fora de 11–28: conta registrada sem o 9 adicional
+{
+    assert.equal(waPairNumber('5562991230496'), '556291230496', 'DDD 62: código pedido sem o 9');
+    assert.equal(waPairNumber('5511912345678'), '5511912345678', 'DDD 11: mantém o 9');
+    assert.equal(waPairNumber('556291230496'), '556291230496');
+    const goias = { ...link, ownerNumber: '5562991230496' };
+    // chat "Você" chega com o JID sem o 9: ainda é o dono
+    assert.deepEqual(classify(msg({ remoteJid: '556291230496@s.whatsapp.net' }), goias), { text: 'saldo do produto 10' });
+    assert.equal(classify(msg({ remoteJid: '556291230000@s.whatsapp.net' }), goias).skip, 'outro-chat');
+    // depois de conectar, responde no número exatamente como o WhatsApp registrou
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'wa-test-'));
+    const sent = [];
+    const a = createAssistant(goias, { evolution: { sendText: async (i, n, t) => { sent.push(n); return {}; }, presence: async () => ({}) },
+        runClaude: async () => ({ result: 'ok', session_id: 'S' }), log: () => {}, dataDir, mcpUrl: 'u',
+        ownerJid: async () => '556291230496@s.whatsapp.net' });
+    await new Promise((r) => setTimeout(r, 0));
+    await a.onEvent(msg({ remoteJid: '556291230496@s.whatsapp.net' }));
+    assert.deepEqual(sent, ['556291230496']);
 }
 
 console.log('whatsapp-assistant: ok');

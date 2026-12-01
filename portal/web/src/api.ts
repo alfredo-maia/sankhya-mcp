@@ -455,6 +455,7 @@ export const api = {
   linkWhatsapp: (dto: { phone: string; clientIds: string[] }) =>
     req<WhatsappPairing & { link: WhatsappLink }>('POST', '/me/whatsapp', dto),
   whatsappCode: () => req<WhatsappPairing>('POST', '/me/whatsapp/code'),
+  whatsappQr: () => req<{ qr: string | null; connected: boolean }>('POST', '/me/whatsapp/qr'),
   unlinkWhatsapp: () => req<void>('DELETE', '/me/whatsapp'),
 
   // segurança / auditoria (admin)

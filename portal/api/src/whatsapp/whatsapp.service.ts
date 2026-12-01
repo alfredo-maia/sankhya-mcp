@@ -153,6 +153,13 @@ export class WhatsappService {
     return this.gateway.pair(rec.instance, rec.phone);
   }
 
+  /** QR atual do vínculo pendente (a tela renova a cada ~15 s). */
+  async currentQr(actor: Actor): Promise<{ qr: string | null; connected: boolean }> {
+    const rec = await this.findByUser(actor.sub);
+    if (!rec) throw new NotFoundException('Nenhum WhatsApp vinculado.');
+    return this.gateway.qr(rec.instance);
+  }
+
   async unlink(actor: Actor): Promise<void> {
     const rec = await this.findByUser(actor.sub);
     if (!rec) return;
