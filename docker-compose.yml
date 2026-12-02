@@ -98,27 +98,91 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
-      - path: ./whatsapp/.env      # CLAUDE_CODE_OAUTH_TOKEN/ANTHROPIC_API_KEY, EVOLUTION_API_KEY, PORTAL_INTERNAL_KEY
+      - path: ./whatsapp/.env      # ANTHROPIC_API_KEY (ou CLAUDE_CODE_OAUTH_TOKEN), EVOLUTION_API_KEY, PORTAL_INTERNAL_KEY
         required: false
     environment:
       WA_MCP_URL: http://mcp:3107/mcp
       PORTAL_URL: http://portal-api:3400   # vínculos (aba Conectar) e status, pela API interna
       WA_DATA_DIR: /data
       HOME: /data/home             # estado do Claude Code (sessões para continuar a conversa)
+      EVOLUTION_URL: http://evolution:8080   # Evolution próprio, só na rede interna
     volumes:
       - snkia_whatsapp_data:/data
-    networks:
-      - default
-      - evolution                  # fala com o Evolution (evolution-api:8080) por dentro do Docker
     depends_on:
       - mcp
       - portal-api
+      - evolution
+    # travas do container: sistema de arquivos só leitura (exceto /data e /tmp), sem
+    # capabilities, sem escalar privilégio, com teto de memória e processos
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 1g
+    pids_limit: 256
 
-networks:
+  # Evolution PRÓPRIO do snkia (conexão com o WhatsApp). Só na rede interna do compose:
+  # sem porta publicada e sem domínio. NÃO grava mensagens, contatos nem conversas (a
+  # imagem traz um .env que liga tudo; aqui desligamos explicitamente). Só a sessão do
+  # aparelho conectado fica no banco, para sobreviver a reinício.
   evolution:
-    name: ${EVOLUTION_NETWORK:-evolution_evolution_net}
-    external: true
+    profiles: ['whatsapp']
+    image: evoapicloud/evolution-api:v2.3.7
+    restart: unless-stopped
+    env_file:
+      - path: ./whatsapp/evolution.env   # AUTHENTICATION_API_KEY, DATABASE_CONNECTION_URI (fora do git)
+        required: false
+    environment:
+      SERVER_URL: http://evolution:8080
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_CLIENT_NAME: snkia_whatsapp
+      DATABASE_SAVE_DATA_INSTANCE: 'true'
+      DATABASE_SAVE_DATA_NEW_MESSAGE: 'false'
+      DATABASE_SAVE_MESSAGE_UPDATE: 'false'
+      DATABASE_SAVE_DATA_CONTACTS: 'false'
+      DATABASE_SAVE_DATA_CHATS: 'false'
+      DATABASE_SAVE_DATA_LABELS: 'false'
+      DATABASE_SAVE_DATA_HISTORIC: 'false'
+      DATABASE_SAVE_IS_ON_WHATSAPP: 'false'
+      CACHE_REDIS_ENABLED: 'false'
+      CACHE_LOCAL_ENABLED: 'true'
+      AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: 'false'
+      WEBSOCKET_ENABLED: 'true'
+      WEBHOOK_GLOBAL_ENABLED: 'false'
+      TELEMETRY_ENABLED: 'false'
+      CORS_ORIGIN: '*'             # só a rede interna alcança; com lista, recusa chamadas sem Origin
+      LOG_LEVEL: ERROR,WARN       # sem DEBUG/WEBSOCKET: não registra conteúdo de mensagem
+      LOG_BAILEYS: error
+      DEL_INSTANCE: 'false'
+      CONFIG_SESSION_PHONE_CLIENT: Sankhya IA
+      CONFIG_SESSION_PHONE_NAME: Chrome
+    depends_on:
+      evolution-postgres:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 1g
+
+  evolution-postgres:
+    profiles: ['whatsapp']
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file:
+      - path: ./whatsapp/evolution.env   # POSTGRES_PASSWORD
+        required: false
+    environment:
+      POSTGRES_USER: evolution
+      POSTGRES_DB: evolution
+    volumes:
+      - snkia_evolution_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U evolution']
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   snkia_pg_data:
   snkia_whatsapp_data:
+  snkia_evolution_pg:

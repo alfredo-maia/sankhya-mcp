@@ -18,6 +18,12 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
   `--strict-mcp-config` (só o MCP do snkia) e hooks desligados.
 - **Sem loop.** As respostas começam com 🤖 e o serviço ignora as próprias mensagens (pelo id e pela marca).
 - Limite diário por vínculo (`WA_MAX_PER_DAY`, padrão 60). A conversa continua por 30 min; `/novo` reinicia.
+- **Não guarda o WhatsApp do usuário.** O vínculo dá ao Evolution acesso a todas as conversas do
+  aparelho. Por isso o snkia usa um Evolution **próprio**, só na rede interna do compose (sem porta e
+  sem domínio), com a gravação de mensagens, contatos, conversas e histórico **desligada** (a imagem
+  oficial liga tudo por padrão). Só a sessão do aparelho fica no banco, para sobreviver a reinício.
+- **Container travado:** sistema de arquivos só leitura (exceto `/data` e `/tmp`), sem capabilities,
+  sem escalar privilégio, com teto de memória e de processos.
 
 ## Como funciona
 
@@ -33,8 +39,8 @@ whatsapp --POST /internal/whatsapp/status--> portal  (conectado / desconectado /
 API interna do serviço (porta 3500, só na rede do compose, `X-Internal-Key`): `POST /internal/pair`,
 `/internal/unpair`, `/internal/reload`; `GET /health`.
 
-O serviço não publica porta: conecta no WebSocket da instância no Evolution (`evolution-api:8080`, rede
-`evolution_evolution_net`). O Evolution só cria o canal da instância no primeiro evento dela; até lá o
+O serviço não publica porta: conecta no WebSocket da instância no Evolution próprio
+(`evolution:8080`, rede interna do compose). O Evolution só cria o canal da instância no primeiro evento dela; até lá o
 serviço tenta de novo a cada 5 s.
 
 ## Subir
@@ -42,11 +48,13 @@ serviço tenta de novo a cada 5 s.
 1. `cp whatsapp/.env.example whatsapp/.env` e preencha:
    - `CLAUDE_CODE_OAUTH_TOKEN` (experimento: `claude setup-token`, usa a assinatura) **ou**
      `ANTHROPIC_API_KEY` (para clientes);
-   - `EVOLUTION_API_KEY`;
+   - `EVOLUTION_API_KEY` (a mesma `AUTHENTICATION_API_KEY` do passo seguinte);
    - `PORTAL_INTERNAL_KEY` (a mesma de `portal/api/.env`).
-2. Em `deploy/compose.env`: `COMPOSE_PROFILES=whatsapp`.
-3. Deploy normal (`deploy/deploy.sh`).
-4. Em Integrações, ligue "Assistente no WhatsApp" na empresa. Cada usuário vincula o número na aba Conectar.
+2. `cp whatsapp/evolution.env.example whatsapp/evolution.env` e gere segredos novos
+   (`openssl rand -hex 32` para a chave, `openssl rand -hex 24` para a senha do banco).
+3. Em `deploy/compose.env`: `COMPOSE_PROFILES=whatsapp`.
+4. Deploy normal (`deploy/deploy.sh`).
+5. Em Integrações, ligue "Assistente no WhatsApp" na empresa. Cada usuário vincula o número na aba Conectar.
 
 ## Riscos conhecidos
 

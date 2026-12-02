@@ -23,3 +23,4 @@ compose.env
 
 # assistente WhatsApp: segredos
 whatsapp/.env
+whatsapp/evolution.env
