@@ -20,7 +20,7 @@ export function validLinks(list, log = () => {}) {
 
 export function loadConfig(env = process.env) {
     const cfg = {
-        evolutionUrl: env.EVOLUTION_URL || 'http://evolution-api:8080',
+        evolutionUrl: env.EVOLUTION_URL || 'http://evolution:8080',
         evolutionKey: env.EVOLUTION_API_KEY || '',
         mcpUrl: env.WA_MCP_URL || 'http://mcp:3107/mcp',
         portalUrl: (env.PORTAL_URL || 'http://portal-api:3400').replace(/\/$/, ''),
