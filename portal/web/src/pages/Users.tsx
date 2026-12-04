@@ -260,6 +260,7 @@ export function Users({ meId }: { meId: string }) {
   const [showPw1, setShowPw1] = useState(false);
   const [delUser, setDelUser] = useState<UserPublic | null>(null);
   const [toggleUser, setToggleUser] = useState<UserPublic | null>(null);
+  const [mfaUser, setMfaUser] = useState<UserPublic | null>(null);
   const [confirmAdmin, setConfirmAdmin] = useState(false);
   const [dlgBusy, setDlgBusy] = useState(false);
   // acessos de um usuário: nível por cliente, alterações salvas de uma vez
@@ -382,6 +383,22 @@ export function Users({ meId }: { meId: string }) {
     } catch (e) {
       setPwUser(null);
       setErr(e instanceof ApiError ? e.message : 'Não foi possível trocar a senha.');
+    } finally {
+      setDlgBusy(false);
+    }
+  }
+
+  async function confirmMfaReset() {
+    if (!mfaUser) return;
+    setDlgBusy(true);
+    try {
+      await api.resetUserMfa(mfaUser.id);
+      setNotice(`Verificação em duas etapas de ${mfaUser.username} redefinida. No próximo login, a pessoa configura o aplicativo de novo.`);
+      setMfaUser(null);
+      await load();
+    } catch (e) {
+      setMfaUser(null);
+      setErr(e instanceof ApiError ? e.message : 'Não foi possível redefinir a verificação em duas etapas.');
     } finally {
       setDlgBusy(false);
     }
@@ -576,6 +593,11 @@ export function Users({ meId }: { meId: string }) {
                     </td>
                     <td {...stylex.props(ui.td, s.td, s.tdStatus)}>
                       {u.active ? <Status tone="ok">Ativo</Status> : <Status tone="off">Inativo</Status>}
+                      {u.active && !u.mfaEnabled && (
+                        <span {...stylex.props(ui.muted)} title="Configura o aplicativo autenticador no próximo login">
+                          {' '}· 2FA pendente
+                        </span>
+                      )}
                     </td>
                     <td {...stylex.props(ui.td, s.td, s.tdActions)}>
                       {/* uma ação à vista; as demais (e a destrutiva) no menu */}
@@ -594,6 +616,9 @@ export function Users({ meId }: { meId: string }) {
                           ariaLabel={`Mais ações para ${u.username}`}
                           actions={[
                             { label: 'Trocar senha', onSelect: () => openPassword(u) },
+                            ...(u.mfaEnabled
+                              ? [{ label: 'Redefinir 2FA', onSelect: () => setMfaUser(u) }]
+                              : []),
                             ...(u.id !== meId
                               ? [
                                   {
@@ -810,6 +835,22 @@ export function Users({ meId }: { meId: string }) {
         <span {...stylex.props(ui.muted)}>
           Para quem só conecta agentes, use Leitor e conceda acesso aos clientes necessários.
         </span>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={mfaUser !== null}
+        tone="danger"
+        title={mfaUser ? `Redefinir a verificação em duas etapas de ${mfaUser.username}?` : ''}
+        confirmLabel="Redefinir 2FA"
+        busy={dlgBusy}
+        onConfirm={confirmMfaReset}
+        onCancel={() => setMfaUser(null)}
+      >
+        <span>
+          Use quando a pessoa perdeu o celular e os códigos de recuperação. O aplicativo e os códigos
+          atuais deixam de valer; no próximo login ela lê um QR Code novo.
+        </span>
+        <span {...stylex.props(ui.muted)}>Confirme a identidade da pessoa por outro canal antes de redefinir.</span>
       </ConfirmDialog>
 
       <ConfirmDialog

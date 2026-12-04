@@ -20,6 +20,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
 import { GrantsService } from '../grants/grants.service';
 import { TokensService } from '../tokens/tokens.service';
+import { AuditService } from '../audit/audit.service';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -28,6 +29,7 @@ export class UsersController {
     private readonly users: UsersService,
     private readonly grants: GrantsService,
     private readonly tokens: TokensService,
+    private readonly audit: AuditService,
   ) {}
 
   @Get()
@@ -63,6 +65,26 @@ export class UsersController {
     @Body() dto: SetPasswordDto,
   ): Promise<void> {
     await this.users.setPassword(id, dto.password);
+  }
+
+  /** Apaga o 2FA do usuário (celular perdido): no próximo login ele configura de novo. */
+  @Post(':id/mfa/reset')
+  @Roles('admin')
+  @HttpCode(200)
+  async resetMfa(
+    @Param('id') id: string,
+    @CurrentUser() current: AuthUser,
+  ): Promise<UserPublic> {
+    const user = await this.users.resetMfa(id);
+    await this.audit.log({
+      actorUserId: current.sub,
+      tokenId: null,
+      clientId: null,
+      action: 'auth.mfa_reset',
+      result: 'ok',
+      detail: `usuario=${user.username}`,
+    });
+    return user;
   }
 
   @Delete(':id')
