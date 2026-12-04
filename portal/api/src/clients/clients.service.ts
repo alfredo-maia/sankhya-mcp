@@ -135,6 +135,11 @@ export class ClientsService {
       out.whatsapp = { enabled: !!dto.whatsapp.enabled };
       if (dto.whatsapp.maxPerDay !== undefined)
         out.whatsapp.maxPerDay = dto.whatsapp.maxPerDay;
+      if (dto.whatsapp.blockedTables !== undefined)
+        out.whatsapp.blockedTables =
+          dto.whatsapp.blockedTables === null
+            ? null
+            : [...new Set(dto.whatsapp.blockedTables.map((t) => t.trim().toUpperCase()).filter(Boolean))];
     }
     return out;
   }

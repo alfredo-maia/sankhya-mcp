@@ -82,6 +82,16 @@ describe('TokensService', () => {
     expect(await tokens.verifyAndTouch(plaintext)).toBeNull();
   });
 
+  it('markPurpose marca tokens existentes uma vez (migração do WhatsApp)', async () => {
+    const a = await tokens.create({ userId: 'mp', name: 'a' });
+    const b = await tokens.create({ userId: 'mp', name: 'b' });
+    expect(a.token.purpose).toBeNull();
+    expect(await tokens.markPurpose([a.token.id, 'inexistente'], 'whatsapp')).toBe(1);
+    expect(await tokens.markPurpose([a.token.id], 'whatsapp')).toBe(0);
+    expect((await tokens.verifyAndTouch(a.plaintext))?.purpose).toBe('whatsapp');
+    expect((await tokens.verifyAndTouch(b.plaintext))?.purpose ?? null).toBeNull();
+  });
+
   it('removeByUser apaga todos os tokens do usuário', async () => {
     await tokens.create({ userId: 'u1', name: 'a' });
     await tokens.create({ userId: 'u1', name: 'b' });

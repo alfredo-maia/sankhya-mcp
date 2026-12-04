@@ -44,6 +44,8 @@ export interface MyWhatsapp {
  */
 @Injectable()
 export class WhatsappService {
+  private purposeMigrated = false;
+
   constructor(
     private readonly store: StoreService,
     private readonly vault: VaultService,
@@ -122,6 +124,7 @@ export class WhatsappService {
       clientIds: ids,
       maxAccess: 'read',
       expiresInDays: null,
+      purpose: 'whatsapp',
     });
     const now = new Date().toISOString();
     const instance = prev && prev.phone === phone ? prev.instance : `snkia-${randomBytes(6).toString('hex')}`;
@@ -176,6 +179,12 @@ export class WhatsappService {
   async serviceLinks(): Promise<WhatsappServiceLink[]> {
     const [rows, clients] = await Promise.all([this.store.readAll<WhatsappLinkRecord>(LINKS), this.clients.list()]);
     const byId = new Map(clients.map((c) => [c.id, c]));
+    // migração: tokens de vínculos criados antes da marcação passam a ser do WhatsApp
+    // (tabelas protegidas). Idempotente; roda uma vez por processo.
+    if (!this.purposeMigrated) {
+      await this.tokens.markPurpose(rows.map((r) => r.tokenId), 'whatsapp');
+      this.purposeMigrated = true;
+    }
     const out: WhatsappServiceLink[] = [];
     for (const r of rows) {
       const user = await this.users.findById(r.userId);

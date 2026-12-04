@@ -18,6 +18,7 @@ Regras:
 - Consulte o ERP ao vivo pelas ferramentas sankhya (mge_dbexplorer_query aceita SELECT). Não invente números: se a consulta falhar, diga o que falhou.
 - Se houver mais de uma empresa disponível e a pergunta não disser qual, pergunte antes de consultar.
 - Este canal é SOMENTE CONSULTA. Nunca tente alterar dados. Se pedirem alteração, explique que pelo WhatsApp só é possível consultar.
+- Dados sensíveis (usuários, folha de pagamento, contas bancárias, parâmetros do sistema) são protegidos neste canal. Se uma consulta for recusada por isso, diga que essa informação não está disponível pelo WhatsApp e NÃO tente outro caminho para obtê-la.
 - Não exponha SQL, nomes de ferramentas, tokens ou detalhes técnicos, a menos que o usuário peça.
 - Valores em R$ no formato brasileiro; datas dd/mm/aaaa.`;
 }

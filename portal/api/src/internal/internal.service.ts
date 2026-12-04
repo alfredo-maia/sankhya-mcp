@@ -18,8 +18,10 @@ import {
   DatabaseType,
   FeaturesConfig,
   isProductionEnv,
+  WHATSAPP_DEFAULT_BLOCKED_TABLES,
   WriteStrategy,
 } from '../clients/client.types';
+import { TokenPurpose } from '../tokens/token.types';
 
 /** Item da lista de clientes que uma identidade pode acessar (slim, p/ o MCP). */
 export interface MyClientItem {
@@ -69,6 +71,8 @@ export interface ResolveResult {
   activator?: ActivatorConfig | null;
   /** Opt-in de features por empresa; null = tudo desligado. */
   features?: FeaturesConfig | null;
+  /** Tabelas que esta credencial não pode consultar ("TFP*" = prefixo); null = sem restrição. */
+  blockedTables?: string[] | null;
 }
 
 /**
@@ -122,6 +126,7 @@ export class InternalService {
       token.id,
       'agent-token',
       token.maxAccess ?? null,
+      token.purpose ?? null,
     );
   }
 
@@ -296,6 +301,7 @@ export class InternalService {
     tokenId: string,
     via: 'agent-token' | 'oauth',
     cap: Access | null = null,
+    purpose: TokenPurpose | null = null,
   ): Promise<ResolveResult> {
     const user = await this.users.findById(userId);
     if (!user || !user.active) {
@@ -381,6 +387,7 @@ export class InternalService {
       writeStrategy: client.writeStrategy ?? null,
       activator: client.activator ?? null,
       features: client.features ?? null,
+      blockedTables: blockedTablesFor(purpose, client.features ?? null),
     };
   }
 
@@ -404,4 +411,12 @@ export class InternalService {
     });
     return { clientId, expectedNodes: saved };
   }
+}
+
+/** Tabelas protegidas por uso do token. Só o token do WhatsApp tem restrição (padrão ou da empresa). */
+export function blockedTablesFor(purpose: TokenPurpose | null, features: FeaturesConfig | null): string[] | null {
+  if (purpose !== 'whatsapp') return null;
+  const own = features?.whatsapp?.blockedTables;
+  const list = own === undefined || own === null ? WHATSAPP_DEFAULT_BLOCKED_TABLES : own;
+  return list.length ? [...list] : null;
 }

@@ -79,6 +79,7 @@ describe('WhatsappService', () => {
     expect(JSON.stringify(out)).not.toMatch(/smcp_/);
     const [tok] = await tokens.listByUser('u1');
     expect(tok.maxAccess).toBe('read');
+    expect(tok.purpose).toBe('whatsapp');
     expect(tok.clientIds).toEqual([SOCIAL]);
     expect(tok.name).toMatch(/^WhatsApp/);
     const [rec] = await store.readAll<any>('whatsapp_links');

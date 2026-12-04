@@ -169,6 +169,9 @@ function buildAgentAccess(r, seed, clientId) {
         // O gateway (http-server.js) lê isto como ctx.features para montar/gate
         // das ferramentas de ajuda (P1) e memória (P2). Default: tudo desligado.
         features: r.features ?? null,
+        // Tabelas protegidas para esta credencial (ex.: token do WhatsApp). null = sem
+        // restrição. O gateway recusa chamadas que as citem (core/table-guard.js).
+        blockedTables: Array.isArray(r.blockedTables) && r.blockedTables.length ? r.blockedTables : null,
     };
 }
 

@@ -58,6 +58,7 @@ const server = http.createServer((req, res) => {
             apiType: received.body.clientId === 'cli-gw' ? 'gateway' : 'legacy',
             ...(received.body.clientId === 'cli-legacy' ? { databaseType: 'oracle' } : {}),
             access: 'read',
+            ...(received.body.clientId === 'cli-legacy' ? { blockedTables: ['TSIUSU', 'TFP*'] } : {}),
             // relay + ativador só no cliente legacy, para checar mapeamento e ausência
             ...(received.body.clientId === 'cli-legacy'
                 ? { relayActionId: '1042', writeStrategy: 'relay',
@@ -97,6 +98,7 @@ try {
     assert.equal(legacy.env.SANKHYA_GATEWAY_X_TOKEN, '');
     assert.equal(legacy.env.SANKHYA_PROFILE, 'cli-legacy');
     assert.ok(legacy.key.startsWith('portal:cli-legacy:read:legacy'));
+    assert.deepEqual(legacy.blockedTables, ['TSIUSU', 'TFP*'], 'tabelas protegidas repassadas');
 
     // admin corrige o usuário do ERP no portal: mesma chave de pool, mas a
     // impressão da conexão muda (o gateway troca o filho) e a sessão em disco
@@ -135,6 +137,7 @@ try {
 
     // gateway client mapping
     const gw = await resolveViaPortalClient('smcp_tok_2', 'cli-gw');
+    assert.equal(gw.blockedTables, null, 'sem lista = sem restrição');
     assert.equal(gw.env.SANKHYA_GATEWAY_CLIENT_ID, 'cid');
     assert.equal(gw.env.SANKHYA_GATEWAY_CLIENT_SECRET, 'csec');
     assert.equal(gw.env.SANKHYA_GATEWAY_X_TOKEN, 'xtok');
