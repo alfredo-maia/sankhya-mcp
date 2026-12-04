@@ -192,6 +192,10 @@ export function createClientRouter({ identity, who, ensureChild }) {
         activeClientId() {
             return active?.item?.clientId || null;
         },
+        // Tabelas protegidas da credencial no cliente ativo (null = sem restrição).
+        activeBlockedTables() {
+            return active?.agentAccess?.blockedTables || null;
+        },
 
         requireActive() {
             if (!active) {

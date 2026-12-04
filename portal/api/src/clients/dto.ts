@@ -72,6 +72,9 @@ export class KnowledgeBaseFeatureDto {
 export class WhatsappFeatureDto {
   @IsBoolean() enabled!: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(1000) maxPerDay?: number | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsString({ each: true })
+  @Matches(/^[A-Za-z0-9_]{2,40}\*?$/, { each: true, message: 'tabela inválida (ex.: TSIUSU ou TFP*)' })
+  blockedTables?: string[] | null;
 }
 
 export class FeaturesDto {

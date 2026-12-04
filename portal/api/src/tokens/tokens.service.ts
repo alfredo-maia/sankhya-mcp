@@ -3,6 +3,7 @@ import { StoreService } from '../store/store.service';
 import {
   AgentTokenPublic,
   AgentTokenRecord,
+  TokenPurpose,
   toTokenPublic,
 } from './token.types';
 import {
@@ -21,6 +22,8 @@ export interface CreateTokenInput {
   /** 'read' = teto de leitura; demais valores seguem a concessão. */
   maxAccess?: 'read' | 'write' | null;
   expiresInDays?: number | null;
+  /** Uso dedicado (ex.: 'whatsapp'); só o sistema define, nunca o usuário. */
+  purpose?: TokenPurpose | null;
 }
 
 export interface CreatedToken {
@@ -47,6 +50,7 @@ export class TokensService {
       clientIds:
         input.clientIds && input.clientIds.length > 0 ? input.clientIds : null,
       maxAccess: input.maxAccess === 'read' ? 'read' : null,
+      purpose: input.purpose ?? null,
       expiresAt,
       active: true,
       createdAt: now.toISOString(),
@@ -77,6 +81,21 @@ export class TokensService {
       },
     );
     if (!changed) throw new NotFoundException('token não encontrado');
+  }
+
+  /** Marca o uso dedicado de tokens já existentes (migração). Devolve quantos mudaram. */
+  async markPurpose(ids: string[], purpose: TokenPurpose): Promise<number> {
+    const wanted = new Set(ids);
+    if (wanted.size === 0) return 0;
+    return this.store.mutate<AgentTokenRecord, number>(TOKENS, (rows) => {
+      let n = 0;
+      const next = rows.map((r) => {
+        if (!wanted.has(r.id) || r.purpose === purpose) return r;
+        n++;
+        return { ...r, purpose };
+      });
+      return { rows: n ? next : rows, result: n };
+    });
   }
 
   async removeByUser(userId: string): Promise<void> {

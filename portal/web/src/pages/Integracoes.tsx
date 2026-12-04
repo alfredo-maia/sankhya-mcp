@@ -131,6 +131,8 @@ interface FeatureForm {
   recallLimit: string;
   waEnabled: boolean;
   waMaxPerDay: string;
+  /** Tabelas protegidas, separadas por vírgula ou espaço; vazio = padrão do sistema. */
+  waBlocked: string;
 }
 
 function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
@@ -147,6 +149,7 @@ function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
     recallLimit: num(lim?.recallLimit),
     waEnabled: f?.whatsapp?.enabled ?? false,
     waMaxPerDay: num(f?.whatsapp?.maxPerDay),
+    waBlocked: (f?.whatsapp?.blockedTables ?? []).join(', '),
   };
 }
 
@@ -181,9 +184,19 @@ function featuresFrom(form: FeatureForm): FeaturesConfig {
     knowledgeBase: { enabled: form.kbEnabled },
     memory,
     whatsapp: form.waEnabled
-      ? { enabled: true, maxPerDay: numOrNull(form.waMaxPerDay) }
+      ? {
+          enabled: true,
+          maxPerDay: numOrNull(form.waMaxPerDay),
+          blockedTables: blockedFrom(form.waBlocked),
+        }
       : { enabled: false },
   };
+}
+
+/** "tsiusu, TFP*" -> ['TSIUSU', 'TFP*']; vazio = null (padrão do sistema). */
+function blockedFrom(text: string): string[] | null {
+  const list = [...new Set(text.split(/[\s,;]+/).map((t) => t.trim().toUpperCase()).filter(Boolean))];
+  return list.length ? list : null;
 }
 
 /** Resumo das sub-flags de memória ligadas, para a lista. */
@@ -497,6 +510,18 @@ export function Integracoes() {
                   disabled={!form.waEnabled}
                   onChange={(e) => set('waMaxPerDay', e.target.value)}
                   placeholder="60"
+                />
+              </Field>
+              <Field
+                label="Tabelas protegidas"
+                hint="O assistente não consulta estas tabelas. Vazio usa o padrão: usuários, folha, contas bancárias e parâmetros (TSIUSU, TFP*, TSICTA, TSIPAR). Use * no fim para prefixo."
+              >
+                <Input
+                  value={form.waBlocked}
+                  disabled={!form.waEnabled}
+                  onChange={(e) => set('waBlocked', e.target.value)}
+                  placeholder="TSIUSU, TFP*, TSICTA, TSIPAR"
+                  spellCheck={false}
                 />
               </Field>
             </div>

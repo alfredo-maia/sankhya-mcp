@@ -47,6 +47,7 @@ import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajud
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
 import { memoryBriefingBlock } from './core/memory-briefing.js';
 import { fireCapture, fireSessionEndAll } from './core/memory-capture.js';
+import { compileBlocked, checkBlocked, entityTableLookup } from './core/table-guard.js';
 import {
     createJarUploadStore,
     prepareToolDef,
@@ -251,6 +252,24 @@ async function buildMcpServerFor(ctx) {
             ? (ctx.router.activeClientId?.() ?? null)
             : (ctx.agentAccess?.env?.SANKHYA_PROFILE ?? null);
 
+    // Tabelas protegidas desta credencial no cliente ativo (ex.: token do WhatsApp).
+    // null = sem restrição. Vem do resolve do portal (ResolveResult.blockedTables).
+    ctx.currentBlocked = () => compileBlocked(
+        ctx.mode === 'multi'
+            ? (ctx.router.activeBlockedTables?.() ?? null)
+            : (ctx.agentAccess?.blockedTables ?? null));
+    // Recusa a chamada se citar tabela protegida (texto ou entidade do crud).
+    ctx.guardTables = async (name, args, upstream) => {
+        const compiled = ctx.currentBlocked();
+        if (!compiled) return null;
+        ctx._entityLookup ??= new Map();
+        const key = ctx.currentClientId() ?? '-';
+        if (!ctx._entityLookup.has(key)) {
+            ctx._entityLookup.set(key, entityTableLookup((sql) => upstream.callTool({ name: 'mge_dbexplorer_query', arguments: { sql } })));
+        }
+        return checkBlocked(name, args, compiled, { tableOfEntity: ctx._entityLookup.get(key) });
+    };
+
     // P3: no single (cliente fixo), anexa o briefing às instructions da sessão.
     // No multi, o cliente ainda não foi escolhido na abertura — o briefing é
     // anexado à resposta do sankhya_selecionar_cliente (ver CallTool).
@@ -395,6 +414,8 @@ async function buildMcpServerFor(ctx) {
                 if (!chk.ok) return textResult(chk.text, true);
             }
             const { cliente, ...fwd } = args; // remove o eco de roteamento antes de encaminhar
+            const refusedMulti = await ctx.guardTables(name, fwd, router.activeUpstream());
+            if (refusedMulti) return textResult(refusedMulti, true);
             const result = isUploadCall(name, fwd)
                 ? await handleUpload(name, fwd, router.activeUpstream(), router.activeAccessKey(), router.activeName())
                 : await router.activeUpstream().callTool({ name, arguments: fwd });
@@ -413,6 +434,8 @@ async function buildMcpServerFor(ctx) {
         if (name === 'mge_mobile_login' && Object.keys(args).length) {
             return { isError: true, content: [{ type: 'text', text: 'Use somente as credenciais já configuradas no portal; não informe usuário ou senha nos argumentos.' }] };
         }
+        const refused = await ctx.guardTables(name, args, upstream);
+        if (refused) return textResult(refused, true);
         const result = isUploadCall(name, args)
             ? await handleUpload(name, args, upstream, agentAccess.key, agentAccess.name)
             : await upstream.callTool({ name, arguments: args });

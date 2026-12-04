@@ -112,7 +112,15 @@ export interface WhatsappFeature {
   enabled: boolean;
   /** Perguntas por dia por usuário. null/ausente = padrão do serviço (60). */
   maxPerDay?: number | null;
+  /**
+   * Tabelas que o assistente NÃO pode consultar ("TFP*" = prefixo). null/ausente =
+   * padrão (WHATSAPP_DEFAULT_BLOCKED_TABLES); [] = nenhuma bloqueada.
+   */
+  blockedTables?: string[] | null;
 }
+
+/** Dados sensíveis bloqueados por padrão no WhatsApp: usuários, folha, contas bancárias, parâmetros. */
+export const WHATSAPP_DEFAULT_BLOCKED_TABLES = ['TSIUSU', 'TFP*', 'TSICTA', 'TSIPAR'];
 
 /**
  * Opt-in por empresa de features do produto. Ausente/null em `ClientRecord`

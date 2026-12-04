@@ -47,6 +47,8 @@ export interface WhatsappFeature {
   enabled: boolean;
   /** Perguntas por dia por usuário; null = padrão do serviço (60). */
   maxPerDay?: number | null;
+  /** Tabelas que o assistente não consulta ("TFP*" = prefixo); null = padrão do sistema. */
+  blockedTables?: string[] | null;
 }
 /** Recursos opt-in por cliente. Ausente/null = tudo desligado. */
 export interface FeaturesConfig {
