@@ -1,3 +1,4 @@
+import { clientIp } from '../common/client-ip';
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { NextFunction, Request, Response } from 'express';
 import { ApiLogService } from './api-log.service';
@@ -80,8 +81,6 @@ export class ApiLogMiddleware implements NestMiddleware {
   }
 
   private clientIp(req: Request): string | null {
-    const fwd = req.header('x-forwarded-for');
-    if (fwd) return fwd.split(',')[0].trim();
-    return req.ip ?? req.socket?.remoteAddress ?? null;
+    return clientIp(req);
   }
 }

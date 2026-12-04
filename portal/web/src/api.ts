@@ -16,6 +16,10 @@ export interface UserPublic {
   active: boolean;
   createdAt: string;
   updatedAt: string;
+  /** 2FA configurado. */
+  mfaEnabled?: boolean;
+  /** Códigos de recuperação ainda não usados. */
+  recoveryLeft?: number;
 }
 
 export interface LoginResult {
@@ -23,6 +27,21 @@ export interface LoginResult {
   tokenType: 'Bearer';
   expiresIn: number;
   user: UserPublic;
+}
+
+/** 1ª etapa do login: senha certa; falta configurar ('setup') ou digitar ('verify') o código. */
+export interface LoginStep {
+  mfa: 'setup' | 'verify';
+  mfaToken: string;
+  expiresIn: number;
+}
+export interface MfaSetup {
+  secret: string;
+  otpauthUrl: string;
+  qrDataUrl: string;
+}
+export interface MfaEnabled extends LoginResult {
+  recoveryCodes: string[];
 }
 
 /** Limites opcionais dos recursos opt-in (vazio/null = sem limite). */
@@ -375,7 +394,13 @@ async function req<T>(
 export const api = {
   // auth
   login: (username: string, password: string) =>
-    req<LoginResult>('POST', '/auth/login', { username, password }),
+    req<LoginStep>('POST', '/auth/login', { username, password }),
+  mfaSetup: (mfaToken: string) => req<MfaSetup>('POST', '/auth/mfa/setup', { mfaToken }),
+  mfaEnable: (mfaToken: string, code: string) =>
+    req<MfaEnabled>('POST', '/auth/mfa/enable', { mfaToken, code }),
+  mfaVerify: (mfaToken: string, input: { code?: string; recoveryCode?: string }) =>
+    req<LoginResult>('POST', '/auth/mfa/verify', { mfaToken, ...input }),
+  resetUserMfa: (id: string) => req<UserPublic>('POST', `/users/${id}/mfa/reset`),
   me: () => req<UserPublic>('GET', '/auth/me'),
 
   // users (admin)

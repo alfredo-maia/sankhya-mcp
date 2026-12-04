@@ -160,6 +160,32 @@ export class UsersService implements OnModuleInit {
     });
   }
 
+  /** Altera campos de 2FA de um usuário (uso interno do AuthService). */
+  async patchMfa(
+    id: string,
+    patch: Partial<Pick<UserRecord, 'totpSecretEnc' | 'totpPendingEnc' | 'totpEnabledAt' | 'totpLastStep' | 'recoveryHashes'>>,
+  ): Promise<UserRecord> {
+    return this.store.mutate<UserRecord, UserRecord>(COLLECTION, (rows) => {
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx < 0) throw new NotFoundException('usuário não encontrado');
+      const next = [...rows];
+      next[idx] = { ...rows[idx], ...patch, updatedAt: new Date().toISOString() };
+      return { rows: next, result: next[idx] };
+    });
+  }
+
+  /** Apaga o 2FA: no próximo login a pessoa configura de novo. */
+  async resetMfa(id: string): Promise<UserPublic> {
+    const u = await this.patchMfa(id, {
+      totpSecretEnc: null,
+      totpPendingEnc: null,
+      totpEnabledAt: null,
+      totpLastStep: null,
+      recoveryHashes: null,
+    });
+    return toPublic(u);
+  }
+
   async remove(id: string): Promise<void> {
     await this.store.mutate<UserRecord, true>(COLLECTION, (rows) => {
       const next = rows.filter((r) => r.id !== id);

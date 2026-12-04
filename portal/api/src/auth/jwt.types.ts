@@ -4,6 +4,8 @@ export interface JwtPayload {
   sub: string; // user id
   username: string;
   role: Role;
+  /** Como a pessoa se autenticou: 'mfa' = senha + código. Token sem isso não vale. */
+  amr?: 'mfa';
 }
 
 /** Usuário anexado à request após o guard. */

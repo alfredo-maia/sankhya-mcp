@@ -6,12 +6,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, getToken, setToken, type UserPublic } from './api';
+import { api, getToken, setToken, type LoginResult, type UserPublic } from './api';
 
 interface AuthState {
   user: UserPublic | null;
   loading: boolean;
-  login: (u: string, p: string) => Promise<void>;
+  /** Conclui o login (depois do 2FA) com o token de acesso. */
+  complete: (res: LoginResult) => void;
   logout: () => void;
 }
 
@@ -46,8 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       loading,
-      async login(username, password) {
-        const res = await api.login(username, password);
+      complete(res) {
         setToken(res.accessToken);
         setUser(res.user);
       },
