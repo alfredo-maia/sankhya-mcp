@@ -1,5 +1,5 @@
 import { Pool, PoolClient } from 'pg';
-import { StoreBackend, assertCollection } from './store-backend';
+import { StoreBackend, StoreQuery, assertCollection, assertField } from './store-backend';
 
 /**
  * Persistência em Postgres. Modelo genérico document-store que preserva a
@@ -90,6 +90,55 @@ export class PgStore implements StoreBackend {
     } finally {
       client.release();
     }
+  }
+
+  async append<T>(collection: string, doc: T): Promise<void> {
+    assertCollection(collection);
+    const client: PoolClient = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // mesmo lock do mutate: um mutate concorrente não apaga o que foi acrescentado
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [collection]);
+      await client.query('INSERT INTO store_docs (collection, doc) VALUES ($1, $2::jsonb)', [collection, JSON.stringify(doc)]);
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+
+  async query<T>(collection: string, q: StoreQuery): Promise<T[]> {
+    assertCollection(collection);
+    const params: unknown[] = [collection];
+    const where = ['collection = $1'];
+    for (const [field, values] of Object.entries(q.in ?? {})) {
+      assertField(field);
+      params.push(values);
+      where.push(`doc->>'${field}' = ANY($${params.length}::text[])`);
+    }
+    if (q.range) {
+      assertField(q.range.field);
+      if (q.range.from) { params.push(q.range.from); where.push(`doc->>'${q.range.field}' >= $${params.length}`); }
+      if (q.range.to) { params.push(q.range.to); where.push(`doc->>'${q.range.field}' <= $${params.length}`); }
+    }
+    params.push(Math.min(Math.max(q.limit, 1), 5000));
+    const r = await this.pool.query(
+      `SELECT doc FROM store_docs WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT $${params.length}`,
+      params,
+    );
+    return r.rows.map((row) => row.doc as T);
+  }
+
+  async deleteBefore(collection: string, field: string, before: string): Promise<number> {
+    assertCollection(collection);
+    assertField(field);
+    const r = await this.pool.query(
+      `DELETE FROM store_docs WHERE collection = $1 AND doc->>'${field}' < $2`,
+      [collection, before],
+    );
+    return r.rowCount ?? 0;
   }
 
   describe(): string {

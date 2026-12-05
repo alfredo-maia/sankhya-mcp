@@ -1,6 +1,6 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
-import { StoreBackend, assertCollection } from './store-backend';
+import { StoreBackend, StoreQuery, assertCollection, assertField, matchesQuery } from './store-backend';
 
 /**
  * Persistência em arquivos JSON (um por coleção) com escrita atômica
@@ -71,6 +71,29 @@ export class JsonStore implements StoreBackend {
       ),
     );
     return run;
+  }
+
+  async append<T>(collection: string, doc: T): Promise<void> {
+    await this.mutate<T, true>(collection, (rows) => ({ rows: [...rows, doc], result: true }));
+  }
+
+  async query<T>(collection: string, q: StoreQuery): Promise<T[]> {
+    for (const f of Object.keys(q.in ?? {})) assertField(f);
+    if (q.range) assertField(q.range.field);
+    const rows = await this.readAll<Record<string, unknown>>(collection);
+    const out: T[] = [];
+    for (let i = rows.length - 1; i >= 0 && out.length < q.limit; i--) {
+      if (matchesQuery(rows[i], q)) out.push(rows[i] as T);
+    }
+    return out;
+  }
+
+  async deleteBefore(collection: string, field: string, before: string): Promise<number> {
+    assertField(field);
+    return this.mutate<Record<string, unknown>, number>(collection, (rows) => {
+      const next = rows.filter((r) => !(String(r[field] ?? '') < before));
+      return { rows: next, result: rows.length - next.length };
+    });
   }
 
   describe(): string {

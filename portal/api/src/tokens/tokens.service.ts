@@ -120,6 +120,17 @@ export class TokensService {
    * Verifica um token em claro: formato, existência, segredo (tempo constante),
    * ativo e validade. Atualiza lastUsedAt. Retorna o registro ou null.
    */
+  /** Como verifyAndTouch, sem gravar o último uso (chamadas de alto volume, ex.: auditoria). */
+  async verify(plaintext: string): Promise<AgentTokenRecord | null> {
+    const parsed = parseToken(plaintext);
+    if (!parsed) return null;
+    const rec = (await this.store.readAll<AgentTokenRecord>(TOKENS)).find((r) => r.id === parsed.id);
+    if (!rec || !rec.active) return null;
+    if (!safeHashEqual(rec.secretHash, hashSecret(parsed.secret))) return null;
+    if (rec.expiresAt && Date.parse(rec.expiresAt) <= Date.now()) return null;
+    return rec;
+  }
+
   async verifyAndTouch(plaintext: string): Promise<AgentTokenRecord | null> {
     const parsed = parseToken(plaintext);
     if (!parsed) return null;

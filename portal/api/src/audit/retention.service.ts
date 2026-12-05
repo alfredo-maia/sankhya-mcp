@@ -72,6 +72,10 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       removedTotal += removed;
     }
 
+    // Auditoria por chamada de ferramenta: coleção grande, retenção própria (padrão 90 dias).
+    const toolDays = Number(process.env.PORTAL_TOOL_CALLS_RETENTION_DAYS) > 0 ? Number(process.env.PORTAL_TOOL_CALLS_RETENTION_DAYS) : 90;
+    removedTotal += await this.store.deleteBefore('tool_calls', 'at', new Date(Date.now() - toolDays * DAY_MS).toISOString());
+
     if (removedTotal > 0) {
       this.log.log(
         `retenção ${days}d: ${removedTotal} registros removidos (corte ${cutoff}).`,

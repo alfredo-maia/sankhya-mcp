@@ -2,6 +2,10 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
+  IsIn,
+  IsInt,
+  IsObject,
+  Min,
   IsOptional,
   IsString,
   IsUUID,
@@ -73,4 +77,52 @@ export class CheckDto extends MyClientsDto {
   @IsString()
   @MaxLength(400)
   userAgent?: string;
+
+  /** Cliente ativo da sessão aberta (reconferido a cada check). */
+  @IsOptional()
+  @IsUUID('all')
+  clientId?: string;
+
+  /** Acesso com que a sessão foi aberta; escrita que virou leitura derruba a sessão. */
+  @IsOptional()
+  @IsIn(['read', 'write'])
+  access?: 'read' | 'write';
+}
+
+/** Uma chamada de ferramenta registrada pelo gateway (auditoria). */
+export class ToolCallDto extends MyClientsDto {
+  @IsOptional()
+  @IsUUID('all')
+  clientId?: string;
+
+  @IsString()
+  @MaxLength(80)
+  tool!: string;
+
+  @IsIn(['ok', 'erro', 'recusa'])
+  outcome!: 'ok' | 'erro' | 'recusa';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  detail?: string;
+
+  @IsOptional()
+  @IsObject()
+  args?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  rows?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  ms?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  sessionId?: string;
 }

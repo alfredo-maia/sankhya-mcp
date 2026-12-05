@@ -1,3 +1,4 @@
+import { sessionExpiredFor } from '../clients/client.types';
 import {
   BadGatewayException,
   ForbiddenException,
@@ -73,6 +74,19 @@ export interface IdentityInput {
  * REGRAS: nunca loga token/aimKey; nunca grava segredo do ERP na memória; a
  * chave `aim_` vive cifrada no Vault.
  */
+/** Filtro do que sai da memória para a empresa: nada de seções globais ou de perfil. */
+export const AiMemoryScope = {
+  onlyTenant(briefing: unknown): unknown {
+    if (!briefing || typeof briefing !== 'object' || Array.isArray(briefing)) return briefing;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(briefing as Record<string, unknown>)) {
+      if (/global|profile|perfil|other_projects|cross/i.test(k)) continue;
+      out[k] = v;
+    }
+    return out;
+  },
+};
+
 @Injectable()
 export class MemoryService {
   // Cache em processo: evita bater no admin do ai-memory a cada chamada.
@@ -99,6 +113,8 @@ export class MemoryService {
     const { agentToken, oauthToken, clientId } = input;
     let userId: string;
     let cap: Access | null = null;
+    let fixedToken = false;
+    let sessionStartedAt: string | null = null;
 
     if (agentToken) {
       const t = await this.tokens.verifyAndTouch(agentToken);
@@ -108,6 +124,7 @@ export class MemoryService {
       }
       userId = t.userId;
       cap = t.maxAccess ?? null;
+      fixedToken = t.purpose !== 'whatsapp';
     } else if (oauthToken) {
       const id = await this.oauth.verifyAccessToken(oauthToken);
       if (!id) throw new UnauthorizedException('token OAuth inválido ou expirado');
@@ -118,6 +135,7 @@ export class MemoryService {
       }
       userId = id.userId;
       cap = id.maxAccess;
+      sessionStartedAt = id.sessionStartedAt;
     } else {
       throw new UnauthorizedException('informe agentToken ou oauthToken');
     }
@@ -131,6 +149,18 @@ export class MemoryService {
     if (user.role === 'admin') access = 'write';
     else access = await this.grants.accessOf(userId, clientId);
     if (!access) throw new ForbiddenException('sem concessão para este cliente');
+
+    // A empresa precisa existir, estar ativa e ter a memória ligada; valem também as
+    // regras de acesso dela ("só login" e prazo da sessão). Não confia no gateway.
+    const client = await this.clients.findRecord(clientId);
+    if (!client || !client.active) throw new ForbiddenException('cliente inexistente ou inativo');
+    if (client.features?.memory?.enabled !== true) throw new ForbiddenException('memória desligada para esta empresa');
+    if (fixedToken && client.features?.security?.oauthOnly) {
+      throw new ForbiddenException('esta empresa só aceita agentes conectados por login');
+    }
+    if (sessionExpiredFor(sessionStartedAt, client.features ?? null)) {
+      throw new UnauthorizedException('a sessão expirou para esta empresa');
+    }
 
     return { userId, access: capAccess(access, cap) };
   }
@@ -179,6 +209,26 @@ export class MemoryService {
   }
 
   /** Torna o projeto `restricted` (no máx. 1x). Chamar SEMPRE após o 1º write. */
+  /** Torna o projeto privado; se não der, apaga a página recém-gravada e propaga o erro. */
+  private async restrictOrRollback(userId: string, tenant: Tenant, project: string, path: string): Promise<void> {
+    try {
+      await this.restrictOnce(userId, tenant.workspace, project);
+    } catch (e) {
+      await this.client
+        .deletePage(tenant.aimKey, { workspace: tenant.workspace, project, path })
+        .catch(() => undefined);
+      throw e;
+    }
+  }
+
+  /** Projeto `atividade` da empresa privado (uma vez por processo, depois que existir). */
+  private readonly activityRestricted = new Set<string>();
+  private async restrictActivity(workspace: string): Promise<void> {
+    if (this.activityRestricted.has(workspace)) return;
+    const applied = await this.client.ensureProjectRestricted(workspace, 'atividade').catch(() => false);
+    if (applied) this.activityRestricted.add(workspace);
+  }
+
   private restrictOnce(userId: string, workspace: string, project: string): Promise<void> {
     return this.onceIfApplied(userId, `restrict:${workspace}:${project}`, () =>
       this.client.ensureProjectRestricted(workspace, project),
@@ -319,8 +369,9 @@ export class MemoryService {
         body,
       }),
     );
-    // O write criou o projeto (se não existia) — torná-lo privado agora.
-    await this.restrictOnce(id.userId, tenant.workspace, project);
+    // O write criou o projeto (se não existia) — torná-lo privado agora. Se a
+    // restrição falhar, a página é desfeita: nada fica num projeto aberto.
+    await this.restrictOrRollback(id.userId, tenant, project, out.path);
     return { id: out.path, scope };
   }
 
@@ -464,6 +515,8 @@ export class MemoryService {
         project,
       }),
     );
+    // Só o que é da empresa: seções globais e de perfil (de outros projetos) saem.
+    briefing = AiMemoryScope.onlyTenant(briefing);
     // `memory_briefing` devolve um objeto estruturado (sem `maxChars`); se vier
     // string (ex.: variação futura), truncamos client-side.
     if (input.maxChars && typeof briefing === 'string') {
@@ -505,9 +558,8 @@ export class MemoryService {
     const teamProject = 'team';
     try {
       const res = await this.client.consolidate(workspace, teamProject);
-      // auto_improve é opcional e best-effort: não derruba um consolidate que deu
-      // certo (projeto inexistente/erro aqui é tolerado).
-      await this.client.autoImprove(workspace, teamProject).catch(() => undefined);
+      // auto_improve NÃO roda: ele pode promover lições para o escopo global ou de
+      // perfil, que outras empresas leem. Isolamento entre empresas vem antes.
       // not-found no consolidate (time nunca escrito) → no-op neutro.
       if (res.skipped) return { ok: false, skipped: res.skipped };
       return { ok: true };
@@ -565,8 +617,9 @@ export class MemoryService {
         path,
         body,
       });
-      // O write pode ter criado o projeto time — torná-lo privado (no máx. 1x).
-      await this.restrictOnce(id.userId, tenant.workspace, project);
+      // O write pode ter criado o projeto time — torná-lo privado (no máx. 1x); se
+      // falhar, a observação é desfeita.
+      await this.restrictOrRollback(id.userId, tenant, project, path);
       return { ok: true };
     } catch {
       // best-effort: nunca propaga (nem 502, nem 401/403) — capture é silenciosa.
@@ -610,6 +663,8 @@ export class MemoryService {
       // objeto/array/string longa/vazia são DESCARTADOS antes de sair do portal.
       const entities = this.sanitizeEntities(input.entities);
 
+      // O projeto `atividade` também é privado (só a manutenção com root o lê).
+      await this.restrictActivity(input.clientId);
       const out = await this.client.observe({
         workspace: input.clientId,
         project: 'atividade',

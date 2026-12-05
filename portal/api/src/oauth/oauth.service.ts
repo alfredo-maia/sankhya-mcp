@@ -530,7 +530,7 @@ export class OauthService {
 
   // ───────────────── Validação (Resource Server) ─────────────────
   /** Verifica um access token OAuth e devolve a identidade, ou null. */
-  async verifyAccessToken(plaintext: string): Promise<OauthIdentity | null> {
+  async verifyAccessToken(plaintext: string, touch = true): Promise<OauthIdentity | null> {
     const parsed = parsePrefixed(ACCESS_PREFIX, plaintext);
     if (!parsed) return null;
     const rows = await this.store.readAll<OauthTokenRecord>(TOKENS);
@@ -540,7 +540,7 @@ export class OauthService {
     if (Date.parse(rec.accessExpiresAt) <= Date.now()) return null;
     if (rec.sessionExpiresAt && Date.parse(rec.sessionExpiresAt) <= Date.now()) return null;
 
-    this.store
+    if (touch) this.store
       .mutate<OauthTokenRecord, true>(TOKENS, (all) => {
         const idx = all.findIndex((r) => r.id === rec.id);
         if (idx >= 0) {
