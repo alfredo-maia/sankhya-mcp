@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
-import { api, ApiError, type AgentTokenPublic, type MyClient } from '../api';
+import { api, ApiError, type AgentTokenPublic, type CredentialNetwork, type MyClient } from '../api';
 import {
   Button,
   Card,
@@ -15,6 +15,7 @@ import {
   EnvBadge,
   AccessBadge,
   EmptyState,
+  Drawer,
   relTime,
   ui,
 } from '../ui';
@@ -53,6 +54,19 @@ const s = stylex.create({
   soon: { fontSize: 12.5, fontWeight: 600, color: colors.warn },
   date: { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' },
   actionCell: { textAlign: 'right', whiteSpace: 'nowrap' },
+  rowActions: { display: 'inline-flex', alignItems: 'center', gap: space.md },
+  netList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' },
+  netItem: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: space.md,
+    paddingBlock: space.md,
+    borderBottom: `1px solid ${colors.border}`,
+  },
+  netMain: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 },
+  netName: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 14, fontWeight: 600 },
+  netMeta: { fontSize: 13, color: colors.textMuted, overflowWrap: 'anywhere' },
 });
 
 type Status = 'ativo' | 'expirado' | 'revogado';
@@ -80,6 +94,8 @@ export function Tokens() {
   const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
   const [revoked, setRevoked] = useState<string | null>(null);
+  // redes conhecidas do token aberto (F5)
+  const [netsOf, setNetsOf] = useState<{ id: string; name: string } | null>(null);
 
   // Alcance com o que importa: ambiente e se o token grava em cada cliente.
   // ro = token só de leitura: o selo de escrita da concessão não vale para ele
@@ -194,14 +210,24 @@ export function Tokens() {
   function revokeBtn(t: AgentTokenPublic) {
     if (statusOf(t) !== 'ativo') return null;
     return (
-      <button
-        type="button"
-        {...stylex.props(ui.textAction, ui.textActionDanger)}
-        onClick={() => setRevoking({ id: t.id, name: t.name })}
-        aria-label={`Revogar o token ${t.name}`}
-      >
-        Revogar
-      </button>
+      <span {...stylex.props(s.rowActions)}>
+        <button
+          type="button"
+          {...stylex.props(ui.textAction)}
+          onClick={() => setNetsOf({ id: t.id, name: t.name })}
+          aria-label={`Redes do token ${t.name}`}
+        >
+          Redes
+        </button>
+        <button
+          type="button"
+          {...stylex.props(ui.textAction, ui.textActionDanger)}
+          onClick={() => setRevoking({ id: t.id, name: t.name })}
+          aria-label={`Revogar o token ${t.name}`}
+        >
+          Revogar
+        </button>
+      </span>
     );
   }
 
@@ -336,6 +362,92 @@ export function Tokens() {
       >
         <span>Os agentes configurados com este token perdem o acesso. Não dá para desfazer.</span>
       </ConfirmDialog>
+
+      <TokenNetworks token={netsOf} onClose={() => setNetsOf(null)} />
     </div>
+  );
+}
+
+/**
+ * Redes de onde o token já foi usado. Rede nova pede confirmação do dono por um link
+ * que o próprio agente mostra; aqui dá para esquecer uma rede (o próximo uso dela
+ * volta a pedir confirmação).
+ */
+function TokenNetworks({ token, onClose }: { token: { id: string; name: string } | null; onClose: () => void }) {
+  const [nets, setNets] = useState<CredentialNetwork[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    setNets(null);
+    setErr(null);
+    api
+      .tokenNetworks(token.id)
+      .then(setNets)
+      .catch((e) => setErr(e instanceof ApiError ? e.message : 'Não foi possível carregar as redes.'));
+  }, [token]);
+
+  async function forget(id: string) {
+    setBusyId(id);
+    setErr(null);
+    try {
+      await api.forgetNetwork(id);
+      if (token) setNets(await api.tokenNetworks(token.id));
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Não foi possível esquecer a rede.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const now = Date.now();
+  return (
+    <Drawer open={token !== null} title={token ? `Redes do token “${token.name}”` : 'Redes'} onClose={onClose} size="sm">
+      <div {...stylex.props(ui.stack)}>
+        <span {...stylex.props(ui.muted)}>
+          A primeira rede de onde o token é usado fica liberada sozinha. De uma rede nova, o
+          agente mostra um link e só continua depois que você confirma. Cada liberação vale 30
+          dias.
+        </span>
+        {err && <Alert kind="err">{err}</Alert>}
+        {!nets && !err && <Skeleton width="70%" />}
+        {nets && nets.length === 0 && (
+          <span {...stylex.props(ui.muted)}>Nenhum uso registrado ainda.</span>
+        )}
+        {nets && nets.length > 0 && (
+          <ul {...stylex.props(s.netList)}>
+            {nets.map((n) => {
+              const live = Date.parse(n.approvedUntil) > now;
+              return (
+                <li key={n.id} {...stylex.props(s.netItem)}>
+                  <span {...stylex.props(s.netMain)}>
+                    <span {...stylex.props(s.netName)}>{n.network}</span>
+                    <span {...stylex.props(s.netMeta)}>
+                      Último uso {relTime(n.lastSeen)} · IP {n.lastIp}
+                    </span>
+                    <span {...stylex.props(s.netMeta)}>
+                      {live
+                        ? `${n.approvedBy === 'auto' ? 'Primeira rede' : 'Confirmada por você'} · vale até ${new Date(n.approvedUntil).toLocaleDateString('pt-BR')}`
+                        : 'Pede confirmação no próximo uso'}
+                    </span>
+                  </span>
+                  {live && (
+                    <button
+                      type="button"
+                      {...stylex.props(ui.textAction, ui.textActionDanger)}
+                      onClick={() => forget(n.id)}
+                      disabled={busyId === n.id}
+                    >
+                      {busyId === n.id ? 'Esquecendo…' : 'Esquecer'}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </Drawer>
   );
 }

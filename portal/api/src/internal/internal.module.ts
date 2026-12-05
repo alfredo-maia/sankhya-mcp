@@ -6,9 +6,10 @@ import { ClientsModule } from '../clients/clients.module';
 import { GrantsModule } from '../grants/grants.module';
 import { UsersModule } from '../users/users.module';
 import { OauthModule } from '../oauth/oauth.module';
+import { AccessRiskModule } from '../access-risk/access-risk.module';
 
 @Module({
-  imports: [TokensModule, ClientsModule, GrantsModule, UsersModule, OauthModule],
+  imports: [TokensModule, ClientsModule, GrantsModule, UsersModule, OauthModule, AccessRiskModule],
   providers: [InternalService],
   controllers: [InternalController],
 })

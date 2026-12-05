@@ -74,6 +74,11 @@ export class TokensService {
     return rows.filter((r) => r.userId === userId).map(toTokenPublic);
   }
 
+  async findById(id: string): Promise<AgentTokenRecord | undefined> {
+    const rows = await this.store.readAll<AgentTokenRecord>(TOKENS);
+    return rows.find((r) => r.id === id);
+  }
+
   /** Revoga (desativa) um token do usuário. */
   async revoke(userId: string, id: string): Promise<void> {
     const changed = await this.store.mutate<AgentTokenRecord, boolean>(

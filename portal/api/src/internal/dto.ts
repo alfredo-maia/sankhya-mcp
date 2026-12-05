@@ -60,3 +60,17 @@ export class ActivatorNodesDto {
   // cluster descoberto pelo REGISTER (preenche "É cluster?" no cadastro).
   @IsOptional() @IsBoolean() cluster?: boolean;
 }
+
+/** Conferência periódica da credencial de uma sessão aberta no gateway. */
+export class CheckDto extends MyClientsDto {
+  /** IP público de quem chamou o gateway (primeiro X-Forwarded-For); ausente = rede interna. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  clientIp?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  userAgent?: string;
+}

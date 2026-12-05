@@ -195,6 +195,28 @@ const sessions = new Map();
 
 /** De quanto em quanto tempo uma sessão aberta reconfere a credencial no portal. */
 const IDENTITY_RECHECK_MS = Number(process.env.IDENTITY_RECHECK_MS ?? 60_000);
+/** Com confirmação de rede pendente, reconfere a cada chamada (no máximo a cada 3 s). */
+const STEP_UP_RECHECK_MS = Number(process.env.STEP_UP_RECHECK_MS ?? 3_000);
+
+/**
+ * IP público de quem chamou. O gateway só é alcançado pelo Caddy do host (porta ligada
+ * em 127.0.0.1), que troca o X-Forwarded-For vindo de fora pelo IP real; sem o cabeçalho
+ * a chamada veio da rede interna (ex.: assistente do WhatsApp) e não tem "rede nova".
+ */
+function clientIpOf(req) {
+    const fwd = String(req.header("x-forwarded-for") || "").split(",")[0].trim();
+    return fwd || null;
+}
+
+const fromOf = (req) => ({ clientIp: clientIpOf(req), userAgent: String(req.header("user-agent") || "").slice(0, 400) || undefined });
+const credOf = (identity) => identity.kind === 'oauth' ? { oauthToken: identity.token } : { agentToken: identity.token };
+
+function stepUpText(stepUp) {
+    const until = stepUp.expiresAt ? new Date(stepUp.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }) : '';
+    return `ACESSO DE UMA REDE NOVA (${stepUp.network}). Por segurança, o dono deste token precisa confirmar no portal antes de continuar: ${stepUp.confirmUrl}` +
+        (until ? ` (o link vale até ${until}).` : '.') +
+        ' Mostre este link ao usuário e peça para abrir, entrar e confirmar; depois, repita a chamada. Não tente contornar.';
+}
 
 async function sessionFor(req, res) {
     const sessionId = req.header("mcp-session-id");
@@ -208,17 +230,21 @@ async function sessionFor(req, res) {
         return null;
     }
     // Token revogado, expirado ou sessão de login vencida derruba a sessão aberta: o
-    // conector OAuth renova/refaz o login a partir do 401.
-    if (Date.now() - (entry.checkedAt || 0) >= IDENTITY_RECHECK_MS) {
-        const { kind, token } = req.identity;
-        const verdict = await checkIdentity(kind === 'oauth' ? { oauthToken: token } : { agentToken: token });
-        if (verdict === 'revoked') {
+    // conector OAuth renova/refaz o login a partir do 401. Rede nova pendente
+    // reconfere a cada chamada até o dono confirmar.
+    const every = entry.ctx?.stepUp ? STEP_UP_RECHECK_MS : IDENTITY_RECHECK_MS;
+    if (Date.now() - (entry.checkedAt || 0) >= every) {
+        const r = await checkIdentity({ ...credOf(req.identity), ...fromOf(req) });
+        if (r.verdict === 'revoked') {
             sessions.delete(sessionId);
             entry.transport.close().catch(() => {});
             rejectUnauthorized(res, "A credencial desta sessão foi revogada ou expirou. Conecte de novo.");
             return null;
         }
-        if (verdict === 'ok') entry.checkedAt = Date.now();
+        if (r.verdict === 'ok') {
+            entry.checkedAt = Date.now();
+            if (entry.ctx) entry.ctx.stepUp = r.stepUp;
+        }
     }
     entry.lastActivityAt = Date.now();
     return { sessionId, entry };
@@ -375,6 +401,10 @@ async function buildMcpServerFor(ctx) {
         const name = request.params.name;
         const args = request.params.arguments || {};
 
+        // F5: token fixo usado de uma rede nova só segue depois que o dono confirma
+        // pelo link no portal (o gateway reconsulta o portal a cada chamada).
+        if (ctx.stepUp) return textResult(stepUpText(ctx.stepUp), true);
+
         // Base de conhecimento (sankhya-ajuda): intercepta ANTES do roteamento e
         // do write-gate — é read-only e independe de cliente/sessão ERP. Gate por
         // empresa: exige features.knowledgeBase.enabled do cliente (single: fixo;
@@ -523,7 +553,10 @@ app.post("/mcp", auth, async (req, res) => {
             return;
         }
 
+        // Credencial recusada cai no openContext com a mensagem do portal (401/403).
+        const first = await checkIdentity({ ...credOf(req.identity), ...fromOf(req) });
         const ctx = await openContext(req);
+        ctx.stepUp = first.stepUp;
         const mcpServer = await buildMcpServerFor(ctx);
         const newId = randomUUID();
         const identityHash = req.identity.hash;
@@ -531,7 +564,7 @@ app.post("/mcp", auth, async (req, res) => {
             sessionIdGenerator: () => newId,
             onsessioninitialized: (sid) => {
                 if (!sessions.has(sid)) {
-                    sessions.set(sid, { server: mcpServer, transport, identityHash, lastActivityAt: Date.now(), checkedAt: Date.now() });
+                    sessions.set(sid, { server: mcpServer, transport, identityHash, ctx, lastActivityAt: Date.now(), checkedAt: Date.now() });
                 }
             }
         });
@@ -544,7 +577,7 @@ app.post("/mcp", auth, async (req, res) => {
             if (transport.sessionId) sessions.delete(transport.sessionId);
         };
 
-        sessions.set(newId, { server: mcpServer, transport, identityHash, lastActivityAt: Date.now(), checkedAt: Date.now() });
+        sessions.set(newId, { server: mcpServer, transport, identityHash, ctx, lastActivityAt: Date.now(), checkedAt: Date.now() });
         await mcpServer.connect(transport);
         res.setHeader("Mcp-Session-Id", newId);
         await transport.handleRequest(req, res, req.body);

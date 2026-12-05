@@ -9,6 +9,7 @@ import { Users } from './pages/Users';
 import { Tokens } from './pages/Tokens';
 import { Connect } from './pages/Connect';
 import { Security } from './pages/Security';
+import { ConfirmAccess } from './pages/ConfirmAccess';
 import { VpnNetworks } from './pages/VpnNetworks';
 import { Activator } from './pages/Activator';
 import { Trainings } from './pages/Trainings';
@@ -371,6 +372,10 @@ export function App() {
     'oauth_authorize',
   );
   if (authorizeReq) return <OAuthConsent requestId={authorizeReq} />;
+
+  // Rede nova (F5): o agente devolveu o link ?confirmar_acesso=<id>; vale depois do login.
+  const accessReq = new URLSearchParams(window.location.search).get('confirmar_acesso');
+  if (accessReq) return <ConfirmAccess challengeId={accessReq} />;
 
   const isAdmin = user.role === 'admin';
   const adminViews: View[] = ['clients', 'integracoes', 'users', 'vpn', 'activator', 'security'];

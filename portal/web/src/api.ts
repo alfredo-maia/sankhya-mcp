@@ -69,6 +69,28 @@ export interface WhatsappFeature {
   /** Tabelas que o assistente não consulta ("TFP*" = prefixo); null = padrão do sistema. */
   blockedTables?: string[] | null;
 }
+/** Pedido de confirmação de acesso de uma rede nova (link do agente). */
+export interface AccessChallenge {
+  tokenName: string;
+  tokenActive: boolean;
+  network: string;
+  ip: string;
+  userAgent: string | null;
+  createdAt: string;
+  expiresAt: string;
+  status: 'pending' | 'approved' | 'blocked' | 'expired';
+}
+/** Rede de onde um token já foi usado. */
+export interface CredentialNetwork {
+  id: string;
+  network: string;
+  lastIp: string;
+  lastUserAgent: string | null;
+  firstSeen: string;
+  lastSeen: string;
+  approvedUntil: string;
+  approvedBy: 'auto' | 'owner';
+}
 /** Segurança de acesso da empresa. */
 export interface SecurityFeature {
   /** Horas que um login de agente (OAuth) vale; null = padrão (8). */
@@ -484,6 +506,17 @@ export const api = {
     access?: 'read' | 'write';
   }) => req<CreatedToken>('POST', '/me/tokens', dto),
   revokeToken: (id: string) => req<void>('DELETE', `/me/tokens/${id}`),
+
+  // acesso de rede nova (F5): link de confirmação e redes conhecidas dos tokens
+  accessChallenge: (id: string) =>
+    req<AccessChallenge>('GET', `/me/access/challenges/${encodeURIComponent(id)}`),
+  approveAccess: (id: string) =>
+    req<{ network: string; approvedUntil: string }>('POST', `/me/access/challenges/${encodeURIComponent(id)}/approve`),
+  blockAccess: (id: string) =>
+    req<{ revoked: true }>('POST', `/me/access/challenges/${encodeURIComponent(id)}/block`),
+  tokenNetworks: (tokenId: string) =>
+    req<CredentialNetwork[]>('GET', `/me/access/tokens/${encodeURIComponent(tokenId)}/networks`),
+  forgetNetwork: (id: string) => req<void>('DELETE', `/me/access/networks/${encodeURIComponent(id)}`),
 
   // assistente no WhatsApp (vínculo do próprio usuário)
   myWhatsapp: () => req<MyWhatsapp>('GET', '/me/whatsapp'),

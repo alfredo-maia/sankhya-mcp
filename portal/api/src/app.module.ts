@@ -11,6 +11,7 @@ import { InternalModule } from './internal/internal.module';
 import { MemoryModule } from './memory/memory.module';
 import { WhatsappModule } from './whatsapp/whatsapp.module';
 import { OauthModule } from './oauth/oauth.module';
+import { AccessRiskModule } from './access-risk/access-risk.module';
 import { TrainingsModule } from './trainings/trainings.module';
 import { ActivatorModule } from './activator/activator.module';
 import { HealthController } from './health/health.controller';
@@ -26,6 +27,7 @@ import { HealthController } from './health/health.controller';
     VpnModule,
     TokensModule,
     OauthModule,
+    AccessRiskModule,
     TrainingsModule,
     ActivatorModule,
     InternalModule,
