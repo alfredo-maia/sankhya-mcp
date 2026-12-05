@@ -17,6 +17,7 @@ import {
   ActivatorNodesDto,
   CheckDto,
   MyClientsDto,
+  ToolCallDto,
   ResolveDto,
   ResolveOAuthDto,
 } from './dto';
@@ -68,7 +69,14 @@ export class InternalController {
   @Post('check')
   @HttpCode(200)
   check(@Body() dto: CheckDto): Promise<CheckResult> {
-    return this.internal.check(dto.agentToken, dto.oauthToken, { clientIp: dto.clientIp, userAgent: dto.userAgent });
+    return this.internal.check(dto.agentToken, dto.oauthToken, { clientIp: dto.clientIp, userAgent: dto.userAgent }, { clientId: dto.clientId, access: dto.access });
+  }
+
+  /** Auditoria: o gateway registra cada chamada de ferramenta. Exige X-Internal-Key. */
+  @Post('tool-call')
+  @HttpCode(200)
+  toolCall(@Body() dto: ToolCallDto): Promise<{ ok: true }> {
+    return this.internal.recordToolCall(dto);
   }
 
   /**

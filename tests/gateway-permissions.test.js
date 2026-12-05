@@ -120,7 +120,9 @@ try {
     assert.deepEqual(mota.expectedNodes, ['R1']);
     assert.equal((await localStatus(read)).actionId, 11, 'outro cliente não substitui a configuração da Social');
     const health = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
-    assert.equal(health.upstreams.length, 3); // Social leitura/escrita e Mota leitura.
+    assert.equal(health.processos, 3); // Social leitura/escrita e Mota leitura.
+    assert.equal(health.upstreams, undefined, '/health não expõe IDs de cliente');
+    assert.doesNotMatch(JSON.stringify(health), /social|mota|portal:/i);
 
     // ── Multi-cliente: token de agente sem ?profile ──
     const multi = await connect(WRITER);

@@ -14,7 +14,7 @@ import { GrantsService } from '../grants/grants.service';
 import { TokensService } from '../tokens/tokens.service';
 import { OauthService } from '../oauth/oauth.service';
 import { ClientsService } from '../clients/clients.service';
-import { MemoryService } from './memory.service';
+import { AiMemoryScope, MemoryService } from './memory.service';
 import {
   AiMemoryClient,
   ListArgs,
@@ -160,9 +160,12 @@ class FakeAiMemoryClient {
  * undefined). NÃO toca no Store real.
  */
 class FakeClientsService {
-  records = new Map<string, { id: string; features?: { memory?: { enabled?: boolean } } }>();
+  records = new Map<string, { id: string; active: boolean; features?: Record<string, any> }>();
   setMemoryEnabled(id: string, enabled: boolean) {
-    this.records.set(id, { id, features: { memory: { enabled } } });
+    this.records.set(id, { id, active: true, features: { memory: { enabled } } });
+  }
+  set(id: string, rec: { active?: boolean; features?: Record<string, any> }) {
+    this.records.set(id, { id, active: rec.active ?? true, features: rec.features });
   }
   async findRecord(id: string) {
     return this.records.get(id);
@@ -214,6 +217,8 @@ describe('MemoryService', () => {
     clientsFake = new FakeClientsService();
     memory = build();
     clientId = randomUUID();
+    // empresa ativa com a memória ligada (o gate da fachada exige)
+    clientsFake.setMemoryEnabled(clientId, true);
   });
 
   afterEach(() => {
@@ -550,8 +555,8 @@ describe('MemoryService', () => {
     const out = await memory.consolidate({ clientId });
     expect(out.ok).toBe(true);
     expect(fake.calls.consolidate).toBe(1);
-    // auto_improve é disparado em seguida (best-effort)
-    expect(fake.calls.autoImprove).toBe(1);
+    // auto_improve NÃO roda: poderia promover lição para escopo global/perfil (outras empresas)
+    expect(fake.calls.autoImprove).toBe(0);
     // workspace = empresa; projeto = `team` (sem identidade de usuário)
     expect(fake.consolidateLog[0]).toEqual({ workspace: clientId, project: 'team' });
   });
@@ -723,5 +728,66 @@ describe('MemoryService', () => {
     ];
     const out = await memory.recentActivity({ agentToken: tok, clientId });
     expect(out.items).toEqual(['atividade ERP: mge_x']);
+  });
+
+  // ───────────── isolamento entre empresas (P1) ─────────────
+  describe('isolamento: a fachada não confia no gateway', () => {
+    it('empresa inativa, inexistente ou com memória desligada → recusa, mesmo para admin', async () => {
+      const admin = await users.create({ username: 'adm-iso', password: 'senha-forte1', role: 'admin' });
+      const tok = await newToken(admin.id);
+      const ghost = randomUUID(); // não existe
+      await expect(memory.remember({ agentToken: tok, clientId: ghost, text: 'x' })).rejects.toThrow(/inexistente/);
+      clientsFake.set(clientId, { active: false, features: { memory: { enabled: true } } });
+      await expect(memory.recall({ agentToken: tok, clientId, query: 'x' })).rejects.toThrow(/inativo/);
+      clientsFake.set(clientId, { active: true, features: { memory: { enabled: false } } });
+      await expect(memory.recall({ agentToken: tok, clientId, query: 'x' })).rejects.toThrow(/desligada/);
+      expect(fake.calls.write ?? 0).toBe(0);
+    });
+
+    it('empresa "só login" recusa token fixo também na memória', async () => {
+      clientsFake.set(clientId, { features: { memory: { enabled: true }, security: { oauthOnly: true } } });
+      const u = await writeUser();
+      await grants.upsert(u.id, clientId, 'write');
+      await expect(memory.remember({ agentToken: await newToken(u.id), clientId, text: 'x' })).rejects.toThrow(/só aceita/);
+    });
+
+    it('usuário da Zapi não lê a memória da Social (concessão só na Zapi)', async () => {
+      const social = clientId;
+      const zapi = randomUUID();
+      clientsFake.setMemoryEnabled(zapi, true);
+      const u = await writeUser();
+      await grants.upsert(u.id, zapi, 'write');
+      const tok = await newToken(u.id);
+      await expect(memory.recall({ agentToken: tok, clientId: social, query: 'x' })).rejects.toThrow(/sem concessão/);
+      // e um token com escopo só da Zapi também não, mesmo com concessão nas duas
+      await grants.upsert(u.id, social, 'read');
+      const scoped = await newToken(u.id, [zapi]);
+      await expect(memory.recall({ agentToken: scoped, clientId: social, query: 'x' })).rejects.toThrow(/escopo/);
+    });
+
+    it('se a restrição do projeto falhar, a página gravada é desfeita (nada fica aberto)', async () => {
+      const u = await writeUser();
+      await grants.upsert(u.id, clientId, 'write');
+      const tok = await newToken(u.id);
+      fake.ensureProjectRestricted = async () => { throw new Error('ai-memory fora'); };
+      await expect(memory.remember({ agentToken: tok, clientId, text: 'segredo da social' })).rejects.toBeDefined();
+      expect(fake.calls.write).toBe(1);
+      expect(fake.calls.del).toBe(1);
+    });
+
+    it('observe torna o projeto atividade privado', async () => {
+      const u = await writeUser();
+      await grants.upsert(u.id, clientId, 'write');
+      const seen: string[] = [];
+      const orig = fake.ensureProjectRestricted.bind(fake);
+      fake.ensureProjectRestricted = async (w: string, p: string) => { seen.push(`${w}/${p}`); return orig(w, p); };
+      await memory.observe({ agentToken: await newToken(u.id), clientId, sessionId: 's1', event: 'tool', tool: 'mge_crud_find' });
+      expect(seen).toContain(`${clientId}/atividade`);
+    });
+
+    it('briefing não devolve seções globais nem de perfil', () => {
+      const out = AiMemoryScope.onlyTenant({ pages: [1], global_scope_hits: [2], profile_digest: 'x', other_projects: [3] }) as Record<string, unknown>;
+      expect(Object.keys(out)).toEqual(['pages']);
+    });
   });
 });

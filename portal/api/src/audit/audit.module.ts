@@ -3,6 +3,7 @@ import { AuditService } from './audit.service';
 import { ApiLogService } from './api-log.service';
 import { ApiLogMiddleware } from './api-log.middleware';
 import { RetentionService } from './retention.service';
+import { ToolCallsService } from './tool-calls.service';
 import { AuditController } from './audit.controller';
 import { UsersModule } from '../users/users.module';
 
@@ -12,8 +13,8 @@ import { UsersModule } from '../users/users.module';
 @Module({
   imports: [UsersModule],
   controllers: [AuditController],
-  providers: [AuditService, ApiLogService, RetentionService],
-  exports: [AuditService, ApiLogService, RetentionService],
+  providers: [AuditService, ApiLogService, RetentionService, ToolCallsService],
+  exports: [AuditService, ApiLogService, RetentionService, ToolCallsService],
 })
 export class AuditModule implements NestModule {
   // Middleware global: roda antes dos guards → captura 401/403/404 também.

@@ -119,9 +119,20 @@ const MAX_RELOGIN_RETRIES = 1;
 
 try { fs.mkdirSync(path.dirname(LOG_PATH), { recursive: true }); } catch (e) { /* noop */ }
 
+// No gateway (processo filho por empresa, compartilhado entre usuários) o log não guarda
+// SQL, argumentos nem corpos de escrita: a auditoria por usuário fica no portal, cifrada.
+const LOG_REDACT = (process.env.SANKHYA_LOG_REDACT || "").toLowerCase() === "true";
+const REDACTED_KEYS = new Set(["args", "requestBody", "body", "sql"]);
+
 function log(entry) {
-    const line = JSON.stringify({ ts: new Date().toISOString(), ...entry }, (key, value) =>
-        key === "conteudoBase64" ? "[conteúdo binário omitido]" : value);
+    const line = JSON.stringify({ ts: new Date().toISOString(), ...entry }, (key, value) => {
+        if (key === "conteudoBase64") return "[conteúdo binário omitido]";
+        if (LOG_REDACT && REDACTED_KEYS.has(key) && value != null) {
+            const size = typeof value === "string" ? value.length : JSON.stringify(value).length;
+            return `[omitido: ${size} caracteres]`;
+        }
+        return value;
+    });
     try { fs.appendFileSync(LOG_PATH, line + "\n"); } catch (e) { /* noop, never break a tool call because logging failed */ }
     // Also echo to stderr so it shows up in MCP client logs during development
     console.error(line);

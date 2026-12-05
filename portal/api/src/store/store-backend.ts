@@ -10,10 +10,45 @@ export interface StoreBackend {
     collection: string,
     fn: (rows: T[]) => { rows: T[]; result: R } | Promise<{ rows: T[]; result: R }>,
   ): Promise<R>;
+  /**
+   * Acrescenta um documento sem regravar a coleção (coleções grandes e só de
+   * acréscimo, como a auditoria por chamada de ferramenta).
+   */
+  append<T>(collection: string, doc: T): Promise<void>;
+  /** Consulta filtrada, do mais novo para o mais antigo, com limite. */
+  query<T>(collection: string, q: StoreQuery): Promise<T[]>;
+  /** Apaga os documentos com `field` (texto ISO) anterior a `before`. Devolve quantos. */
+  deleteBefore(collection: string, field: string, before: string): Promise<number>;
   /** Rótulo para diagnóstico (diretório ou "postgres"). */
   describe(): string;
   /** Encerra conexões (no-op no JSON). */
   close(): Promise<void>;
+}
+
+/** Filtro simples: igualdade (ou "um destes") por campo de 1º nível e faixa de data. */
+export interface StoreQuery {
+  in?: Record<string, string[]>;
+  /** Campo de data (texto ISO) e limites, inclusivos. */
+  range?: { field: string; from?: string; to?: string };
+  limit: number;
+}
+
+const FIELD_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,40}$/;
+export function assertField(field: string): void {
+  if (!FIELD_RE.test(field)) throw new Error(`campo inválido: ${field}`);
+}
+
+/** Aplica o filtro em memória (JSON e testes). */
+export function matchesQuery(doc: Record<string, unknown>, q: StoreQuery): boolean {
+  for (const [f, values] of Object.entries(q.in ?? {})) {
+    if (!values.includes(String(doc[f] ?? ''))) return false;
+  }
+  if (q.range) {
+    const v = String(doc[q.range.field] ?? '');
+    if (q.range.from && v < q.range.from) return false;
+    if (q.range.to && v > q.range.to) return false;
+  }
+  return true;
 }
 
 const NAME_RE = /^[a-z0-9_-]+$/i;

@@ -126,6 +126,8 @@ function buildAgentAccess(r, seed, clientId) {
         // não reaproveita do disco o JSESSIONID do usuário anterior.
         SANKHYA_COOKIES_PATH: path.join(dir, `cookies-${credentialTag(baseUrl, s.erpUser, s.erpPassword)}.json`),
         SANKHYA_LOG_PATH: path.join(dir, 'audit.log'),
+        // Processo compartilhado por empresa: log sem SQL/argumentos (auditoria no portal).
+        SANKHYA_LOG_REDACT: 'true',
         SANKHYA_ALLOW_WRITE: writeAllowed ? 'true' : 'false',
         // Por que é só leitura: 'token' = a pessoa tem escrita, mas gerou um
         // token só de leitura. Muda só a mensagem do bloqueio.
@@ -161,6 +163,8 @@ function buildAgentAccess(r, seed, clientId) {
 
     return {
         key: `portal:${clientId}:${writeAllowed ? 'write' : 'read'}:${isGateway ? 'gw' : 'legacy'}:${dbType || 'nodb'}`,
+        // Acesso com que a sessão abriu; o check periódico derruba a sessão se a concessão cair.
+        access: writeAllowed ? 'write' : 'read',
         name: `portal:${r.name}/${r.environment}`,
         profile,
         env,
@@ -227,10 +231,11 @@ export async function myClientsVia({ agentToken, oauthToken }) {
  * @returns {{ verdict: 'ok'|'revoked'|'unknown', stepUp: object|null }} — 'unknown' =
  * portal fora do ar: não derruba a sessão por falha de rede; tenta de novo depois.
  */
-export async function checkIdentity({ agentToken, oauthToken, clientIp, userAgent }) {
+export async function checkIdentity({ agentToken, oauthToken, clientIp, userAgent, clientId, access }) {
     let res;
     try {
-        res = await callPortalInternal('/internal/check', { agentToken, oauthToken, clientIp: clientIp || undefined, userAgent: userAgent || undefined });
+        res = await callPortalInternal('/internal/check', { agentToken, oauthToken, clientIp: clientIp || undefined,
+            userAgent: userAgent || undefined, clientId: clientId || undefined, access: access || undefined });
     } catch {
         return { verdict: 'unknown', stepUp: null };
     }

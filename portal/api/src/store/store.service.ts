@@ -4,7 +4,7 @@ import {
   OnModuleDestroy,
   Logger,
 } from '@nestjs/common';
-import { StoreBackend } from './store-backend';
+import { StoreBackend, StoreQuery } from './store-backend';
 import { JsonStore } from './json-store';
 import { PgStore } from './pg-store';
 
@@ -44,6 +44,18 @@ export class StoreService implements OnModuleInit, OnModuleDestroy {
     fn: (rows: T[]) => { rows: T[]; result: R } | Promise<{ rows: T[]; result: R }>,
   ): Promise<R> {
     return this.backend.mutate<T, R>(collection, fn);
+  }
+
+  append<T>(collection: string, doc: T): Promise<void> {
+    return this.backend.append<T>(collection, doc);
+  }
+
+  query<T>(collection: string, q: StoreQuery): Promise<T[]> {
+    return this.backend.query<T>(collection, q);
+  }
+
+  deleteBefore(collection: string, field: string, before: string): Promise<number> {
+    return this.backend.deleteBefore(collection, field, before);
   }
 
   /** Compat: rótulo do backend (antes era o diretório JSON). */

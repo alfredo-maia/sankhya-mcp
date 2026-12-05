@@ -140,6 +140,18 @@ export function sessionHoursOf(features: FeaturesConfig | null | undefined): num
   return Math.min(MAX_SESSION_HOURS, Math.max(1, Math.floor(h)));
 }
 
+/** true quando a sessão de login (OAuth) já passou do prazo desta empresa. */
+export function sessionExpiredFor(
+  sessionStartedAt: string | null,
+  features: FeaturesConfig | null,
+  now = Date.now(),
+): boolean {
+  if (!sessionStartedAt) return false;
+  const start = Date.parse(sessionStartedAt);
+  if (!Number.isFinite(start)) return false;
+  return now - start >= sessionHoursOf(features) * 3_600_000;
+}
+
 /**
  * Opt-in por empresa de features do produto. Ausente/null em `ClientRecord`
  * = tudo desligado. Persistido como JSONB genérico (sem migração). Os nomes

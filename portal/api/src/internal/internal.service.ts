@@ -20,11 +20,13 @@ import {
   FeaturesConfig,
   isProductionEnv,
   sessionHoursOf,
+  sessionExpiredFor,
   WHATSAPP_DEFAULT_BLOCKED_TABLES,
   WriteStrategy,
 } from '../clients/client.types';
 import { TokenPurpose } from '../tokens/token.types';
 import { AccessRiskService } from '../access-risk/access-risk.service';
+import { ToolCallsService } from '../audit/tool-calls.service';
 
 /** Resposta da conferência: a credencial vale; `stepUp` = rede nova esperando o dono confirmar. */
 export interface CheckResult {
@@ -100,7 +102,48 @@ export class InternalService {
     private readonly audit: AuditService,
     private readonly oauth: OauthService,
     @Optional() private readonly risk?: AccessRiskService,
+    @Optional() private readonly toolCalls?: ToolCallsService,
   ) {}
+
+  /**
+   * Auditoria por chamada de ferramenta (gateway → portal). A identidade vem do token,
+   * nunca do gateway: o portal descobre usuário, token e canal.
+   */
+  async recordToolCall(dto: {
+    agentToken?: string;
+    oauthToken?: string;
+    clientId?: string;
+    tool: string;
+    outcome: 'ok' | 'erro' | 'recusa';
+    detail?: string;
+    args?: Record<string, unknown>;
+    rows?: number;
+    ms?: number;
+    sessionId?: string;
+  }): Promise<{ ok: true }> {
+    let who: { userId: string; tokenId: string; via: 'agent-token' | 'oauth'; channel: 'mcp' | 'whatsapp' } | null = null;
+    if (dto.agentToken) {
+      const t = await this.tokens.verify(dto.agentToken);
+      if (t) who = { userId: t.userId, tokenId: t.id, via: 'agent-token', channel: t.purpose === 'whatsapp' ? 'whatsapp' : 'mcp' };
+    } else if (dto.oauthToken) {
+      const id = await this.oauth.verifyAccessToken(dto.oauthToken, false);
+      if (id) who = { userId: id.userId, tokenId: id.tokenId, via: 'oauth', channel: 'mcp' };
+    }
+    if (!who) throw new UnauthorizedException('credencial inválida');
+    if (!this.toolCalls) return { ok: true };
+    await this.toolCalls.record({
+      ...who,
+      clientId: dto.clientId ?? null,
+      tool: dto.tool,
+      outcome: dto.outcome,
+      detail: dto.detail ?? null,
+      args: dto.args,
+      rows: dto.rows ?? null,
+      ms: dto.ms ?? null,
+      sessionId: dto.sessionId ?? null,
+    });
+    return { ok: true };
+  }
 
   /** Caminho legado: (token de agente, clientId) → segredos. */
   async resolve(agentToken: string, clientId: string): Promise<ResolveResult> {
@@ -314,22 +357,28 @@ export class InternalService {
   }
 
   /** Núcleo compartilhado: valida usuário + concessão + cliente e devolve segredos. */
-  private async resolveForUser(
+  /**
+   * Regras de acesso de uma identidade a um cliente, na hora: usuário ativo, concessão
+   * vigente (admin = todas), teto do token, cliente ativo, "só login" e prazo da sessão.
+   * Usada pelo resolve (abre a sessão) e pelo check (sessão já aberta). Recusa = exceção.
+   */
+  private async authorize(
     userId: string,
     clientId: string,
     tokenId: string,
     via: 'agent-token' | 'oauth',
-    cap: Access | null = null,
-    purpose: TokenPurpose | null = null,
-    sessionStartedAt: string | null = null,
-  ): Promise<ResolveResult> {
+    cap: Access | null,
+    purpose: TokenPurpose | null,
+    sessionStartedAt: string | null,
+    action: 'resolve' | 'check',
+  ) {
     const user = await this.users.findById(userId);
     if (!user || !user.active) {
       await this.audit.log({
         actorUserId: userId,
         tokenId,
         clientId,
-        action: 'resolve',
+        action,
         result: 'denied',
         detail: `usuário inexistente/inativo (${via})`,
       });
@@ -345,7 +394,7 @@ export class InternalService {
         actorUserId: user.id,
         tokenId,
         clientId,
-        action: 'resolve',
+        action,
         result: 'denied',
         detail: 'sem concessão para o cliente',
       });
@@ -363,7 +412,7 @@ export class InternalService {
         actorUserId: user.id,
         tokenId,
         clientId,
-        action: 'resolve',
+        action,
         result: 'denied',
         detail: 'cliente inexistente/inativo',
       });
@@ -377,7 +426,7 @@ export class InternalService {
         actorUserId: user.id,
         tokenId,
         clientId,
-        action: 'resolve',
+        action,
         result: 'denied',
         detail: 'empresa só aceita login (OAuth); token fixo recusado',
       });
@@ -390,12 +439,28 @@ export class InternalService {
         actorUserId: user.id,
         tokenId,
         clientId,
-        action: 'resolve',
+        action,
         result: 'denied',
         detail: `sessão passou de ${sessionHoursOf(client.features)} h para esta empresa`,
       });
       throw new UnauthorizedException('A sessão expirou para esta empresa. Entre de novo para continuar.');
     }
+
+    return { user, client, access, tokenReadOnly };
+  }
+
+  private async resolveForUser(
+    userId: string,
+    clientId: string,
+    tokenId: string,
+    via: 'agent-token' | 'oauth',
+    cap: Access | null = null,
+    purpose: TokenPurpose | null = null,
+    sessionStartedAt: string | null = null,
+  ): Promise<ResolveResult> {
+    const { user, client, access, tokenReadOnly } = await this.authorize(
+      userId, clientId, tokenId, via, cap, purpose, sessionStartedAt, 'resolve',
+    );
 
     const secrets = await this.clients.resolveSecrets(clientId);
 
@@ -446,10 +511,20 @@ export class InternalService {
     agentToken?: string,
     oauthToken?: string,
     from: { clientIp?: string | null; userAgent?: string | null } = {},
+    session: { clientId?: string | null; access?: Access | null } = {},
   ): Promise<CheckResult> {
+    const clientId = session.clientId || null;
     if (agentToken) {
       const t = await this.tokens.verifyAndTouch(agentToken);
       if (t) {
+        // A sessão aberta reconfere a empresa ativa: concessão, escopo do token, cliente.
+        if (clientId) {
+          if (t.clientIds && !t.clientIds.includes(clientId)) {
+            throw new ForbiddenException('cliente fora do escopo do token');
+          }
+          const r = await this.authorize(t.userId, clientId, t.id, 'agent-token', t.maxAccess ?? null, t.purpose ?? null, null, 'check');
+          this.assertNotDowngraded(session.access ?? null, r.access);
+        }
         // F5: token fixo usado de uma rede nova espera o dono confirmar pelo link.
         const verdict = this.risk
           ? await this.risk.evaluate({ token: t, clientIp: from.clientIp, userAgent: from.userAgent })
@@ -463,10 +538,27 @@ export class InternalService {
       }
     } else if (oauthToken) {
       const id = await this.oauth.verifyAccessToken(oauthToken);
-      if (id) return { ok: true, stepUp: null };
+      if (id) {
+        if (clientId) {
+          if (id.clientId !== null && id.clientId !== clientId) {
+            throw new ForbiddenException('cliente selecionado difere do cliente autorizado neste token');
+          }
+          const r = await this.authorize(id.userId, clientId, id.tokenId, 'oauth', id.maxAccess, null, id.sessionStartedAt, 'check');
+          this.assertNotDowngraded(session.access ?? null, r.access);
+        }
+        return { ok: true, stepUp: null };
+      }
     }
     throw new UnauthorizedException('credencial revogada ou expirada; conecte de novo');
   }
+
+  /** Sessão aberta com escrita cuja concessão virou leitura: precisa reabrir com o acesso novo. */
+  private assertNotDowngraded(sessionAccess: Access | null, now: Access): void {
+    if (sessionAccess === 'write' && now !== 'write') {
+      throw new ForbiddenException('o acesso a este cliente mudou para leitura; conecte de novo');
+    }
+  }
+
 
   /**
    * Write-back dos nós do ativador descobertos pelo REGISTER (chamado pelo MCP
@@ -490,17 +582,7 @@ export class InternalService {
   }
 }
 
-/** true quando a sessão de login (OAuth) já passou do prazo desta empresa. */
-export function sessionExpiredFor(
-  sessionStartedAt: string | null,
-  features: FeaturesConfig | null,
-  now = Date.now(),
-): boolean {
-  if (!sessionStartedAt) return false;
-  const start = Date.parse(sessionStartedAt);
-  if (!Number.isFinite(start)) return false;
-  return now - start >= sessionHoursOf(features) * 3_600_000;
-}
+export { sessionExpiredFor } from '../clients/client.types';
 
 /** Tabelas protegidas por uso do token. Só o token do WhatsApp tem restrição (padrão ou da empresa). */
 export function blockedTablesFor(purpose: TokenPurpose | null, features: FeaturesConfig | null): string[] | null {

@@ -49,6 +49,17 @@ jobs:
     name: CI · Portal API (jest + build)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Postgres descartável: o backend de produção (PgStore) também é testado de verdade.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci-somente-teste
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      PORTAL_TEST_PG_URL: postgres://postgres:ci-somente-teste@127.0.0.1:5432/postgres
     defaults:
       run:
         working-directory: portal/api
@@ -84,11 +95,31 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  isolation:
+    name: CI · Isolamento entre empresas (portal + gateway reais)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            portal/api/package-lock.json
+      - run: npm ci
+      - run: npm ci && npm run build
+        working-directory: portal/api
+      - run: node tests/e2e/tenant-isolation.e2e.js
+
   # ───────────────────────── CD ─────────────────────────
   # Só roda após TODA a CI passar, e apenas no push da main (nunca em PR).
   deploy:
     name: CD · Deploy no host (snkia)
-    needs: [mcp, portal-api, portal-web]
+    needs: [mcp, portal-api, portal-web, isolation]
     # deploy só na main, por push OU pelo botão "Run workflow" (workflow_dispatch)
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, snkia]

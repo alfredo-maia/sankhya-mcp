@@ -35,6 +35,7 @@ import {
     resolveViaPortalClient,
     myClientsVia,
     checkIdentity,
+    callPortalInternal,
 } from './core/portal-resolve.js';
 import {
     createClientRouter,
@@ -181,7 +182,9 @@ app.get("/health", (_req, res) => {
     res.json({
         status: "ok",
         service: "sankhya-mcp-http-gateway",
-        upstreams: [...upstreamPool.keys()],
+        // Só contagens: os IDs de cliente não saem daqui (a rota é pública via Caddy).
+        sessoes: sessions.size,
+        processos: upstreamPool.size,
     });
 });
 
@@ -234,11 +237,14 @@ async function sessionFor(req, res) {
     // reconfere a cada chamada até o dono confirmar.
     const every = entry.ctx?.stepUp ? STEP_UP_RECHECK_MS : IDENTITY_RECHECK_MS;
     if (Date.now() - (entry.checkedAt || 0) >= every) {
-        const r = await checkIdentity({ ...credOf(req.identity), ...fromOf(req) });
+        // Reconfere também a empresa ativa: concessão removida, cliente inativo ou escrita
+        // rebaixada para leitura derrubam a sessão aberta.
+        const live = entry.ctx ? { clientId: entry.ctx.currentClientId?.(), access: entry.ctx.currentAccess?.() } : {};
+        const r = await checkIdentity({ ...credOf(req.identity), ...fromOf(req), ...live });
         if (r.verdict === 'revoked') {
             sessions.delete(sessionId);
             entry.transport.close().catch(() => {});
-            rejectUnauthorized(res, "A credencial desta sessão foi revogada ou expirou. Conecte de novo.");
+            rejectUnauthorized(res, "A credencial ou o acesso desta sessão foi revogado ou mudou. Conecte de novo.");
             return null;
         }
         if (r.verdict === 'ok') {
@@ -248,6 +254,58 @@ async function sessionFor(req, res) {
     }
     entry.lastActivityAt = Date.now();
     return { sessionId, entry };
+}
+
+// Recusas das travas do gateway (marcadas para a auditoria distinguir de erro do ERP).
+const REFUSALS = new WeakSet();
+function refuse(text) {
+    const r = { isError: true, content: [{ type: 'text', text }] };
+    REFUSALS.add(r);
+    return r;
+}
+
+/** Linhas devolvidas por uma consulta (melhor esforço; null se não der para saber). */
+export function countRows(result) {
+    try {
+        const t = result?.content?.find((c) => c.type === 'text')?.text;
+        if (!t || t.length > 5_000_000) return null;
+        const j = JSON.parse(t);
+        const rows = j?.responseBody?.rows ?? j?.rows ?? j?.registros ?? j?.records ?? (Array.isArray(j) ? j : null);
+        return Array.isArray(rows) ? rows.length : null;
+    } catch {
+        return null;
+    }
+}
+
+async function auditedCall(ctx, request, handle) {
+    const t0 = Date.now();
+    const name = String(request.params?.name || '');
+    const { cliente: _eco, ...args } = request.params?.arguments || {};
+    const send = (outcome, detail, result) => {
+        const { kind, token } = ctx.identity || {};
+        if (!token) return;
+        callPortalInternal('/internal/tool-call', {
+            ...(kind === 'oauth' ? { oauthToken: token } : { agentToken: token }),
+            clientId: ctx.currentClientId?.() || undefined,
+            tool: name.slice(0, 80),
+            outcome,
+            detail: detail ? String(detail).slice(0, 400) : undefined,
+            args,
+            rows: result ? (countRows(result) ?? undefined) : undefined,
+            ms: Date.now() - t0,
+            sessionId: ctx.uploadOwner,
+        }).then((r) => r.text()).catch(() => { /* auditoria nunca derruba a chamada */ });
+    };
+    try {
+        const result = await handle(request);
+        if (REFUSALS.has(result)) send('recusa', result.content?.[0]?.text, null);
+        else if (result?.isError) send('erro', result.content?.map((c) => c.text || '').join(' ').slice(0, 400), null);
+        else send('ok', null, result);
+        return result;
+    } catch (e) {
+        send('erro', e?.message || String(e), null);
+        throw e;
+    }
 }
 
 function textResult(text, isError = false) {
@@ -294,6 +352,11 @@ async function buildMcpServerFor(ctx) {
         ctx.mode === 'multi'
             ? (ctx.router.activeClientId?.() ?? null)
             : (ctx.agentAccess?.env?.SANKHYA_PROFILE ?? null);
+    // Acesso com que a sessão opera no cliente ativo ('read' | 'write' | null).
+    ctx.currentAccess = () =>
+        ctx.mode === 'multi'
+            ? (ctx.router.activeAccess?.() ?? null)
+            : (ctx.agentAccess?.access ?? null);
 
     // Tabelas protegidas desta credencial no cliente ativo (ex.: token do WhatsApp).
     // null = sem restrição. Vem do resolve do portal (ResolveResult.blockedTables).
@@ -397,13 +460,13 @@ async function buildMcpServerFor(ctx) {
     }
     const isUploadCall = (name, args) => name === PREPARE_TOOL || (name === UPLOAD_TOOL && args.uploadId !== undefined);
 
-    server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const handleCall = async (request) => {
         const name = request.params.name;
         const args = request.params.arguments || {};
 
         // F5: token fixo usado de uma rede nova só segue depois que o dono confirma
         // pelo link no portal (o gateway reconsulta o portal a cada chamada).
-        if (ctx.stepUp) return textResult(stepUpText(ctx.stepUp), true);
+        if (ctx.stepUp) return refuse(stepUpText(ctx.stepUp));
 
         // Base de conhecimento (sankhya-ajuda): intercepta ANTES do roteamento e
         // do write-gate — é read-only e independe de cliente/sessão ERP. Gate por
@@ -412,7 +475,7 @@ async function buildMcpServerFor(ctx) {
         // fora do ar não derruba o gateway (try/catch).
         if (isAjudaTool(name)) {
             if (!(ajudaEnabled() && ctx.currentFeatures()?.knowledgeBase?.enabled)) {
-                return textResult('Recurso "Base de conhecimento" não habilitado para este cliente.', true);
+                return refuse('Recurso "Base de conhecimento" não habilitado para este cliente.');
             }
             try {
                 return await callAjuda(name, args);
@@ -428,11 +491,11 @@ async function buildMcpServerFor(ctx) {
         // ai-memory como o usuário. best-effort: falha não derruba a sessão.
         if (isMemoryTool(name)) {
             if (!ctx.currentFeatures()?.memory?.enabled) {
-                return textResult('Recurso "Memória" não habilitado para este cliente.', true);
+                return refuse('Recurso "Memória" não habilitado para este cliente.');
             }
             const clientId = ctx.currentClientId();
             if (!clientId) {
-                return textResult('Selecione um cliente antes de usar a memória (sankhya_selecionar_cliente).', true);
+                return refuse('Selecione um cliente antes de usar a memória (sankhya_selecionar_cliente).');
             }
             try {
                 return await handleMemoryCall(name, args, { kind: ctx.identity.kind, token: ctx.identity.token, clientId });
@@ -452,17 +515,17 @@ async function buildMcpServerFor(ctx) {
                 return textResult(r.text + brief, !r.ok);
             }
             const act = router.requireActive();
-            if (!act.ok) return textResult(act.text, true);
+            if (!act.ok) return refuse(act.text);
             if (name === 'mge_mobile_login' && Object.keys(args).filter((k) => k !== 'cliente').length) {
-                return textResult('Use somente as credenciais já configuradas; não informe usuário/senha nos argumentos.', true);
+                return refuse('Use somente as credenciais já configuradas; não informe usuário/senha nos argumentos.');
             }
             if (!READ_TOOLS.has(name)) {
                 const chk = await router.assertWriteTarget(args.cliente);
-                if (!chk.ok) return textResult(chk.text, true);
+                if (!chk.ok) return refuse(chk.text);
             }
             const { cliente, ...fwd } = args; // remove o eco de roteamento antes de encaminhar
             const refusedMulti = await ctx.guardTables(name, fwd, router.activeUpstream());
-            if (refusedMulti) return textResult(refusedMulti, true);
+            if (refusedMulti) return refuse(refusedMulti);
             const result = isUploadCall(name, fwd)
                 ? await handleUpload(name, fwd, router.activeUpstream(), router.activeAccessKey(), router.activeName())
                 : await router.activeUpstream().callTool({ name, arguments: fwd });
@@ -477,12 +540,12 @@ async function buildMcpServerFor(ctx) {
         // ── single (cliente fixo: ?profile ou OAuth de 1 cliente) ──
         const agentAccess = ctx.agentAccess;
         const upstream = ctx._upstream;
-        if (loginBlocked) return { isError: true, content: [{ type: 'text', text: loginBlocked }] };
+        if (loginBlocked) return refuse(loginBlocked);
         if (name === 'mge_mobile_login' && Object.keys(args).length) {
-            return { isError: true, content: [{ type: 'text', text: 'Use somente as credenciais já configuradas no portal; não informe usuário ou senha nos argumentos.' }] };
+            return refuse('Use somente as credenciais já configuradas no portal; não informe usuário ou senha nos argumentos.');
         }
         const refused = await ctx.guardTables(name, args, upstream);
-        if (refused) return textResult(refused, true);
+        if (refused) return refuse(refused);
         const result = isUploadCall(name, args)
             ? await handleUpload(name, args, upstream, agentAccess.key, agentAccess.name)
             : await upstream.callTool({ name, arguments: args });
@@ -494,7 +557,10 @@ async function buildMcpServerFor(ctx) {
         if (falhaDeLogin(result)) loginBlocked = `${context}; erro=${detail}; aguardar correção confirmada antes de uma nova sessão.`;
         if (result.isError || loginBlocked) return { ...result, content: [{ type: 'text', text: context }, ...result.content] };
         return result;
-    });
+    };
+    // Auditoria por chamada: toda saída (ok, erro do ERP ou recusa de uma trava) vira um
+    // registro no portal, ligado ao usuário do token. Não atrasa a resposta.
+    server.setRequestHandler(CallToolRequestSchema, (request) => auditedCall(ctx, request, handleCall));
 
     return server;
 }
