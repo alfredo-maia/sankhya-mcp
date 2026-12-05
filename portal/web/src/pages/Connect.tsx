@@ -369,11 +369,11 @@ function writeLast(patch: { client?: string; agent?: AgentId }) {
 
 const norm = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
+// Token fixo vale no máximo 90 dias (o portal recusa mais que isso).
 const EXPIRY_LABEL: Record<string, string> = {
-  '': 'sem validade',
+  '7': '7 dias',
   '30': '30 dias',
   '90': '90 dias',
-  '365': '1 ano',
 };
 
 // A escolha da ferramenta na saída NÃO muda o que o token faz: o token não
@@ -418,8 +418,8 @@ export function Connect({ isAdmin = false }: { isAdmin?: boolean }) {
     writeLast({ agent: id });
   }
   const [agentName, setAgentName] = useState('');
-  // validade padrão de 90 dias: token sem validade só por escolha explícita
-  const [expiry, setExpiry] = useState<'' | '30' | '90' | '365'>('90');
+  // validade padrão de 90 dias, que também é o máximo
+  const [expiry, setExpiry] = useState<'7' | '30' | '90'>('90');
   const [confirmWrite, setConfirmWrite] = useState(false);
   // nível do token: null = padrão (só leitura quando alcança escrita em produção)
   const [accessChoice, setAccessChoice] = useState<'read' | 'write' | null>(null);
@@ -647,7 +647,7 @@ export function Connect({ isAdmin = false }: { isAdmin?: boolean }) {
         access?: 'read' | 'write';
       } = { name: keyName, access: tokenAccess };
       if (effClientIds !== null) dto.clientIds = effClientIds;
-      if (expiry) dto.expiresInDays = Number(expiry);
+      dto.expiresInDays = Number(expiry);
       const res = await api.createTokenForMe(dto);
       setPlaintext(res.plaintext);
       setCreatedId(res.token.id);
@@ -763,10 +763,9 @@ export function Connect({ isAdmin = false }: { isAdmin?: boolean }) {
               onChange={(e) => setExpiry(e.target.value as typeof expiry)}
               {...stylex.props(ui.input)}
             >
+              <option value="7">7 dias</option>
               <option value="30">30 dias</option>
-              <option value="90">90 dias</option>
-              <option value="365">1 ano</option>
-              <option value="">Sem validade</option>
+              <option value="90">90 dias (máximo)</option>
             </select>
           </Field>
         </div>

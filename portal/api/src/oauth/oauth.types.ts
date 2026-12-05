@@ -52,6 +52,17 @@ export interface OauthTokenRecord {
   active: boolean;
   createdAt: string;
   lastUsedAt: string | null;
+  /**
+   * Sessão de login: nasce no consentimento e passa intacta por cada refresh. Depois de
+   * `sessionExpiresAt` o refresh é recusado e o conector abre o login de novo.
+   * Ausente em registros anteriores à F4 (o primeiro refresh cria a sessão).
+   */
+  sessionId?: string;
+  sessionStartedAt?: string;
+  sessionExpiresAt?: string;
+  /** Preenchido quando o refresh deste registro gerou outro (rotação). Reuso = roubo. */
+  rotatedTo?: string | null;
+  rotatedAt?: string | null;
 }
 
 export interface TokenResponse {
@@ -69,4 +80,6 @@ export interface OauthIdentity {
   tokenId: string;
   /** Teto do token ('read') ou null (segue a concessão). */
   maxAccess: 'read' | null;
+  /** Início da sessão de login (para o prazo por empresa). */
+  sessionStartedAt: string | null;
 }

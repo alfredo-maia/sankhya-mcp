@@ -18,6 +18,7 @@ import {
   DatabaseType,
   FeaturesConfig,
   isProductionEnv,
+  sessionHoursOf,
   WHATSAPP_DEFAULT_BLOCKED_TABLES,
   WriteStrategy,
 } from '../clients/client.types';
@@ -162,7 +163,7 @@ export class InternalService {
         'token amplo exige cliente selecionado (selecionar_cliente)',
       );
     }
-    return this.resolveForUser(id.userId, id.clientId, id.tokenId, 'oauth', id.maxAccess);
+    return this.resolveForUser(id.userId, id.clientId, id.tokenId, 'oauth', id.maxAccess, null, id.sessionStartedAt);
   }
 
   /**
@@ -206,6 +207,8 @@ export class InternalService {
       id.tokenId,
       'oauth',
       id.maxAccess,
+      null,
+      id.sessionStartedAt,
     );
   }
 
@@ -224,6 +227,8 @@ export class InternalService {
     let pinnedClientId: string | null | undefined; // OAuth fixo (string) / amplo (null)
     let cap: Access | null = null; // teto de acesso do token ('read')
     let tokenId: string | null = null; // para a auditoria mostrar qual token
+    let fixedToken = false; // token smcp_ (não WhatsApp): empresas "só login" ficam de fora
+    let sessionStartedAt: string | null = null; // OAuth: prazo da sessão por empresa
 
     if (agentToken) {
       const t = await this.tokens.verifyAndTouch(agentToken);
@@ -232,6 +237,7 @@ export class InternalService {
       scopeClientIds = t.clientIds ?? null;
       cap = t.maxAccess ?? null;
       tokenId = t.id;
+      fixedToken = t.purpose !== 'whatsapp';
     } else if (oauthToken) {
       const id = await this.oauth.verifyAccessToken(oauthToken);
       if (!id) throw new UnauthorizedException('token OAuth inválido ou expirado');
@@ -239,6 +245,7 @@ export class InternalService {
       pinnedClientId = id.clientId; // pode ser null (amplo)
       cap = id.maxAccess;
       tokenId = id.tokenId;
+      sessionStartedAt = id.sessionStartedAt;
     } else {
       throw new UnauthorizedException('informe agentToken ou oauthToken');
     }
@@ -263,6 +270,9 @@ export class InternalService {
       .filter((c) => !scopeClientIds || scopeClientIds.includes(c.id))
       // OAuth fixo: só o cliente do token
       .filter((c) => pinnedClientId == null || c.id === pinnedClientId)
+      // segurança da empresa: "só login" e prazo da sessão
+      .filter((c) => !(fixedToken && c.features?.security?.oauthOnly))
+      .filter((c) => !sessionExpiredFor(sessionStartedAt, c.features ?? null))
       .map<MyClientItem>((c) => {
         const granted: Access = isAdmin ? 'write' : byClient!.get(c.id)!;
         const access = capAccess(granted, cap);
@@ -302,6 +312,7 @@ export class InternalService {
     via: 'agent-token' | 'oauth',
     cap: Access | null = null,
     purpose: TokenPurpose | null = null,
+    sessionStartedAt: string | null = null,
   ): Promise<ResolveResult> {
     const user = await this.users.findById(userId);
     if (!user || !user.active) {
@@ -350,6 +361,33 @@ export class InternalService {
       throw new NotFoundException('cliente inexistente ou inativo');
     }
 
+    // Segurança da empresa (F4).
+    const security = client.features?.security ?? null;
+    if (via === 'agent-token' && purpose !== 'whatsapp' && security?.oauthOnly) {
+      await this.audit.log({
+        actorUserId: user.id,
+        tokenId,
+        clientId,
+        action: 'resolve',
+        result: 'denied',
+        detail: 'empresa só aceita login (OAuth); token fixo recusado',
+      });
+      throw new ForbiddenException(
+        'Esta empresa só aceita agentes conectados por login. No portal, abra "Conectar agente" e use a conexão por login (OAuth) em vez do token fixo.',
+      );
+    }
+    if (via === 'oauth' && sessionExpiredFor(sessionStartedAt, client.features ?? null)) {
+      await this.audit.log({
+        actorUserId: user.id,
+        tokenId,
+        clientId,
+        action: 'resolve',
+        result: 'denied',
+        detail: `sessão passou de ${sessionHoursOf(client.features)} h para esta empresa`,
+      });
+      throw new UnauthorizedException('A sessão expirou para esta empresa. Entre de novo para continuar.');
+    }
+
     const secrets = await this.clients.resolveSecrets(clientId);
 
     // rótulo da rede VPN (FK explícita, senão por subnet do baseUrl) — metadado
@@ -392,6 +430,21 @@ export class InternalService {
   }
 
   /**
+   * Confere se a credencial de uma sessão aberta no gateway ainda vale (revogada, expirada,
+   * sessão encerrada). Chamado periodicamente pelo gateway; sem segredos na resposta.
+   */
+  async check(agentToken?: string, oauthToken?: string): Promise<{ ok: true }> {
+    if (agentToken) {
+      const t = await this.tokens.verifyAndTouch(agentToken);
+      if (t) return { ok: true };
+    } else if (oauthToken) {
+      const id = await this.oauth.verifyAccessToken(oauthToken);
+      if (id) return { ok: true };
+    }
+    throw new UnauthorizedException('credencial revogada ou expirada; conecte de novo');
+  }
+
+  /**
    * Write-back dos nós do ativador descobertos pelo REGISTER (chamado pelo MCP
    * via X-Internal-Key). Não depende de token de agente; auditado.
    */
@@ -411,6 +464,18 @@ export class InternalService {
     });
     return { clientId, expectedNodes: saved };
   }
+}
+
+/** true quando a sessão de login (OAuth) já passou do prazo desta empresa. */
+export function sessionExpiredFor(
+  sessionStartedAt: string | null,
+  features: FeaturesConfig | null,
+  now = Date.now(),
+): boolean {
+  if (!sessionStartedAt) return false;
+  const start = Date.parse(sessionStartedAt);
+  if (!Number.isFinite(start)) return false;
+  return now - start >= sessionHoursOf(features) * 3_600_000;
 }
 
 /** Tabelas protegidas por uso do token. Só o token do WhatsApp tem restrição (padrão ou da empresa). */

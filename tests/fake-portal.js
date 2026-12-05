@@ -27,6 +27,7 @@ export async function startFakePortal(state) {
             if (/^\/internal\/clients\/[^/]+\/activator-nodes$/.test(req.url)) return send(200, { expectedNodes: dto.nodes || [] });
             const grants = state.tokens[dto.agentToken];
             if (!grants) return send(401, { message: 'token de agente inválido ou expirado' });
+            if (req.url === '/internal/check') return send(200, { ok: true });
             if (req.url === '/internal/my-clients') {
                 return send(200, {
                     mode: 'multi', pinnedClientId: null,

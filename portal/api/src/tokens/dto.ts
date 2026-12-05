@@ -28,9 +28,10 @@ export class CreateTokenDto {
   @IsIn(['read', 'write'])
   access?: 'read' | 'write';
 
+  /** Validade em dias (1 a 90). Ausente = 90. Token fixo sem validade não é mais criado. */
   @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(3650)
+  @Max(90)
   expiresInDays?: number;
 }

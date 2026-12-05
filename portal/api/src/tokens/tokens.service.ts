@@ -14,6 +14,8 @@ import {
 } from './token.util';
 
 const TOKENS = 'agent_tokens';
+/** Validade máxima (e padrão) de token fixo criado pelo usuário. */
+export const MAX_TOKEN_DAYS = 90;
 
 export interface CreateTokenInput {
   userId: string;
@@ -22,7 +24,10 @@ export interface CreateTokenInput {
   /** 'read' = teto de leitura; demais valores seguem a concessão. */
   maxAccess?: 'read' | 'write' | null;
   expiresInDays?: number | null;
-  /** Uso dedicado (ex.: 'whatsapp'); só o sistema define, nunca o usuário. */
+  /**
+   * Uso dedicado (ex.: 'whatsapp'); só o sistema define, nunca o usuário. O token de uso
+   * dedicado segue a vida do vínculo (sem o teto de 90 dias).
+   */
   purpose?: TokenPurpose | null;
 }
 
@@ -38,10 +43,11 @@ export class TokensService {
   async create(input: CreateTokenInput): Promise<CreatedToken> {
     const nt = generateToken();
     const now = new Date();
-    const expiresAt =
-      input.expiresInDays && input.expiresInDays > 0
-        ? new Date(now.getTime() + input.expiresInDays * 86400_000).toISOString()
-        : null;
+    // Token do usuário: validade obrigatória, no máximo 90 dias (padrão 90).
+    const days = input.purpose
+      ? input.expiresInDays && input.expiresInDays > 0 ? input.expiresInDays : null
+      : Math.min(MAX_TOKEN_DAYS, input.expiresInDays && input.expiresInDays > 0 ? input.expiresInDays : MAX_TOKEN_DAYS);
+    const expiresAt = days ? new Date(now.getTime() + days * 86400_000).toISOString() : null;
     const record: AgentTokenRecord = {
       id: nt.id,
       userId: input.userId,

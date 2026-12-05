@@ -2,10 +2,13 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
-  UnauthorizedException,
+  Optional,
 } from '@nestjs/common';
 import { StoreService } from '../store/store.service';
 import { GrantsService } from '../grants/grants.service';
+import { ClientsService } from '../clients/clients.service';
+import { AuditService } from '../audit/audit.service';
+import { DEFAULT_SESSION_HOURS, sessionHoursOf } from '../clients/client.types';
 import { hashSecret, safeHashEqual } from '../tokens/token.util';
 import {
   OauthClientRecord,
@@ -34,14 +37,53 @@ const TOKENS = 'oauth_tokens';
 const REQUEST_TTL_MS = 10 * 60_000; // 10 min para concluir o consentimento
 const CODE_TTL_MS = 5 * 60_000; // 5 min para trocar o code
 const ACCESS_TTL_S = 60 * 60; // 1 h
-const REFRESH_TTL_MS = 30 * 86_400_000; // 30 dias
+const REFRESH_TTL_MS = 30 * 86_400_000; // 30 dias (nunca passa do fim da sessão)
+/**
+ * Refresh repetido logo após a rotação (dois pedidos simultâneos do mesmo conector) só é
+ * recusado; depois desta janela, reuso de refresh já rotacionado é tratado como roubo e
+ * derruba a sessão inteira.
+ */
+const REUSE_GRACE_MS = 10_000;
+
+interface SessionInfo {
+  id: string;
+  startedAt: string;
+  expiresAt: string;
+}
+
+const invalidGrant = (error_description: string) =>
+  new BadRequestException({ error: 'invalid_grant', error_description });
 
 @Injectable()
 export class OauthService {
   constructor(
     private readonly store: StoreService,
     private readonly grants: GrantsService,
+    @Optional() private readonly clients?: ClientsService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
+
+  /** Horas de sessão: as da empresa do token; token amplo usa o padrão (a empresa confere no resolve). */
+  private async sessionHoursFor(targetClientId: string | null): Promise<number> {
+    if (!targetClientId || !this.clients) return DEFAULT_SESSION_HOURS;
+    const client = await this.clients.findRecord(targetClientId).catch(() => null);
+    return sessionHoursOf(client?.features ?? null);
+  }
+
+  private async newSession(targetClientId: string | null, now = Date.now()): Promise<SessionInfo> {
+    const hours = await this.sessionHoursFor(targetClientId);
+    return {
+      id: randomId(),
+      startedAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + hours * 3_600_000).toISOString(),
+    };
+  }
+
+  private async record(rec: Pick<OauthTokenRecord, 'userId' | 'id' | 'targetClientId'>, action: string, result: 'ok' | 'denied', detail: string) {
+    await this.audit
+      ?.log({ actorUserId: rec.userId, tokenId: rec.id, clientId: rec.targetClientId, action, result, detail })
+      .catch(() => undefined);
+  }
 
   // ───────────────── Discovery ─────────────────
   metadata(issuer: string): Record<string, unknown> {
@@ -329,55 +371,105 @@ export class OauthService {
       });
     }
 
-    return this.issueToken(
+    const session = await this.newSession(picked.targetClientId);
+    const { rec, response } = this.buildToken(
       picked.oauthClientId,
       picked.userId,
       picked.targetClientId,
       picked.scope,
       picked.maxAccess ?? null,
+      session,
     );
+    await this.store.mutate<OauthTokenRecord, true>(TOKENS, (rows) => ({
+      rows: [...rows, rec],
+      result: true,
+    }));
+    await this.record(rec, 'oauth.login', 'ok', `sessao=${session.id} ate=${session.expiresAt}`);
+    return response;
   }
 
+  /**
+   * Refresh com rotação. A sessão de login não se estende: depois do prazo, o conector
+   * precisa entrar de novo. Refresh já rotacionado usado de novo (fora da janela de
+   * concorrência) = token vazado: revoga a sessão inteira e audita.
+   */
   private async refresh(body: Record<string, unknown>): Promise<TokenResponse> {
     const refreshToken = String(body.refresh_token || '');
     const parsed = parsePrefixed(REFRESH_PREFIX, refreshToken);
-    if (!parsed) throw new BadRequestException({ error: 'invalid_grant' });
+    if (!parsed) throw invalidGrant('refresh_token inválido.');
 
     const rows = await this.store.readAll<OauthTokenRecord>(TOKENS);
     const rec = rows.find((r) => r.id === parsed.id);
-    if (
-      !rec ||
-      !rec.active ||
-      !safeHashEqual(rec.refreshHash, hashSecret(parsed.secret)) ||
-      Date.parse(rec.refreshExpiresAt) <= Date.now()
-    ) {
-      throw new BadRequestException({
-        error: 'invalid_grant',
-        error_description: 'refresh_token inválido ou expirado.',
-      });
+    if (!rec || !safeHashEqual(rec.refreshHash, hashSecret(parsed.secret))) {
+      throw invalidGrant('refresh_token inválido ou expirado.');
     }
-    // Rotaciona desativando o antigo e emitindo um novo par.
-    await this.deactivate(rec.id);
-    return this.issueToken(
+    const now = Date.now();
+
+    if (rec.rotatedTo) {
+      const since = now - Date.parse(rec.rotatedAt || rec.createdAt);
+      if (since > REUSE_GRACE_MS) {
+        const n = await this.revokeSession(rec);
+        await this.record(rec, 'oauth.refresh_reuse', 'denied', `sessao=${rec.sessionId ?? rec.id} revogados=${n}`);
+        throw invalidGrant('refresh_token já utilizado: por segurança a sessão foi encerrada. Entre de novo.');
+      }
+      throw invalidGrant('refresh_token já utilizado.');
+    }
+    if (!rec.active) throw invalidGrant('refresh_token inválido ou expirado.');
+    if (rec.sessionExpiresAt && Date.parse(rec.sessionExpiresAt) <= now) {
+      await this.deactivate(rec.id);
+      await this.record(rec, 'oauth.session_expired', 'denied', `sessao=${rec.sessionId}`);
+      throw invalidGrant('A sessão expirou. Entre de novo para continuar.');
+    }
+    if (Date.parse(rec.refreshExpiresAt) <= now) throw invalidGrant('refresh_token inválido ou expirado.');
+
+    // Sessão: a do registro (intacta) ou, para registro anterior à F4, uma nova a partir de agora.
+    let session: SessionInfo;
+    if (rec.sessionExpiresAt) {
+      session = {
+        id: rec.sessionId || rec.id,
+        startedAt: rec.sessionStartedAt || rec.createdAt,
+        expiresAt: rec.sessionExpiresAt,
+      };
+    } else {
+      session = await this.newSession(rec.targetClientId, now);
+    }
+
+    const { rec: next, response } = this.buildToken(
       rec.oauthClientId,
       rec.userId,
       rec.targetClientId,
       'mcp',
       rec.maxAccess ?? null,
+      session,
+      now,
     );
+    // Rotação atômica: só um refresh concorrente vence; o outro cai no "já utilizado".
+    const won = await this.store.mutate<OauthTokenRecord, boolean>(TOKENS, (all) => {
+      const idx = all.findIndex((r) => r.id === rec.id);
+      if (idx < 0 || !all[idx].active || all[idx].rotatedTo) return { rows: all, result: false };
+      const copy = [...all];
+      copy[idx] = { ...all[idx], active: false, rotatedTo: next.id, rotatedAt: new Date(now).toISOString() };
+      return { rows: [...copy, next], result: true };
+    });
+    if (!won) throw invalidGrant('refresh_token já utilizado.');
+    return response;
   }
 
-  private async issueToken(
+  /** Monta um par access/refresh preso à sessão (nada passa do fim da sessão). */
+  private buildToken(
     oauthClientId: string,
     userId: string,
     targetClientId: string | null,
     scope: string,
-    maxAccess: 'read' | null = null,
-  ): Promise<TokenResponse> {
+    maxAccess: 'read' | null,
+    session: SessionInfo,
+    now = Date.now(),
+  ): { rec: OauthTokenRecord; response: TokenResponse } {
     const id = randomId();
     const accessSecret = randomOpaque(32);
     const refreshSecret = randomOpaque(32);
-    const now = Date.now();
+    const sessionEnd = Date.parse(session.expiresAt);
+    const accessTtlS = Math.max(1, Math.min(ACCESS_TTL_S, Math.floor((sessionEnd - now) / 1000)));
     const rec: OauthTokenRecord = {
       id,
       oauthClientId,
@@ -386,23 +478,42 @@ export class OauthService {
       maxAccess,
       accessHash: hashSecret(accessSecret),
       refreshHash: hashSecret(refreshSecret),
-      accessExpiresAt: new Date(now + ACCESS_TTL_S * 1000).toISOString(),
-      refreshExpiresAt: new Date(now + REFRESH_TTL_MS).toISOString(),
+      accessExpiresAt: new Date(now + accessTtlS * 1000).toISOString(),
+      refreshExpiresAt: new Date(Math.min(now + REFRESH_TTL_MS, sessionEnd)).toISOString(),
       active: true,
       createdAt: new Date(now).toISOString(),
       lastUsedAt: null,
+      sessionId: session.id,
+      sessionStartedAt: session.startedAt,
+      sessionExpiresAt: session.expiresAt,
+      rotatedTo: null,
+      rotatedAt: null,
     };
-    await this.store.mutate<OauthTokenRecord, true>(TOKENS, (rows) => ({
-      rows: [...rows, rec],
-      result: true,
-    }));
     return {
-      access_token: makeAccess(id, accessSecret),
-      token_type: 'Bearer',
-      expires_in: ACCESS_TTL_S,
-      refresh_token: makeRefresh(id, refreshSecret),
-      scope: scope || 'mcp',
+      rec,
+      response: {
+        access_token: makeAccess(id, accessSecret),
+        token_type: 'Bearer',
+        expires_in: accessTtlS,
+        refresh_token: makeRefresh(id, refreshSecret),
+        scope: scope || 'mcp',
+      },
     };
+  }
+
+  /** Desativa todos os registros da sessão (família de refresh). Devolve quantos estavam ativos. */
+  private async revokeSession(rec: OauthTokenRecord): Promise<number> {
+    const sid = rec.sessionId;
+    return this.store.mutate<OauthTokenRecord, number>(TOKENS, (all) => {
+      let n = 0;
+      const next = all.map((r) => {
+        const same = sid ? r.sessionId === sid : r.id === rec.id;
+        if (!same || !r.active) return r;
+        n++;
+        return { ...r, active: false };
+      });
+      return { rows: n ? next : all, result: n };
+    });
   }
 
   private async deactivate(tokenId: string): Promise<void> {
@@ -427,6 +538,7 @@ export class OauthService {
     if (!rec || !rec.active) return null;
     if (!safeHashEqual(rec.accessHash, hashSecret(parsed.secret))) return null;
     if (Date.parse(rec.accessExpiresAt) <= Date.now()) return null;
+    if (rec.sessionExpiresAt && Date.parse(rec.sessionExpiresAt) <= Date.now()) return null;
 
     this.store
       .mutate<OauthTokenRecord, true>(TOKENS, (all) => {
@@ -445,14 +557,21 @@ export class OauthService {
       clientId: rec.targetClientId,
       tokenId: rec.id,
       maxAccess: rec.maxAccess === 'read' ? 'read' : null,
+      sessionStartedAt: rec.sessionStartedAt ?? null,
     };
   }
 
-  /** Revoga por access OU refresh token (RFC 7009, best-effort). */
+  /** Revoga por access OU refresh token (RFC 7009, best-effort): encerra a sessão toda. */
   async revoke(token: string): Promise<void> {
     const acc = parsePrefixed(ACCESS_PREFIX, token);
     const ref = parsePrefixed(REFRESH_PREFIX, token);
-    const id = acc?.id || ref?.id;
-    if (id) await this.deactivate(id);
+    const parsed = acc || ref;
+    if (!parsed) return;
+    const rows = await this.store.readAll<OauthTokenRecord>(TOKENS);
+    const rec = rows.find((r) => r.id === parsed.id);
+    if (!rec) return;
+    const hash = hashSecret(parsed.secret);
+    if (!safeHashEqual(acc ? rec.accessHash : rec.refreshHash, hash)) return;
+    await this.revokeSession(rec);
   }
 }

@@ -69,11 +69,19 @@ export interface WhatsappFeature {
   /** Tabelas que o assistente não consulta ("TFP*" = prefixo); null = padrão do sistema. */
   blockedTables?: string[] | null;
 }
+/** Segurança de acesso da empresa. */
+export interface SecurityFeature {
+  /** Horas que um login de agente (OAuth) vale; null = padrão (8). */
+  sessionHours?: number | null;
+  /** true = recusa token fixo (smcp_); só agentes conectados por login. */
+  oauthOnly?: boolean;
+}
 /** Recursos opt-in por cliente. Ausente/null = tudo desligado. */
 export interface FeaturesConfig {
   knowledgeBase?: KnowledgeBaseFeature | null;
   memory?: MemoryFeature | null;
   whatsapp?: WhatsappFeature | null;
+  security?: SecurityFeature | null;
 }
 
 export type WhatsappStatus = 'pending' | 'connected' | 'disconnected';
