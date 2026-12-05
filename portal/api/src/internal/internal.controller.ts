@@ -8,12 +8,14 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  CheckResult,
   InternalService,
   MyClientsResult,
   ResolveResult,
 } from './internal.service';
 import {
   ActivatorNodesDto,
+  CheckDto,
   MyClientsDto,
   ResolveDto,
   ResolveOAuthDto,
@@ -65,8 +67,8 @@ export class InternalController {
    */
   @Post('check')
   @HttpCode(200)
-  check(@Body() dto: MyClientsDto): Promise<{ ok: true }> {
-    return this.internal.check(dto.agentToken, dto.oauthToken);
+  check(@Body() dto: CheckDto): Promise<CheckResult> {
+    return this.internal.check(dto.agentToken, dto.oauthToken, { clientIp: dto.clientIp, userAgent: dto.userAgent });
   }
 
   /**

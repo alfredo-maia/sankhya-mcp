@@ -1,6 +1,7 @@
 import {
   ForbiddenException,
   Injectable,
+  Optional,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -23,6 +24,13 @@ import {
   WriteStrategy,
 } from '../clients/client.types';
 import { TokenPurpose } from '../tokens/token.types';
+import { AccessRiskService } from '../access-risk/access-risk.service';
+
+/** Resposta da conferência: a credencial vale; `stepUp` = rede nova esperando o dono confirmar. */
+export interface CheckResult {
+  ok: true;
+  stepUp: { confirmUrl: string; network: string; expiresAt: string } | null;
+}
 
 /** Item da lista de clientes que uma identidade pode acessar (slim, p/ o MCP). */
 export interface MyClientItem {
@@ -91,6 +99,7 @@ export class InternalService {
     private readonly vpn: VpnService,
     private readonly audit: AuditService,
     private readonly oauth: OauthService,
+    @Optional() private readonly risk?: AccessRiskService,
   ) {}
 
   /** Caminho legado: (token de agente, clientId) → segredos. */
@@ -433,13 +442,28 @@ export class InternalService {
    * Confere se a credencial de uma sessão aberta no gateway ainda vale (revogada, expirada,
    * sessão encerrada). Chamado periodicamente pelo gateway; sem segredos na resposta.
    */
-  async check(agentToken?: string, oauthToken?: string): Promise<{ ok: true }> {
+  async check(
+    agentToken?: string,
+    oauthToken?: string,
+    from: { clientIp?: string | null; userAgent?: string | null } = {},
+  ): Promise<CheckResult> {
     if (agentToken) {
       const t = await this.tokens.verifyAndTouch(agentToken);
-      if (t) return { ok: true };
+      if (t) {
+        // F5: token fixo usado de uma rede nova espera o dono confirmar pelo link.
+        const verdict = this.risk
+          ? await this.risk.evaluate({ token: t, clientIp: from.clientIp, userAgent: from.userAgent })
+          : { status: 'ok' as const };
+        return {
+          ok: true,
+          stepUp: verdict.status === 'step_up'
+            ? { confirmUrl: verdict.confirmUrl, network: verdict.network, expiresAt: verdict.expiresAt }
+            : null,
+        };
+      }
     } else if (oauthToken) {
       const id = await this.oauth.verifyAccessToken(oauthToken);
-      if (id) return { ok: true };
+      if (id) return { ok: true, stepUp: null };
     }
     throw new UnauthorizedException('credencial revogada ou expirada; conecte de novo');
   }

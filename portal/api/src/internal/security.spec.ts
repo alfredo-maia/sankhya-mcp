@@ -117,14 +117,14 @@ describe('Segurança de acesso por empresa (F4)', () => {
 
   it('check: credencial válida passa; revogada ou com sessão vencida dá 401', async () => {
     const created = await tokens.create({ userId: adminId, name: 'cli' });
-    await expect(internal.check(created.plaintext)).resolves.toEqual({ ok: true });
+    await expect(internal.check(created.plaintext)).resolves.toMatchObject({ ok: true });
     await tokens.revoke(adminId, created.token.id);
     await expect(internal.check(created.plaintext)).rejects.toBeInstanceOf(UnauthorizedException);
 
     const t0 = Date.now();
     const clock = jest.spyOn(Date, 'now').mockReturnValue(t0);
     const access = await oauthLogin(clientId);
-    await expect(internal.check(undefined, access)).resolves.toEqual({ ok: true });
+    await expect(internal.check(undefined, access)).resolves.toMatchObject({ ok: true });
     clock.mockReturnValue(t0 + 8 * H + 1000);
     await expect(internal.check(undefined, access)).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(internal.check()).rejects.toBeInstanceOf(UnauthorizedException);

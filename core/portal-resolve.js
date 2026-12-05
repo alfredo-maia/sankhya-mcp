@@ -223,18 +223,23 @@ export async function myClientsVia({ agentToken, oauthToken }) {
 
 /**
  * Confere se a credencial de uma sessão aberta ainda vale (revogada, expirada ou sessão
- * de login encerrada). @returns 'ok' | 'revoked' | 'unknown' (portal fora do ar: não
- * derruba a sessão por falha de rede; tenta de novo na próxima chamada).
+ * de login encerrada) e se a rede de origem precisa de confirmação do dono (F5).
+ * @returns {{ verdict: 'ok'|'revoked'|'unknown', stepUp: object|null }} — 'unknown' =
+ * portal fora do ar: não derruba a sessão por falha de rede; tenta de novo depois.
  */
-export async function checkIdentity({ agentToken, oauthToken }) {
+export async function checkIdentity({ agentToken, oauthToken, clientIp, userAgent }) {
     let res;
     try {
-        res = await callPortalInternal('/internal/check', { agentToken, oauthToken });
+        res = await callPortalInternal('/internal/check', { agentToken, oauthToken, clientIp: clientIp || undefined, userAgent: userAgent || undefined });
     } catch {
-        return 'unknown';
+        return { verdict: 'unknown', stepUp: null };
     }
-    await res.text().catch(() => '');
-    if (res.ok) return 'ok';
-    if (res.status === 401 || res.status === 403) return 'revoked';
-    return 'unknown';
+    const text = await res.text().catch(() => '');
+    if (res.ok) {
+        let data = null;
+        try { data = JSON.parse(text); } catch { data = null; }
+        return { verdict: 'ok', stepUp: data?.stepUp ?? null };
+    }
+    if (res.status === 401 || res.status === 403) return { verdict: 'revoked', stepUp: null };
+    return { verdict: 'unknown', stepUp: null };
 }
