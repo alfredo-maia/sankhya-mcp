@@ -11,7 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
-import { CreateUserDto, SetActiveDto, SetPasswordDto } from './dto';
+import { CreateUserDto, SetActiveDto, SetPasswordDto, UpdateProfileDto } from './dto';
 import { UserPublic } from './user.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -40,8 +40,46 @@ export class UsersController {
 
   @Post()
   @Roles('admin')
-  create(@Body() dto: CreateUserDto): Promise<UserPublic> {
+  async create(@Body() dto: CreateUserDto): Promise<UserPublic> {
+    // superior só é aceito depois que as concessões existirem (mesma empresa): na criação
+    // o usuário ainda não tem nenhuma; quem não é admin só ganha superior pelo perfil.
+    if (dto.reportsTo) await this.assertSameCompany(null, dto.reportsTo);
     return this.users.create(dto);
+  }
+
+  /** Telefone, "Permite WhatsApp", cargo e superior. */
+  @Patch(':id/profile')
+  @Roles('admin')
+  async setProfile(
+    @Param('id') id: string,
+    @Body() dto: UpdateProfileDto,
+    @CurrentUser() current: AuthUser,
+  ): Promise<UserPublic> {
+    if (dto.reportsTo) await this.assertSameCompany(id, dto.reportsTo);
+    const user = await this.users.setProfile(id, dto);
+    await this.audit.log({
+      actorUserId: current.sub,
+      tokenId: null,
+      clientId: null,
+      action: 'user.profile',
+      result: 'ok',
+      detail: `usuario=${user.username} campos=${Object.keys(dto).join(',')}`,
+    });
+    return user;
+  }
+
+  /**
+   * O superior precisa ser da mesma empresa: as concessões dos dois têm de se cruzar.
+   * Admin (vê tudo) pode ser superior de qualquer um.
+   */
+  private async assertSameCompany(userId: string | null, bossId: string): Promise<void> {
+    const boss = await this.users.findById(bossId);
+    if (!boss) throw new ForbiddenException('superior não encontrado');
+    if (boss.role === 'admin') return;
+    if (!userId) throw new ForbiddenException('dê as concessões de empresa antes de definir o superior');
+    const mine = new Set((await this.grants.listByUser(userId)).map((g) => g.clientId));
+    const shared = (await this.grants.listByUser(bossId)).some((g) => mine.has(g.clientId));
+    if (!shared) throw new ForbiddenException('o superior precisa ter acesso a pelo menos uma das empresas do usuário');
   }
 
   @Patch(':id/active')

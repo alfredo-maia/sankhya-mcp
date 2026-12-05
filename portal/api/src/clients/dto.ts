@@ -1,5 +1,9 @@
 import { Type } from 'class-transformer';
 import {
+  ValidateIf,
+  Validate,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
   ArrayMaxSize,
   IsArray,
   IsBoolean,
@@ -26,6 +30,40 @@ import {
   WriteStrategy,
   WRITE_STRATEGIES,
 } from './client.types';
+
+import { isSafeImageDataUrl, usableColor } from './branding/branding';
+
+@ValidatorConstraint({ name: 'safeImage' })
+class SafeImageConstraint implements ValidatorConstraintInterface {
+  validate(v: unknown) {
+    return v === null || (typeof v === 'string' && isSafeImageDataUrl(v));
+  }
+  defaultMessage() {
+    return 'imagem inválida (PNG, JPEG, WebP, GIF ou ICO, até 300 KB; SVG não é aceito)';
+  }
+}
+
+@ValidatorConstraint({ name: 'readableColor' })
+class ReadableColorConstraint implements ValidatorConstraintInterface {
+  validate(v: unknown) {
+    return v === null || (typeof v === 'string' && usableColor(v) !== null);
+  }
+  defaultMessage() {
+    return 'cor inválida ou sem contraste com texto branco (use #rrggbb mais escura)';
+  }
+}
+
+export class BrandingDto {
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(80) displayName?: string | null;
+  @IsOptional() @Validate(ReadableColorConstraint) primaryColor?: string | null;
+  @IsOptional() @MaxLength(420_000) @Validate(SafeImageConstraint) logoDataUrl?: string | null;
+  @IsOptional() @MaxLength(420_000) @Validate(SafeImageConstraint) iconDataUrl?: string | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(400) source?: string | null;
+}
+
+export class SuggestBrandingDto {
+  @IsOptional() @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(400) website?: string;
+}
 
 // IDBTNACAO do botão do relay: inteiro positivo, ou vazio (desliga o relay).
 const RELAY_ACTION_ID = /^([1-9][0-9]*)?$/;
@@ -133,6 +171,14 @@ export class CreateClientDto {
   features?: FeaturesDto | null;
 
   // segredos (obrigatoriedade validada no serviço conforme apiType)
+  // site, identidade visual e WhatsApp da empresa (ausente mantém; null limpa)
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(400)
+  website?: string | null;
+  @IsOptional() @ValidateNested() @Type(() => BrandingDto)
+  branding?: BrandingDto | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(30)
+  whatsappNumber?: string | null;
+
   @IsString() @MaxLength(200) erpUser!: string;
   @IsString() @MaxLength(400) erpPassword!: string;
 
@@ -164,6 +210,14 @@ export class UpdateClientDto {
   // features opt-in por empresa; ausente mantém, null limpa (tudo desligado)
   @IsOptional() @ValidateNested() @Type(() => FeaturesDto)
   features?: FeaturesDto | null;
+
+  // site, identidade visual e WhatsApp da empresa (ausente mantém; null limpa)
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(400)
+  website?: string | null;
+  @IsOptional() @ValidateNested() @Type(() => BrandingDto)
+  branding?: BrandingDto | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(30)
+  whatsappNumber?: string | null;
 
   // rotação de segredos (todos opcionais; só os enviados são regravados)
   @IsOptional() @IsString() @MaxLength(200) erpUser?: string;

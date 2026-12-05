@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -7,7 +8,10 @@ import { randomUUID } from 'crypto';
 import { StoreService } from '../store/store.service';
 import { VaultService } from '../vault/vault.service';
 import { VpnService } from '../vpn/vpn.service';
-import { CreateClientDto, UpdateClientDto } from './dto';
+import { BrandingDto, CreateClientDto, UpdateClientDto } from './dto';
+import { canonPhone, normalizePhone } from '../users/phone';
+import { suggestBranding } from './branding/branding';
+import { SafeFetchError } from './branding/safe-fetch';
 import {
   ActivatorConfig,
   ApiType,
@@ -19,6 +23,8 @@ import {
   MemoryFeature,
   SECRET_FIELDS,
   toClientPublic,
+  ClientBranding,
+  slugify,
 } from './client.types';
 import { ActivatorDto, FeaturesDto } from './dto';
 import {
@@ -89,6 +95,61 @@ export class ClientsService {
         ? { clusterInvalidation: dto.clusterInvalidation ?? prev?.clusterInvalidation }
         : {}),
     };
+  }
+
+  /** Endereço curto único da página da empresa. */
+  private uniqueSlug(rows: ClientRecord[], base: string, id: string): string {
+    const root = slugify(base);
+    const taken = new Set(rows.filter((r) => r.id !== id).map((r) => r.slug).filter(Boolean));
+    let slug = root;
+    for (let i = 2; taken.has(slug); i++) slug = `${root}-${i}`;
+    return slug;
+  }
+
+  /** Número do WhatsApp da empresa: válido e não usado por outra empresa (com ou sem o 9). */
+  private checkWhatsapp(rows: ClientRecord[], id: string, raw: string | null | undefined): string | null {
+    if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+    const phone = normalizePhone(raw);
+    if (!phone) throw new BadRequestException('Número de WhatsApp inválido. Informe DDD e número.');
+    const canon = canonPhone(phone);
+    const clash = rows.find((r) => r.id !== id && r.whatsappNumber && canonPhone(r.whatsappNumber) === canon);
+    if (clash) throw new ConflictException(`Este número já é o WhatsApp de ${clash.name} (${clash.environment}).`);
+    return phone;
+  }
+
+  private normalizeBranding(dto: BrandingDto | null | undefined, prev: ClientBranding | null): ClientBranding | null {
+    if (dto === null) return null;
+    if (dto === undefined) return prev;
+    const pick = <K extends keyof ClientBranding>(k: K): ClientBranding[K] =>
+      (dto as any)[k] === undefined ? (prev?.[k] ?? null) as ClientBranding[K] : ((dto as any)[k] ?? null);
+    return {
+      displayName: pick('displayName'),
+      primaryColor: pick('primaryColor'),
+      logoDataUrl: pick('logoDataUrl'),
+      iconDataUrl: pick('iconDataUrl'),
+      source: pick('source'),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  /** Sugestão de identidade visual a partir do site (nada é salvo aqui). */
+  async suggestBranding(id: string, website?: string) {
+    const rec = await this.findRecord(id);
+    if (!rec) throw new NotFoundException('cliente não encontrado');
+    const url = website || rec.website;
+    if (!url) throw new BadRequestException('Informe o site da empresa (https://...).');
+    try {
+      return await suggestBranding(url);
+    } catch (e) {
+      if (e instanceof SafeFetchError) throw new BadRequestException(e.message);
+      throw new BadRequestException('Não foi possível ler o site agora. Confira o endereço ou tente de novo.');
+    }
+  }
+
+  /** Empresa pelo endereço curto (página pública da empresa, sem segredos). */
+  async findBySlug(slug: string): Promise<ClientRecord | undefined> {
+    const rows = await this.store.readAll<ClientRecord>(CLIENTS);
+    return rows.find((r) => r.active && (r.slug || slugify(`${r.name} ${r.environment}`)) === slug);
   }
 
   /**
@@ -198,15 +259,20 @@ export class ClientsService {
       writeStrategy: dto.writeStrategy ?? null,
       activator: this.normalizeActivator(dto.activator),
       features: this.normalizeFeatures(dto.features),
+      website: dto.website?.trim() || null,
+      branding: this.normalizeBranding(dto.branding, null),
+      slug: null,
+      whatsappNumber: null,
       createdAt: now,
       updatedAt: now,
     };
     const fields = this.pickSecrets(dto.apiType, dto as any, true);
 
-    await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => ({
-      rows: [...rows, record],
-      result: true,
-    }));
+    await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
+      record.slug = this.uniqueSlug(rows, `${record.name} ${record.environment}`, record.id);
+      record.whatsappNumber = this.checkWhatsapp(rows, record.id, dto.whatsappNumber);
+      return { rows: [...rows, record], result: true };
+    });
     const secretRec: ClientSecretRecord = {
       clientId: record.id,
       fields,
@@ -307,12 +373,18 @@ export class ClientsService {
           : dto.writeStrategy,
       activator: this.normalizeActivator(dto.activator, existing.activator),
       features: this.normalizeFeatures(dto.features, existing.features),
+      website: dto.website === undefined ? existing.website ?? null : dto.website?.trim() || null,
+      branding: dto.branding === undefined ? existing.branding ?? null : this.normalizeBranding(dto.branding, existing.branding ?? null),
       updatedAt: new Date().toISOString(),
     };
 
     await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
       const idx = rows.findIndex((r) => r.id === id);
       if (idx < 0) throw new NotFoundException('cliente não encontrado');
+      updated.slug = existing.slug || this.uniqueSlug(rows, `${updated.name} ${updated.environment}`, id);
+      updated.whatsappNumber = dto.whatsappNumber === undefined
+        ? existing.whatsappNumber ?? null
+        : this.checkWhatsapp(rows, id, dto.whatsappNumber);
       const next = [...rows];
       next[idx] = updated;
       return { rows: next, result: true };

@@ -512,7 +512,7 @@ async function buildMcpServerFor(ctx) {
                 // P3: ao selecionar o cliente, anexa o briefing da memória do time
                 // da empresa agora ativa (best-effort; '' se desabilitado/vazio).
                 const brief = r.ok ? await memoryBriefingBlock(ctx, ctx.currentClientId()) : '';
-                return textResult(r.text + brief, !r.ok);
+                return r.ok ? textResult(r.text + brief) : refuse(r.text);
             }
             const act = router.requireActive();
             if (!act.ok) return refuse(act.text);

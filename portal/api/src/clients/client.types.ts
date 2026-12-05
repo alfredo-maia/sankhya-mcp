@@ -196,8 +196,36 @@ export interface ClientRecord {
   activator?: ActivatorConfig | null;
   /** Opt-in de features por empresa. null = tudo desligado. */
   features?: FeaturesConfig | null;
+  /** Site da empresa (fonte da sugestão de identidade visual). */
+  website?: string | null;
+  /** Identidade visual da página da empresa (salva no portal). */
+  branding?: ClientBranding | null;
+  /** Endereço curto da página da empresa (/?empresa=<slug>). */
+  slug?: string | null;
+  /** Número de WhatsApp da empresa (responde aos usuários dela), com DDI. */
+  whatsappNumber?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ClientBranding {
+  displayName: string | null;
+  primaryColor: string | null;
+  logoDataUrl: string | null;
+  iconDataUrl: string | null;
+  source: string | null;
+  updatedAt: string;
+}
+
+/** "Social Distribuidora — Produção" → "social-distribuidora-producao". */
+export function slugify(v: string): string {
+  return v
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48) || 'empresa';
 }
 
 /** Blobs cifrados por cliente (coleção separada). */

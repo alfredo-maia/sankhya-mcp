@@ -192,7 +192,7 @@ try {
         const socialRows = rows.filter((r) => r.userId === uSocial.id);
         assert.ok(zapiRows.length >= 4 && socialRows.length >= 1);
         assert.ok(zapiRows.every((r) => r.clientId !== cSocial.id || r.outcome !== 'ok'), 'nenhuma leitura ok da Social atribuída à Zapi');
-        assert.ok(zapiRows.some((r) => r.outcome === 'recusa' || r.outcome === 'erro'), 'recusas registradas');
+        assert.ok(zapiRows.some((r) => r.tool === 'sankhya_selecionar_cliente' && r.outcome === 'recusa'), 'selecionar a Social registrado como recusa');
         assert.ok(socialRows.every((r) => r.clientId === cSocial.id));
         assert.doesNotMatch(JSON.stringify(rows), /SELECT 1 FROM DUAL/, 'SQL cifrado no banco');
     });

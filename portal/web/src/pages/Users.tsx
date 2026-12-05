@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { UserProfileDrawer } from './UserProfileDrawer';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
 import {
   api,
   ApiError,
+  CARGO_LABEL,
   type ClientPublic,
   type GrantRecord,
   type Role,
@@ -37,6 +39,8 @@ import { envLabel, isProductionEnv } from '../env';
 const MOBILE = '@media (max-width: 640px)';
 
 const s = stylex.create({
+  userMeta: { display: 'block', fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  checkRow: { display: 'flex', alignItems: 'flex-start', gap: space.sm, fontSize: 13, color: colors.textMuted, lineHeight: 1.45 },
   grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
   fieldErr: { fontSize: 13, color: colors.danger, fontWeight: 600 },
   footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
@@ -261,6 +265,9 @@ export function Users({ meId }: { meId: string }) {
   const [delUser, setDelUser] = useState<UserPublic | null>(null);
   const [toggleUser, setToggleUser] = useState<UserPublic | null>(null);
   const [mfaUser, setMfaUser] = useState<UserPublic | null>(null);
+  const [profileUser, setProfileUser] = useState<UserPublic | null>(null);
+  const [newPhone, setNewPhone] = useState('');
+  const [newWa, setNewWa] = useState(false);
   const [confirmAdmin, setConfirmAdmin] = useState(false);
   const [dlgBusy, setDlgBusy] = useState(false);
   // acessos de um usuário: nível por cliente, alterações salvas de uma vez
@@ -310,6 +317,8 @@ export function Users({ meId }: { meId: string }) {
     setP('');
     setRole('leitor');
     setShowPw(false);
+    setNewPhone('');
+    setNewWa(false);
     setCreateOpen(true);
   }
 
@@ -325,7 +334,13 @@ export function Users({ meId }: { meId: string }) {
     setNotice(null);
     setBusy(true);
     try {
-      const created = await api.createUser({ username: username.trim(), password, role });
+      const created = await api.createUser({
+        username: username.trim(),
+        password,
+        role,
+        phone: newPhone.trim() || null,
+        whatsappAllowed: newWa,
+      });
       setCreateOpen(false);
       setU('');
       setP('');
@@ -554,6 +569,11 @@ export function Users({ meId }: { meId: string }) {
                     <td {...stylex.props(ui.td, s.td, s.tdUser)}>
                       {breakableName(u.username)}
                       {u.id === meId && <span {...stylex.props(ui.muted)}> (você)</span>}
+                      {(u.cargo || u.whatsappAllowed) && (
+                        <span {...stylex.props(s.userMeta)}>
+                          {[u.cargo ? CARGO_LABEL[u.cargo] : null, u.whatsappAllowed ? 'WhatsApp' : null].filter(Boolean).join(' · ')}
+                        </span>
+                      )}
                     </td>
                     <td {...stylex.props(ui.td, s.td, s.tdRole)}>
                       <Badge>{roleLabel(u.role)}</Badge>
@@ -615,6 +635,7 @@ export function Users({ meId }: { meId: string }) {
                           trigger="text"
                           ariaLabel={`Mais ações para ${u.username}`}
                           actions={[
+                            { label: 'Perfil e WhatsApp', onSelect: () => setProfileUser(u) },
                             { label: 'Trocar senha', onSelect: () => openPassword(u) },
                             ...(u.mfaEnabled
                               ? [{ label: 'Redefinir 2FA', onSelect: () => setMfaUser(u) }]
@@ -701,7 +722,32 @@ export function Users({ meId }: { meId: string }) {
             {ROLE_HELP[role]}
           </span>
         </div>
+        <Field label="Telefone (WhatsApp)" hint="Com DDD. Opcional; necessário para usar o WhatsApp da empresa.">
+          <Input
+            inputMode="tel"
+            autoComplete="off"
+            value={newPhone}
+            onChange={(e) => setNewPhone(e.target.value)}
+            placeholder="(62) 99123-0496"
+            maxLength={30}
+          />
+        </Field>
+        <label {...stylex.props(s.checkRow)}>
+          <input type="checkbox" checked={newWa} onChange={(e) => setNewWa(e.target.checked)} />
+          <span>Permite WhatsApp (só leitura). Cargo e superior ficam em “Perfil e WhatsApp”, depois dos acessos.</span>
+        </label>
       </Drawer>
+
+      <UserProfileDrawer
+        user={profileUser}
+        users={users}
+        onClose={() => setProfileUser(null)}
+        onSaved={async (u) => {
+          setProfileUser(null);
+          setNotice(`Perfil de ${u.username} salvo.`);
+          await load();
+        }}
+      />
 
       <Drawer
         open={grantFor !== null}
