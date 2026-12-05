@@ -133,6 +133,9 @@ interface FeatureForm {
   waMaxPerDay: string;
   /** Tabelas protegidas, separadas por vírgula ou espaço; vazio = padrão do sistema. */
   waBlocked: string;
+  /** Horas da sessão por login; vazio = padrão (8). */
+  secSessionHours: string;
+  secOauthOnly: boolean;
 }
 
 function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
@@ -150,6 +153,8 @@ function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
     waEnabled: f?.whatsapp?.enabled ?? false,
     waMaxPerDay: num(f?.whatsapp?.maxPerDay),
     waBlocked: (f?.whatsapp?.blockedTables ?? []).join(', '),
+    secSessionHours: num(f?.security?.sessionHours),
+    secOauthOnly: f?.security?.oauthOnly ?? false,
   };
 }
 
@@ -190,6 +195,10 @@ function featuresFrom(form: FeatureForm): FeaturesConfig {
           blockedTables: blockedFrom(form.waBlocked),
         }
       : { enabled: false },
+    security: {
+      sessionHours: numOrNull(form.secSessionHours),
+      oauthOnly: form.secOauthOnly,
+    },
   };
 }
 
@@ -523,6 +532,42 @@ export function Integracoes() {
                   placeholder="TSIUSU, TFP*, TSICTA, TSIPAR"
                   spellCheck={false}
                 />
+              </Field>
+            </div>
+          </Section>
+
+          <Section
+            title="Segurança de acesso"
+            desc="Quanto tempo um agente conectado por login fica autorizado e se esta empresa ainda aceita tokens fixos."
+            divider
+          >
+            <div {...stylex.props(s.formGrid)}>
+              <Field
+                label="Duração do login do agente (horas)"
+                hint="Depois desse prazo o agente pede login de novo, mesmo em uso. Vazio usa o padrão (8 h). De 1 a 24."
+              >
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={24}
+                  value={form.secSessionHours}
+                  onChange={(e) => set('secSessionHours', e.target.value)}
+                  placeholder="8"
+                />
+              </Field>
+              <Field
+                label="Aceitar token fixo"
+                hint="Desligado, só entram agentes conectados por login (com 2FA). Tokens fixos desta empresa param na hora; o assistente do WhatsApp continua."
+              >
+                <select
+                  value={form.secOauthOnly ? 'nao' : 'sim'}
+                  onChange={(e) => set('secOauthOnly', e.target.value === 'nao')}
+                  {...stylex.props(ui.input)}
+                >
+                  <option value="sim">Aceitar (token fixo e login)</option>
+                  <option value="nao">Só login</option>
+                </select>
               </Field>
             </div>
           </Section>

@@ -122,6 +122,24 @@ export interface WhatsappFeature {
 /** Dados sensíveis bloqueados por padrão no WhatsApp: usuários, folha, contas bancárias, parâmetros. */
 export const WHATSAPP_DEFAULT_BLOCKED_TABLES = ['TSIUSU', 'TFP*', 'TSICTA', 'TSIPAR'];
 
+/** Segurança de acesso por empresa. */
+export interface SecurityFeature {
+  /** Duração máxima da sessão de agente por login (OAuth), em horas. null/ausente = padrão (8). */
+  sessionHours?: number | null;
+  /** true = só aceita agentes conectados por login (OAuth); tokens fixos smcp_ são recusados. */
+  oauthOnly?: boolean;
+}
+
+export const DEFAULT_SESSION_HOURS = 8;
+export const MAX_SESSION_HOURS = 24;
+
+/** Horas de sessão efetivas da empresa (padrão 8, entre 1 e 24). */
+export function sessionHoursOf(features: FeaturesConfig | null | undefined): number {
+  const h = features?.security?.sessionHours;
+  if (typeof h !== 'number' || !Number.isFinite(h)) return DEFAULT_SESSION_HOURS;
+  return Math.min(MAX_SESSION_HOURS, Math.max(1, Math.floor(h)));
+}
+
 /**
  * Opt-in por empresa de features do produto. Ausente/null em `ClientRecord`
  * = tudo desligado. Persistido como JSONB genérico (sem migração). Os nomes
@@ -131,6 +149,7 @@ export interface FeaturesConfig {
   knowledgeBase?: KnowledgeBaseFeature | null;
   memory?: MemoryFeature | null;
   whatsapp?: WhatsappFeature | null;
+  security?: SecurityFeature | null;
 }
 
 /**

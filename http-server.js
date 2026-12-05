@@ -34,6 +34,7 @@ import {
     resolveViaOAuth,
     resolveViaPortalClient,
     myClientsVia,
+    checkIdentity,
 } from './core/portal-resolve.js';
 import {
     createClientRouter,
@@ -192,7 +193,10 @@ const auth = portalAuth();
 // A sessão fica presa ao token que a abriu: outro token não a reutiliza.
 const sessions = new Map();
 
-function sessionFor(req, res) {
+/** De quanto em quanto tempo uma sessão aberta reconfere a credencial no portal. */
+const IDENTITY_RECHECK_MS = Number(process.env.IDENTITY_RECHECK_MS ?? 60_000);
+
+async function sessionFor(req, res) {
     const sessionId = req.header("mcp-session-id");
     if (!sessionId) {
         res.status(400).type("application/json").json({ error: "bad_request", message: "Header Mcp-Session-Id ausente." });
@@ -202,6 +206,19 @@ function sessionFor(req, res) {
     if (!entry || entry.identityHash !== req.identity.hash) {
         res.status(404).type("application/json").json({ error: "session_not_found", message: "Sessão expirada ou desconhecida." });
         return null;
+    }
+    // Token revogado, expirado ou sessão de login vencida derruba a sessão aberta: o
+    // conector OAuth renova/refaz o login a partir do 401.
+    if (Date.now() - (entry.checkedAt || 0) >= IDENTITY_RECHECK_MS) {
+        const { kind, token } = req.identity;
+        const verdict = await checkIdentity(kind === 'oauth' ? { oauthToken: token } : { agentToken: token });
+        if (verdict === 'revoked') {
+            sessions.delete(sessionId);
+            entry.transport.close().catch(() => {});
+            rejectUnauthorized(res, "A credencial desta sessão foi revogada ou expirou. Conecte de novo.");
+            return null;
+        }
+        if (verdict === 'ok') entry.checkedAt = Date.now();
     }
     entry.lastActivityAt = Date.now();
     return { sessionId, entry };
@@ -495,7 +512,7 @@ async function openRouting(req) {
 app.post("/mcp", auth, async (req, res) => {
     try {
         if (req.header("mcp-session-id")) {
-            const found = sessionFor(req, res);
+            const found = await sessionFor(req, res);
             if (!found) return;
             await found.entry.transport.handleRequest(req, res, req.body);
             return;
@@ -514,7 +531,7 @@ app.post("/mcp", auth, async (req, res) => {
             sessionIdGenerator: () => newId,
             onsessioninitialized: (sid) => {
                 if (!sessions.has(sid)) {
-                    sessions.set(sid, { server: mcpServer, transport, identityHash, lastActivityAt: Date.now() });
+                    sessions.set(sid, { server: mcpServer, transport, identityHash, lastActivityAt: Date.now(), checkedAt: Date.now() });
                 }
             }
         });
@@ -527,7 +544,7 @@ app.post("/mcp", auth, async (req, res) => {
             if (transport.sessionId) sessions.delete(transport.sessionId);
         };
 
-        sessions.set(newId, { server: mcpServer, transport, identityHash, lastActivityAt: Date.now() });
+        sessions.set(newId, { server: mcpServer, transport, identityHash, lastActivityAt: Date.now(), checkedAt: Date.now() });
         await mcpServer.connect(transport);
         res.setHeader("Mcp-Session-Id", newId);
         await transport.handleRequest(req, res, req.body);
@@ -549,13 +566,13 @@ app.post("/mcp", auth, async (req, res) => {
 });
 
 app.get("/mcp", auth, async (req, res) => {
-    const found = sessionFor(req, res);
+    const found = await sessionFor(req, res);
     if (!found) return;
     await found.entry.transport.handleRequest(req, res);
 });
 
 app.delete("/mcp", auth, async (req, res) => {
-    const found = sessionFor(req, res);
+    const found = await sessionFor(req, res);
     if (!found) return;
     try { await found.entry.transport.close(); } catch (e) { /* best-effort */ }
     sessions.delete(found.sessionId);

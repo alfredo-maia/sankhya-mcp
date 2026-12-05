@@ -60,6 +60,16 @@ export class InternalController {
   }
 
   /**
+   * Confere se a credencial de uma sessão aberta ainda vale. O gateway chama isto
+   * periodicamente; 401 = derrubar a sessão. Exige X-Internal-Key.
+   */
+  @Post('check')
+  @HttpCode(200)
+  check(@Body() dto: MyClientsDto): Promise<{ ok: true }> {
+    return this.internal.check(dto.agentToken, dto.oauthToken);
+  }
+
+  /**
    * Write-back dos nós do ativador descobertos pelo REGISTER (MCP → portal).
    * Exige X-Internal-Key; grava expectedNodes no cadastro do cliente.
    */

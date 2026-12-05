@@ -77,6 +77,11 @@ export class WhatsappFeatureDto {
   blockedTables?: string[] | null;
 }
 
+export class SecurityFeatureDto {
+  @IsOptional() @IsInt() @Min(1) @Max(24) sessionHours?: number | null;
+  @IsOptional() @IsBoolean() oauthOnly?: boolean;
+}
+
 export class FeaturesDto {
   @IsOptional() @ValidateNested() @Type(() => KnowledgeBaseFeatureDto)
   knowledgeBase?: KnowledgeBaseFeatureDto | null;
@@ -84,6 +89,8 @@ export class FeaturesDto {
   memory?: MemoryFeatureDto | null;
   @IsOptional() @ValidateNested() @Type(() => WhatsappFeatureDto)
   whatsapp?: WhatsappFeatureDto | null;
+  @IsOptional() @ValidateNested() @Type(() => SecurityFeatureDto)
+  security?: SecurityFeatureDto | null;
 }
 
 const URL_OPTS = { require_tld: false, require_protocol: true } as const;

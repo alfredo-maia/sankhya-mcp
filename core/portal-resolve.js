@@ -220,3 +220,21 @@ export async function myClientsVia({ agentToken, oauthToken }) {
     }
     return data; // { mode, pinnedClientId, clients }
 }
+
+/**
+ * Confere se a credencial de uma sessão aberta ainda vale (revogada, expirada ou sessão
+ * de login encerrada). @returns 'ok' | 'revoked' | 'unknown' (portal fora do ar: não
+ * derruba a sessão por falha de rede; tenta de novo na próxima chamada).
+ */
+export async function checkIdentity({ agentToken, oauthToken }) {
+    let res;
+    try {
+        res = await callPortalInternal('/internal/check', { agentToken, oauthToken });
+    } catch {
+        return 'unknown';
+    }
+    await res.text().catch(() => '');
+    if (res.ok) return 'ok';
+    if (res.status === 401 || res.status === 403) return 'revoked';
+    return 'unknown';
+}

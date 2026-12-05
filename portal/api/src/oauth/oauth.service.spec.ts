@@ -6,6 +6,9 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { StoreService } from '../store/store.service';
 import { GrantsService } from '../grants/grants.service';
 import { OauthService } from './oauth.service';
+import { AuditService } from '../audit/audit.service';
+import { ClientsService } from '../clients/clients.service';
+import { OauthTokenRecord } from './oauth.types';
 
 function b64url(buf: Buffer): string {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -92,6 +95,7 @@ describe('OauthService', () => {
       userId: 'user-1',
       clientId: 'client-abc',
       tokenId: expect.any(String),
+      sessionStartedAt: expect.any(String),
       maxAccess: null,
     });
   });
@@ -118,6 +122,7 @@ describe('OauthService', () => {
       userId: 'admin-1',
       clientId: null,
       tokenId: expect.any(String),
+      sessionStartedAt: expect.any(String),
       maxAccess: null,
     });
   });
@@ -285,5 +290,109 @@ describe('OauthService', () => {
     expect(m.authorization_endpoint).toBe('https://portal.example/oauth/authorize');
     expect(m.token_endpoint).toBe('https://portal.example/oauth/token');
     expect(m.code_challenge_methods_supported).toEqual(['S256']);
+  });
+
+  // ───────────── F4: sessão com prazo, reuso de refresh, revogação ─────────────
+  describe('sessão de login (F4)', () => {
+    const H = 3_600_000;
+    let audit: AuditService;
+    let t0: number;
+    let clock: jest.SpyInstance<number, []>;
+    const at = (ms: number) => clock.mockReturnValue(t0 + ms);
+
+    async function login(svc: OauthService, target: string | null = 'c') {
+      const cid = String((await svc.register({ client_name: 'Claude', redirect_uris: [REDIRECT] })).client_id);
+      const reqId = await svc.createAuthRequest({
+        client_id: cid, redirect_uri: REDIRECT, response_type: 'code',
+        code_challenge: challengeOf(VERIFIER), code_challenge_method: 'S256', scope: 'mcp',
+      });
+      const { redirectTo } = await svc.decide(reqId, { sub: 'u', role: 'admin' }, target, true);
+      return svc.token({
+        grant_type: 'authorization_code', code: codeFromRedirect(redirectTo)!,
+        code_verifier: VERIFIER, redirect_uri: REDIRECT, client_id: cid,
+      });
+    }
+    const refresh = (svc: OauthService, rt: string) => svc.token({ grant_type: 'refresh_token', refresh_token: rt });
+
+    beforeEach(() => {
+      audit = new AuditService(store);
+      oauth = new OauthService(store, grants, undefined, audit);
+      t0 = Date.parse('2026-12-05T12:00:00Z');
+      clock = jest.spyOn(Date, 'now').mockReturnValue(t0);
+    });
+    afterEach(() => clock.mockRestore());
+
+    it('refresh não estende a sessão: passou de 8 h, pede login de novo', async () => {
+      const first = await login(oauth);
+      expect(first.expires_in).toBe(3600);
+      at(7.5 * H);
+      const mid = await refresh(oauth, first.refresh_token);
+      // falta meia hora: o access novo não passa do fim da sessão
+      expect(mid.expires_in).toBe(1800);
+      at(8 * H + 1000);
+      expect(await oauth.verifyAccessToken(mid.access_token)).toBeNull();
+      await expect(refresh(oauth, mid.refresh_token)).rejects.toMatchObject({
+        response: { error: 'invalid_grant', error_description: expect.stringContaining('sessão expirou') },
+      });
+      const rows = await audit.recent(10);
+      expect(rows.some((r) => r.action === 'oauth.session_expired')).toBe(true);
+    });
+
+    it('reuso de refresh já rotacionado derruba a sessão inteira e audita', async () => {
+      const first = await login(oauth);
+      at(60_000);
+      const second = await refresh(oauth, first.refresh_token);
+      at(120_000);
+      await expect(refresh(oauth, first.refresh_token)).rejects.toMatchObject({
+        response: { error: 'invalid_grant', error_description: expect.stringContaining('sessão foi encerrada') },
+      });
+      // o par legítimo mais novo também morre
+      expect(await oauth.verifyAccessToken(second.access_token)).toBeNull();
+      await expect(refresh(oauth, second.refresh_token)).rejects.toBeInstanceOf(BadRequestException);
+      const hit = (await audit.recent(10)).find((r) => r.action === 'oauth.refresh_reuse');
+      expect(hit?.result).toBe('denied');
+    });
+
+    it('dois refresh simultâneos do mesmo conector: o segundo só é recusado, a sessão segue', async () => {
+      const first = await login(oauth);
+      const second = await refresh(oauth, first.refresh_token);
+      at(3000);
+      await expect(refresh(oauth, first.refresh_token)).rejects.toBeInstanceOf(BadRequestException);
+      expect(await oauth.verifyAccessToken(second.access_token)).toBeTruthy();
+      await expect(refresh(oauth, second.refresh_token)).resolves.toMatchObject({ token_type: 'Bearer' });
+    });
+
+    it('prazo da empresa (2 h) vale para o token preso a ela', async () => {
+      const clients = { findRecord: async () => ({ features: { security: { sessionHours: 2 } } }) } as unknown as ClientsService;
+      const svc = new OauthService(store, grants, clients, audit);
+      const first = await login(svc, 'empresa-2h');
+      at(2 * H + 1000);
+      await expect(refresh(svc, first.refresh_token)).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('registro anterior à F4 (sem sessão) ganha sessão de 8 h no primeiro refresh', async () => {
+      const first = await login(oauth);
+      await store.mutate<OauthTokenRecord, true>('oauth_tokens', (rows) => ({
+        // como um registro antigo: sem sessão e com refresh de 30 dias
+        rows: rows.map(({ sessionId: _a, sessionStartedAt: _b, sessionExpiresAt: _c, ...r }) => ({
+          ...r,
+          refreshExpiresAt: new Date(t0 + 30 * 86_400_000).toISOString(),
+        }) as OauthTokenRecord),
+        result: true,
+      }));
+      at(30 * 86_400_000 - H); // registro antigo, perto do fim dos 30 dias
+      const next = await refresh(oauth, first.refresh_token);
+      const id = await oauth.verifyAccessToken(next.access_token);
+      expect(id?.sessionStartedAt).toBe(new Date(t0 + 30 * 86_400_000 - H).toISOString());
+    });
+
+    it('revogar (RFC 7009) encerra a sessão; segredo errado não revoga nada', async () => {
+      const first = await login(oauth);
+      const forged = first.refresh_token.replace(/.{4}$/, 'AAAA');
+      await oauth.revoke(forged);
+      expect(await oauth.verifyAccessToken(first.access_token)).toBeTruthy();
+      await oauth.revoke(first.refresh_token);
+      expect(await oauth.verifyAccessToken(first.access_token)).toBeNull();
+    });
   });
 });

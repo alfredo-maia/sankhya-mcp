@@ -141,6 +141,13 @@ export class ClientsService {
             ? null
             : [...new Set(dto.whatsapp.blockedTables.map((t) => t.trim().toUpperCase()).filter(Boolean))];
     }
+    // segurança de acesso: prazo da sessão por login e "só login"
+    if (dto.security === null) out.security = null;
+    else if (dto.security !== undefined) {
+      out.security = { oauthOnly: !!dto.security.oauthOnly };
+      if (dto.security.sessionHours !== undefined)
+        out.security.sessionHours = dto.security.sessionHours;
+    }
     return out;
   }
 
