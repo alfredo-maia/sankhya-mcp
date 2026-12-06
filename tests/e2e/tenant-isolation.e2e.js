@@ -272,6 +272,18 @@ try {
         assert.ok(rows.some((r) => r.channel === 'whatsapp' && r.tool === 'mge_dbexplorer_query' && r.outcome === 'recusa'), 'SQL pelo WhatsApp registrado como recusa');
     });
 
+    check('aba Consultas: cada um vê só as próprias consultas; id de outra empresa dá 404', async () => {
+        await new Promise((r) => setTimeout(r, 300));
+        const mine = await api('GET', '/me/consultas', null, jZapi);
+        assert.ok(mine.rows.length > 0 && mine.rows.every((r) => r.userId === uZapi.id), 'Zapi vê as próprias');
+        assert.ok(mine.rows.every((r) => r.clientId !== cSocial.id || r.outcome !== 'ok'));
+        const other = await api('GET', '/me/consultas', null, jSocial);
+        assert.ok(other.rows.every((r) => r.userId === uSocial.id), 'Social não vê a Zapi');
+        await assert.rejects(api('GET', `/me/consultas?usuario=${uZapi.id}`, null, jSocial), /404/);
+        await assert.rejects(api('GET', `/me/consultas?empresa=${cZapi.id}`, null, jSocial), /404/);
+        await assert.rejects(api('GET', '/me/consultas'), /401/);
+    });
+
     let failed = 0;
     for (const [name, fn] of results) {
         try { await fn(); console.log(`  ✓ ${name}`); } catch (e) { failed++; console.log(`  ✗ ${name}\n      ${e.message.split('\n')[0]}`); }
