@@ -200,6 +200,18 @@ export function createClientRouter({ identity, who, ensureChild }) {
         activeBlockedTables() {
             return active?.agentAccess?.blockedTables || null;
         },
+        // Lista de ferramentas da credencial (canal WhatsApp). Vale desde a abertura da
+        // sessão (my-clients), antes de qualquer cliente selecionado.
+        allowedTools() {
+            const a = active?.agentAccess?.allowedTools;
+            const w = Array.isArray(who.allowedTools) ? who.allowedTools : null;
+            if (!a && !w) return null;
+            if (a && w) return a.filter((t) => w.includes(t));
+            return a || w;
+        },
+        activeMaskPersonalData() {
+            return who.maskPersonalData === true || Array.isArray(who.allowedTools) || active?.agentAccess?.maskPersonalData === true;
+        },
 
         requireActive() {
             if (!active) {

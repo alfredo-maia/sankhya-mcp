@@ -1,0 +1,26 @@
+import { WHATSAPP_ALLOWED_TOOLS, allowedToolsFor, maskPersonalDataFor } from './channel-policy';
+
+describe('política do canal WhatsApp', () => {
+  it('token comum e OAuth: sem lista de ferramentas e sem máscara', () => {
+    expect(allowedToolsFor(null)).toBeNull();
+    expect(allowedToolsFor(undefined)).toBeNull();
+    expect(maskPersonalDataFor(null)).toBe(false);
+  });
+
+  it('WhatsApp: só serviços do Sankhya, sem SQL livre, escrita ou memória; com máscara', () => {
+    const list = allowedToolsFor('whatsapp')!;
+    expect(list).toEqual(expect.arrayContaining(['mge_crud_find', 'mge_crud_load_records']));
+    for (const t of ['mge_dbexplorer_query', 'mge_dmexe', 'mge_generic_raw_service', 'mge_executar_botao_acao', 'memory_query', 'memory_write_page']) {
+      expect(list).not.toContain(t);
+    }
+    expect(list.every((t) => /^(mge_crud_|mge_guia$|mge_session_status$|sankhya_(listar|selecionar)_cliente)/.test(t))).toBe(true);
+    expect(maskPersonalDataFor('whatsapp')).toBe(true);
+  });
+
+  it('a lista devolvida é cópia: alterar a resposta não muda a política', () => {
+    const a = allowedToolsFor('whatsapp')!;
+    a.push('mge_dbexplorer_query');
+    expect(allowedToolsFor('whatsapp')).not.toContain('mge_dbexplorer_query');
+    expect(Object.isFrozen(WHATSAPP_ALLOWED_TOOLS)).toBe(true);
+  });
+});

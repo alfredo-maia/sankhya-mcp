@@ -27,6 +27,7 @@ import {
 import { TokenPurpose } from '../tokens/token.types';
 import { AccessRiskService } from '../access-risk/access-risk.service';
 import { ToolCallsService } from '../audit/tool-calls.service';
+import { allowedToolsFor, maskPersonalDataFor } from './channel-policy';
 
 /** Resposta da conferência: a credencial vale; `stepUp` = rede nova esperando o dono confirmar. */
 export interface CheckResult {
@@ -58,6 +59,8 @@ export interface MyClientsResult {
   mode: 'single' | 'multi';
   pinnedClientId: string | null;
   clients: MyClientItem[];
+  /** Ferramentas permitidas pelo uso do token (WhatsApp); null = regras normais. */
+  allowedTools: string[] | null;
 }
 
 export interface ResolveResult {
@@ -84,6 +87,10 @@ export interface ResolveResult {
   features?: FeaturesConfig | null;
   /** Tabelas que esta credencial não pode consultar ("TFP*" = prefixo); null = sem restrição. */
   blockedTables?: string[] | null;
+  /** Ferramentas permitidas (canal WhatsApp); o gateway recusa as outras. null = sem lista. */
+  allowedTools: string[] | null;
+  /** Mascarar CPF/CNPJ, e-mail, telefone, endereço etc. no resultado (canal WhatsApp). */
+  maskPersonalData: boolean;
 }
 
 /**
@@ -281,6 +288,7 @@ export class InternalService {
     let tokenId: string | null = null; // para a auditoria mostrar qual token
     let fixedToken = false; // token smcp_ (não WhatsApp): empresas "só login" ficam de fora
     let sessionStartedAt: string | null = null; // OAuth: prazo da sessão por empresa
+    let purpose: TokenPurpose | null = null; // uso do token (WhatsApp tem lista de ferramentas)
 
     if (agentToken) {
       const t = await this.tokens.verifyAndTouch(agentToken);
@@ -290,6 +298,7 @@ export class InternalService {
       cap = t.maxAccess ?? null;
       tokenId = t.id;
       fixedToken = t.purpose !== 'whatsapp';
+      purpose = t.purpose ?? null;
     } else if (oauthToken) {
       const id = await this.oauth.verifyAccessToken(oauthToken);
       if (!id) throw new UnauthorizedException('token OAuth inválido ou expirado');
@@ -353,7 +362,7 @@ export class InternalService {
       result: 'ok',
       detail: `itens=${items.length} modo=${mode} via=${agentToken ? 'agent-token' : 'oauth'}`,
     });
-    return { mode, pinnedClientId: pinned, clients: items };
+    return { mode, pinnedClientId: pinned, clients: items, allowedTools: allowedToolsFor(purpose) };
   }
 
   /** Núcleo compartilhado: valida usuário + concessão + cliente e devolve segredos. */
@@ -500,6 +509,8 @@ export class InternalService {
       activator: client.activator ?? null,
       features: client.features ?? null,
       blockedTables: blockedTablesFor(purpose, client.features ?? null),
+      allowedTools: allowedToolsFor(purpose),
+      maskPersonalData: maskPersonalDataFor(purpose),
     };
   }
 
