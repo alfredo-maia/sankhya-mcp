@@ -45,6 +45,8 @@ import {
     ROUTING_TOOLS,
 } from './core/client-router.js';
 import { READ_TOOLS } from './core/tool-policy.js';
+import { compileAllowed, checkChannel } from './core/channel-guard.js';
+import { maskResult } from './core/lgpd-mask.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
 import { memoryBriefingBlock } from './core/memory-briefing.js';
@@ -364,6 +366,12 @@ async function buildMcpServerFor(ctx) {
         ctx.mode === 'multi'
             ? (ctx.router.activeBlockedTables?.() ?? null)
             : (ctx.agentAccess?.blockedTables ?? null));
+    // Canal WhatsApp: lista de ferramentas e máscara LGPD da credencial (null/false = normal).
+    ctx.currentAllowed = () => compileAllowed(
+        ctx.mode === 'multi' ? (ctx.router.allowedTools?.() ?? null) : (ctx.agentAccess?.allowedTools ?? null));
+    ctx.maskOn = () => (ctx.mode === 'multi'
+        ? ctx.router.activeMaskPersonalData?.() === true
+        : ctx.agentAccess?.maskPersonalData === true || Array.isArray(ctx.agentAccess?.allowedTools));
     // Recusa a chamada se citar tabela protegida (texto ou entidade do crud).
     ctx.guardTables = async (name, args, upstream) => {
         const compiled = ctx.currentBlocked();
@@ -419,18 +427,23 @@ async function buildMcpServerFor(ctx) {
         // Single: gate pelo flag do cliente fixo. Multi: lista (o CallTool exige
         // cliente ativo com a feature). Defs são estáticas (sem rede).
         const memoriaDefs = (gated) => (gated ? memoryToolDefs() : []);
+        // Canal WhatsApp: a IA só enxerga as ferramentas que o gateway aceita.
+        const onlyAllowed = (list) => {
+            const allowed = ctx.currentAllowed();
+            return allowed ? list.filter((def) => allowed.has(def.name)) : list;
+        };
         if (ctx.mode !== 'multi') {
             const listed = await ctx._upstream.listTools();
             const memOn = ctx.currentFeatures()?.memory?.enabled;
             const extra = [...(await ajudaDefs(ctx.currentFeatures()?.knowledgeBase?.enabled)), ...memoriaDefs(memOn)];
-            return { ...listed, tools: [...withUpload(listed.tools), ...extra] };
+            return { ...listed, tools: onlyAllowed([...withUpload(listed.tools), ...extra]) };
         }
         const cat = await ctx.router.catalogChild();
         const base = cat ? withUpload((await cat.listTools()).tools) : [];
         // Ferramentas de escrita ganham o arg `cliente` (eco do alvo); leitura, não.
         const tools = base.map((def) => (READ_TOOLS.has(def.name) ? def : injectClienteArg(def)));
         const extra = [...(await ajudaDefs(true)), ...memoriaDefs(true)];
-        return { tools: [...routingToolDefs(), ...tools, ...extra] };
+        return { tools: onlyAllowed([...routingToolDefs(), ...tools, ...extra]) };
     });
 
     // loginBlocked só faz sentido no single (1 credencial). No multi, cada
@@ -467,6 +480,11 @@ async function buildMcpServerFor(ctx) {
         // F5: token fixo usado de uma rede nova só segue depois que o dono confirma
         // pelo link no portal (o gateway reconsulta o portal a cada chamada).
         if (ctx.stepUp) return refuse(stepUpText(ctx.stepUp));
+
+        // Canal WhatsApp: só as ferramentas da lista, sem subconsulta nem filtro por dado
+        // pessoal. Vem ANTES de tudo (ajuda, memória, roteamento): a lista é fechada.
+        const channelRefusal = checkChannel(name, args, ctx.currentAllowed());
+        if (channelRefusal) return refuse(channelRefusal);
 
         // Base de conhecimento (sankhya-ajuda): intercepta ANTES do roteamento e
         // do write-gate — é read-only e independe de cliente/sessão ERP. Gate por
@@ -560,7 +578,13 @@ async function buildMcpServerFor(ctx) {
     };
     // Auditoria por chamada: toda saída (ok, erro do ERP ou recusa de uma trava) vira um
     // registro no portal, ligado ao usuário do token. Não atrasa a resposta.
-    server.setRequestHandler(CallToolRequestSchema, (request) => auditedCall(ctx, request, handleCall));
+    // Canal WhatsApp: dados pessoais saem mascarados (LGPD), qualquer que seja a ferramenta.
+    const handleMasked = async (request) => {
+        const result = await handleCall(request);
+        // recusa é texto do próprio gateway (e precisa continuar marcada como recusa)
+        return ctx.maskOn() && !REFUSALS.has(result) ? maskResult(result) : result;
+    };
+    server.setRequestHandler(CallToolRequestSchema, (request) => auditedCall(ctx, request, handleMasked));
 
     return server;
 }

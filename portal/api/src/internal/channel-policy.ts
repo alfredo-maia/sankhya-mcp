@@ -1,0 +1,28 @@
+import type { TokenPurpose } from '../tokens/token.types';
+
+/**
+ * Ferramentas que o canal WhatsApp pode chamar. A lista é aplicada pelo gateway (não só
+ * pelo `--allowedTools` do assistente): mesmo uma IA enganada por injeção de prompt, ou
+ * alguém usando o token do WhatsApp direto no MCP, não passa daqui.
+ *
+ * Só serviços do Sankhya que respeitam o acesso do usuário (crud). Sem SQL livre
+ * (mge_dbexplorer_query ignora o controle de acesso do Sankhya), sem escrita, sem memória.
+ */
+export const WHATSAPP_ALLOWED_TOOLS: readonly string[] = Object.freeze([
+  'mge_crud_find',
+  'mge_crud_load_records',
+  'mge_guia',
+  'mge_session_status',
+  'sankhya_listar_clientes',
+  'sankhya_selecionar_cliente',
+]);
+
+/** Lista de ferramentas permitidas pelo uso do token; null = sem lista (regras normais). */
+export function allowedToolsFor(purpose: TokenPurpose | null | undefined): string[] | null {
+  return purpose === 'whatsapp' ? [...WHATSAPP_ALLOWED_TOOLS] : null;
+}
+
+/** Mascarar dados pessoais (LGPD) no resultado: só no canal WhatsApp. */
+export function maskPersonalDataFor(purpose: TokenPurpose | null | undefined): boolean {
+  return purpose === 'whatsapp';
+}

@@ -75,6 +75,9 @@ function refusal(what) {
 export function entityTableLookup(callQuery) {
     const cache = new Map();
     return async (entity) => {
+        // Nome de entidade do Sankhya: só letras, números e "_". Qualquer outra coisa (aspas,
+        // espaço, parênteses) iria para dentro do SQL abaixo: recusa sem consultar.
+        if (!/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(String(entity ?? ''))) return null;
         const key = entity.toUpperCase();
         if (cache.has(key)) return cache.get(key);
         const res = await callQuery(`SELECT NOMETAB FROM TDDINS WHERE NOMEINSTANCIA = '${entity}'`);

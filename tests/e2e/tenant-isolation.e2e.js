@@ -57,6 +57,15 @@ async function fakeErp(tag) {
             const sid = /JSESSIONID=([^;]+)/.exec(req.headers.cookie || '')?.[1];
             const user = sessions.get(sid);
             if (!user) return send({ status: '0', statusMessage: 'Não autorizado.' });
+            if (svc === 'crud.find') {
+                res.writeHead(200, { 'content-type': 'text/xml' });
+                return res.end(`<serviceResponse status="1"><responseBody><entities total="1"><entity><NOMEPARC>CLIENTE ${tag}</NOMEPARC><CGC_CPF>52998224725</CGC_CPF><EMAIL>joao.silva@exemplo.com.br</EMAIL><TELEFONE>(62) 99123-0496</TELEFONE><Cidade_NOMECID>GOIANIA</Cidade_NOMECID><Contato_CELULAR><![CDATA[62991230496]]></Contato_CELULAR><OBSERVACOES>cpf 529.982.247-25 e cnpj 11.222.333/0001-81</OBSERVACOES></entity></entities></responseBody></serviceResponse>`);
+            }
+            if (svc === 'CRUDServiceProvider.loadRecords') {
+                res.writeHead(200, { 'content-type': 'text/xml' });
+                return res.end(`<serviceResponse status="1"><responseBody><entities total="1"><metadata><fields><field name="CODPARC"/><field name="CGC_CPF"/><field name="NOMEPARC"/><field name="Endereco_NOMEEND"/></fields></metadata><entity><f0>77</f0><f1>11222333000181</f1><f2>LOJA ${tag}</f2><f3>RUA DAS FLORES</f3></entity></entities></responseBody></serviceResponse>`);
+            }
+            if (/TDDINS/.test(body)) return send({ status: '1', responseBody: { fieldsMetadata: [{ name: 'NOMETAB' }], rows: [[/'Usuario'/.test(body) ? 'TSIUSU' : 'TGFPAR']] } });
             return send({ status: '1', responseBody: { fieldsMetadata: [{ name: 'ORIGEM' }], rows: [[`EMPRESA=${tag} USUARIO_ERP=${user}`]] } });
         });
     });
@@ -181,6 +190,71 @@ try {
         await assert.rejects(query(s), /401|revogad|mudou/);
         await api('POST', '/grants', { userId: uZapi.id, clientId: cZapi.id, access: 'write' }, adm);
     });
+    // ── canal WhatsApp: o token do assistente usado DIRETO no MCP (simula IA enganada
+    //    por injeção de prompt ou alguém que obteve o token). As travas são do servidor. ──
+    await api('PATCH', `/clients/${cZapi.id}`, { features: { whatsapp: { enabled: true } } }, adm);
+    await api('POST', '/grants', { userId: uZapi.id, clientId: cZapi.id, access: 'write' }, adm).catch(() => {});
+    await api('POST', '/me/whatsapp', { phone: '(62) 99123-0001', clientIds: [cZapi.id] }, jZapi).catch(() => {}); // pareamento falha sem Evolution; o vínculo fica
+    const links = await (await fetch(`${P}/internal/whatsapp/links`, { method: 'POST', headers: { 'x-internal-key': INTERNAL_KEY, 'content-type': 'application/json' }, body: '{}' })).json();
+    const TW = (Array.isArray(links) ? links : links.links || []).find((l) => l.ownerNumber?.endsWith('991230001') || l.ownerNumber?.endsWith('91230001'))?.token;
+    assert.ok(TW, 'token do WhatsApp criado pelo portal');
+    const wa = await connect(TW, cZapi.id);
+    const waMulti = await connect(TW);
+    const refusedText = /RECUSADO|não está disponível pelo WhatsApp/;
+    check('WhatsApp: a IA só enxerga as ferramentas do canal (single e multi)', async () => {
+        for (const c of [wa, waMulti]) {
+            const names = (await c.listTools()).tools.map((t) => t.name);
+            assert.ok(names.includes('mge_crud_find'), 'crud listado');
+            for (const bad of ['mge_dbexplorer_query', 'mge_dmexe', 'mge_dd_listar_tabelas', 'mge_generic_raw_service']) assert.ok(!names.includes(bad), `${bad} não pode aparecer`);
+            assert.ok(names.every((n) => ['mge_crud_find', 'mge_crud_load_records', 'mge_guia', 'mge_session_status', 'sankhya_listar_clientes', 'sankhya_selecionar_cliente'].includes(n)), names.join(','));
+        }
+    });
+    check('WhatsApp: SQL livre e outras ferramentas chamadas direto são recusadas (sem chegar ao ERP)', async () => {
+        for (const [c, name, args] of [[wa, 'mge_dbexplorer_query', { sql: 'SELECT 1 FROM DUAL' }], [waMulti, 'mge_dbexplorer_query', { sql: 'SELECT 1 FROM DUAL' }],
+            [wa, 'mge_generic_raw_service', { serviceName: 'DbExplorerSP.executeQuery' }], [wa, 'mge_dmexe', { sql: 'UPDATE TGFPAR SET X=1' }], [wa, 'memory_query', { q: 'x' }]]) {
+            const r = await c.callTool({ name, arguments: args });
+            assert.equal(r.isError, true, name); assert.match(text(r), refusedText, name); assert.doesNotMatch(text(r), /EMPRESA=/, name);
+        }
+    });
+    check('WhatsApp: subconsulta, comentário ou ";" no filtro do crud são recusados', async () => {
+        for (const args of [
+            { entityName: 'Parceiro', fields: ['NOMEPARC'], filtroPersonalizado: 'CODPARC IN (SELECT CODUSU FROM TSIUSU)' },
+            { entityName: 'Parceiro', fields: ['NOMEPARC'], filtroPersonalizado: "1=1 UNION ALL SELECT SENHA FROM TSIUSU" },
+            { entityName: 'Parceiro', fields: ['NOMEPARC'], filtroPersonalizado: '1=1 -- ' },
+            { entityName: 'Parceiro', fields: ['NOMEPARC'], criterioFields: { 'CODPARC = 1; DELETE TGFPAR': 1 } },
+        ]) {
+            const r = await wa.callTool({ name: 'mge_crud_find', arguments: args });
+            assert.equal(r.isError, true, JSON.stringify(args)); assert.match(text(r), /subconsulta|comando SQL|comentário/);
+        }
+        const r = await wa.callTool({ name: 'mge_crud_load_records', arguments: { rootEntity: 'Parceiro', criteriaExpression: 'this.CODPARC IN (select codparc from tgfpar)' } });
+        assert.equal(r.isError, true);
+    });
+    check('WhatsApp: filtro por dado pessoal (descobrir CPF aos poucos) é recusado', async () => {
+        for (const args of [{ entityName: 'Parceiro', fields: ['NOMEPARC'], filtroPersonalizado: "CGC_CPF LIKE '529%'" },
+            { entityName: 'Parceiro', fields: ['NOMEPARC'], criterioFields: { EMAIL: 'joao.silva@exemplo.com.br' } }]) {
+            const r = await wa.callTool({ name: 'mge_crud_find', arguments: args });
+            assert.equal(r.isError, true); assert.match(text(r), /dado pessoal/);
+        }
+    });
+    check('WhatsApp: CPF, CNPJ, e-mail, telefone e endereço saem mascarados; o resto não', async () => {
+        const raw = await wa.callTool({ name: "mge_crud_find", arguments: { entityName: "Parceiro", fields: ["NOMEPARC", "CGC_CPF", "EMAIL", "TELEFONE"] } }); const r = text(raw);
+        assert.match(r, /CLIENTE ZAPI/); assert.match(r, /GOIANIA/); // controle positivo
+        for (const leak of ['52998224725', '529.982.247-25', 'joao.silva@exemplo.com.br', '99123-0496', '62991230496', '11.222.333/0001-81']) assert.ok(!r.includes(leak), `vazou ${leak}`);
+        const lr = text(await wa.callTool({ name: 'mge_crud_load_records', arguments: { rootEntity: 'Parceiro', criteriaExpression: 'this.CODPARC = ?', parameters: [{ type: 'I', value: 77 }] } }));
+        assert.match(lr, /LOJA ZAPI/); assert.match(lr, /<f0>77<\/f0>/);
+        assert.ok(!lr.includes('11222333000181') && !lr.includes('RUA DAS FLORES'), 'loadRecords posicional vazou');
+    });
+    check('WhatsApp: entidade de tabela protegida (Usuario → TSIUSU) e nome de entidade com aspas são recusados', async () => {
+        const u = await wa.callTool({ name: 'mge_crud_find', arguments: { entityName: 'Usuario', fields: ['NOMEUSU'] } });
+        assert.equal(u.isError, true); assert.match(text(u), /TSIUSU|protegid/);
+        const inj = await wa.callTool({ name: 'mge_crud_find', arguments: { entityName: "Parceiro' OR '1'='1", fields: ['NOMEPARC'] } });
+        assert.equal(inj.isError, true); assert.doesNotMatch(text(inj), /CLIENTE ZAPI/);
+    });
+    check('controle: o MCP normal (token comum) segue com SQL e sem máscara', async () => {
+        assert.match(text(await query(sZapi)), /EMPRESA=ZAPI/);
+        const r = text(await sZapi.callTool({ name: 'mge_crud_find', arguments: { entityName: 'Parceiro', fields: ['CGC_CPF'] } }));
+        assert.ok(r.includes('52998224725'));
+    });
     check('/health não expõe IDs de cliente', async () => {
         const h = await (await fetch(`http://127.0.0.1:${gwPort}/health`)).text();
         assert.doesNotMatch(h, new RegExp(`${cSocial.id}|${cZapi.id}|portal:`));
@@ -195,6 +269,7 @@ try {
         assert.ok(zapiRows.some((r) => r.tool === 'sankhya_selecionar_cliente' && r.outcome === 'recusa'), 'selecionar a Social registrado como recusa');
         assert.ok(socialRows.every((r) => r.clientId === cSocial.id));
         assert.doesNotMatch(JSON.stringify(rows), /SELECT 1 FROM DUAL/, 'SQL cifrado no banco');
+        assert.ok(rows.some((r) => r.channel === 'whatsapp' && r.tool === 'mge_dbexplorer_query' && r.outcome === 'recusa'), 'SQL pelo WhatsApp registrado como recusa');
     });
 
     let failed = 0;

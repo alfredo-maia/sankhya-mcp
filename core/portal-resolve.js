@@ -176,6 +176,10 @@ function buildAgentAccess(r, seed, clientId) {
         // Tabelas protegidas para esta credencial (ex.: token do WhatsApp). null = sem
         // restrição. O gateway recusa chamadas que as citem (core/table-guard.js).
         blockedTables: Array.isArray(r.blockedTables) && r.blockedTables.length ? r.blockedTables : null,
+        // Canal WhatsApp: só estas ferramentas (core/channel-guard.js); null = regras normais.
+        allowedTools: Array.isArray(r.allowedTools) ? r.allowedTools : null,
+        // Canal WhatsApp: mascarar dados pessoais no resultado (core/lgpd-mask.js).
+        maskPersonalData: r.maskPersonalData === true,
     };
 }
 
