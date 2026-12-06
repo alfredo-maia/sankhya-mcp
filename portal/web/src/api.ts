@@ -429,6 +429,46 @@ export function setToken(t: string | null): void {
   }
 }
 
+
+// ─── aba Consultas (auditoria por chamada, com hierarquia) ───
+export interface TeamMember {
+  id: string;
+  username: string;
+  name: string;
+  cargo: Cargo | null;
+  reportsTo: string | null;
+  self: boolean;
+  active: boolean;
+}
+export interface ConsultasTeam {
+  members: TeamMember[];
+  empresas: { id: string; name: string; environment: string }[];
+  admin: boolean;
+}
+export interface ConsultaRow {
+  id: string;
+  at: string;
+  userId: string;
+  userName: string;
+  channel: 'mcp' | 'whatsapp';
+  clientId: string | null;
+  clientName: string | null;
+  clientEnvironment: string | null;
+  tool: string;
+  outcome: 'ok' | 'erro' | 'recusa';
+  detail: string | null;
+  rows: number | null;
+  ms: number | null;
+  args: unknown;
+}
+export interface ConsultasFilter {
+  usuario?: string;
+  empresa?: string;
+  canal?: 'mcp' | 'whatsapp' | '';
+  de?: string;
+  ate?: string;
+}
+
 async function req<T>(
   method: string,
   path: string,
@@ -470,6 +510,15 @@ async function req<T>(
 }
 
 export const api = {
+  consultasEquipe: () => req<ConsultasTeam>('GET', '/me/consultas/equipe'),
+  consultas: (f: ConsultasFilter = {}, before?: string) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(f)) if (v) qs.set(k, String(v));
+    // "ate" do filtro é o dia final; a página seguinte usa o cursor exato
+    if (before) qs.set('ate', before);
+    const q = qs.toString();
+    return req<{ rows: ConsultaRow[]; nextBefore: string | null }>('GET', `/me/consultas${q ? `?${q}` : ''}`);
+  },
   // auth
   login: (username: string, password: string) =>
     req<LoginStep>('POST', '/auth/login', { username, password }),

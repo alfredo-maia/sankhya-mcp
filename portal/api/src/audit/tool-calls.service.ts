@@ -81,10 +81,11 @@ export class ToolCallsService {
   }
 
   /** Consulta para a auditoria: filtros por usuário/empresa e período. */
-  query(q: { userIds?: string[]; clientIds?: string[]; from?: string; to?: string; limit?: number }): Promise<ToolCallRecord[]> {
+  query(q: { userIds?: string[]; clientIds?: string[]; channels?: string[]; from?: string; to?: string; limit?: number }): Promise<ToolCallRecord[]> {
     const filter: Record<string, string[]> = {};
     if (q.userIds) filter.userId = q.userIds;
     if (q.clientIds) filter.clientId = q.clientIds;
+    if (q.channels) filter.channel = q.channels;
     return this.store.query<ToolCallRecord>(TOOL_CALLS, {
       in: filter,
       range: q.from || q.to ? { field: 'at', from: q.from, to: q.to } : undefined,

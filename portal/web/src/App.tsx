@@ -14,6 +14,7 @@ import { VpnNetworks } from './pages/VpnNetworks';
 import { Activator } from './pages/Activator';
 import { Trainings } from './pages/Trainings';
 import { OAuthConsent } from './pages/OAuthConsent';
+import { Consultas } from './pages/Consultas';
 import { ConfirmDialog, Icon, roleLabel, ui, useDialog } from './ui';
 import { clearLeaveGuard, leaveGuardMessage } from './leave-guard';
 import { DmMark } from './brand';
@@ -241,6 +242,7 @@ type View =
   | 'connect'
   | 'trainings'
   | 'tokens'
+  | 'consultas'
   | 'clients'
   | 'integracoes'
   | 'users'
@@ -249,7 +251,7 @@ type View =
   | 'security';
 
 // Telas de tabela ficam mais largas; as de formulário e texto, mais estreitas.
-const DATA_VIEWS: View[] = ['clients', 'integracoes', 'security', 'users', 'tokens', 'vpn'];
+const DATA_VIEWS: View[] = ['consultas', 'clients', 'integracoes', 'security', 'users', 'tokens', 'vpn'];
 // Formulários com 2 colunas ou mídia: faixa intermediária entre dados e prosa.
 const WIDE_VIEWS: View[] = ['connect', 'trainings'];
 
@@ -260,6 +262,7 @@ const ROUTES: Record<View, string> = {
   connect: 'conectar',
   trainings: 'documentacao',
   tokens: 'tokens',
+  consultas: 'consultas',
   clients: 'clientes',
   integracoes: 'integracoes',
   users: 'usuarios',
@@ -388,6 +391,7 @@ export function App() {
       items: [
         { id: 'connect', label: 'Conectar' },
         { id: 'tokens', label: 'Meus tokens' },
+        { id: 'consultas', label: 'Consultas' },
         { id: 'trainings', label: 'Documentação' },
       ],
     },
@@ -541,6 +545,7 @@ export function App() {
           {current === 'connect' && <Connect isAdmin={isAdmin} />}
           {current === 'trainings' && <Trainings isAdmin={isAdmin} />}
           {current === 'tokens' && <Tokens />}
+          {current === 'consultas' && <Consultas />}
           {current === 'clients' && isAdmin && <Clients />}
           {current === 'integracoes' && isAdmin && <Integracoes />}
           {current === 'users' && isAdmin && <Users meId={user.id} />}
