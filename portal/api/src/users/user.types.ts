@@ -2,6 +2,10 @@ export type Role = 'admin' | 'operador' | 'leitor';
 
 export const ROLES: Role[] = ['admin', 'operador', 'leitor'];
 
+/** Posição na hierarquia da empresa (quem vê a auditoria de quem). */
+export type Cargo = 'diretor' | 'gerente' | 'supervisor' | 'usuario';
+export const CARGOS: Cargo[] = ['diretor', 'gerente', 'supervisor', 'usuario'];
+
 export function isRole(v: unknown): v is Role {
   return typeof v === 'string' && (ROLES as string[]).includes(v);
 }
@@ -26,6 +30,13 @@ export interface UserRecord {
   totpLastStep?: number | null;
   /** Códigos de recuperação (hash scrypt), cada um vale uma vez. */
   recoveryHashes?: string[] | null;
+  /** Telefone do WhatsApp, com DDI (5562991230496). Único pela forma canônica. */
+  phone?: string | null;
+  /** "Permite WhatsApp": pode consultar (só leitura) pelo número da empresa. */
+  whatsappAllowed?: boolean;
+  cargo?: Cargo | null;
+  /** Superior imediato (id de outro usuário da mesma empresa). */
+  reportsTo?: string | null;
 }
 
 /** Visão pública de um usuário (sem segredo). */
@@ -42,6 +53,10 @@ export interface UserPublic {
   mfaEnabled: boolean;
   /** Códigos de recuperação ainda não usados. */
   recoveryLeft: number;
+  phone: string | null;
+  whatsappAllowed: boolean;
+  cargo: Cargo | null;
+  reportsTo: string | null;
 }
 
 export function toPublic(u: UserRecord): UserPublic {
@@ -54,5 +69,13 @@ export function toPublic(u: UserRecord): UserPublic {
     recoveryHashes: _r,
     ...pub
   } = u;
-  return { ...pub, mfaEnabled: !!u.totpSecretEnc, recoveryLeft: u.recoveryHashes?.length ?? 0 };
+  return {
+    ...pub,
+    mfaEnabled: !!u.totpSecretEnc,
+    recoveryLeft: u.recoveryHashes?.length ?? 0,
+    phone: u.phone ?? null,
+    whatsappAllowed: u.whatsappAllowed === true,
+    cargo: u.cargo ?? null,
+    reportsTo: u.reportsTo ?? null,
+  };
 }

@@ -10,7 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ClientsService } from './clients.service';
-import { CreateClientDto, LocateButtonDto, UpdateClientDto } from './dto';
+import { CreateClientDto, LocateButtonDto, SuggestBrandingDto, UpdateClientDto } from './dto';
 import { LocateButtonResult } from './connection-test';
 import { ClientPublic } from './client.types';
 import { GrantsService } from '../grants/grants.service';
@@ -54,6 +54,13 @@ export class ClientsController {
     @Body() dto: UpdateClientDto,
   ): Promise<ClientPublic> {
     return this.clients.update(id, dto);
+  }
+
+  /** Sugestão de identidade visual lida do site da empresa (não salva; o admin confere). */
+  @Post(':id/branding/suggest')
+  @HttpCode(200)
+  suggestBranding(@Param('id') id: string, @Body() dto: SuggestBrandingDto) {
+    return this.clients.suggestBranding(id, dto.website);
   }
 
   @Post(':id/test')

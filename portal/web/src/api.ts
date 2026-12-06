@@ -20,6 +20,38 @@ export interface UserPublic {
   mfaEnabled?: boolean;
   /** Códigos de recuperação ainda não usados. */
   recoveryLeft?: number;
+  /** Telefone do WhatsApp com DDI (5562991230496). */
+  phone?: string | null;
+  /** "Permite WhatsApp": consulta só leitura pelo número da empresa. */
+  whatsappAllowed?: boolean;
+  cargo?: Cargo | null;
+  /** Superior imediato (id de usuário). */
+  reportsTo?: string | null;
+}
+
+export type Cargo = 'diretor' | 'gerente' | 'supervisor' | 'usuario';
+export const CARGO_LABEL: Record<Cargo, string> = {
+  diretor: 'Diretor',
+  gerente: 'Gerente',
+  supervisor: 'Supervisor',
+  usuario: 'Usuário',
+};
+
+export interface UserProfilePatch {
+  name?: string;
+  phone?: string | null;
+  whatsappAllowed?: boolean;
+  cargo?: Cargo | null;
+  reportsTo?: string | null;
+}
+
+/** "5562991230496" → "+55 62 99123-0496". */
+export function formatPhone(d: string | null | undefined): string {
+  const n = String(d ?? '').replace(/\D/g, '');
+  if (!/^55\d{10,11}$/.test(n)) return d ?? '';
+  const local = n.slice(4);
+  const cut = local.length - 4;
+  return `+55 ${n.slice(2, 4)} ${local.slice(0, cut)}-${local.slice(cut)}`;
 }
 
 export interface LoginResult {
@@ -91,6 +123,15 @@ export interface CredentialNetwork {
   approvedUntil: string;
   approvedBy: 'auto' | 'owner';
 }
+/** Identidade visual da página da empresa. */
+export interface ClientBranding {
+  displayName: string | null;
+  primaryColor: string | null;
+  logoDataUrl: string | null;
+  iconDataUrl: string | null;
+  source: string | null;
+  updatedAt?: string;
+}
 /** Segurança de acesso da empresa. */
 export interface SecurityFeature {
   /** Horas que um login de agente (OAuth) vale; null = padrão (8). */
@@ -149,6 +190,13 @@ export interface ClientPublic {
   } | null;
   /** Recursos opt-in (base de conhecimento, memória). Ausente/null = tudo desligado. */
   features?: FeaturesConfig | null;
+  /** Site da empresa (fonte da identidade visual). */
+  website?: string | null;
+  branding?: ClientBranding | null;
+  /** Endereço curto da página da empresa. */
+  slug?: string | null;
+  /** WhatsApp da empresa, com DDI. */
+  whatsappNumber?: string | null;
   secretFields: string[];
   createdAt: string;
   updatedAt: string;
@@ -441,7 +489,12 @@ export const api = {
     role?: Role;
     name?: string;
     email?: string;
+    phone?: string | null;
+    whatsappAllowed?: boolean;
+    cargo?: Cargo | null;
   }) => req<UserPublic>('POST', '/users', dto),
+  setUserProfile: (id: string, patch: UserProfilePatch) =>
+    req<UserPublic>('PATCH', `/users/${id}/profile`, patch),
   setUserActive: (id: string, active: boolean) =>
     req<UserPublic>('PATCH', `/users/${id}/active`, { active }),
   setUserPassword: (id: string, password: string) =>
@@ -452,6 +505,8 @@ export const api = {
   listClients: () => req<ClientPublic[]>('GET', '/clients'),
   createClient: (dto: Record<string, unknown>) =>
     req<ClientPublic>('POST', '/clients', dto),
+  suggestBranding: (id: string, website?: string) =>
+    req<ClientBranding & { warnings: string[] }>('POST', `/clients/${id}/branding/suggest`, website ? { website } : {}),
   updateClient: (id: string, dto: Record<string, unknown>) =>
     req<ClientPublic>('PATCH', `/clients/${id}`, dto),
   deleteClient: (id: string) => req<void>('DELETE', `/clients/${id}`),

@@ -9,6 +9,7 @@ import {
   type FeaturesConfig,
   type FeatureLimits,
   type MemoryFeature,
+  formatPhone,
 } from '../api';
 import {
   Button,
@@ -28,6 +29,7 @@ import {
   ui,
 } from '../ui';
 import { useLeaveGuard } from '../leave-guard';
+import { CompanyBrandingFields, emptyBranding, type BrandingForm } from './CompanyBrandingFields';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
@@ -233,6 +235,8 @@ export function Integracoes() {
   const [notice, setNotice] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // site, identidade visual e WhatsApp da empresa (salvos junto com os recursos)
+  const [company, setCompany] = useState<BrandingForm & { whatsappNumber: string }>({ website: '', branding: emptyBranding(), whatsappNumber: '' });
   const snapshot = useRef('');
 
   async function load() {
@@ -253,7 +257,8 @@ export function Integracoes() {
     setForm((f) => ({ ...f, [k]: v }));
   }
 
-  const dirty = formOpen && JSON.stringify(form) !== snapshot.current;
+  const current = () => JSON.stringify([form, company]);
+  const dirty = formOpen && current() !== snapshot.current;
   useLeaveGuard(
     dirty,
     'As alterações de recursos desta empresa não foram salvas. Sair mesmo assim?',
@@ -263,8 +268,14 @@ export function Integracoes() {
     setErr(null);
     setEditing(c);
     const next = formFrom(c.features);
+    const comp = {
+      website: c.website ?? '',
+      branding: { ...emptyBranding(), ...(c.branding ?? {}) },
+      whatsappNumber: c.whatsappNumber ? formatPhone(c.whatsappNumber) : '',
+    };
     setForm(next);
-    snapshot.current = JSON.stringify(next);
+    setCompany(comp);
+    snapshot.current = JSON.stringify([next, comp]);
     setFormOpen(true);
   }
 
@@ -277,7 +288,7 @@ export function Integracoes() {
 
   function requestClose() {
     if (busy) return;
-    if (JSON.stringify(form) !== snapshot.current) setConfirmDiscard(true);
+    if (current() !== snapshot.current) setConfirmDiscard(true);
     else cancelEdit();
   }
 
@@ -287,7 +298,16 @@ export function Integracoes() {
     setBusy(true);
     try {
       const features = featuresFrom(form);
-      const saved = await api.updateClient(editing.id, { features });
+      const b = company.branding;
+      const hasBranding = !!(b.displayName || b.primaryColor || b.logoDataUrl || b.iconDataUrl);
+      const saved = await api.updateClient(editing.id, {
+        features,
+        website: company.website.trim() || null,
+        whatsappNumber: company.whatsappNumber.trim() || null,
+        branding: hasBranding
+          ? { displayName: b.displayName, primaryColor: b.primaryColor, logoDataUrl: b.logoDataUrl, iconDataUrl: b.iconDataUrl, source: b.source }
+          : null,
+      });
       setNotice(`Recursos de ${saved.name} salvos.`);
       setSavedId(saved.id);
       setFormOpen(false);
@@ -534,6 +554,39 @@ export function Integracoes() {
                 />
               </Field>
             </div>
+          </Section>
+
+          <Section
+            title="Página da empresa"
+            desc="Logo, nome e cor que os usuários desta empresa veem ao entrar pelo link do WhatsApp."
+            divider
+          >
+            {editing && (
+              <CompanyBrandingFields
+                clientId={editing.id}
+                value={company}
+                onChange={(v) => setCompany((c) => ({ ...c, ...v }))}
+              />
+            )}
+            {editing?.slug && (
+              <span {...stylex.props(ui.muted)}>Endereço da página: …/?empresa={editing.slug}</span>
+            )}
+          </Section>
+
+          <Section
+            title="WhatsApp da empresa"
+            desc="O número que responde aos usuários desta empresa com “Permite WhatsApp”. A conexão do número entra na próxima etapa."
+            divider
+          >
+            <Field label="Número" hint="Com DDD. Não pode ser o mesmo de outra empresa.">
+              <Input
+                inputMode="tel"
+                value={company.whatsappNumber}
+                onChange={(e) => setCompany((c) => ({ ...c, whatsappNumber: e.target.value }))}
+                placeholder="(62) 3212-3456"
+                maxLength={30}
+              />
+            </Field>
           </Section>
 
           <Section

@@ -9,7 +9,9 @@ import {
 import { randomUUID } from 'crypto';
 import { StoreService } from '../store/store.service';
 import { hashPassword, verifyPassword } from './password';
+import { canonPhone, normalizePhone } from './phone';
 import {
+  Cargo,
   isRole,
   Role,
   toPublic,
@@ -25,6 +27,66 @@ export interface CreateUserInput {
   email?: string;
   role?: Role;
   password: string;
+  phone?: string | null;
+  whatsappAllowed?: boolean;
+  cargo?: Cargo | null;
+  reportsTo?: string | null;
+}
+
+/** Campos de perfil editáveis pelo admin. undefined = mantém; null/'' = limpa. */
+export interface ProfilePatch {
+  name?: string;
+  phone?: string | null;
+  whatsappAllowed?: boolean;
+  cargo?: Cargo | null;
+  reportsTo?: string | null;
+}
+
+/**
+ * Regras do perfil sobre a lista atual de usuários (função pura, dentro do mutate):
+ * telefone válido e único (sem o 9 adicional), superior existente, não é ele mesmo e
+ * não forma ciclo. Devolve o registro atualizado.
+ */
+export function applyProfile(rows: UserRecord[], current: UserRecord, patch: ProfilePatch): UserRecord {
+  const next: UserRecord = { ...current };
+  if (patch.name !== undefined) {
+    const n = String(patch.name).trim();
+    if (!n) throw new BadRequestException('nome não pode ficar vazio');
+    next.name = n.slice(0, 120);
+  }
+  if (patch.phone !== undefined) {
+    if (patch.phone === null || String(patch.phone).trim() === '') next.phone = null;
+    else {
+      const phone = normalizePhone(patch.phone);
+      if (!phone) throw new BadRequestException('Telefone inválido. Informe DDD e número, ex.: (62) 99123-0496.');
+      const canon = canonPhone(phone);
+      const clash = rows.find((r) => r.id !== current.id && r.phone && canonPhone(r.phone) === canon);
+      if (clash) throw new ConflictException(`Este telefone já está no cadastro de ${clash.name}.`);
+      next.phone = phone;
+    }
+  }
+  if (patch.whatsappAllowed !== undefined) next.whatsappAllowed = patch.whatsappAllowed === true;
+  if (patch.cargo !== undefined) next.cargo = patch.cargo || null;
+  if (patch.reportsTo !== undefined) {
+    const boss = patch.reportsTo || null;
+    if (boss) {
+      if (boss === current.id) throw new BadRequestException('o usuário não pode responder a si mesmo');
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      if (!byId.has(boss)) throw new BadRequestException('superior não encontrado');
+      // sobe a cadeia a partir do superior: se chegar no próprio usuário, é ciclo
+      const seen = new Set<string>();
+      for (let cur: string | null | undefined = boss; cur; cur = byId.get(cur)?.reportsTo) {
+        if (cur === current.id) throw new BadRequestException('hierarquia em ciclo: o superior escolhido responde a este usuário');
+        if (seen.has(cur)) break;
+        seen.add(cur);
+      }
+    }
+    next.reportsTo = boss;
+  }
+  if (next.whatsappAllowed && !next.phone) {
+    throw new BadRequestException('Para permitir o WhatsApp, cadastre o telefone do usuário.');
+  }
+  return next;
 }
 
 @Injectable()
@@ -89,7 +151,13 @@ export class UsersService implements OnModuleInit {
       if (rows.some((r) => r.username === username)) {
         throw new ConflictException('username já existe');
       }
-      return { rows: [...rows, record], result: toPublic(record) };
+      const withProfile = applyProfile(rows, record, {
+        phone: input.phone,
+        whatsappAllowed: input.whatsappAllowed,
+        cargo: input.cargo,
+        reportsTo: input.reportsTo,
+      });
+      return { rows: [...rows, withProfile], result: toPublic(withProfile) };
     });
   }
 
@@ -186,13 +254,34 @@ export class UsersService implements OnModuleInit {
     return toPublic(u);
   }
 
+  /** Atualiza o perfil (telefone, WhatsApp, cargo, superior, nome). */
+  async setProfile(id: string, patch: ProfilePatch): Promise<UserPublic> {
+    return this.store.mutate<UserRecord, UserPublic>(COLLECTION, (rows) => {
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx < 0) throw new NotFoundException('usuário não encontrado');
+      const updated = { ...applyProfile(rows, rows[idx], patch), updatedAt: new Date().toISOString() };
+      const next = [...rows];
+      next[idx] = updated;
+      return { rows: next, result: toPublic(updated) };
+    });
+  }
+
+  /** Usuário pelo telefone (forma canônica: com ou sem o 9). */
+  async findByPhone(phone: string): Promise<UserRecord | undefined> {
+    const canon = canonPhone(phone);
+    if (!canon) return undefined;
+    const rows = await this.store.readAll<UserRecord>(COLLECTION);
+    return rows.find((r) => r.phone && canonPhone(r.phone) === canon);
+  }
+
   async remove(id: string): Promise<void> {
     await this.store.mutate<UserRecord, true>(COLLECTION, (rows) => {
       const next = rows.filter((r) => r.id !== id);
       if (next.length === rows.length) {
         throw new NotFoundException('usuário não encontrado');
       }
-      return { rows: next, result: true };
+      // quem respondia a ele fica sem superior (não aponta para usuário inexistente)
+      return { rows: next.map((r) => (r.reportsTo === id ? { ...r, reportsTo: null } : r)), result: true };
     });
   }
 }
