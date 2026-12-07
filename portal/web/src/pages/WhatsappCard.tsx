@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, fonts, space } from '../tokens.stylex';
 import { api, ApiError, type MyWhatsapp, type WhatsappPairing } from '../api';
-import { ErpLinkSection } from './ErpLinkSection';
 import {
   Alert,
   Badge,
@@ -401,8 +400,6 @@ export function WhatsappCard() {
             {pairBlock && <span {...stylex.props(s.muted)}>O QR se renova sozinho. O código expira em poucos minutos; se expirar, gere outro.</span>}
           </>
         )}
-
-        <ErpLinkSection clientIds={link.clientIds} />
 
         {err && <Alert kind="err">{err}</Alert>}
 

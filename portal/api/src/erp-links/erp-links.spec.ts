@@ -1,73 +1,17 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { createServer, Server } from 'http';
 import { AddressInfo } from 'net';
 import { randomBytes } from 'crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException } from '@nestjs/common';
 import { StoreService } from '../store/store.service';
 import { ErpLinksService, ERP_LINKS } from './erp-links.service';
+import { SENHA, SENHA_SVC, sankhyaFalso } from './sankhya-falso.spec-helper';
 import { parseSankhyaDate, verifyErpUser } from './erp-verify';
 
 const ZAPI = 'b077254d-243a-49ab-b7dd-c0df2709e3f0';
 const SEM_RECURSO = '605487a8-2bf6-4c55-9988-addec1a6f540';
 const NAO_CONCEDIDA = '8e0dffc3-cb56-4f55-ae94-acf1ba796ea8';
-
-const SENHA = `certa-${randomBytes(6).toString('hex')}`;
-const SENHA_SVC = `svc-${randomBytes(6).toString('hex')}`;
-
-/**
- * Sankhya falso, por HTTP de verdade (o serviço usa o fetch real). Só aceita a consulta a TSIUSU
- * pela sessão da conta de serviço, registra cada corpo recebido e as sessões abertas.
- */
-interface UsuarioFalso { cod: number; senha: string; dtlim: string | null }
-function sankhyaFalso() {
-  const usuarios: Record<string, UsuarioFalso> = {
-    MARIA: { cod: 12, senha: SENHA, dtlim: null },
-    VENCIDO: { cod: 11, senha: SENHA, dtlim: '2020-01-01 00:00:00.0' },
-    FUTURO: { cod: 13, senha: SENHA, dtlim: '2099-12-31 00:00:00.0' },
-    SERVICO: { cod: 99, senha: SENHA_SVC, dtlim: null },
-  };
-  const sessoes = new Map<string, string>(); // jsessionid → usuário
-  const corpos: { servico: string; corpo: string }[] = [];
-  const opcoes = { idusu: 'certo' as 'certo' | 'ausente' | 'errado' };
-  const server: Server = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (c) => (raw += c));
-    req.on('end', () => {
-      const url = new URL(req.url ?? '/', 'http://x');
-      const servico = url.searchParams.get('serviceName') ?? '';
-      corpos.push({ servico, corpo: raw });
-      const body = JSON.parse(raw || '{}');
-      const json = (o: unknown) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); };
-      const sess = url.searchParams.get('mgeSession') ?? '';
-      if (servico === 'MobileLoginSP.login') {
-        const nome = String(body?.requestBody?.NOMUSU?.$ ?? '').toUpperCase();
-        const u = usuarios[nome];
-        if (!u || u.senha !== body?.requestBody?.INTERNO?.$) {
-          return json({ status: '0', statusMessage: Buffer.from('Usuário/Senha inválido.').toString('base64') });
-        }
-        const id = randomBytes(8).toString('hex');
-        sessoes.set(id, nome);
-        const cod = opcoes.idusu === 'errado' ? u.cod + 1 : u.cod;
-        const rb: Record<string, unknown> = { jsessionid: { $: id } };
-        if (opcoes.idusu !== 'ausente') rb.idusu = { $: Buffer.from(String(cod)).toString('base64') };
-        return json({ status: '1', responseBody: rb });
-      }
-      if (servico === 'MobileLoginSP.logout') { sessoes.delete(sess); return json({ status: '1' }); }
-      if (servico === 'DbExplorerSP.executeQuery') {
-        if (sessoes.get(sess) !== 'SERVICO') return json({ status: '0', statusMessage: 'sem permissão' });
-        const m = /UPPER\(NOMEUSU\) = '([A-Z0-9._@-]+)'$/.exec(body?.requestBody?.sql ?? '');
-        if (!m) return json({ status: '0', statusMessage: 'SQL inesperado' });
-        const u = usuarios[m[1]];
-        return json({ status: '1', responseBody: { rows: u ? [[u.cod, m[1], u.dtlim]] : [] } });
-      }
-      res.statusCode = 404;
-      res.end('nao');
-    });
-  });
-  return { server, usuarios, sessoes, corpos, opcoes };
-}
 
 describe('Vínculo com o usuário do Sankhya', () => {
   let dir: string;

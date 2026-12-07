@@ -1,0 +1,72 @@
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
+import { InternalGuard } from '../internal/internal.guard';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
+import { CurrentUser } from '../auth/current-user.decorator';
+import { AuthUser } from '../auth/jwt.types';
+import { clientIp } from '../common/client-ip';
+import { WaLoginService } from './wa-login.service';
+import { SenderDto, WaLoginDto } from './wa-login.types';
+
+/** Página do link enviado no WhatsApp: pública (sem login no portal); o próprio link é a credencial. */
+@Controller('public/wa-login')
+export class WaLoginPublicController {
+  constructor(private readonly wa: WaLoginService) {}
+
+  @Get(':id')
+  view(@Param('id') id: string) {
+    return this.wa.view(id);
+  }
+
+  @Post(':id')
+  @HttpCode(200)
+  login(@Param('id') id: string, @Body() dto: WaLoginDto, @Req() req: Request) {
+    return this.wa.login(id, dto, clientIp(req));
+  }
+}
+
+/** API interna para o serviço `whatsapp` (X-Internal-Key). */
+@Controller('internal/whatsapp')
+@UseGuards(InternalGuard)
+export class WaLoginInternalController {
+  constructor(private readonly wa: WaLoginService) {}
+
+  @Post('numbers')
+  @HttpCode(200)
+  numbers() {
+    return this.wa.numbers();
+  }
+
+  @Post('sender')
+  @HttpCode(200)
+  sender(@Body() dto: SenderDto) {
+    return this.wa.sender(dto);
+  }
+}
+
+/** Número da empresa (admin, em Integrações): estado e pareamento. */
+@Controller('clients/:id/whatsapp-number')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('admin')
+export class WaNumberAdminController {
+  constructor(private readonly wa: WaLoginService) {}
+
+  @Get()
+  status(@Param('id', ParseUUIDPipe) id: string) {
+    return this.wa.numberStatus(id);
+  }
+
+  @Post('pair')
+  @HttpCode(200)
+  pair(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.wa.pairNumber(id, user.sub);
+  }
+
+  @Post('qr')
+  @HttpCode(200)
+  qr(@Param('id', ParseUUIDPipe) id: string) {
+    return this.wa.numberQr(id);
+  }
+}

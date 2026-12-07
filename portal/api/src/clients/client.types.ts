@@ -107,7 +107,7 @@ export interface KnowledgeBaseFeature {
   enabled: boolean;
 }
 
-/** Assistente no WhatsApp (chat consigo mesmo, reativo, só leitura). */
+/** Assistente no WhatsApp (reativo, só leitura): no número da empresa ou no do próprio usuário. */
 export interface WhatsappFeature {
   enabled: boolean;
   /** Perguntas por dia por usuário. null/ausente = padrão do serviço (60). */
@@ -117,6 +117,21 @@ export interface WhatsappFeature {
    * padrão (WHATSAPP_DEFAULT_BLOCKED_TABLES); [] = nenhuma bloqueada.
    */
   blockedTables?: string[] | null;
+  /**
+   * Dias que vale o login feito pelo link do WhatsApp (usuário do Sankhya confirmado).
+   * Depois disso o assistente manda um link novo. null/ausente = padrão (7).
+   */
+  loginValidityDays?: number | null;
+}
+
+export const DEFAULT_WA_LOGIN_DAYS = 7;
+export const MAX_WA_LOGIN_DAYS = 90;
+
+/** Dias de validade do login do WhatsApp na empresa (padrão 7, entre 1 e 90). */
+export function waLoginDaysOf(features: FeaturesConfig | null | undefined): number {
+  const d = features?.whatsapp?.loginValidityDays;
+  if (typeof d !== 'number' || !Number.isFinite(d)) return DEFAULT_WA_LOGIN_DAYS;
+  return Math.min(MAX_WA_LOGIN_DAYS, Math.max(1, Math.floor(d)));
 }
 
 /** Dados sensíveis bloqueados por padrão no WhatsApp: usuários, folha, contas bancárias, parâmetros. */

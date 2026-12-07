@@ -100,6 +100,8 @@ export interface WhatsappFeature {
   maxPerDay?: number | null;
   /** Tabelas que o assistente não consulta ("TFP*" = prefixo); null = padrão do sistema. */
   blockedTables?: string[] | null;
+  /** Dias que vale o login feito pelo link do WhatsApp (padrão 7). */
+  loginValidityDays?: number | null;
 }
 /** Pedido de confirmação de acesso de uma rede nova (link do agente). */
 export interface AccessChallenge {
@@ -164,12 +166,31 @@ export interface WhatsappPairing {
   pairingCode: string | null;
   qr: string | null;
 }
-/** Vínculo com o usuário do Sankhya, por empresa (sem senha: só código e nome). */
-export interface ErpLinkCompany {
+/** Página do link de login do WhatsApp (pública): empresas da pessoa, com a marca de cada uma. */
+export interface WaLoginCompany {
   id: string;
-  name: string;
+  nome: string;
   environment: string;
-  link: { codUsu: number; nomeUsu: string; verifiedAt: string } | null;
+  primaryColor: string | null;
+  logoDataUrl: string | null;
+}
+export interface WaLoginView {
+  empresas: WaLoginCompany[];
+  pessoa: string;
+  telefone: string | null;
+}
+export interface WaLoginDone {
+  empresa: string;
+  nomeUsu: string;
+  codUsu: number;
+  expiresAt: string;
+}
+/** Número de WhatsApp da empresa (Integrações): estado do pareamento e quem divide o chip. */
+export interface WaNumberStatus {
+  phone: string | null;
+  status: 'pending' | 'connected' | 'disconnected' | null;
+  connectedAt: string | null;
+  sharedWith: string[];
 }
 
 export interface ClientPublic {
@@ -516,6 +537,31 @@ async function req<T>(
   return data as T;
 }
 
+/** Chamada pública: sem o token do portal e sem mexer na sessão de quem estiver logado. */
+async function publicReq<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, friendlyError(0, null));
+  }
+  const text = await res.text();
+  let data: any = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  if (!res.ok) throw new ApiError(res.status, friendlyError(res.status, data));
+  return data as T;
+}
+
 export const api = {
   consultasEquipe: () => req<ConsultasTeam>('GET', '/me/consultas/equipe'),
   consultas: (f: ConsultasFilter = {}, before?: string) => {
@@ -636,10 +682,16 @@ export const api = {
   whatsappCode: () => req<WhatsappPairing>('POST', '/me/whatsapp/code'),
   whatsappQr: () => req<{ qr: string | null; connected: boolean }>('POST', '/me/whatsapp/qr'),
   unlinkWhatsapp: () => req<void>('DELETE', '/me/whatsapp'),
-  myErpLinks: () => req<ErpLinkCompany[]>('GET', '/me/erp-links'),
-  linkErp: (dto: { clientId: string; login: string; password: string }) =>
-    req<ErpLinkCompany>('POST', '/me/erp-links', dto),
-  unlinkErp: (clientId: string) => req<void>('DELETE', `/me/erp-links/${encodeURIComponent(clientId)}`),
+  // número de WhatsApp da empresa (admin)
+  waNumber: (clientId: string) => req<WaNumberStatus>('GET', `/clients/${encodeURIComponent(clientId)}/whatsapp-number`),
+  waNumberPair: (clientId: string) => req<WhatsappPairing>('POST', `/clients/${encodeURIComponent(clientId)}/whatsapp-number/pair`),
+  waNumberQr: (clientId: string) =>
+    req<{ qr: string | null; connected: boolean }>('POST', `/clients/${encodeURIComponent(clientId)}/whatsapp-number/qr`),
+
+  // link de login enviado no WhatsApp (página pública, sem sessão do portal)
+  waLoginView: (id: string) => publicReq<WaLoginView>('GET', `/public/wa-login/${encodeURIComponent(id)}`),
+  waLogin: (id: string, dto: { clientId: string; login: string; password: string }) =>
+    publicReq<WaLoginDone>('POST', `/public/wa-login/${encodeURIComponent(id)}`, dto),
 
   // segurança / auditoria (admin)
   apiLog: (f: ApiLogFilter = {}) => {

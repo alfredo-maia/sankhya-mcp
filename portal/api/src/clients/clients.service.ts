@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -9,7 +8,7 @@ import { StoreService } from '../store/store.service';
 import { VaultService } from '../vault/vault.service';
 import { VpnService } from '../vpn/vpn.service';
 import { BrandingDto, CreateClientDto, UpdateClientDto } from './dto';
-import { canonPhone, normalizePhone } from '../users/phone';
+import { normalizePhone } from '../users/phone';
 import { suggestBranding } from './branding/branding';
 import { SafeFetchError } from './branding/safe-fetch';
 import {
@@ -106,14 +105,14 @@ export class ClientsService {
     return slug;
   }
 
-  /** Número do WhatsApp da empresa: válido e não usado por outra empresa (com ou sem o 9). */
-  private checkWhatsapp(rows: ClientRecord[], id: string, raw: string | null | undefined): string | null {
+  /**
+   * Número do WhatsApp da empresa: só precisa ser válido. Várias empresas podem usar o mesmo
+   * número (um chip que atende mais de uma empresa); o ideal continua sendo um chip por empresa.
+   */
+  private checkWhatsapp(_rows: ClientRecord[], _id: string, raw: string | null | undefined): string | null {
     if (raw === undefined || raw === null || String(raw).trim() === '') return null;
     const phone = normalizePhone(raw);
     if (!phone) throw new BadRequestException('Número de WhatsApp inválido. Informe DDD e número.');
-    const canon = canonPhone(phone);
-    const clash = rows.find((r) => r.id !== id && r.whatsappNumber && canonPhone(r.whatsappNumber) === canon);
-    if (clash) throw new ConflictException(`Este número já é o WhatsApp de ${clash.name} (${clash.environment}).`);
     return phone;
   }
 
@@ -201,6 +200,8 @@ export class ClientsService {
           dto.whatsapp.blockedTables === null
             ? null
             : [...new Set(dto.whatsapp.blockedTables.map((t) => t.trim().toUpperCase()).filter(Boolean))];
+      if (dto.whatsapp.loginValidityDays !== undefined)
+        out.whatsapp.loginValidityDays = dto.whatsapp.loginValidityDays;
     }
     // segurança de acesso: prazo da sessão por login e "só login"
     if (dto.security === null) out.security = null;

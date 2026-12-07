@@ -206,6 +206,7 @@ export class WhatsappService {
 
   /** O serviço avisa mudança de conexão (open/close) e última mensagem. */
   async reportStatus(instance: string, patch: { status?: WhatsappStatus; messageAt?: boolean }): Promise<{ ok: boolean }> {
+    if (instance.startsWith('snkia-n-')) return this.reportNumberStatus(instance, patch.status);
     const ok = await this.store.mutate<WhatsappLinkRecord, boolean>(LINKS, (rows) => {
       const idx = rows.findIndex((r) => r.instance === instance);
       if (idx < 0) return { rows, result: false };
@@ -221,6 +222,23 @@ export class WhatsappService {
       copy[idx] = next;
       return { rows: copy, result: true };
     });
+    return { ok };
+  }
+
+  /** Número de empresa (wa_numbers): só o estado da conexão. */
+  private async reportNumberStatus(instance: string, status?: WhatsappStatus): Promise<{ ok: boolean }> {
+    const ok = await this.store.mutate<{ instance: string; status: string; connectedAt: string | null; updatedAt: string }, boolean>(
+      'wa_numbers',
+      (rows) => {
+        const idx = rows.findIndex((r) => r.instance === instance);
+        if (idx < 0 || !status) return { rows, result: idx >= 0 };
+        const now = new Date().toISOString();
+        const cur = rows[idx];
+        const copy = [...rows];
+        copy[idx] = { ...cur, status, updatedAt: now, connectedAt: status === 'connected' && cur.status !== 'connected' ? now : cur.connectedAt };
+        return { rows: copy, result: true };
+      },
+    );
     return { ok };
   }
 }

@@ -8,9 +8,10 @@ import { UsersModule } from '../users/users.module';
 import { OauthModule } from '../oauth/oauth.module';
 import { AccessRiskModule } from '../access-risk/access-risk.module';
 import { ErpLinksModule } from '../erp-links/erp-links.module';
+import { WaLoginModule } from '../wa-login/wa-login.module';
 
 @Module({
-  imports: [TokensModule, ClientsModule, GrantsModule, UsersModule, OauthModule, AccessRiskModule, ErpLinksModule],
+  imports: [TokensModule, ClientsModule, GrantsModule, UsersModule, OauthModule, AccessRiskModule, ErpLinksModule, WaLoginModule],
   providers: [InternalService],
   controllers: [InternalController],
 })

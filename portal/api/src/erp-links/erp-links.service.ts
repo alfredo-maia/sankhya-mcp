@@ -37,9 +37,12 @@ export interface Actor {
  */
 const COUNTS_AS_FAIL = new Set(['credenciais']);
 
+/** Login recusado pelo Sankhya (senha ou usuário errados): é o que conta como tentativa falha. */
+export class ErpCredentialsError extends BadRequestException {}
+
 /**
  * O usuário prova, com login e senha do Sankhya, qual é o seu usuário no ERP; o portal guarda só
- * o CODUSU. É a base para o assistente mostrar apenas o que esse usuário pode ver no Sankhya.
+ * o CODUSU. A prova é feita pela página do link enviado no WhatsApp (módulo wa-login). É a base para o assistente mostrar apenas o que esse usuário pode ver no Sankhya.
  * Vale para as empresas em que o assistente no WhatsApp está liberado e concedido ao usuário.
  */
 @Injectable()
@@ -113,7 +116,7 @@ export class ErpLinksService {
       await this.audit.log({ actorUserId: actor.sub, tokenId: null, clientId: input.clientId,
         action: 'erp.link', result: r.reason === 'inalcancavel' || r.reason === 'erro' ? 'error' : 'denied',
         detail: `login=${loginShown} motivo=${r.reason}` });
-      throw new BadRequestException(r.detail);
+      throw COUNTS_AS_FAIL.has(r.reason) ? new ErpCredentialsError(r.detail) : new BadRequestException(r.detail);
     }
 
     const verifiedAt = new Date().toISOString();
@@ -148,6 +151,11 @@ export class ErpLinksService {
     if (removed) {
       await this.audit.log({ actorUserId: actor.sub, tokenId: null, clientId, action: 'erp.unlink', result: 'ok' });
     }
+  }
+
+  /** Vínculo da pessoa na empresa (código, nome e quando foi conferido); null = sem vínculo. */
+  async linkOf(userId: string, clientId: string): Promise<ErpLinkRecord | null> {
+    return (await this.store.readAll<ErpLinkRecord>(ERP_LINKS)).find((x) => x.userId === userId && x.clientId === clientId) ?? null;
   }
 
   /** CODUSU vinculado (para o resolve do gateway); null = sem vínculo. */
