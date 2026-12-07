@@ -1,0 +1,1767 @@
+{
+ "source": {
+  "file": "WEB-INF/resources/data-domains.xml",
+  "war": "mge-4.36b145.war (sankhyaw.ear)",
+  "sha256": "9bc13b0a95e35588fecb2b639f6f0156f9fc89cb51243ba1d96b81bb7ba68d73",
+  "extractedAt": "2026-12-06"
+ },
+ "domains": [
+  {
+   "name": "NotasPedidos",
+   "tables": [
+    "TGFCAB",
+    "TGFCAB_EXC",
+    "TGFDIN",
+    "TGFITE",
+    "TGFITE_EXC"
+   ],
+   "resources": [
+    "br.com.sankhya.PortalVendasWeb",
+    "br.com.sankhya.com.mov.CentralNotasPW",
+    "br.com.sankhya.com.mov.CentralNotasPDV",
+    "br.com.sankhya.com.mov.CentralNotas",
+    "br.com.sankhya.com.web.PedidosWeb",
+    "br.com.sankhya.mgecom.mov.PortalCaixa",
+    "br.com.sankhya.mgecom.mov.PortalCompras",
+    "br.com.sankhya.mgecom.mov.PortalMovInternas",
+    "br.com.sankhya.mgecom.mov.selecaodedocumento",
+    "br.com.sankhya.mgeamz.portal.armazens",
+    "br.com.sankhya.mgecom.cad.ordensdecarga",
+    "br.com.sankhya.mgecom.cad.formacaocarga",
+    "br.com.sankhya.fila.de.conferencia",
+    "br.com.sankhya.mgecom.cons.MapaFormacaoCargaGWT"
+   ]
+  },
+  {
+   "name": "Financeiro",
+   "tables": [
+    "TGFFIN"
+   ],
+   "resources": [
+    "br.com.sankhya.fin.cad.movimentacaoFinanceira",
+    "br.com.sankhya.fin.cad.autorizacaoPagamentos",
+    "br.com.sankhya.fin.con.agendaFinanceira",
+    "br.com.sankhya.fin.impressao.boletos.grafico",
+    "br.com.sankhya.fin.fluxo.caixa.matricial"
+   ]
+  },
+  {
+   "name": "MovimentosBancarios",
+   "tables": [
+    "TGFMBC"
+   ],
+   "resources": [
+    "br.com.sankhya.fin.cad.movimentacaoBancaria",
+    "br.com.sankhya.fin.cad.conciliacaoBancaria",
+    "br.com.sankhya.relatorio.impressaocheques.movbancario"
+   ]
+  },
+  {
+   "name": "Empresa",
+   "tables": [
+    "TSIEMP"
+   ],
+   "resources": [
+    "br.com.sankhya.com.cad.empresas"
+   ]
+  },
+  {
+   "name": "Usuario",
+   "tables": [
+    "TSIUSU"
+   ],
+   "resources": [
+    "br.com.sankhya.core.cad.usuarios"
+   ]
+  },
+  {
+   "name": "Parceiro",
+   "tables": [
+    "TGFPAR"
+   ],
+   "resources": [
+    "br.com.sankhya.core.cad.parceiros",
+    "br.com.sankhya.associar.cheque.cmc7"
+   ]
+  },
+  {
+   "name": "EmpresaContabilidade",
+   "tables": [
+    "TCBAAECD",
+    "TCBAAECDSUB",
+    "TCBABE",
+    "TCBAIN",
+    "TCBDEP",
+    "TCBECB",
+    "TCBEFB",
+    "TCBEMP",
+    "TCBEXE",
+    "TCBFTR",
+    "TCBIRP",
+    "TCBISE",
+    "TCBREL",
+    "TCBSIG",
+    "TCBSPC"
+   ],
+   "resources": [
+    "br.com.sankhya.contab.cad.empresacontabilidade",
+    "br.com.sankhya.mgeliv.cad.empresacontabilidade"
+   ]
+  },
+  {
+   "name": "MestreLote",
+   "tables": [
+    "TCBLOT"
+   ],
+   "resources": [
+    "br.com.sankhya.mgecontab.lotes.contabeis"
+   ]
+  },
+  {
+   "name": "ApuracaoIRPJ",
+   "tables": [
+    "TCBIRPJ",
+    "TCBIRPJAD",
+    "TCBIRPJDARF",
+    "TCBIRPJEX",
+    "TCBIRPJIF",
+    "TCBIRPJNFRET",
+    "TCBIRPJPCOMP",
+    "TCBIRPJPTB",
+    "TCBIRPJPTBAD",
+    "TCBIRPJPTBCP",
+    "TCBIRPJPTBEX",
+    "TCBIRPJREC"
+   ],
+   "resources": [
+    "br.com.sankhya.mgecontab.apuracaoirpjcsll"
+   ]
+  },
+  {
+   "name": "Projeto",
+   "tables": [
+    "TCSPRJ"
+   ],
+   "resources": [
+    "br.com.sankhya.core.cad.projetos"
+   ]
+  },
+  {
+   "name": "ExercicioGestaoIndicadores",
+   "tables": [
+    "TMIEXE"
+   ],
+   "resources": [
+    "br.com.sankhya.mgegi.Exercicios"
+   ]
+  },
+  {
+   "name": "LancamentosContabeis",
+   "tables": [
+    "TCBLAN"
+   ],
+   "resources": [
+    "br.com.sankhya.mgecontab.mov.lancamentos.contabeis"
+   ]
+  },
+  {
+   "name": "GeracaoICMSIPI",
+   "tables": [
+    "TCBERR",
+    "TCBHCT",
+    "TGFHEN",
+    "TGFTAG"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.geracaoicmsipi"
+   ]
+  },
+  {
+   "name": "NumeracoesInutilizadas",
+   "tables": [
+    "TGFINU"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.NumeracoesInutilizadas"
+   ]
+  },
+  {
+   "name": "AjusteApuracao",
+   "tables": [
+    "TGFAJA",
+    "TGFAJC",
+    "TGFAJN",
+    "TGFAJU"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.AjusteApuracaoICMS"
+   ]
+  },
+  {
+   "name": "ObservacaoNotasFiscais",
+   "tables": [
+    "TGFOBS"
+   ],
+   "resources": [
+    "br.com.sankhya.com.cad.observacoesNotas"
+   ]
+  },
+  {
+   "name": "LancamentosECF",
+   "tables": [
+    "TGFECF",
+    "TGFIEC"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.LancamentoECF"
+   ]
+  },
+  {
+   "name": "CadastroEquipamentos",
+   "tables": [
+    "TGFMAQ"
+   ],
+   "resources": [
+    "br.com.sankhya.mgecom.cadastro.ECF"
+   ]
+  },
+  {
+   "name": "ClassificacaoFiscalOperacao",
+   "tables": [
+    "TGFCFO"
+   ],
+   "resources": [
+    "br.com.sankhya.com.cad.cfop"
+   ]
+  },
+  {
+   "name": "LancamentoTotLiv",
+   "tables": [
+    "TGFLIT"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.LancamentoTotLivro"
+   ]
+  },
+  {
+   "name": "ISSAgendamento",
+   "tables": [
+    "TGFHIISS"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.geracao.iss.agendament"
+   ]
+  },
+  {
+   "name": "CentralApuracaoReceita",
+   "tables": [
+    "TGFAPSN",
+    "TGFARM"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.centralapuracao"
+   ]
+  },
+  {
+   "name": "ResumoOperacoesCartao",
+   "tables": [
+    "TGFROC"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.ResumoOperacoesCartao"
+   ]
+  },
+  {
+   "name": "ADRCST",
+   "tables": [
+    "TGFADRCST",
+    "TGFADRCSTR0000",
+    "TGFADRCSTR1000",
+    "TGFADRCSTR1999",
+    "TGFADRCSTR9000",
+    "TGFADRCSTR9999",
+    "VGFADRCSTINCONS"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.adrcst"
+   ]
+  },
+  {
+   "name": "Produto",
+   "tables": [
+    "TCIBEM",
+    "TGFPRO"
+   ],
+   "resources": [
+    "br.com.sankhya.core.cad.produtos"
+   ]
+  },
+  {
+   "name": "TOP",
+   "tables": [
+    "TGFTOP"
+   ],
+   "resources": [
+    "br.com.sankhya.com.cad.tipooperacao",
+    "br.com.sankhya.fin.cad.tipooperacao"
+   ]
+  },
+  {
+   "name": "TipoMeta",
+   "tables": [
+    "TGMTME"
+   ],
+   "resources": [
+    "br.com.sankhya.cfg.config.estrutura.meta.orcamento"
+   ]
+  },
+  {
+   "name": "MovimentoLivroFiscal",
+   "tables": [
+    "TGFAJD",
+    "TGFLIV",
+    "TGFNST"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.cadastrolivrofiscal"
+   ]
+  },
+  {
+   "name": "RegistroIss",
+   "tables": [
+    "TGFLIS"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.cadastrolivroiss"
+   ]
+  },
+  {
+   "name": "ProdutosMudancaTributacao",
+   "tables": [
+    "TGFMTP",
+    "TGFPMT"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.produtos.mudanca.tributacao"
+   ]
+  },
+  {
+   "name": "NotasApuracaoReceita",
+   "tables": [
+    "TGFIARM",
+    "TGFNARM"
+   ],
+   "resources": [
+    "br.com.sankhya.com.cons.notasapuracaoreceita"
+   ]
+  },
+  {
+   "name": "ApuracaoRessarcimentoICMSST",
+   "tables": [
+    "TGFARCST",
+    "TGFIRCST"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.apurressarcimcomplemst"
+   ]
+  },
+  {
+   "name": "InfoComplementaresICMS",
+   "tables": [
+    "TGFGUI"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.informacoes"
+   ]
+  },
+  {
+   "name": "ReclassificacaoProduto",
+   "tables": [
+    "TGFRECLAS"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.reclassificacao"
+   ]
+  },
+  {
+   "name": "CadastroIncentivoFiscaisF",
+   "tables": [
+    "TGFIFF",
+    "TGFIFFP"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.IncentivosFiscaisFinanc"
+   ]
+  },
+  {
+   "name": "ProcessosAdministrativosJudiciais",
+   "tables": [
+    "TRIPAJ",
+    "TRIPEMP",
+    "TRIPIMP",
+    "TRIPISET",
+    "TRIPPARC",
+    "TRIPPROD",
+    "TRIPTOP",
+    "TRIPTPSV"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.ProcessoAdmJudicial"
+   ]
+  },
+  {
+   "name": "Beneficios",
+   "tables": [
+    "TGFBEN"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.cadastrobeneficios"
+   ]
+  },
+  {
+   "name": "FinalidadeOperacao",
+   "tables": [
+    "TGFFOP"
+   ],
+   "resources": [
+    "br.com.sankhya.mgecom.cadastro.FinalidadeOperacao"
+   ]
+  },
+  {
+   "name": "Estados",
+   "tables": [
+    "TSIGUF",
+    "TSIUFS",
+    "TSIUFU"
+   ],
+   "resources": [
+    "br.com.sankhya.core.cad.estados"
+   ]
+  },
+  {
+   "name": "ConfigContOrcamentarioContabil",
+   "tables": [
+    "TCBCCO"
+   ],
+   "resources": [
+    "br.com.sankhya.ConfigControleOrcamentarioContabil"
+   ]
+  },
+  {
+   "name": "PeriodoContabil",
+   "tables": [
+    "TCBPCT"
+   ],
+   "resources": [
+    "br.com.sankhya.mgecontab.cad.notaexpperiodocontab",
+    "br.com.sankhya.contab.cad.empresacontabilidade",
+    "br.com.sankhya.mgeliv.cad.empresacontabilidade"
+   ]
+  },
+  {
+   "name": "NotaExplicativaPeriodoContabil",
+   "tables": [
+    "TCBATI",
+    "TCBATIN",
+    "TCBBENS",
+    "TCBCAIXA",
+    "TCBCCR",
+    "TCBCRP",
+    "TCBDNE",
+    "TCBEMPFIN",
+    "TCBIMP",
+    "TCBIMPRC",
+    "TCBMOV",
+    "TCBRDF",
+    "TCBRECOP",
+    "TCBRLI",
+    "TCBSVN"
+   ],
+   "resources": [
+    "br.com.sankhya.mgecontab.cad.notaexpperiodocontab"
+   ]
+  },
+  {
+   "name": "EditorMensagens",
+   "tables": [
+    "TMDMPE",
+    "TMDMSG",
+    "TMDVAR"
+   ],
+   "resources": [
+    "br.com.sankhya.bim.edtmensagens",
+    "br.com.sankhya.bim.edtvariaveis"
+   ]
+  },
+  {
+   "name": "ModuloJava",
+   "tables": [
+    "TSIJAR",
+    "TSIMOD"
+   ],
+   "resources": [
+    "br.com.sankhya.core.cfg.modulo.java"
+   ]
+  },
+  {
+   "name": "TelasPersonalizadasEDicionarioDados",
+   "tables": [
+    "TDDCAM",
+    "TDDINS",
+    "TDDLGC",
+    "TDDLIG",
+    "TDDTAB",
+    "TSIBTA",
+    "TSIEVP"
+   ],
+   "resources": [
+    "br.com.sankhya.core.cfg.TelasPersonalizadas",
+    "br.com.sankhya.core.cfg.DicionarioDados"
+   ]
+  },
+  {
+   "name": "ConsolidadorDados",
+   "tables": [
+    "TSICND"
+   ],
+   "resources": [
+    "br.com.sankhya.core.cfg.consolidador.dados"
+   ]
+  },
+  {
+   "name": "AcaoAgendada",
+   "tables": [
+    "TSIAAG"
+   ],
+   "resources": [
+    "br.com.sankhya.AcoesAgendadas"
+   ]
+  },
+  {
+   "name": "Gadget",
+   "tables": [
+    "TSIGDG"
+   ],
+   "resources": [
+    "br.com.sankhya.core.cfg.GadgetBuilder"
+   ]
+  },
+  {
+   "name": "ProcessosNegocio",
+   "tables": [
+    "TWFCPN",
+    "TWFGPR",
+    "TWFPRN",
+    "TWFUST"
+   ],
+   "resources": [
+    "br.com.sankhya.workflow.cad.processo.negocio"
+   ]
+  },
+  {
+   "name": "RelatoriosFormatados",
+   "tables": [
+    "TSIRFA",
+    "TSIRFE"
+   ],
+   "resources": [
+    "br.com.sankhya.core.cfg.RelFormatados"
+   ]
+  },
+  {
+   "name": "RelatoriosFinanceiros",
+   "tables": [
+    "TSIRHI"
+   ],
+   "resources": [
+    "br.com.sankhya.fin.rel.relatoriosFinanceiros"
+   ]
+  },
+  {
+   "name": "MovimentoBancario",
+   "tables": [
+    "TSIACI"
+   ],
+   "resources": [
+    "br.com.sankhya.fin.rel.relatoriosFinanceiros",
+    "br.com.sankhya.fin.rel.movimentoBancario",
+    "br.com.sankhya.fin.rel.parceiros",
+    "br.com.sankhya.fin.rel.telemarketing",
+    "br.com.sankhya.fin.rel.logOcorrenciasBancarias"
+   ]
+  },
+  {
+   "name": "ConfigArquivoRemessa",
+   "tables": [
+    "TSIIRE",
+    "TSIREM"
+   ],
+   "resources": [
+    "br.com.sankhya.rh.configuracao.arquivo.de.remessa",
+    "br.com.sankhya.configuracao.arquivo.remessa"
+   ]
+  },
+  {
+   "name": "Preferencias",
+   "tables": [
+    "TSIPAR"
+   ],
+   "resources": [
+    "br.com.sankhya.core.cfg.Preferencias"
+   ]
+  },
+  {
+   "name": "Gerenciais",
+   "tables": [
+    "TMIMET"
+   ],
+   "resources": [
+    "br.com.sankhya.mgegi.ConfiguracaodeMetasGerenciais"
+   ]
+  },
+  {
+   "name": "PlanoConta",
+   "tables": [
+    "TCBCOM",
+    "TCBCTR",
+    "TCBDEM",
+    "TCBDIN",
+    "TCBGRU",
+    "TCBPLA"
+   ],
+   "resources": [
+    "br.com.sankhya.contab.cad.planodecontas",
+    "br.com.sankhya.mgeliv.cad.planodecontas"
+   ]
+  },
+  {
+   "name": "ConfigRazaoAuxECD",
+   "tables": [
+    "TCBCRA",
+    "TCBCRAD"
+   ],
+   "resources": [
+    "br.com.sankhya.contab.configuracaorazaoauxiliarecd"
+   ]
+  },
+  {
+   "name": "Funcionario",
+   "tables": [
+    "TFPAVI",
+    "TFPFER",
+    "TFPFRE",
+    "TFPFUN",
+    "TFPHFU",
+    "TFPPCA",
+    "TFPRGPR"
+   ],
+   "resources": [
+    "br.com.sankhya.rh.CadastroFuncionario",
+    "br.com.sankhya.cadastro.funcionarios"
+   ]
+  },
+  {
+   "name": "Calculo",
+   "tables": [
+    "TFPACU",
+    "TFPBAS",
+    "TFPBASTESTE",
+    "TFPBSU",
+    "TFPFOL",
+    "TFPFOLTESTE",
+    "TFPFSU",
+    "TFPMOV",
+    "TFPNEWMED",
+    "TFPSAL"
+   ],
+   "resources": [
+    "br.com.sankhya.rh.CalculoIndFolha",
+    "br.com.sankhya.rh.GerenciadorFolha",
+    "br.com.sankhya.rh.AcumuladosAno",
+    "br.com.sankhya.rh.MovimentacoesFolha"
+   ]
+  },
+  {
+   "name": "eSocial",
+   "tables": [
+    "TFPS1200",
+    "TFPS1210",
+    "TFPS1299",
+    "TFPS2190",
+    "TFPS2200",
+    "TFPS2205",
+    "TFPS2206",
+    "TFPTFOL"
+   ],
+   "resources": [
+    "br.com.sankhya.CentraleSocial"
+   ]
+  },
+  {
+   "name": "OrdemCarga",
+   "tables": [
+    "TGFORD"
+   ],
+   "resources": [
+    "br.com.sankhya.mgecom.cad.ordensdecarga",
+    "br.com.sankhya.fin.mov.AcertoOrdemCarga"
+   ]
+  },
+  {
+   "name": "AcertoOrdemCarga",
+   "tables": [
+    "TGFACF"
+   ],
+   "resources": [
+    "br.com.sankhya.fin.mov.AcertoOrdemCarga",
+    "br.com.sankhya.mgecom.pagamento.frete.ordem.carga",
+    "br.com.sankhya.mgefin.rotinas.acerto.transfTitulosParaOrdemCarga",
+    "br.com.sankhya.fin.cad.movimentacaoFinanceira"
+   ]
+  },
+  {
+   "name": "OrdemDespacho",
+   "tables": [
+    "TGFODP"
+   ],
+   "resources": [
+    "br.com.sankhya.formulas.calculo.frete",
+    "br.com.sankhya.mgecom.pagamento.frete.ordem.carga"
+   ]
+  },
+  {
+   "name": "AjusteEstoque",
+   "tables": [
+    "TGFCTE",
+    "TGWAJE",
+    "TGWEST",
+    "TGWIVT"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeinvent.ajuste.estoque",
+    "br.com.sankhya.mgeinv.AjusteEstoquePorSerie",
+    "br.com.sankhya.wms.con.consultaestoqueocorrencias"
+   ]
+  },
+  {
+   "name": "Formula",
+   "tables": [
+    "TSIFOR"
+   ],
+   "resources": [
+    "br.com.sankhya.formulas.calculo.frete"
+   ]
+  },
+  {
+   "name": "Veiculo",
+   "tables": [
+    "TGFVEI"
+   ],
+   "resources": [
+    "br.com.sankhya.mgecom.rel.ControleVeiculos"
+   ]
+  },
+  {
+   "name": "Expedicao",
+   "tables": [
+    "TGWARC",
+    "TGWARS",
+    "TGWCON",
+    "TGWDCA",
+    "TGWEND",
+    "TGWMDIV",
+    "TGWOND",
+    "TGWREV",
+    "TGWSEP"
+   ],
+   "resources": [
+    "br.com.sankhya.expedicao",
+    "br.com.sankhya.wms.TarefasRecebimento"
+   ]
+  },
+  {
+   "name": "EstoqueEnderecamento",
+   "tables": [
+    "TGWREC"
+   ],
+   "resources": [
+    "br.com.sankhya.wms.EstoqueEnderecamentoWMS"
+   ]
+  },
+  {
+   "name": "RecebimentoMercadoria",
+   "tables": [
+    "TGWCOI",
+    "TGWEPL",
+    "TGWITER",
+    "TGWPXN",
+    "TGWRXN"
+   ],
+   "resources": [
+    "br.com.sankhya.recebimento"
+   ]
+  },
+  {
+   "name": "EventosPessoal",
+   "tables": [
+    "TFPEVE"
+   ],
+   "resources": [
+    "br.com.sankhya.mgecom.rel.ControleVeiculos"
+   ]
+  },
+  {
+   "name": "ReguaCobranca",
+   "tables": [
+    "TGFRCB"
+   ],
+   "resources": [
+    "br.com.sankhya.ReguaCobranca"
+   ]
+  },
+  {
+   "name": "ContaBancaria",
+   "tables": [
+    "TSICTA"
+   ],
+   "resources": [
+    "br.com.sankhya.fin.con.saldoBancario",
+    "br.com.sankhya.fin.cad.BaixaAutomatica",
+    "br.com.sankhya.mgefin.mov.conciliacaoExtratoBancario"
+   ]
+  },
+  {
+   "name": "BoletoRapido",
+   "tables": [
+    "TGFPJB"
+   ],
+   "resources": [
+    "br.com.sankhya.fin.mov.historico.boleto.rapido"
+   ]
+  },
+  {
+   "name": "HistoricoCheques",
+   "tables": [
+    "TGFCHQ",
+    "TGFECQ"
+   ],
+   "resources": [
+    "br.com.sankhya.HistoricoCheques"
+   ]
+  },
+  {
+   "name": "ViewFinanceiro",
+   "tables": [
+    "VGFFIN"
+   ],
+   "resources": [
+    "br.com.sankhya.geracao.arquivo.remessa",
+    "br.com.sankhya.fin.impressao.cheques.grafico"
+   ]
+  },
+  {
+   "name": "LogOcorrenciasBancarias",
+   "tables": [
+    "TSIOBCLOG"
+   ],
+   "resources": [
+    "br.com.sankhya.processamento.arquivo.retorno"
+   ]
+  },
+  {
+   "name": "ConfiguracaoMeta",
+   "tables": [
+    "TGMCFG"
+   ],
+   "resources": [
+    "br.com.sankhya.com.cfg.planejamentoOrcamentario"
+   ]
+  },
+  {
+   "name": "ControleCaixa",
+   "tables": [
+    "TGFCAI"
+   ],
+   "resources": [
+    "br.com.sankhya.rel.fechamento.de.caixa"
+   ]
+  },
+  {
+   "name": "ConsultarMediaDiariaImpostos",
+   "tables": [
+    "TGFEFDVMRSTDIA"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.consultaimpostos"
+   ]
+  },
+  {
+   "name": "CabecalhoReinf",
+   "tables": [
+    "TRIACPRB",
+    "TRIAPPJ",
+    "TRIAQPR",
+    "TRIAQPRRES",
+    "TRICAB",
+    "TRICPPR",
+    "TRICPPRRES",
+    "TRICPRB",
+    "TRICPRBRES",
+    "TRIDAPR",
+    "TRIDBPF",
+    "TRIDPPF",
+    "TRIDRCEE",
+    "TRIDREE",
+    "TRIDRPF",
+    "TRIDRPJ",
+    "TRIDRRA",
+    "TRIDRRE",
+    "TRIDRTF",
+    "TRIETC",
+    "TRIFEP",
+    "TRIFEREP",
+    "TRIIAPF",
+    "TRIICR",
+    "TRIINFSP",
+    "TRIINFST",
+    "TRIIPFC",
+    "TRIIPRC",
+    "TRIIPRJ",
+    "TRIIPSC",
+    "TRIIRPF",
+    "TRIIRPJ",
+    "TRINFAP",
+    "TRINFPR",
+    "TRINFRB",
+    "TRINFSP",
+    "TRINFST",
+    "TRINRN",
+    "TRIPAJR",
+    "TRIPASP",
+    "TRIPAST",
+    "TRIPBN",
+    "TRIPNI",
+    "TRIPNIRES",
+    "TRIPPF",
+    "TRIPPFRES",
+    "TRIPPJ",
+    "TRIPPJRES",
+    "TRIPPSP",
+    "TRIPPST",
+    "TRIPRISET",
+    "TRIPRRJ",
+    "TRIPRRT",
+    "TRIPRTF",
+    "TRIRCSP",
+    "TRIRCSPRES",
+    "TRIRCST",
+    "TRIRCSTRES",
+    "TRIREAD",
+    "TRIREADRES",
+    "TRIREAD_NFS",
+    "TRIREP",
+    "TRIRES",
+    "TRIRNTF",
+    "TRIRRAD",
+    "TRIRRADRES",
+    "TRIRRAD_NFS",
+    "TRIRRCRES",
+    "TRITCAE",
+    "TRITEL",
+    "TRITPCO",
+    "VRI_ACOMPANHAMENTO_TRANSMISSAO",
+    "VRI_ACOMP_TRANSMISSAO_ERRO"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.efdreinf"
+   ]
+  },
+  {
+   "name": "ViewDevCompra",
+   "tables": [
+    "VGFDEVCOMP"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.efdcontribuicao"
+   ]
+  },
+  {
+   "name": "CreditoPisCofins",
+   "tables": [
+    "TGFCRPC",
+    "TGFDBPC"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.controlecreditopiscofins"
+   ]
+  },
+  {
+   "name": "EntradaICMSST",
+   "tables": [
+    "TGFCST"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.EntradasAmparamST"
+   ]
+  },
+  {
+   "name": "ErroApuracaoSTAnterior",
+   "tables": [
+    "TGFSTMM_LOG"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.ProcessarSTAnteriorPorMedia"
+   ]
+  },
+  {
+   "name": "CabDeDocModelo21e22",
+   "tables": [
+    "TGFNFT",
+    "TGFNFTDESTINAT",
+    "TGFNFTITENS",
+    "TGFNFTMESTRE"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.cabdedocmodelo21e22"
+   ]
+  },
+  {
+   "name": "DemonsApurRessarcSTR2131Ext",
+   "tables": [
+    "TGFDRCSTR2120",
+    "TGFDRCSTR2130",
+    "TGFDRCSTR2131",
+    "TGFDRCSTR2131EXT",
+    "TGFDRCSTR2132",
+    "TGFDRCSTR2134"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.drcst.RegistroExterno2131"
+   ]
+  },
+  {
+   "name": "UrlServicos",
+   "tables": [
+    "TGFURL"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.urlservicos"
+   ]
+  },
+  {
+   "name": "SaldoNotasEntrada",
+   "tables": [
+    "TGFITS"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.gerrastreamentost"
+   ]
+  },
+  {
+   "name": "EFDFiscal",
+   "tables": [
+    "TGFEFDF",
+    "TGFEFDF0000",
+    "TGFEFDF0001",
+    "TGFEFDF0002",
+    "TGFEFDF0005",
+    "TGFEFDF0015",
+    "TGFEFDF0100",
+    "TGFEFDF0150",
+    "TGFEFDF0175",
+    "TGFEFDF0190",
+    "TGFEFDF0200",
+    "TGFEFDF0205",
+    "TGFEFDF0206",
+    "TGFEFDF0210",
+    "TGFEFDF0220",
+    "TGFEFDF0300",
+    "TGFEFDF0305",
+    "TGFEFDF0400",
+    "TGFEFDF0450",
+    "TGFEFDF0460",
+    "TGFEFDF0500",
+    "TGFEFDF0600",
+    "TGFEFDF1001",
+    "TGFEFDF1010",
+    "TGFEFDF1100",
+    "TGFEFDF1105",
+    "TGFEFDF1110",
+    "TGFEFDF1200",
+    "TGFEFDF1210",
+    "TGFEFDF1250",
+    "TGFEFDF1255",
+    "TGFEFDF1400",
+    "TGFEFDF1600",
+    "TGFEFDF1601",
+    "TGFEFDF1900",
+    "TGFEFDF1910",
+    "TGFEFDF1920",
+    "TGFEFDF1921",
+    "TGFEFDF1922",
+    "TGFEFDF1923",
+    "TGFEFDF1925",
+    "TGFEFDF1926",
+    "TGFEFDF1960",
+    "TGFEFDF1970",
+    "TGFEFDF1975",
+    "TGFEFDF1980",
+    "TGFEFDF9001",
+    "TGFEFDF9900",
+    "TGFEFDF9999",
+    "TGFEFDFB001",
+    "TGFEFDFB020",
+    "TGFEFDFB025",
+    "TGFEFDFB420",
+    "TGFEFDFB440",
+    "TGFEFDFB460",
+    "TGFEFDFB470",
+    "TGFEFDFC001",
+    "TGFEFDFC100",
+    "TGFEFDFC101",
+    "TGFEFDFC110",
+    "TGFEFDFC111",
+    "TGFEFDFC112",
+    "TGFEFDFC113",
+    "TGFEFDFC114",
+    "TGFEFDFC115",
+    "TGFEFDFC116",
+    "TGFEFDFC120",
+    "TGFEFDFC130",
+    "TGFEFDFC140",
+    "TGFEFDFC141",
+    "TGFEFDFC160",
+    "TGFEFDFC170",
+    "TGFEFDFC172",
+    "TGFEFDFC173",
+    "TGFEFDFC176",
+    "TGFEFDFC177",
+    "TGFEFDFC178",
+    "TGFEFDFC180",
+    "TGFEFDFC181",
+    "TGFEFDFC185",
+    "TGFEFDFC186",
+    "TGFEFDFC190",
+    "TGFEFDFC191",
+    "TGFEFDFC195",
+    "TGFEFDFC197",
+    "TGFEFDFC300",
+    "TGFEFDFC310",
+    "TGFEFDFC320",
+    "TGFEFDFC321",
+    "TGFEFDFC350",
+    "TGFEFDFC370",
+    "TGFEFDFC390",
+    "TGFEFDFC400",
+    "TGFEFDFC405",
+    "TGFEFDFC410",
+    "TGFEFDFC420",
+    "TGFEFDFC425",
+    "TGFEFDFC460",
+    "TGFEFDFC470",
+    "TGFEFDFC490",
+    "TGFEFDFC495",
+    "TGFEFDFC500",
+    "TGFEFDFC590",
+    "TGFEFDFC591",
+    "TGFEFDFC595",
+    "TGFEFDFC597",
+    "TGFEFDFC800",
+    "TGFEFDFC850",
+    "TGFEFDFC855",
+    "TGFEFDFC857",
+    "TGFEFDFC860",
+    "TGFEFDFC890",
+    "TGFEFDFC895",
+    "TGFEFDFC897",
+    "TGFEFDFD001",
+    "TGFEFDFD100",
+    "TGFEFDFD101",
+    "TGFEFDFD110",
+    "TGFEFDFD120",
+    "TGFEFDFD130",
+    "TGFEFDFD160",
+    "TGFEFDFD161",
+    "TGFEFDFD190",
+    "TGFEFDFD195",
+    "TGFEFDFD197",
+    "TGFEFDFD500",
+    "TGFEFDFD510",
+    "TGFEFDFD530",
+    "TGFEFDFD590",
+    "TGFEFDFD695",
+    "TGFEFDFD696",
+    "TGFEFDFE001",
+    "TGFEFDFE100",
+    "TGFEFDFE110",
+    "TGFEFDFE111",
+    "TGFEFDFE112",
+    "TGFEFDFE113",
+    "TGFEFDFE115",
+    "TGFEFDFE116",
+    "TGFEFDFE200",
+    "TGFEFDFE210",
+    "TGFEFDFE220",
+    "TGFEFDFE230",
+    "TGFEFDFE240",
+    "TGFEFDFE250",
+    "TGFEFDFE300",
+    "TGFEFDFE310",
+    "TGFEFDFE311",
+    "TGFEFDFE312",
+    "TGFEFDFE313",
+    "TGFEFDFE316",
+    "TGFEFDFE500",
+    "TGFEFDFE510",
+    "TGFEFDFE520",
+    "TGFEFDFE530",
+    "TGFEFDFE531",
+    "TGFEFDFG001",
+    "TGFEFDFG110",
+    "TGFEFDFG125",
+    "TGFEFDFG126",
+    "TGFEFDFG130",
+    "TGFEFDFG140",
+    "TGFEFDFH001",
+    "TGFEFDFH005",
+    "TGFEFDFH010",
+    "TGFEFDFH020",
+    "TGFEFDFH030",
+    "TGFEFDFK001",
+    "TGFEFDFK010",
+    "TGFEFDFK100",
+    "TGFEFDFK200",
+    "TGFEFDFK210",
+    "TGFEFDFK215",
+    "TGFEFDFK220",
+    "TGFEFDFK230",
+    "TGFEFDFK235",
+    "TGFEFDFK250",
+    "TGFEFDFK255",
+    "TGFEFDFK260",
+    "TGFEFDFK265",
+    "TGFEFDFK280",
+    "TGFEFDFK290",
+    "TGFEFDFK291",
+    "TGFEFDFK292",
+    "TGFEFDFPFR",
+    "TGFEFDID695",
+    "TGFEFDISA",
+    "TGFPRDP"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.efdfiscal.icmsipi"
+   ]
+  },
+  {
+   "name": "DivergenciasCabecalho",
+   "tables": [
+    "TGFCUTNUM",
+    "TGFDSC",
+    "TGFDVCAB",
+    "TGFTDOCSTA"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.divergescrituracao"
+   ]
+  },
+  {
+   "name": "ConfiguracaoGiaST",
+   "tables": [
+    "TGFGIAST",
+    "TGFGIASTA0",
+    "TGFGIASTA1",
+    "TGFGIASTA2",
+    "TGFGIASTA3",
+    "TGFGIASTA4"
+   ],
+   "resources": [
+    "br.com.sankhya.geracao.arquivo.gias"
+   ]
+  },
+  {
+   "name": "DemonsApurRessarcimentoST",
+   "tables": [
+    "TGFDRCST",
+    "TGFDRCSTR0000",
+    "TGFDRCSTR0001",
+    "TGFDRCSTR0005",
+    "TGFDRCSTR0100",
+    "TGFDRCSTR0150",
+    "TGFDRCSTR0190",
+    "TGFDRCSTR0200",
+    "TGFDRCSTR0990",
+    "TGFDRCSTR2001",
+    "TGFDRCSTR2100",
+    "TGFDRCSTR2990",
+    "TGFDRCSTR9001",
+    "TGFDRCSTR9900",
+    "TGFDRCSTR9990",
+    "TGFDRCSTR9999",
+    "TGFDRCSTRH001",
+    "TGFDRCSTRH005",
+    "TGFDRCSTRH010",
+    "TGFDRCSTRH990",
+    "VGFDRCSTINCONS",
+    "VGFDRCSTPROPDEC"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.geracaoarquivodrcs"
+   ]
+  },
+  {
+   "name": "Dctf",
+   "tables": [
+    "TGFDCTF",
+    "TGFDCTFPAR",
+    "TGFDCTFR10",
+    "TGFDCTFR11",
+    "TGFDCTFR12",
+    "TGFDCTFR14",
+    "TGFDCTFREC",
+    "TGFDCTFT9",
+    "TGFRDARF"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.dctf"
+   ]
+  },
+  {
+   "name": "geracaoarquivolcdpr",
+   "tables": [
+    "TGFLCDPR",
+    "TGFLCDPRR0000",
+    "TGFLCDPRR0010",
+    "TGFLCDPRR0030",
+    "TGFLCDPRR0040",
+    "TGFLCDPRR0045",
+    "TGFLCDPRR0050",
+    "TGFLCDPRR9999",
+    "TGFLCDPRRQ100",
+    "TGFLCDPRRQ200"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.geracaoarquivolcdpr"
+   ]
+  },
+  {
+   "name": "ajustecprb",
+   "tables": [
+    "TGFACPRB",
+    "TGFDACPRB",
+    "TGFNCPRB"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.ajustecprb"
+   ]
+  },
+  {
+   "name": "PortariaCat42",
+   "tables": [
+    "TGFCAT42",
+    "TGFCAT42R0000",
+    "TGFCAT42R0150",
+    "TGFCAT42R0200",
+    "TGFCAT42R1050",
+    "TGFCAT42R1050NAE",
+    "TGFCAT42R1100",
+    "TGFCAT42R1200",
+    "TGFVAS"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.geracaoarquivocat42"
+   ]
+  },
+  {
+   "name": "Dirf",
+   "tables": [
+    "TGFCODRECDIRF",
+    "TGFCODRECDIRFNAT",
+    "TGFCODRECDIRFPRO",
+    "TGFDIRF",
+    "TGFDIRFBPFDEC",
+    "TGFDIRFBPJDEC",
+    "TGFDIRFDECPJ",
+    "TGFDIRFIDREC",
+    "TGFDIRFPFRTIRF",
+    "TGFDIRFPFRTPO",
+    "TGFDIRFPFRTRT",
+    "TGFDIRFPJRTIRF",
+    "TGFDIRFPJRTRT",
+    "TGFDIRFRESPO",
+    "VGF_DIRF_BASE_BPFDEC_DOC",
+    "VGF_DIRF_BASE_BPFDEC_IMP",
+    "VGF_DIRF_BASE_BPFDEC_ITE",
+    "VGF_DIRF_BASE_BPFDEC_ITE_IMP",
+    "VGF_DIRF_BASE_BPJDEC_DOC",
+    "VGF_DIRF_BASE_BPJDEC_IMP",
+    "VGF_DIRF_BASE_BPJDEC_ITE",
+    "VGF_DIRF_BASE_BPJDEC_ITE_IMP"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.geracaoarquivodirf"
+   ]
+  },
+  {
+   "name": "DimeSC",
+   "tables": [
+    "TGFDIMESC",
+    "TGFDIMESCCFG30",
+    "TGFDIMESCCFG33",
+    "TGFDIMESCCFG48",
+    "TGFDIMESCCFG81",
+    "TGFDIMESCCFG82",
+    "TGFDIMESCCFG83",
+    "TGFDIMESCCFG84",
+    "TGFDIMESCCFG85",
+    "TGFDIMESCCTB81",
+    "TGFDIMESCCTB82",
+    "TGFDIMESCCTB83",
+    "TGFDIMESCCTB85",
+    "TGFDIMESCR22",
+    "TGFDIMESCR23",
+    "TGFDIMESCR24",
+    "TGFDIMESCR25",
+    "TGFDIMESCR26",
+    "TGFDIMESCR30",
+    "TGFDIMESCR31",
+    "TGFDIMESCR32",
+    "TGFDIMESCR33",
+    "TGFDIMESCR34",
+    "TGFDIMESCR35",
+    "TGFDIMESCR36",
+    "TGFDIMESCR37",
+    "TGFDIMESCR46",
+    "TGFDIMESCR47",
+    "TGFDIMESCR48",
+    "TGFDIMESCR49",
+    "TGFDIMESCR50",
+    "TGFDIMESCR51",
+    "TGFDIMESCR80",
+    "TGFDIMESCR81",
+    "TGFDIMESCR82",
+    "TGFDIMESCR83",
+    "TGFDIMESCR84",
+    "TGFDIMESCR85",
+    "TGFDIMESCR90",
+    "TGFDIMESCR91",
+    "TGFDIMESCR92",
+    "TGFDIMESCR93",
+    "TGFDIMESCR94",
+    "TGFDIMESCR98",
+    "TGFDIMESCR99",
+    "TGFDIMESCTPO48"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.dimesc"
+   ]
+  },
+  {
+   "name": "EFDContribuicoes",
+   "tables": [
+    "TGFEFDC",
+    "TGFEFDC0000",
+    "TGFEFDC0001",
+    "TGFEFDC0035",
+    "TGFEFDC0100",
+    "TGFEFDC0110",
+    "TGFEFDC0111",
+    "TGFEFDC0120",
+    "TGFEFDC0140",
+    "TGFEFDC0145",
+    "TGFEFDC0150",
+    "TGFEFDC0190",
+    "TGFEFDC0200",
+    "TGFEFDC0205",
+    "TGFEFDC0206",
+    "TGFEFDC0208",
+    "TGFEFDC0400",
+    "TGFEFDC0450",
+    "TGFEFDC0500",
+    "TGFEFDC0600",
+    "TGFEFDC0900",
+    "TGFEFDC1001",
+    "TGFEFDC1010",
+    "TGFEFDC1011",
+    "TGFEFDC1020",
+    "TGFEFDC1100",
+    "TGFEFDC1300",
+    "TGFEFDC1500",
+    "TGFEFDC1700",
+    "TGFEFDC1900",
+    "TGFEFDC9001",
+    "TGFEFDC9900",
+    "TGFEFDC9999",
+    "TGFEFDCA001",
+    "TGFEFDCA010",
+    "TGFEFDCA100",
+    "TGFEFDCA110",
+    "TGFEFDCA111",
+    "TGFEFDCA120",
+    "TGFEFDCA170",
+    "TGFEFDCC001",
+    "TGFEFDCC010",
+    "TGFEFDCC100",
+    "TGFEFDCC110",
+    "TGFEFDCC111",
+    "TGFEFDCC120",
+    "TGFEFDCC170",
+    "TGFEFDCC175",
+    "TGFEFDCC180",
+    "TGFEFDCC181",
+    "TGFEFDCC185",
+    "TGFEFDCC188",
+    "TGFEFDCC190",
+    "TGFEFDCC191",
+    "TGFEFDCC195",
+    "TGFEFDCC198",
+    "TGFEFDCC199",
+    "TGFEFDCC380",
+    "TGFEFDCC381",
+    "TGFEFDCC385",
+    "TGFEFDCC395",
+    "TGFEFDCC396",
+    "TGFEFDCC400",
+    "TGFEFDCC405",
+    "TGFEFDCC481",
+    "TGFEFDCC485",
+    "TGFEFDCC489",
+    "TGFEFDCC490",
+    "TGFEFDCC491",
+    "TGFEFDCC495",
+    "TGFEFDCC499",
+    "TGFEFDCC500",
+    "TGFEFDCC501",
+    "TGFEFDCC505",
+    "TGFEFDCC509",
+    "TGFEFDCC600",
+    "TGFEFDCC601",
+    "TGFEFDCC605",
+    "TGFEFDCC609",
+    "TGFEFDCC860",
+    "TGFEFDCC870",
+    "TGFEFDCD001",
+    "TGFEFDCD010",
+    "TGFEFDCD100",
+    "TGFEFDCD101",
+    "TGFEFDCD105",
+    "TGFEFDCD111",
+    "TGFEFDCD200",
+    "TGFEFDCD201",
+    "TGFEFDCD205",
+    "TGFEFDCD209",
+    "TGFEFDCD500",
+    "TGFEFDCD501",
+    "TGFEFDCD505",
+    "TGFEFDCD509",
+    "TGFEFDCD600",
+    "TGFEFDCD601",
+    "TGFEFDCD605",
+    "TGFEFDCF001",
+    "TGFEFDCF010",
+    "TGFEFDCF100",
+    "TGFEFDCF111",
+    "TGFEFDCF120",
+    "TGFEFDCF129",
+    "TGFEFDCF130",
+    "TGFEFDCF139",
+    "TGFEFDCF200",
+    "TGFEFDCF205",
+    "TGFEFDCF210",
+    "TGFEFDCF500",
+    "TGFEFDCF509",
+    "TGFEFDCF510",
+    "TGFEFDCF525",
+    "TGFEFDCF550",
+    "TGFEFDCF550MOV",
+    "TGFEFDCF559",
+    "TGFEFDCF560",
+    "TGFEFDCF600",
+    "TGFEFDCM001",
+    "TGFEFDCM100",
+    "TGFEFDCM110",
+    "TGFEFDCM115",
+    "TGFEFDCM200",
+    "TGFEFDCM400",
+    "TGFEFDCM410",
+    "TGFEFDCM500",
+    "TGFEFDCM510",
+    "TGFEFDCM515",
+    "TGFEFDCM600",
+    "TGFEFDCM800",
+    "TGFEFDCM810",
+    "TGFEFDCP001",
+    "TGFEFDCP010",
+    "TGFEFDCP100",
+    "TGFEFDCP199",
+    "TGFEFDCP200"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.mov.efdcontrib.piscofins"
+   ]
+  },
+  {
+   "name": "ObrigacoesICMSSTRecolher",
+   "tables": [
+    "TGFOIR"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.ObrigacoesICMSSTRecolher"
+   ]
+  },
+  {
+   "name": "GuiaInformacaoMensal",
+   "tables": [
+    "TGFGIM"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.GuiaInformacaoMensal"
+   ]
+  },
+  {
+   "name": "CodMotRestCompICMSST",
+   "tables": [
+    "TGFCRESTCOMST"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.codmotrestcompicmsst"
+   ]
+  },
+  {
+   "name": "NotasOrigemIcmsSt",
+   "tables": [
+    "TGFNOI"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.notasorigemicmsst"
+   ]
+  },
+  {
+   "name": "RastreamentoEstoque",
+   "tables": [
+    "TGFIPRE",
+    "TGFRER",
+    "VGFRASTST"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.AnaliseMovRastST",
+    "br.com.sankhya.mgeliv.ProcessarRastreamento",
+    "br.com.sankhya.mgeliv.RastrearEstoqueUltCompra"
+   ]
+  },
+  {
+   "name": "ObrigacoesICMSRecolher",
+   "tables": [
+    "TGFE350"
+   ],
+   "resources": [
+    "br.com.sankhya.mgeliv.cad.ObrigacoesICMSRecolher"
+   ]
+  },
+  {
+   "name": "ParceiroProspect",
+   "tables": [
+    "TCSCTT",
+    "TCSPAP"
+   ],
+   "resources": [
+    "br.com.sankhya.os.cad.parceiroProspect"
+   ]
+  },
+  {
+   "name": "OrdemServico",
+   "tables": [
+    "TCSITE",
+    "TCSOSE"
+   ],
+   "resources": [
+    "br.com.sankhya.os.con.consultaOs",
+    "br.com.sankhya.os.mov.OrdemServico",
+    "br.com.sankhya.os.con.osExecutadas",
+    "br.com.sankhya.os.con.pendencias"
+   ]
+  },
+  {
+   "name": "ImportacaoExtratoBancario",
+   "tables": [
+    "TGFIEB"
+   ],
+   "resources": [
+    "br.com.sankhya.mgefin.mov.conciliacaoExtratoBancario"
+   ]
+  },
+  {
+   "name": "Contratos",
+   "tables": [
+    "TCSCON",
+    "TCSPSC"
+   ],
+   "resources": [
+    "br.com.sankhya.os.cad.contratos"
+   ]
+  },
+  {
+   "name": "RegrasCustomizadas",
+   "tables": [
+    "TSIHAB",
+    "TSIRGB",
+    "TSITLM"
+   ],
+   "resources": [
+    "br.com.sankhya.gerenciadorDeObjetos"
+   ]
+  },
+  {
+   "name": "Regras",
+   "tables": [
+    "TGFITR",
+    "TGFREG"
+   ],
+   "resources": [
+    "br.com.sankhya.com.avan.cert.centraldeCertificacoes"
+   ]
+  },
+  {
+   "name": "CertificacaoRegra",
+   "tables": [
+    "TGFCER"
+   ],
+   "resources": [
+    "br.com.sankhya.com.avan.cert.regrasGerais"
+   ]
+  },
+  {
+   "name": "DbExplorerQuery",
+   "tables": [
+    "TSIDBQUERY"
+   ],
+   "resources": [
+    "br.com.sankhya.DbExplorer"
+   ]
+  },
+  {
+   "name": "MSDFilaMensagem",
+   "tables": [
+    "TMDAMG",
+    "TMDAXM",
+    "TMDFMG"
+   ],
+   "resources": [
+    "br.com.sankhya.bim.FilaEnvioEmailNotaPedido",
+    "br.com.sankhya.bim.fila",
+    "br.com.sankhya.bim.FilaParaEnvioDeEmailDeLiberacao",
+    "br.com.sankhya.bim.FilaEnvioBoleto"
+   ]
+  },
+  {
+   "name": "LogAcessos",
+   "tables": [
+    "TSIACM",
+    "TSIRLG"
+   ],
+   "resources": [
+    "br.com.sankhya.LogDeAcessos"
+   ]
+  }
+ ]
+}
