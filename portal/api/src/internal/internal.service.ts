@@ -26,6 +26,7 @@ import {
 } from '../clients/client.types';
 import { TokenPurpose } from '../tokens/token.types';
 import { AccessRiskService } from '../access-risk/access-risk.service';
+import { ErpLinksService } from '../erp-links/erp-links.service';
 import { ToolCallsService } from '../audit/tool-calls.service';
 import { allowedToolsFor, maskPersonalDataFor } from './channel-policy';
 
@@ -91,6 +92,8 @@ export interface ResolveResult {
   allowedTools: string[] | null;
   /** Mascarar CPF/CNPJ, e-mail, telefone, endereço etc. no resultado (canal WhatsApp). */
   maskPersonalData: boolean;
+  /** CODUSU do Sankhya que o usuário provou ser dele (login); null = sem vínculo. */
+  erpCodUsu: number | null;
 }
 
 /**
@@ -110,6 +113,7 @@ export class InternalService {
     private readonly oauth: OauthService,
     @Optional() private readonly risk?: AccessRiskService,
     @Optional() private readonly toolCalls?: ToolCallsService,
+    @Optional() private readonly erpLinks?: ErpLinksService,
   ) {}
 
   /**
@@ -511,6 +515,7 @@ export class InternalService {
       blockedTables: blockedTablesFor(purpose, client.features ?? null),
       allowedTools: allowedToolsFor(purpose),
       maskPersonalData: maskPersonalDataFor(purpose),
+      erpCodUsu: (await this.erpLinks?.codUsuFor(user.id, client.id)) ?? null,
     };
   }
 

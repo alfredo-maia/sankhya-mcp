@@ -7,9 +7,10 @@ import { GrantsModule } from '../grants/grants.module';
 import { UsersModule } from '../users/users.module';
 import { OauthModule } from '../oauth/oauth.module';
 import { AccessRiskModule } from '../access-risk/access-risk.module';
+import { ErpLinksModule } from '../erp-links/erp-links.module';
 
 @Module({
-  imports: [TokensModule, ClientsModule, GrantsModule, UsersModule, OauthModule, AccessRiskModule],
+  imports: [TokensModule, ClientsModule, GrantsModule, UsersModule, OauthModule, AccessRiskModule, ErpLinksModule],
   providers: [InternalService],
   controllers: [InternalController],
 })

@@ -9,6 +9,7 @@ import { VpnModule } from './vpn/vpn.module';
 import { TokensModule } from './tokens/tokens.module';
 import { InternalModule } from './internal/internal.module';
 import { MemoryModule } from './memory/memory.module';
+import { ErpLinksModule } from './erp-links/erp-links.module';
 import { WhatsappModule } from './whatsapp/whatsapp.module';
 import { OauthModule } from './oauth/oauth.module';
 import { AccessRiskModule } from './access-risk/access-risk.module';
@@ -35,6 +36,7 @@ import { HealthController } from './health/health.controller';
     InternalModule,
     MemoryModule,
     WhatsappModule,
+    ErpLinksModule,
   ],
   controllers: [HealthController],
 })
