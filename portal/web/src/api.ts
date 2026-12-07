@@ -164,6 +164,13 @@ export interface WhatsappPairing {
   pairingCode: string | null;
   qr: string | null;
 }
+/** Vínculo com o usuário do Sankhya, por empresa (sem senha: só código e nome). */
+export interface ErpLinkCompany {
+  id: string;
+  name: string;
+  environment: string;
+  link: { codUsu: number; nomeUsu: string; verifiedAt: string } | null;
+}
 
 export interface ClientPublic {
   id: string;
@@ -629,6 +636,10 @@ export const api = {
   whatsappCode: () => req<WhatsappPairing>('POST', '/me/whatsapp/code'),
   whatsappQr: () => req<{ qr: string | null; connected: boolean }>('POST', '/me/whatsapp/qr'),
   unlinkWhatsapp: () => req<void>('DELETE', '/me/whatsapp'),
+  myErpLinks: () => req<ErpLinkCompany[]>('GET', '/me/erp-links'),
+  linkErp: (dto: { clientId: string; login: string; password: string }) =>
+    req<ErpLinkCompany>('POST', '/me/erp-links', dto),
+  unlinkErp: (clientId: string) => req<void>('DELETE', `/me/erp-links/${encodeURIComponent(clientId)}`),
 
   // segurança / auditoria (admin)
   apiLog: (f: ApiLogFilter = {}) => {

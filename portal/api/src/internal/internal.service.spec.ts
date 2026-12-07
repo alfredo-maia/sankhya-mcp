@@ -16,6 +16,7 @@ import { GrantsService } from '../grants/grants.service';
 import { TokensService } from '../tokens/tokens.service';
 import { AuditService } from '../audit/audit.service';
 import { OauthService } from '../oauth/oauth.service';
+import { ErpLinksService } from '../erp-links/erp-links.service';
 import { InternalService } from './internal.service';
 
 describe('InternalService.resolve', () => {
@@ -81,6 +82,30 @@ describe('InternalService.resolve', () => {
     expect(res.baseUrl).toBe('https://erp.com/mge');
     expect(res.secrets.erpPassword).toBe('s3nha');
     expect(res.secrets.gwToken).toBe('xtok');
+  });
+
+  it('resolve devolve o CODUSU vinculado da própria pessoa naquela empresa (e null sem vínculo)', async () => {
+    const ana = await users.create({ username: 'ana', password: 'ana-forte-123', role: 'admin' });
+    const bia = await users.create({ username: 'bia', password: 'bia-forte-123', role: 'admin' });
+    const outra = await clients.create({
+      name: 'Outra', environment: 'producao', baseUrl: 'https://outra.com/mge', apiType: 'legacy',
+      erpUser: 'mcp', erpPassword: 'x',
+    } as any);
+    await store.mutate('erp_links', () => ({
+      rows: [
+        { userId: ana.id, clientId, codUsu: 77, nomeUsu: 'ANA', verifiedAt: new Date().toISOString() },
+        { userId: bia.id, clientId: outra.id, codUsu: 5, nomeUsu: 'BIA', verifiedAt: new Date().toISOString() },
+      ],
+      result: true,
+    }));
+    const comVinculo = new InternalService(tokens, users, grants, clients, new VpnService(store), audit,
+      new OauthService(store, grants), undefined, undefined,
+      new ErpLinksService(store, clients, grants, audit));
+    expect((await comVinculo.resolve(await newToken(ana.id), clientId)).erpCodUsu).toBe(77);
+    expect((await comVinculo.resolve(await newToken(ana.id), outra.id)).erpCodUsu).toBeNull();
+    // o vínculo da Bia em outra empresa não vaza para a empresa desta chamada
+    expect((await comVinculo.resolve(await newToken(bia.id), clientId)).erpCodUsu).toBeNull();
+    expect((await comVinculo.resolve(await newToken(bia.id), outra.id)).erpCodUsu).toBe(5);
   });
 
   it('resolve devolve relay/writeStrategy/activator do cadastro e o write-back grava nós', async () => {
