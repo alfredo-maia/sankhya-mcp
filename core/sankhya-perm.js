@@ -130,12 +130,34 @@ export function podeNaTela(rid, u, sigla = 'C') {
  * sem a regra de variações da camada de API. É o que PermissaoAcessoSP.getResourceAuthorization devolve.
  */
 export function podeNaTelaDireto(rid, u, sigla = 'C') {
-    if (u.codUsu === 0) return true;
+    const d = dominioNaTela(rid, u);
+    if (d.sup) return true;
+    if (d.vazio) return false;
+    return temAcao(d.usuario, d.grupo, sigla);
+}
+
+/**
+ * Linhas que o Sankhya usa para decidir a tela (getMGEResourceAuthorization):
+ * {sup, vazio, tela (a própria ou a legada), usuario: ACESSO|null, grupo: ACESSO[]|null}.
+ */
+export function dominioNaTela(rid, u) {
+    if (u.codUsu === 0) return { sup: true, vazio: false, tela: rid, usuario: null, grupo: null };
+    let tela = rid;
     let a = acessosDaTela(rid, u.codUsu, u.grupos, u.linhas);
     const leg = u.legado?.[rid];
-    if (vazio(a) && leg) a = acessosDaTela(leg, u.codUsu, u.grupos, u.linhas);
-    if (vazio(a)) return false;
-    return temAcao(a.usuario, a.grupo, sigla);
+    if (vazio(a) && leg) {
+        tela = leg;
+        a = acessosDaTela(leg, u.codUsu, u.grupos, u.linhas);
+    }
+    return { sup: false, vazio: vazio(a), tela, ...a };
+}
+
+/** Bits de uma ação num ACESSO: {permissao, usaGrupo}; ACESSO vazio/nulo → null. */
+export function bitsDaAcao(acesso, sigla = 'C') {
+    const n = parseAcesso(acesso);
+    if (n === null) return null;
+    const ini = inicioPadrao(sigla);
+    return { permissao: bit(n, ini + OFFSET.permissao), usaGrupo: bit(n, ini + OFFSET.grupo) };
 }
 
 const TABELA = /^[A-Z][A-Z0-9_$#]{0,29}$/;
