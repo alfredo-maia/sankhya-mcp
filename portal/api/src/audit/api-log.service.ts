@@ -24,12 +24,15 @@ export interface ApiLogQuery {
 }
 
 export const API_LOG = 'api_log';
-// Teto de segurança por nº de linhas; a poda real é por tempo (RetentionService).
-const MAX_ROWS = 50000;
 
 /**
  * Registro append-only de cada chamada HTTP ao portal-api (segurança/forense).
  * Nunca grava corpo, headers de auth, query string ou segredos — só metadados.
+ *
+ * Grava só a linha nova (store.append). Antes regravava a coleção inteira a cada
+ * requisição (mutate: lê ~24 mil linhas, apaga e reinsere sob lock), o que limitava o
+ * portal a poucas requisições por segundo e esgotou o pool do Postgres em 07/12/2026.
+ * A poda é por tempo, no RetentionService.
  */
 @Injectable()
 export class ApiLogService {
@@ -42,14 +45,7 @@ export class ApiLogService {
       ...entry,
     };
     await this.store
-      .mutate<ApiLogEntry, true>(API_LOG, (rows) => {
-        const next = [...rows, row];
-        return {
-          rows:
-            next.length > MAX_ROWS ? next.slice(next.length - MAX_ROWS) : next,
-          result: true,
-        };
-      })
+      .append<ApiLogEntry>(API_LOG, row)
       .catch(() => undefined); // log nunca derruba a requisição
   }
 
