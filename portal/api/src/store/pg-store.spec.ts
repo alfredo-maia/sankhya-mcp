@@ -46,6 +46,24 @@ maybe('PgStore (Postgres real)', () => {
     expect(all.map((r) => r.id)).toContain('durante');
   });
 
+  it('acréscimos em paralelo com vários mutate: nenhum acréscimo some', async () => {
+    const ids = Array.from({ length: 120 }, (_, i) => `par${i}`);
+    const ops: Promise<unknown>[] = [];
+    ids.forEach((id, i) => {
+      ops.push(store.append(col, { id, userId: 'u8', at: '2026-12-05T00:00:00Z' }));
+      if (i % 30 === 0) {
+        // regrava a coleção inteira no meio dos acréscimos (como faria um mutate de outra rotina)
+        ops.push(store.mutate<Record<string, unknown>, true>(col, async (rows) => {
+          await new Promise((r) => setTimeout(r, 20));
+          return { rows, result: true };
+        }));
+      }
+    });
+    await Promise.all(ops);
+    const all = new Set((await store.readAll<{ id: string }>(col)).map((r) => r.id));
+    expect(ids.filter((id) => !all.has(id))).toEqual([]);
+  });
+
   it('deleteBefore poda só o que é mais antigo que o corte', async () => {
     const n = await store.deleteBefore(col, 'at', '2026-12-02T00:00:00Z');
     expect(n).toBe(1);

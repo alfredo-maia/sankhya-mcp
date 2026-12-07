@@ -97,8 +97,10 @@ export class PgStore implements StoreBackend {
     const client: PoolClient = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      // mesmo lock do mutate: um mutate concorrente não apaga o que foi acrescentado
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [collection]);
+      // Mesmo lock do mutate, em modo compartilhado: acréscimos rodam em paralelo entre si,
+      // mas esperam um mutate em curso (exclusivo) e o mutate espera por eles — assim um
+      // mutate concorrente não apaga o que foi acrescentado.
+      await client.query('SELECT pg_advisory_xact_lock_shared(hashtext($1))', [collection]);
       await client.query('INSERT INTO store_docs (collection, doc) VALUES ($1, $2::jsonb)', [collection, JSON.stringify(doc)]);
       await client.query('COMMIT');
     } catch (e) {
