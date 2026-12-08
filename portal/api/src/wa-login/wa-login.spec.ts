@@ -177,6 +177,7 @@ describe('WhatsApp: número da empresa e login pelo link', () => {
     const token = (s as any).token as string;
     const r = await internal.resolve(token, ids.zapi);
     expect(r.erpCodUsu).toBe(12);
+    expect(r.erpPermissions).toBe(true);
     expect(r.access).toBe('read');
     // o token da sessão não abre outra empresa, nem a que a pessoa tem concessão
     await expect(internal.resolve(token, ids.desligada)).rejects.toBeInstanceOf(HttpException);

@@ -1,10 +1,12 @@
-import { WHATSAPP_ALLOWED_TOOLS, allowedToolsFor, maskPersonalDataFor } from './channel-policy';
+import { WHATSAPP_ALLOWED_TOOLS, allowedToolsFor, erpPermissionsFor, maskPersonalDataFor } from './channel-policy';
 
 describe('política do canal WhatsApp', () => {
   it('token comum e OAuth: sem lista de ferramentas e sem máscara', () => {
     expect(allowedToolsFor(null)).toBeNull();
     expect(allowedToolsFor(undefined)).toBeNull();
     expect(maskPersonalDataFor(null)).toBe(false);
+    expect(erpPermissionsFor(null)).toBe(false);
+    expect(erpPermissionsFor(undefined)).toBe(false);
   });
 
   it('WhatsApp: só serviços do Sankhya, sem SQL livre, escrita ou memória; com máscara', () => {
@@ -15,6 +17,8 @@ describe('política do canal WhatsApp', () => {
     }
     expect(list.every((t) => /^(mge_crud_|mge_guia$|mge_session_status$|sankhya_(listar|selecionar)_cliente)/.test(t))).toBe(true);
     expect(maskPersonalDataFor('whatsapp')).toBe(true);
+    // o gateway aplica as permissões de tela do Sankhya do próprio usuário
+    expect(erpPermissionsFor('whatsapp')).toBe(true);
   });
 
   it('a lista devolvida é cópia: alterar a resposta não muda a política', () => {

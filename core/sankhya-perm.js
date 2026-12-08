@@ -72,6 +72,18 @@ const dia = (d) => {
 };
 
 /**
+ * Usuário ativo no Sankhya hoje: DTLIMACESSO nula ou depois de hoje (UsuarioSPBean usa
+ * "DTLIMACESSO > agora"; a data vem sem hora, então a data de hoje já conta como vencida).
+ * Data ilegível = inativo (nunca libera por dúvida).
+ */
+export function usuarioAtivo(dtLimAcesso, hoje = new Date()) {
+    const lim = dia(dtLimAcesso);
+    if (lim === null) return true;
+    if (lim === undefined) return false;
+    return dia(hoje) < lim;
+}
+
+/**
  * Grupos do usuário (getGroupFromUser).
  * @param {{codGrupo:any, adicionais:Array<{CODGRUPO:any,DATAINICIO:any,DATAFIM:any}>, hoje?:Date}} p
  */

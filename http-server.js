@@ -46,6 +46,18 @@ import {
 } from './core/client-router.js';
 import { READ_TOOLS } from './core/tool-policy.js';
 import { compileAllowed, checkChannel } from './core/channel-guard.js';
+import { checkPerm } from './core/perm-guard.js';
+import { criarFontePermissoes } from './core/sankhya-perm-source.js';
+
+// Dados de permissão por cliente, compartilhados entre as sessões (o cache vive na fonte:
+// dicionário 10 min, usuário e TDDPER 60 s). A consulta usa o upstream da sessão que pediu.
+const PERM_SOURCES = new Map();
+function permSourceFor(clientId, callQuery) {
+    let e = PERM_SOURCES.get(clientId);
+    if (!e) { e = { call: callQuery }; e.fonte = criarFontePermissoes((sql) => e.call(sql)); PERM_SOURCES.set(clientId, e); }
+    e.call = callQuery;
+    return e.fonte;
+}
 import { maskResult } from './core/lgpd-mask.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
@@ -384,6 +396,26 @@ async function buildMcpServerFor(ctx) {
         return checkBlocked(name, args, compiled, { tableOfEntity: ctx._entityLookup.get(key) });
     };
 
+    // Trava de permissões do Sankhya (canal WhatsApp): {codUsu} ou null = não aplica.
+    // Com lista de ferramentas do canal, aplica mesmo sem a marca do portal (fecha por padrão).
+    ctx.currentErpPerm = () => {
+        if (ctx.mode === 'multi') return ctx.router.activeErpPermissions?.() ?? null;
+        const a = ctx.agentAccess;
+        const on = a?.erpPermissions === true || Array.isArray(a?.allowedTools);
+        return on ? { codUsu: Number.isInteger(a?.erpCodUsu) ? a.erpCodUsu : null } : null;
+    };
+    // Recusa a leitura se o usuário do Sankhya da pessoa não tiver "Consultar" numa tela da tabela.
+    ctx.guardPerm = async (name, args, upstream) => {
+        const perm = ctx.currentErpPerm();
+        if (!perm) return null;
+        ctx._permSource ??= new Map();
+        const key = ctx.currentClientId() ?? '-';
+        if (!ctx._permSource.has(key)) {
+            ctx._permSource.set(key, permSourceFor(key, (sql) => upstream.callTool({ name: 'mge_dbexplorer_query', arguments: { sql } })));
+        }
+        return checkPerm(name, args, { codUsu: perm.codUsu, fonte: ctx._permSource.get(key) });
+    };
+
     // P3: no single (cliente fixo), anexa o briefing às instructions da sessão.
     // No multi, o cliente ainda não foi escolhido na abertura — o briefing é
     // anexado à resposta do sankhya_selecionar_cliente (ver CallTool).
@@ -544,6 +576,8 @@ async function buildMcpServerFor(ctx) {
             const { cliente, ...fwd } = args; // remove o eco de roteamento antes de encaminhar
             const refusedMulti = await ctx.guardTables(name, fwd, router.activeUpstream());
             if (refusedMulti) return refuse(refusedMulti);
+            const deniedMulti = await ctx.guardPerm(name, fwd, router.activeUpstream());
+            if (deniedMulti) return refuse(deniedMulti);
             const result = isUploadCall(name, fwd)
                 ? await handleUpload(name, fwd, router.activeUpstream(), router.activeAccessKey(), router.activeName())
                 : await router.activeUpstream().callTool({ name, arguments: fwd });
@@ -564,6 +598,8 @@ async function buildMcpServerFor(ctx) {
         }
         const refused = await ctx.guardTables(name, args, upstream);
         if (refused) return refuse(refused);
+        const denied = await ctx.guardPerm(name, args, upstream);
+        if (denied) return refuse(denied);
         const result = isUploadCall(name, args)
             ? await handleUpload(name, args, upstream, agentAccess.key, agentAccess.name)
             : await upstream.callTool({ name, arguments: args });

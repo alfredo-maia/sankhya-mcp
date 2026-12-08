@@ -180,6 +180,9 @@ function buildAgentAccess(r, seed, clientId) {
         allowedTools: Array.isArray(r.allowedTools) ? r.allowedTools : null,
         // Canal WhatsApp: mascarar dados pessoais no resultado (core/lgpd-mask.js).
         maskPersonalData: r.maskPersonalData === true,
+        // Canal WhatsApp: aplicar as permissões de tela do Sankhya deste CODUSU (core/perm-guard.js).
+        erpPermissions: r.erpPermissions === true,
+        erpCodUsu: Number.isInteger(r.erpCodUsu) ? r.erpCodUsu : null,
     };
 }
 
