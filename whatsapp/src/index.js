@@ -1,6 +1,9 @@
 // Assistente Sankhya no WhatsApp. Sempre reativo: não há agendamento nem envio por iniciativa
-// própria; só responde ao dono, no chat dele consigo mesmo.
-//  - vínculos: vêm do portal (aba Conectar), sincronizados a cada WA_SYNC_MS e sob demanda;
+// própria. Dois modos:
+//  - número pessoal: só responde ao dono, no chat dele consigo mesmo (vínculo da aba Conectar);
+//  - número da empresa: responde a quem o portal liberar (telefone cadastrado + "Permite WhatsApp");
+//    quem ainda não entrou com o usuário do Sankhya recebe o link de login.
+//  - vínculos e números: vêm do portal, sincronizados a cada WA_SYNC_MS e sob demanda;
 //  - eventos: WebSocket da instância no Evolution (sem porta publicada);
 //  - API interna (rede do compose, X-Internal-Key): o portal pede código de pareamento e desvinculação.
 import http from 'node:http';
@@ -11,6 +14,7 @@ import { evolutionClient } from './evolution.js';
 import { runClaude } from './claude.js';
 import { createAssistant } from './assistant.js';
 import { createLinkManager } from './links.js';
+import { createCompanyAssistant } from './company.js';
 
 const log = (msg, extra) => console.log(`${new Date().toISOString()} ${msg}${extra ? ' ' + JSON.stringify(extra) : ''}`);
 const cfg = loadConfig();
@@ -46,12 +50,18 @@ function connect(instance, onEvent) {
     return { close: () => { closed = true; sock.close(); } };
 }
 
+// o portal decide, a cada mensagem, se a pessoa é atendida (e com qual token) ou recebe o link de login
+const sender = (q) => portal('/internal/whatsapp/sender', q);
 const manager = createLinkManager({
     fetchLinks: () => portal('/internal/whatsapp/links'),
+    fetchNumbers: () => portal('/internal/whatsapp/numbers'),
     connect,
     makeAssistant: (link) => createAssistant(link, { evolution, runClaude, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
-        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, ownerJid: (i) => evolution.ownerJid(i),
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, ownerJid: (i) => evolution.ownerJid(i), sender,
         onAnswered: (l) => reportStatus(l.instance, { messageAt: true }) }),
+    makeCompany: (n) => createCompanyAssistant(n, { evolution, runClaude, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, sender,
+        onAnswered: (x) => reportStatus(x.instance, { messageAt: true }) }),
     log,
 });
 
