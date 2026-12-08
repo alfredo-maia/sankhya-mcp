@@ -44,7 +44,7 @@ export function blockedTableIn(args, compiled) {
     return null;
 }
 
-const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity' };
+const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity' };
 
 /**
  * Decide se a chamada pode seguir.

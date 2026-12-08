@@ -11,7 +11,7 @@
 // Ferramenta que lê dados e não está mapeada aqui é recusada: nada passa sem checagem.
 import { decidirLeitura } from './sankhya-perm.js';
 
-const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity' };
+const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity' };
 /** Ferramentas que não leem dados do ERP (guias, estado da sessão). */
 const SEM_DADOS = new Set(['mge_guia', 'mge_session_status']);
 /** Argumentos onde aparecem caminhos de ligação (Ligacao.CAMPO). */
