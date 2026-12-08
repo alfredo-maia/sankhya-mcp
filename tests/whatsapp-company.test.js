@@ -271,4 +271,28 @@ function montar(extra = {}) {
     assert.ok(!m.has(NUM.instance));
 }
 
+// 12) erro do Claude (ex.: credencial revogada, 08/12): a pessoa recebe aviso curto, nunca o texto técnico
+{
+    const revogado = { result: 'Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.', is_error: true, session_id: 'S' };
+    const sent = []; const logs = [];
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'wa-err-'));
+    const a = createCompanyAssistant(NUM, { evolution: { sendText: async (i, n, t) => { sent.push(t); return {}; }, presence: async () => ({}) },
+        runClaude: async () => revogado, log: (m, x) => logs.push({ m, ...x }), dataDir, mcpUrl: 'u',
+        sender: async () => ({ state: 'ok', token: 'smcp_m', clientId: 'z', empresa: 'Zapi', ownerName: 'M' }) });
+    await a.onEvent(inbound(MARIA));
+    assert.equal(sent.length, 1);
+    assert.doesNotMatch(sent[0], /OAuth|token|authenticate|administrator/i);
+    assert.match(sent[0], /indisponível/);
+    assert.ok(logs.some((l) => l.m === 'erro do claude' && l.motivo === 'credencial-do-claude'));
+
+    const OWNER = '5511912345678';
+    const sentP = [];
+    const p = createAssistant({ instance: 'snkia-teste02', ownerNumber: OWNER, token: 'smcp_p' }, {
+        evolution: { sendText: async (i, n, t) => { sentP.push(t); return {}; }, presence: async () => ({}) },
+        runClaude: async () => revogado, log: () => {}, dataDir, mcpUrl: 'u', sender: async () => ({ state: 'ok' }) });
+    await p.onEvent({ event: 'messages.upsert', data: { key: { id: 'E1', fromMe: true, remoteJid: `${OWNER}@s.whatsapp.net` }, message: { conversation: 'oi' } } });
+    assert.equal(sentP.length, 1);
+    assert.doesNotMatch(sentP[0], /OAuth|token|authenticate/i);
+}
+
 console.log('whatsapp-company: ok');

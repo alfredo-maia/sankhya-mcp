@@ -50,3 +50,24 @@ export function runClaude(args, { bin = 'claude', cwd, env = process.env, timeou
         });
     });
 }
+
+export const UNAVAILABLE_MSG = 'O assistente está indisponível agora. Tente de novo em instantes.';
+
+/**
+ * Texto que vai para a pessoa. Quando o Claude devolve erro (credencial revogada, limite, falha do
+ * MCP), o texto dele é técnico e pode expor detalhes: vai só para o log; a pessoa recebe um aviso curto.
+ */
+export function replyTextOf(res) {
+    if (!res || res.is_error) return UNAVAILABLE_MSG;
+    const t = typeof res.result === 'string' ? res.result.trim() : '';
+    return t || 'Não consegui responder agora.';
+}
+
+/** Motivo resumido do erro do Claude, para o log (sem o texto inteiro). */
+export function errorKindOf(res) {
+    const t = String(res?.result ?? '').toLowerCase();
+    if (/oauth|authenticat|api key|401|revoked|invalid x-api-key/.test(t)) return 'credencial-do-claude';
+    if (/rate limit|429|overloaded|529/.test(t)) return 'limite-do-claude';
+    return 'erro-do-claude';
+}
+

@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { REPLY_MARK, classify, digitsOf, loginText } from './filter.js';
-import { claudeArgs } from './claude.js';
+import { claudeArgs, replyTextOf, errorKindOf } from './claude.js';
 
 export const SESSION_TTL_MS = 30 * 60 * 1000;
 export const MAX_REPLY_CHARS = 4000;
@@ -83,7 +83,8 @@ export function createAssistant(link, deps) {
             const r = await runClaude(claudeArgs({ prompt: text, link, mcpConfigPath, model, resumeId }), { cwd: dir });
             state.sessionId = r.session_id || state.sessionId; state.lastAt = now(); save();
             log('resposta', { ...tag, ms: now() - t0, turnos: r.num_turns, retomou: !!resumeId, erro: !!r.is_error });
-            await reply(r.result || 'Não consegui responder agora.');
+            if (r.is_error) log('erro do claude', { ...tag, motivo: errorKindOf(r) });
+            await reply(replyTextOf(r));
             Promise.resolve(onAnswered(link)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });
