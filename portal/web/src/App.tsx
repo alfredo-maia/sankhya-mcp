@@ -273,7 +273,7 @@ const ROUTES: Record<View, string> = {
 };
 
 function viewFromHash(): View {
-  const slug = window.location.hash.replace(/^#\/?/, '');
+  const slug = window.location.hash.replace(/^#\/?/, '').split('/')[0];
   const hit = (Object.keys(ROUTES) as View[]).find((v) => ROUTES[v] === slug);
   return hit ?? 'connect';
 }
