@@ -72,7 +72,7 @@ async function fakeErp(tag) {
             if (/FROM TSIUSU WHERE UPPER\(NOMEUSU\) = 'VENDEDOR'/.test(sql)) return rows(['CODUSU', 'NOMEUSU', 'DTLIMACESSO'], [[51, 'VENDEDOR', null]]);
             if (/FROM TSIUSU WHERE CODUSU = 51\b/.test(sql)) return rows(['CODUSU', 'CODGRUPO', 'DTLIMACESSO'], [[51, 10, null]]);
             if (/FROM TSIGPU/.test(sql)) return rows(['CODGRUPO', 'DATAINICIO', 'DATAFIM'], []);
-            if (/FROM TDDPER/.test(sql)) return rows(['IDACESSO', 'CODUSU', 'CODGRUPO', 'ACESSO'], /CODGRUPO IN \(10\b/.test(sql) ? [['br.com.sankhya.core.cad.parceiros', 0, 10, '200']] : []);
+            if (/FROM TDDPER/.test(sql)) return rows(['IDACESSO', 'CODUSU', 'CODGRUPO', 'ACESSO'], /CODGRUPO IN \(10\b/.test(sql) ? [['br.com.sankhya.core.cad.parceiros', 0, 10, '200'], ['br.com.sankhya.DbExplorer', 0, 10, '200']] : []);
             if (/FROM TRDPCO|FROM TRDCON/.test(sql)) return rows(['RESOURCEID', 'ENTITYNAME'], []);
             if (/USER_CONSTRAINTS/.test(sql)) return rows(['COLUMN_NAME'], [['CODPARC']]);
             if (/FROM TDDCAM/.test(sql)) return rows(['TIPCAMPO'], [['I']]);
@@ -154,6 +154,27 @@ try {
     const text = (r) => (r?.content || []).map((x) => x.text || '').join('\n');
     const query = (c, extra = {}) => c.callTool({ name: 'mge_dbexplorer_query', arguments: { sql: 'SELECT 1 FROM DUAL', ...extra } });
 
+    // ── trava de telas do Sankhya no MCP normal: sem confirmar o usuário do Sankhya, nada é lido ──
+    const antes = await connect(TZ, cZapi.id);
+    const recusaAntes = await query(antes);
+    assert.equal(recusaAntes.isError, true, 'MCP normal sem usuário do Sankhya confirmado');
+    assert.match(text(recusaAntes), /confirme o usuário do Sankhya/); assert.doesNotMatch(text(recusaAntes), /EMPRESA=/);
+    // confirmação pelo portal (depois do login com 2FA): mesma página com a marca da empresa
+    async function confirmarSankhya(jwt, clientId, login) {
+        const st = await api('GET', '/me/sankhya', null, jwt);
+        assert.ok(st.pendentes.some((c) => c.id === clientId), 'empresa pendente');
+        const { entrar } = await api('POST', '/me/sankhya/link', { clientIds: [clientId] }, jwt);
+        const v = await api('GET', `/public/wa-login/${entrar}`);
+        assert.equal(v.modo, 'portal');
+        const r = await api('POST', `/public/wa-login/${entrar}`, { clientId, login, password: 'senha-do-erp-e2e' });
+        assert.equal(r.codUsu, 51);
+        assert.ok((await api('GET', '/me/sankhya', null, jwt)).confirmadas.some((c) => c.id === clientId && c.codUsu === 51));
+    }
+    await confirmarSankhya(jZapi, cZapi.id, 'VENDEDOR');
+    await confirmarSankhya(jSocial, cSocial.id, 'VENDEDOR');
+    // a confirmação não abre empresa alheia
+    await assert.rejects(api('POST', '/me/sankhya/link', { clientIds: [cSocial.id] }, jZapi), /400/);
+
     // ── controle positivo: cada um lê a própria empresa ──
     const sSocial = await connect(TS, cSocial.id);
     assert.match(text(await query(sSocial)), /EMPRESA=SOCIAL USUARIO_ERP=svc-social/, 'controle: Social lê a Social');
@@ -215,12 +236,9 @@ try {
     assert.ok(TW, 'token do WhatsApp criado pelo portal');
     // a pessoa entra com o usuário do Sankhya pelo link do WhatsApp (o gateway passa a aplicar as telas dele)
     const waLink = (Array.isArray(links) ? links : links.links || []).find((l) => l.token === TW);
+    // a pessoa já confirmou o usuário do Sankhya no portal: o WhatsApp pessoal aproveita (sem pedir link)
     const gate = await (await fetch(`${P}/internal/whatsapp/sender`, { method: 'POST', headers: { 'x-internal-key': INTERNAL_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ instance: waLink.instance, phone: '5562991230001' }) })).json();
-    assert.equal(gate.state, 'login', JSON.stringify(gate));
-    const entrar = new URL(gate.url).searchParams.get('entrar');
-    const tentarAntes = await (async () => { const c = await connect(TW, cZapi.id); return c.callTool({ name: 'mge_crud_find', arguments: { entityName: 'Parceiro', fields: ['NOMEPARC'] } }); })();
-    const lg = await fetch(`${P}/public/wa-login/${entrar}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ clientId: cZapi.id, login: 'VENDEDOR', password: 'senha-do-erp-e2e' }) });
-    assert.ok(lg.ok, `login do WhatsApp: ${lg.status} ${await lg.clone().text()}`);
+    assert.equal(gate.state, 'ok', JSON.stringify(gate));
     const wa = await connect(TW, cZapi.id);
     const waMulti = await connect(TW);
     const refusedText = /RECUSADO|não está disponível pelo WhatsApp/;
@@ -274,8 +292,21 @@ try {
         const inj = await wa.callTool({ name: 'mge_crud_find', arguments: { entityName: "Parceiro' OR '1'='1", fields: ['NOMEPARC'] } });
         assert.equal(inj.isError, true); assert.doesNotMatch(text(inj), /CLIENTE ZAPI/);
     });
-    check('WhatsApp sem usuário do Sankhya confirmado: toda leitura recusada', async () => {
-        assert.equal(tentarAntes.isError, true); assert.match(text(tentarAntes), /usuário do Sankhya não está confirmado/); assert.doesNotMatch(text(tentarAntes), /CLIENTE ZAPI/);
+    check('MCP normal: só lê o que o usuário do Sankhya pode (crud, SQL livre e serviço genérico)', async () => {
+        assert.match(text(await sZapi.callTool({ name: 'mge_crud_find', arguments: { entityName: 'Parceiro', fields: ['NOMEPARC'] } })), /CLIENTE ZAPI/, 'controle positivo');
+        assert.match(text(await query(sZapi, { sql: 'SELECT NOMEPARC FROM TGFPAR' })), /EMPRESA=ZAPI/, 'SQL com tabela liberada');
+        for (const [name, args, motivo] of [
+            ['mge_crud_find', { entityName: 'Financeiro', fields: ['VLRDESDOB'] }, /Financeiro \(TGFFIN\)/],
+            ['mge_dbexplorer_query', { sql: 'SELECT * FROM TGFFIN' }, /TGFFIN/],
+            ['mge_dbexplorer_query', { sql: 'SELECT NOMEPARC FROM TGFPAR P JOIN TSICID C ON C.CODCID = P.CODCID' }, /TSICID/],
+            ['mge_dbexplorer_query', { sql: 'SELECT * FROM TGFPAR WHERE CODPARC IN (SELECT CODPARC FROM TGFFIN)' }, /TGFFIN/],
+            ['mge_dbexplorer_query', { sql: 'SELECT * FROM TABLE(PKG.F())' }, /não é possível conferir/],
+            ['mge_generic_raw_service', { serviceName: 'CRUDServiceProvider.loadRecords', payload: '{}', confirm: true }, /usuário SUP/],
+            ['mge_crud_resumir', { rootEntity: 'Financeiro', somar: ['VLRDESDOB'] }, /Financeiro/],
+        ]) {
+            const r = await sZapi.callTool({ name, arguments: args });
+            assert.equal(r.isError, true, name); assert.match(text(r), motivo, JSON.stringify(args)); assert.doesNotMatch(text(r), /EMPRESA=|CLIENTE ZAPI/);
+        }
     });
     check('WhatsApp: só lê o que o usuário do Sankhya pode na tela (single e multi)', async () => {
         assert.match(text(await wa.callTool({ name: 'mge_crud_find', arguments: { entityName: 'Parceiro', fields: ['NOMEPARC'] } })), /CLIENTE ZAPI/, 'controle positivo: Parceiro liberado');

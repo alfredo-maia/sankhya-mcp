@@ -178,12 +178,21 @@ export interface WaLoginView {
   empresas: WaLoginCompany[];
   pessoa: string;
   telefone: string | null;
+  /** 'portal' = confirmação depois do login no portal (MCP); os outros vêm do WhatsApp. */
+  modo?: 'company' | 'personal' | 'portal';
 }
 export interface WaLoginDone {
   empresa: string;
   nomeUsu: string;
   codUsu: number;
-  expiresAt: string;
+  /** null na confirmação pelo portal (não vence). */
+  expiresAt: string | null;
+  modo?: 'company' | 'personal' | 'portal';
+}
+/** Usuário do Sankhya confirmado por empresa (vale para o MCP normal). */
+export interface SankhyaStatus {
+  pendentes: { id: string; nome: string }[];
+  confirmadas: { id: string; nome: string; codUsu: number; nomeUsu: string }[];
 }
 /** Número de WhatsApp da empresa (Integrações): estado do pareamento e quem divide o chip. */
 export interface WaNumberStatus {
@@ -689,6 +698,8 @@ export const api = {
     req<{ qr: string | null; connected: boolean }>('POST', `/clients/${encodeURIComponent(clientId)}/whatsapp-number/qr`),
 
   // link de login enviado no WhatsApp (página pública, sem sessão do portal)
+  sankhyaStatus: () => req<SankhyaStatus>('GET', '/me/sankhya'),
+  sankhyaLink: (clientIds?: string[]) => req<{ entrar: string }>('POST', '/me/sankhya/link', { clientIds }),
   waLoginView: (id: string) => publicReq<WaLoginView>('GET', `/public/wa-login/${encodeURIComponent(id)}`),
   waLogin: (id: string, dto: { clientId: string; login: string; password: string }) =>
     publicReq<WaLoginDone>('POST', `/public/wa-login/${encodeURIComponent(id)}`, dto),

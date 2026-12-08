@@ -1,19 +1,81 @@
-// Trava de permissões do Sankhya no gateway (canal WhatsApp, P3).
+// Trava de permissões do Sankhya no gateway (WhatsApp e MCP normal).
 //
 // O Sankhya não aplica o acesso do usuário nas leituras pela API (spike P3.0, 06/12/2026): o
-// loadRecords e o crud.find devolvem para qualquer usuário o mesmo que para o SUP. Aqui o gateway
-// toma a decisão que o Sankhya tomaria na tela: a pessoa só lê uma entidade se tiver "Consultar"
-// em pelo menos uma tela que mostra aquela tabela (core/sankhya-perm.js), com o usuário do
-// Sankhya que ela provou ser dela no login do WhatsApp.
-//
-// Vale também para cada entidade de ligação citada nos campos ou no filtro (this.Parceiro.NOMEPARC):
-// cada uma precisa de acesso próprio. Subconsulta já é recusada antes (core/channel-guard.js).
-// Ferramenta que lê dados e não está mapeada aqui é recusada: nada passa sem checagem.
+// loadRecords, o crud.find e o DbExplorer da conta de serviço devolvem para qualquer usuário o mesmo
+// que para o SUP. Aqui o gateway toma a decisão que o Sankhya tomaria na tela, com o usuário do
+// Sankhya que a pessoa provou ser dela (login pelo link com a marca da empresa):
+//   - crud (find, loadRecords, resumo): "Consultar" em pelo menos uma tela que mostra a tabela da
+//     entidade e de cada ligação citada (this.Parceiro.NOMEPARC);
+//   - SQL livre: a tela DbExplorer e, para cada tabela citada no SQL, a mesma regra do crud;
+//   - ferramentas sem tabela (dicionário, telas, log, módulos...): a tela equivalente do Sankhya;
+//   - serviço genérico: só o SUP (pode chamar qualquer serviço).
+// Ferramenta de leitura que não está mapeada aqui é recusada: nada passa sem checagem. Escritas
+// não são checadas aqui (seguem as regras de escrita: concessão, dry-run e confirm).
 import { decidirLeitura } from './sankhya-perm.js';
+import { READ_TOOLS } from './tool-policy.js';
+import { tabelasDoSql } from './sql-tables.js';
 
 const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity' };
 /** Ferramentas que não leem dados do ERP (guias, estado da sessão). */
-const SEM_DADOS = new Set(['mge_guia', 'mge_session_status']);
+const SEM_DADOS = new Set(['mge_guia', 'mge_session_status', 'mge_mobile_login']);
+
+// Telas do Sankhya (resourceID) conferidas na TDDPER/TRDPCO da Zapi em 08/12/2026.
+const T = {
+    dbExplorer: 'br.com.sankhya.DbExplorer',
+    dicionario: 'br.com.sankhya.core.cfg.DicionarioDados',
+    telas: 'br.com.sankhya.core.cfg.TelasPersonalizadas',
+    servidor: 'br.com.sankhya.core.cfg.AdministracaoServidor',
+    moduloJava: 'br.com.sankhya.core.cfg.modulo.java',
+    acoesAgendadas: 'br.com.sankhya.AcoesAgendadas',
+    preferencias: 'br.com.sankhya.core.cfg.Preferencias',
+    menu: 'br.com.sankhya.core.cfg.MenuSistema',
+    dashboard: 'br.com.sankhya.core.cfg.DashboardBuilder',
+    gadget: 'br.com.sankhya.core.cfg.GadgetBuilder',
+    kardex: 'br.com.sankhya.mgecom.relatorios.kardex',
+    consultaProdutos: ['br.com.sankhya.com.cons.consultaProdutos', 'br.com.sankhya.ConsultaProdutosWeb'],
+};
+
+/** Ferramenta de leitura sem tabela → telas que dão acesso (basta uma) e o nome para a recusa. */
+export const TELAS_DA_FERRAMENTA = Object.freeze({
+    mge_dd_listar_tabelas: [[T.dicionario, T.telas], 'Dicionário de Dados'],
+    mge_dd_listar_campos: [[T.dicionario, T.telas], 'Dicionário de Dados'],
+    mge_dd_listar_eventos: [[T.dicionario, T.telas], 'Dicionário de Dados'],
+    mge_dd_listar_botoes: [[T.dicionario, T.telas], 'Dicionário de Dados'],
+    mge_tela_verificar_view: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_buscar_atributos_campo: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_buscar_painel_filtros: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_carregar_campos_apresentacao: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_carregar_campos_tabela: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_listar_categorias: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_buscar_filtro_formulario: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_ler_config_pesquisa: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_exportar_entidade: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_ajuda_abrir: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_listar_telas: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_listar_opcoes: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_listar_propriedades_campo: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_listar_ligacoes: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_tela_listar_classes_modulo: [[T.telas, T.dicionario, T.moduloJava], 'Telas Personalizadas'],
+    mge_tela_procedure_existe: [[T.telas, T.dicionario], 'Telas Personalizadas'],
+    mge_aag_listar: [[T.acoesAgendadas], 'Ações Agendadas'],
+    mge_pref_ler: [[T.preferencias], 'Preferências'],
+    mge_servidor_log: [[T.servidor], 'Administração do Servidor'],
+    mge_modulo_listar: [[T.moduloJava], 'Módulo Java'],
+    mge_modulo_status_deploy: [[T.moduloJava], 'Módulo Java'],
+    mge_modulo_status_ativador: [[T.moduloJava], 'Módulo Java'],
+    mge_modulo_listar_deploys: [[T.moduloJava], 'Módulo Java'],
+    mge_menu_listar_pastas: [[T.menu], 'Menu do Sistema'],
+    mge_menu_localizar_lancador: [[T.menu], 'Menu do Sistema'],
+    mge_dashboard_get_layout: [[T.dashboard, T.gadget], 'Construtor de Dashboards'],
+    mge_gadget_download_xml: [[T.gadget, T.dashboard], 'Construtor de Componentes'],
+    mge_kardex_gerar: [[T.kardex], 'Kardex'],
+    mge_consulta_produtos: [T.consultaProdutos, 'Consulta de Produtos'],
+});
+/** Ferramentas de leitura que equivalem a ler uma tabela. */
+const TABELA_DA_FERRAMENTA = Object.freeze({ mge_simular_valores_nota: 'TGFCAB' });
+/** Tabelas do dicionário (sem tela própria): quem tem o Dicionário de Dados pode ler pelo SQL. */
+const DICIONARIO = /^(TDD|TRD)/;
+
 /** Argumentos onde aparecem caminhos de ligação (Ligacao.CAMPO). */
 const ARGS_CAMPOS = ['fields', 'fieldset', 'criteriaExpression', 'filtroPersonalizado', 'criterioFields', 'orderBy', 'ordenarPor', 'groupBy', 'agruparPor', 'somar', 'contar'];
 const CAMINHO = /[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+/g;
@@ -43,28 +105,75 @@ export function ligacoesCitadas(args) {
 }
 
 const TEXTO = {
-    'sem-vinculo': () => 'RECUSADO: o seu usuário do Sankhya não está confirmado neste acesso. Diga à pessoa para entrar de novo pelo link de login do WhatsApp.',
+    'sem-vinculo': (_, canal) => (canal === 'whatsapp'
+        ? 'RECUSADO: o seu usuário do Sankhya não está confirmado neste acesso. Diga à pessoa para entrar de novo pelo link de login do WhatsApp.'
+        : 'RECUSADO: o usuário do Sankhya desta pessoa ainda não foi confirmado para esta empresa. Peça que entre no portal snkia e confirme o usuário do Sankhya (a tela aparece logo depois do login); as consultas seguem as permissões desse usuário.'),
     'usuario-inativo': () => 'RECUSADO: o usuário do Sankhya desta pessoa está inativo ou com o acesso vencido. Diga que fale com o administrador do Sankhya.',
-    'sem-tela': (o) => `RECUSADO: ${o} não aparece em nenhuma tela do Sankhya, por isso não pode ser consultado pelo WhatsApp.`,
+    'sem-tela': (o) => `RECUSADO: ${o} não aparece em nenhuma tela do Sankhya; só o SUP pode consultar.`,
     'sem-acesso': (o) => `RECUSADO: o usuário do Sankhya desta pessoa não tem acesso de consulta à tela que mostra ${o}. Diga que, se precisar, peça a liberação ao administrador do Sankhya.`,
+    'sem-tela-ferramenta': (o) => `RECUSADO: o usuário do Sankhya desta pessoa não tem acesso à tela ${o} no Sankhya. Diga que, se precisar, peça a liberação ao administrador do Sankhya.`,
 };
+
+/** Decide uma tabela (com as telas dela). */
+async function podeTabela(fonte, u, tab, rotulo) {
+    if (u.codUsu === 0) return null; // SUP vê tudo (decisão do dono, 08/12/2026), inclusive tabela sem tela
+    let { telas, legado } = await fonte.telasDaTabela(tab);
+    if (!telas.length && DICIONARIO.test(tab)) ({ telas, legado } = await fonte.telasFixas([T.dicionario]));
+    const linhas = await fonte.linhas(u, [...telas, ...Object.values(legado)]);
+    const d = decidirLeitura({ tabela: tab, mapa: new Map([[tab, new Set(telas)]]), usuario: u, linhas, legado });
+    return d.ok ? null : (TEXTO[d.motivo] ?? TEXTO['sem-acesso'])(rotulo);
+}
+
+/** Decide uma ferramenta pelas telas fixas dela. */
+async function podeTelas(fonte, u, rids, nome) {
+    const { telas, legado } = await fonte.telasFixas(rids);
+    const linhas = await fonte.linhas(u, [...telas, ...Object.values(legado)]);
+    const chave = '__FERRAMENTA__';
+    const d = decidirLeitura({ tabela: chave, mapa: new Map([[chave, new Set(telas)]]), usuario: u, linhas, legado });
+    return d.ok ? null : TEXTO['sem-tela-ferramenta'](nome);
+}
 
 /**
  * @param {string} name ferramenta
  * @param {object} args argumentos
- * @param {{codUsu:number|null, fonte:ReturnType<import('./sankhya-perm-source.js').criarFontePermissoes>}} o
+ * @param {{codUsu:number|null, fonte:ReturnType<import('./sankhya-perm-source.js').criarFontePermissoes>,
+ *          canal?:'whatsapp'|'mcp'}} o
  * @returns {Promise<null|string>} null = pode; texto = recusa
  */
-export async function checkPerm(name, args, { codUsu, fonte }) {
+export async function checkPerm(name, args, { codUsu, fonte, canal = 'whatsapp' }) {
     if (SEM_DADOS.has(name)) return null;
     const arg = ENTITY_ARG[name];
-    if (!arg) return `RECUSADO: a ferramenta ${name} não tem checagem de permissão do Sankhya e não está disponível por este canal.`;
-    if (!Number.isInteger(codUsu)) return TEXTO['sem-vinculo']();
-    const raiz = String(args?.[arg] ?? '');
-    const entidades = [raiz, ...ligacoesCitadas(args).filter((l) => l !== raiz)];
+    const telasFerramenta = TELAS_DA_FERRAMENTA[name];
+    const tabelaFerramenta = TABELA_DA_FERRAMENTA[name];
+    const ehSql = name === 'mge_dbexplorer_query';
+    const ehGenerico = name === 'mge_generic_raw_service';
+    if (!arg && !telasFerramenta && !tabelaFerramenta && !ehSql && !ehGenerico) {
+        // escrita/execução: fora desta trava (segue concessão, dry-run e confirm). Leitura sem mapa: recusa.
+        if (canal !== 'whatsapp' && !READ_TOOLS.has(name)) return null;
+        return `RECUSADO: a ferramenta ${name} não tem checagem de permissão do Sankhya e não está disponível${canal === 'whatsapp' ? ' por este canal' : ''}.`;
+    }
+    if (!Number.isInteger(codUsu)) return TEXTO['sem-vinculo'](null, canal);
     try {
         const u = await fonte.usuario(codUsu);
-        if (!u) return TEXTO['usuario-inativo']();
+        if (!u || !u.ativo) return TEXTO['usuario-inativo']();
+        if (ehGenerico) {
+            return u.codUsu === 0 ? null : 'RECUSADO: o serviço genérico chama qualquer serviço do Sankhya e só pode ser usado por quem confirmou o usuário SUP. Use as ferramentas específicas de consulta.';
+        }
+        if (telasFerramenta) return await podeTelas(fonte, u, telasFerramenta[0], telasFerramenta[1]);
+        if (tabelaFerramenta) return await podeTabela(fonte, u, tabelaFerramenta, tabelaFerramenta);
+        if (ehSql) {
+            const semTela = await podeTelas(fonte, u, [T.dbExplorer], 'DbExplorer');
+            if (semTela) return semTela;
+            const { tabelas, duvida } = tabelasDoSql(args?.sql);
+            if (duvida && u.codUsu !== 0) return `RECUSADO: ${duvida}; não é possível conferir as permissões deste SQL. Reescreva com as tabelas direto no FROM/JOIN.`;
+            for (const tab of tabelas) {
+                const r = await podeTabela(fonte, u, tab, tab);
+                if (r) return r;
+            }
+            return null;
+        }
+        const raiz = String(args?.[arg] ?? '');
+        const entidades = [raiz, ...ligacoesCitadas(args).filter((l) => l !== raiz)];
         for (const ent of entidades) {
             const tab = await fonte.tabelaDaEntidade(ent);
             if (!tab) {
@@ -72,10 +181,8 @@ export async function checkPerm(name, args, { codUsu, fonte }) {
                     ? `RECUSADO: a entidade ${ent || '(vazia)'} não existe no dicionário do Sankhya deste cliente.`
                     : `RECUSADO: não foi possível confirmar o acesso à ligação ${ent}. Consulte a entidade ${ent} diretamente, se for o caso.`;
             }
-            const { telas, legado } = await fonte.telasDaTabela(tab);
-            const linhas = await fonte.linhas(u, [...telas, ...Object.values(legado)]);
-            const d = decidirLeitura({ tabela: tab, mapa: new Map([[tab, new Set(telas)]]), usuario: u, linhas, legado });
-            if (!d.ok) return (TEXTO[d.motivo] ?? TEXTO['sem-acesso'])(`${ent} (${tab})`);
+            const r = await podeTabela(fonte, u, tab, `${ent} (${tab})`);
+            if (r) return r;
         }
     } catch {
         return 'RECUSADO: não foi possível confirmar agora o acesso desta pessoa no Sankhya. Diga para tentar de novo em instantes.';

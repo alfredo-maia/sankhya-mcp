@@ -66,12 +66,14 @@ export class ErpLinksService {
 
   private readonly post: ErpPost;
 
-  async eligible(actor: Actor): Promise<{ id: string; name: string; environment: string }[]> {
+  /** Empresas em que a pessoa pode confirmar o usuário do Sankhya (WhatsApp: só com o assistente ligado). */
+  async eligible(actor: Actor, opts: { whatsapp?: boolean } = {}): Promise<{ id: string; name: string; environment: string }[]> {
+    const whatsapp = opts.whatsapp ?? true;
     const all = await this.clients.list();
     const granted =
       actor.role === 'admin' ? null : new Set((await this.grants.listByUser(actor.sub)).map((g) => g.clientId));
     return all
-      .filter((c) => c.active && c.features?.whatsapp?.enabled && (!granted || granted.has(c.id)))
+      .filter((c) => c.active && (!whatsapp || c.features?.whatsapp?.enabled) && (!granted || granted.has(c.id)))
       .map((c) => ({ id: c.id, name: c.name, environment: c.environment }));
   }
 
@@ -84,9 +86,10 @@ export class ErpLinksService {
     });
   }
 
-  async link(actor: Actor, input: { clientId: string; login: string; password: string }): Promise<ErpLinkCompany> {
-    const company = (await this.eligible(actor)).find((c) => c.id === input.clientId);
-    if (!company) throw new ForbiddenException('Empresa sem acesso ou sem o assistente no WhatsApp liberado.');
+  /** opts.whatsapp=false: confirmação pelo portal (MCP normal), não depende do assistente no WhatsApp. */
+  async link(actor: Actor, input: { clientId: string; login: string; password: string }, opts: { whatsapp?: boolean } = {}): Promise<ErpLinkCompany> {
+    const company = (await this.eligible(actor, opts)).find((c) => c.id === input.clientId);
+    if (!company) throw new ForbiddenException(opts.whatsapp === false ? 'Empresa sem acesso.' : 'Empresa sem acesso ou sem o assistente no WhatsApp liberado.');
     const kUser = `u:${actor.sub}`;
     const kCompany = `uc:${actor.sub}:${input.clientId}`;
     this.perUser.check([kUser]);

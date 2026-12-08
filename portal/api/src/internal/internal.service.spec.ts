@@ -102,8 +102,8 @@ describe('InternalService.resolve', () => {
       new OauthService(store, grants), undefined, undefined,
       new ErpLinksService(store, clients, grants, audit));
     expect((await comVinculo.resolve(await newToken(ana.id), clientId)).erpCodUsu).toBe(77);
-    // token comum (MCP normal): o gateway não aplica a trava de telas, só o canal WhatsApp
-    expect((await comVinculo.resolve(await newToken(ana.id), clientId)).erpPermissions).toBe(false);
+    // token comum (MCP normal): o gateway também aplica a trava de telas do Sankhya
+    expect((await comVinculo.resolve(await newToken(ana.id), clientId)).erpPermissions).toBe(true);
     expect((await comVinculo.resolve(await newToken(ana.id), outra.id)).erpCodUsu).toBeNull();
     // o vínculo da Bia em outra empresa não vaza para a empresa desta chamada
     expect((await comVinculo.resolve(await newToken(bia.id), clientId)).erpCodUsu).toBeNull();

@@ -218,6 +218,7 @@ export function WhatsappLogin({ linkId }: { linkId: string }) {
   }
   if (!view) return <main {...stylex.props(s.center)}>Carregando…</main>;
 
+  const portal = view.modo === 'portal';
   // várias empresas e nenhuma escolhida ainda: o cabeçalho mostra todas (sem a marca de uma só)
   const nome = company?.nome ?? view.empresas.map((c) => c.nome).join(' · ');
   return (
@@ -233,7 +234,7 @@ export function WhatsappLogin({ linkId }: { linkId: string }) {
           </span>
           <span>
             <p {...stylex.props(s.company)}>{nome}</p>
-            <p {...stylex.props(s.sub)}>Assistente no WhatsApp</p>
+            <p {...stylex.props(s.sub)}>{portal ? 'Sankhya MCP · confirmação do usuário' : 'Assistente no WhatsApp'}</p>
           </span>
         </header>
 
@@ -245,17 +246,32 @@ export function WhatsappLogin({ linkId }: { linkId: string }) {
                   <path d="M5 12.5l4.5 4.5L19 7.5" />
                 </svg>
               </span>
-              <h1 {...stylex.props(s.title)}>Pronto, pode voltar ao WhatsApp</h1>
-              <p {...stylex.props(s.lede)}>
-                Você entrou como <strong>{done.nomeUsu}</strong> na {done.empresa}. Mande sua pergunta na conversa. Este acesso
-                vale até {fmtDate(done.expiresAt)}; depois o assistente manda um link novo.
-              </p>
+              {portal ? (
+                <>
+                  <h1 {...stylex.props(s.title)}>Pronto, usuário confirmado</h1>
+                  <p {...stylex.props(s.lede)}>
+                    Você entrou como <strong>{done.nomeUsu}</strong> na {done.empresa}. As consultas pelo MCP nesta empresa
+                    passam a seguir as permissões desse usuário no Sankhya.
+                  </p>
+                  <a href="/" {...stylex.props(s.button)}>
+                    Voltar ao portal
+                  </a>
+                </>
+              ) : (
+                <>
+                  <h1 {...stylex.props(s.title)}>Pronto, pode voltar ao WhatsApp</h1>
+                  <p {...stylex.props(s.lede)}>
+                    Você entrou como <strong>{done.nomeUsu}</strong> na {done.empresa}. Mande sua pergunta na conversa.
+                    {done.expiresAt ? ` Este acesso vale até ${fmtDate(done.expiresAt)}; depois o assistente manda um link novo.` : ''}
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             <>
               <h1 {...stylex.props(s.title)}>Entre com seu usuário do Sankhya</h1>
               <p {...stylex.props(s.lede)}>
-                {view.pessoa ? `${view.pessoa}, ` : ''}o assistente vai mostrar só o que o seu usuário do Sankhya pode ver.
+                {view.pessoa ? `${view.pessoa}, ` : ''}{portal ? 'o MCP' : 'o assistente'} vai mostrar só o que o seu usuário do Sankhya pode ver.
                 {view.telefone ? ` Link enviado para ${view.telefone}.` : ''}
               </p>
               <form {...stylex.props(s.form)} onSubmit={submit} noValidate>

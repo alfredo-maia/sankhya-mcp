@@ -88,13 +88,23 @@ export function criarFontePermissoes(callQuery, o = {}) {
                 complemento: complemento[t] ? { [t]: complemento[t] } : {},
             });
             const telas = [...(mapa.get(t) ?? [])].sort();
-            const legado = {};
-            if (telas.length) {
-                const rs = await sel(`SELECT PCO2.VALOR RID, PROP.VALOR LEG FROM TRDCON CTR INNER JOIN TRDPCO PCO2 ON (CTR.NUCONTROLE = PCO2.NUCONTROLE AND PCO2.NOME = 'resourceID') INNER JOIN TRDPCO PROP ON (CTR.NUCONTROLE = PROP.NUCONTROLE AND PROP.NOME = 'legacyResourceID') WHERE CTR.TIPOCONTROLE = 'MN' AND PCO2.VALOR IN (${lista(telas)})`);
-                for (const r of rs) if (r.RID && r.LEG) legado[r.RID] = String(r.LEG);
-            }
-            return { telas, legado };
+            return { telas, legado: await legadoDe(telas) };
         });
+    };
+
+    /** Tela → tela legada (legacyResourceID), como o Sankhya usa quando a tela nova não tem linha. */
+    async function legadoDe(telas) {
+        const legado = {};
+        if (!telas.length) return legado;
+        const rs = await sel(`SELECT PCO2.VALOR RID, PROP.VALOR LEG FROM TRDCON CTR INNER JOIN TRDPCO PCO2 ON (CTR.NUCONTROLE = PCO2.NUCONTROLE AND PCO2.NOME = 'resourceID') INNER JOIN TRDPCO PROP ON (CTR.NUCONTROLE = PROP.NUCONTROLE AND PROP.NOME = 'legacyResourceID') WHERE CTR.TIPOCONTROLE = 'MN' AND PCO2.VALOR IN (${lista(telas)})`);
+        for (const r of rs) if (r.RID && r.LEG) legado[r.RID] = String(r.LEG);
+        return legado;
+    }
+
+    /** Telas fixas (ferramentas sem tabela: DbExplorer, Dicionário...) → {telas, legado}. */
+    const telasFixas = (rids) => {
+        const telas = [...new Set(rids)].sort();
+        return lembrar(`fix:${telas.join('|')}`, ttlDic, async () => ({ telas, legado: await legadoDe(telas) }));
     };
 
     /** Usuário do Sankhya: {codUsu, ativo, grupos}; null = não existe. */
@@ -120,5 +130,5 @@ export function criarFontePermissoes(callQuery, o = {}) {
         });
     };
 
-    return { tabelaDaEntidade, telasDaTabela, usuario, linhas };
+    return { tabelaDaEntidade, telasDaTabela, telasFixas, usuario, linhas };
 }

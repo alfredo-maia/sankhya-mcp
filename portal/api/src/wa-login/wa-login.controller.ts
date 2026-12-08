@@ -8,7 +8,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
 import { clientIp } from '../common/client-ip';
 import { WaLoginService } from './wa-login.service';
-import { SenderDto, WaLoginDto } from './wa-login.types';
+import { PortalSankhyaLinkDto, SenderDto, WaLoginDto } from './wa-login.types';
 
 /** Página do link enviado no WhatsApp: pública (sem login no portal); o próprio link é a credencial. */
 @Controller('public/wa-login')
@@ -68,5 +68,26 @@ export class WaNumberAdminController {
   @HttpCode(200)
   qr(@Param('id', ParseUUIDPipe) id: string) {
     return this.wa.numberQr(id);
+  }
+}
+
+/**
+ * Confirmação do usuário do Sankhya depois do login no portal (2FA): vale para o MCP normal. Gera
+ * o link de uso único da mesma página com a marca da empresa usada pelo WhatsApp.
+ */
+@Controller('me/sankhya')
+@UseGuards(JwtAuthGuard)
+export class PortalSankhyaController {
+  constructor(private readonly wa: WaLoginService) {}
+
+  @Get()
+  status(@CurrentUser() user: AuthUser) {
+    return this.wa.portalStatus({ sub: user.sub, role: user.role });
+  }
+
+  @Post('link')
+  @HttpCode(200)
+  link(@CurrentUser() user: AuthUser, @Body() dto: PortalSankhyaLinkDto) {
+    return this.wa.portalLink({ sub: user.sub, role: user.role }, dto.clientIds);
   }
 }
