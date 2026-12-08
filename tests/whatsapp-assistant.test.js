@@ -56,6 +56,8 @@ assert.equal(classify({ event: 'contacts.update' }, link), null);
     assert.deepEqual(validLinks(null), []);
 }
 
+const OK = async () => ({ state: 'ok' });
+
 // 4) MCP por vínculo: com clientId fixa a empresa; sem ele, multi-cliente
 assert.equal(mcpConfigFor(link, 'http://mcp:3107/mcp').mcpServers.sankhya.url, `http://mcp:3107/mcp?profile=${link.clientId}`);
 assert.equal(mcpConfigFor({ ...link, clientId: undefined }, 'http://mcp:3107/mcp').mcpServers.sankhya.url, 'http://mcp:3107/mcp');
@@ -70,7 +72,7 @@ assert.equal(mcpConfigFor(link, 'u').mcpServers.sankhya.headers.Authorization, '
         presence: async () => ({}),
     };
     const runClaude = async (args) => { calls.push(args); return { result: '*Saldo:* 345', session_id: 'S1', num_turns: 2 }; };
-    const a = createAssistant(link, { evolution, runClaude, log: () => {}, dataDir, mcpUrl: 'http://mcp:3107/mcp', maxPerDay: 3, now: () => clock });
+    const a = createAssistant(link, { evolution, runClaude, log: () => {}, sender: OK, dataDir, mcpUrl: 'http://mcp:3107/mcp', maxPerDay: 3, now: () => clock });
     const cfgFile = JSON.parse(readFileSync(path.join(dataDir, link.instance, 'mcp.json'), 'utf8'));
     assert.match(cfgFile.mcpServers.sankhya.url, /profile=/);
 
@@ -111,7 +113,7 @@ assert.equal(mcpConfigFor(link, 'u').mcpServers.sankhya.headers.Authorization, '
     const dataDir = mkdtempSync(path.join(tmpdir(), 'wa-test-'));
     const sent = [];
     const a = createAssistant(link, { evolution: { sendText: async (i, n, t) => { sent.push(t); return {}; }, presence: async () => ({}) },
-        runClaude: async () => { throw new Error('claude saiu com 1: token inválido'); }, log: () => {}, dataDir, mcpUrl: 'u' });
+        runClaude: async () => { throw new Error('claude saiu com 1: token inválido'); }, log: () => {}, sender: OK, dataDir, mcpUrl: 'u' });
     await a.onEvent(msg({ remoteJid: `${OWNER}@s.whatsapp.net` }));
     assert.equal(sent.length, 1);
     assert.match(sent[0], /Não consegui consultar agora/);
@@ -168,7 +170,7 @@ assert.equal(mcpConfigFor(link, 'u').mcpServers.sankhya.headers.Authorization, '
     const dataDir = mkdtempSync(path.join(tmpdir(), 'wa-test-'));
     const sent = [];
     const a = createAssistant(goias, { evolution: { sendText: async (i, n, t) => { sent.push(n); return {}; }, presence: async () => ({}) },
-        runClaude: async () => ({ result: 'ok', session_id: 'S' }), log: () => {}, dataDir, mcpUrl: 'u',
+        runClaude: async () => ({ result: 'ok', session_id: 'S' }), log: () => {}, sender: OK, dataDir, mcpUrl: 'u',
         ownerJid: async () => '556291230496@s.whatsapp.net' });
     await new Promise((r) => setTimeout(r, 0));
     await a.onEvent(msg({ remoteJid: '556291230496@s.whatsapp.net' }));
@@ -180,7 +182,7 @@ assert.equal(mcpConfigFor(link, 'u').mcpServers.sankhya.headers.Authorization, '
     const dataDir = mkdtempSync(path.join(tmpdir(), 'wa-test-'));
     const sent = []; let calls = 0; let clock = Date.UTC(2026, 11, 1, 12);
     const a = createAssistant(link, { evolution: { sendText: async (i, n, t) => { sent.push(t); return {}; }, presence: async () => ({}) },
-        runClaude: async () => { calls++; return { result: 'ok', session_id: 'S' }; }, log: () => {}, dataDir, mcpUrl: 'u', maxPerDay: 100, now: () => clock });
+        runClaude: async () => { calls++; return { result: 'ok', session_id: 'S' }; }, log: () => {}, sender: OK, dataDir, mcpUrl: 'u', maxPerDay: 100, now: () => clock });
     for (let i = 0; i < BURST_MAX + 3; i++) { clock += 2000; await a.onEvent(msg({ id: `B${i}`, remoteJid: `${OWNER}@s.whatsapp.net` }, `pergunta ${i}`)); }
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(calls, BURST_MAX, 'só as 5 primeiras chamam o Claude');

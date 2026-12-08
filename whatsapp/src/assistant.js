@@ -2,7 +2,7 @@
 // Fila de uma pergunta por vez, conversa que continua por 30 min, limite diário.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { REPLY_MARK, classify, digitsOf } from './filter.js';
+import { REPLY_MARK, classify, digitsOf, loginText } from './filter.js';
 import { claudeArgs } from './claude.js';
 
 export const SESSION_TTL_MS = 30 * 60 * 1000;
@@ -19,10 +19,13 @@ export function mcpConfigFor(link, mcpUrl) {
 }
 
 /**
- * deps: { evolution, runClaude, log, dataDir, mcpUrl, model, maxPerDay (padrão; link.maxPerDay vence), now, onAnswered }
+ * deps: { evolution, runClaude, log, dataDir, mcpUrl, model, maxPerDay (padrão; link.maxPerDay vence), now, onAnswered,
+ *         sender({instance, phone, switchCompany}) — o portal confirma, a cada pergunta, que o dono entrou com o
+ *         usuário do Sankhya e que o login está no prazo; senão devolve o link de login }
  */
 export function createAssistant(link, deps) {
     const { evolution, runClaude, log, dataDir, mcpUrl, model = 'sonnet', now = () => Date.now(), onAnswered = () => {} } = deps;
+    if (typeof deps.sender !== 'function') throw new Error('vínculo sem consulta ao portal (sender)');
     const maxPerDay = link.maxPerDay ?? deps.maxPerDay ?? 60;
     const dir = path.join(dataDir, link.instance);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -44,7 +47,30 @@ export function createAssistant(link, deps) {
         if (id) { sentIds.add(id); if (sentIds.size > 500) sentIds.delete(sentIds.values().next().value); }
     }
 
+    let lastLink = null; let lastLinkAt = 0;
+    async function sendLogin(g, force = false) {
+        if (!force && lastLink === g.url && now() - lastLinkAt < 2 * 60 * 1000) return;
+        lastLink = g.url; lastLinkAt = now();
+        log('link de login enviado', tag);
+        await reply(loginText(g));
+    }
+
+    /** Pergunta ao portal se o dono pode ser atendido agora (login do Sankhya no prazo). */
+    async function admitted(text) {
+        const switchCompany = /^\/empresa\b/i.test(text);
+        let g;
+        try { g = await deps.sender({ instance: link.instance, phone: link.ownerNumber, switchCompany }); } catch (e) {
+            log('portal indisponivel', { ...tag, erro: e.message });
+            await reply('Não consegui consultar agora. Tente de novo em instantes.');
+            return false;
+        }
+        if (!g || g.state === 'ignore') { log('ignorada', { ...tag, motivo: g?.reason ?? 'sem-resposta' }); return false; }
+        if (g.state === 'login') { await sendLogin(g, switchCompany); return false; }
+        return g.state === 'ok' && !switchCompany;
+    }
+
     async function answer(text) {
+        if (!(await admitted(text))) return;
         const today = new Date(now()).toISOString().slice(0, 10);
         if (state.day !== today) { state.day = today; state.count = 0; }
         if (/^\/(novo|reset)\b/i.test(text)) { state.sessionId = null; save(); return reply('Conversa reiniciada.'); }

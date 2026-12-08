@@ -18,6 +18,23 @@ export function validLinks(list, log = () => {}) {
     return out;
 }
 
+/** Valida os números de empresa que o portal entrega (instância snkia-n-<telefone>). */
+export function validNumbers(list, log = () => {}) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const n of list) {
+        const why = !/^snkia-n-\d{10,15}$/.test(String(n?.instance ?? '')) ? 'instância inválida'
+            : !/^\d{10,15}$/.test(String(n?.phone ?? '')) ? 'número inválido'
+                : !Array.isArray(n?.empresas) || n.empresas.length === 0 ? 'sem empresa'
+                    : seen.has(n.instance) ? 'instância repetida' : null;
+        if (why) { log('numero ignorado', { instance: n?.instance, motivo: why }); continue; }
+        seen.add(n.instance);
+        out.push({ instance: n.instance, phone: String(n.phone), empresas: n.empresas, kind: 'company' });
+    }
+    return out;
+}
+
 export function loadConfig(env = process.env) {
     const cfg = {
         evolutionUrl: env.EVOLUTION_URL || 'http://evolution:8080',

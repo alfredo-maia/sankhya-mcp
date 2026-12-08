@@ -1,0 +1,164 @@
+// Número da empresa (spec 0002): um chip que atende os usuários de uma ou mais empresas.
+// Cada mensagem recebida passa pelo portal (/internal/whatsapp/sender), que decide:
+//  - ignore: não é ninguém que possa usar → silêncio (só log, sem o texto);
+//  - login:  ainda não entrou ou o login venceu → responde com o link de login;
+//  - ok:     responde como a pessoa, com o token só leitura da sessão dela.
+// Conversa, limite diário, fila e trava de rajada são POR PESSOA; nada vaza de uma para outra.
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { REPLY_MARK, canonNumber, classifyIncoming, loginText, maskPhone } from './filter.js';
+import { claudeArgs } from './claude.js';
+import { mcpConfigFor, SESSION_TTL_MS, MAX_REPLY_CHARS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
+
+/** Quanto tempo a resposta do portal vale no cache (ignore/ok). Login nunca é guardado. */
+export const GATE_CACHE_MS = 30 * 1000;
+/** O mesmo link não é reenviado à mesma pessoa antes disso (ela pode estar abrindo). */
+export const LINK_RESEND_MS = 2 * 60 * 1000;
+export const MAX_PROMPT_CHARS = 2000;
+
+/**
+ * number: { instance, phone, empresas }
+ * deps: { evolution, runClaude, log, dataDir, mcpUrl, model, maxPerDay, sender({instance, phone, switchCompany}),
+ *         now, onAnswered, maxConcurrent, debug }
+ */
+export function createCompanyAssistant(number, deps) {
+    const { evolution, runClaude, log, dataDir, mcpUrl, model = 'sonnet', now = () => Date.now(), onAnswered = () => {} } = deps;
+    if (typeof deps.sender !== 'function') throw new Error('número da empresa sem consulta ao portal (sender)');
+    const maxConcurrent = deps.maxConcurrent ?? 3;
+    const base = path.join(dataDir, number.instance);
+    mkdirSync(base, { recursive: true, mode: 0o700 });
+    const tag = { instance: number.instance };
+    const sentIds = new Set();
+    const people = new Map(); // só quem pode usar (pasta e estado em disco)
+    const queues = new Map(); // fila por telefone (inclui quem será ignorado; nada em disco)
+    const cache = new Map();
+
+    // poucas execuções do Claude ao mesmo tempo no mesmo chip
+    let running = 0; const waiting = [];
+    async function slot(fn) {
+        while (running >= maxConcurrent) await new Promise((r) => waiting.push(r));
+        running++;
+        try { return await fn(); } finally { running--; waiting.shift()?.(); }
+    }
+
+    function person(canon) {
+        let p = people.get(canon);
+        if (p) return p;
+        const dir = path.join(base, canon);
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        const statePath = path.join(dir, 'state.json');
+        let state = { sessionId: null, lastAt: 0, day: '', count: 0 };
+        try { state = { ...state, ...JSON.parse(readFileSync(statePath, 'utf8')) }; } catch { /* primeiro uso */ }
+        p = { canon, dir, statePath, state, recent: [], pausedUntil: 0, lastLink: null, lastLinkAt: 0, token: null };
+        people.set(canon, p);
+        return p;
+    }
+    const save = (p) => writeFileSync(p.statePath, JSON.stringify(p.state), { mode: 0o600 });
+
+    async function reply(to, text) {
+        const body = `${REPLY_MARK} ${String(text).trim()}`.slice(0, MAX_REPLY_CHARS);
+        const out = await evolution.sendText(number.instance, to, body);
+        const id = out?.key?.id;
+        if (id) { sentIds.add(id); if (sentIds.size > 1000) sentIds.delete(sentIds.values().next().value); }
+    }
+
+    async function gate(phone, canon, switchCompany = false) {
+        const c = cache.get(canon);
+        if (!switchCompany && c && now() - c.at < GATE_CACHE_MS) return c.gate;
+        const g = await deps.sender({ instance: number.instance, phone, switchCompany });
+        if (g?.state === 'ok' || g?.state === 'ignore') cache.set(canon, { at: now(), gate: g });
+        else cache.delete(canon);
+        return g;
+    }
+
+    /** true = ignorar (pausado ou acabou de pausar). Só chamada para quem pode usar. */
+    function burst(p, to) {
+        const t = now();
+        if (t < p.pausedUntil) return true;
+        p.recent = p.recent.filter((x) => t - x < BURST_WINDOW_MS);
+        p.recent.push(t);
+        if (p.recent.length > BURST_MAX) {
+            p.pausedUntil = t + BURST_PAUSE_MS; p.recent = [];
+            log('pausado por rajada', { ...tag, fone: maskPhone(to) });
+            reply(to, 'Pausei por 10 minutos: chegaram muitas mensagens seguidas.').catch(() => {});
+            return true;
+        }
+        return false;
+    }
+
+    async function sendLogin(p, to, g, force = false) {
+        if (!force && p.lastLink === g.url && now() - p.lastLinkAt < LINK_RESEND_MS) return;
+        p.lastLink = g.url; p.lastLinkAt = now();
+        log('link de login enviado', { ...tag, fone: maskPhone(to) });
+        await reply(to, loginText(g));
+    }
+
+    async function handle(r) {
+        const canon = canonNumber(r.phone);
+        let g;
+        try { g = await gate(r.phone, canon); } catch (e) { log('portal indisponivel', { ...tag, erro: e.message }); return; }
+        if (!g || g.state === 'ignore') { log('ignorada', { ...tag, fone: maskPhone(r.phone), motivo: g?.reason ?? 'sem-resposta' }); return; }
+        const p = person(canon);
+        if (burst(p, r.phone)) return;
+
+        if (/^\/empresa\b/i.test(r.text)) {
+            let g2;
+            try { g2 = await gate(r.phone, canon, true); } catch { return reply(r.phone, 'Não consegui agora. Tente de novo em instantes.'); }
+            cache.delete(canon);
+            if (g2?.state === 'login') return sendLogin(p, r.phone, g2, true);
+            return;
+        }
+        if (g.state === 'login') return sendLogin(p, r.phone, g);
+        if (g.state !== 'ok') return;
+        return answer(p, r, g);
+    }
+
+    async function answer(p, r, g) {
+        const { state } = p;
+        const today = new Date(now()).toISOString().slice(0, 10);
+        if (state.day !== today) { state.day = today; state.count = 0; }
+        if (/^\/(novo|reset)\b/i.test(r.text)) { state.sessionId = null; save(p); return reply(r.phone, 'Conversa reiniciada.'); }
+        const max = g.maxPerDay ?? deps.maxPerDay ?? 60;
+        if (state.count >= max) return reply(r.phone, `Limite de ${max} perguntas por dia atingido. Volte amanhã.`);
+        state.count++; save(p);
+        // token da sessão (troca quando a pessoa entra de novo ou muda de empresa): conversa nova
+        const mcpConfigPath = path.join(p.dir, 'mcp.json');
+        if (p.token !== g.token) {
+            writeFileSync(mcpConfigPath, JSON.stringify(mcpConfigFor({ clientId: g.clientId, token: g.token }, mcpUrl)), { mode: 0o600 });
+            if (p.token) state.sessionId = null;
+            p.token = g.token;
+        }
+        const resumeId = state.sessionId && now() - state.lastAt < SESSION_TTL_MS ? state.sessionId : null;
+        evolution.presence(number.instance, r.phone).catch(() => {});
+        const t0 = now();
+        try {
+            const res = await slot(() => runClaude(claudeArgs({
+                prompt: r.text.slice(0, MAX_PROMPT_CHARS),
+                link: { empresa: g.empresa, ownerName: g.ownerName },
+                mcpConfigPath, model, resumeId,
+            }), { cwd: p.dir }));
+            state.sessionId = res.session_id || state.sessionId; state.lastAt = now(); save(p);
+            log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou: !!resumeId, erro: !!res.is_error });
+            await reply(r.phone, res.result || 'Não consegui responder agora.');
+            Promise.resolve(onAnswered(number)).catch(() => {});
+        } catch (e) {
+            log('falha', { ...tag, erro: e.message });
+            await reply(r.phone, 'Não consegui consultar agora. Tente de novo em instantes.');
+        }
+    }
+
+    /** Recebe um evento do Evolution; devolve a promessa do atendimento daquela pessoa (para testes). */
+    function onEvent(body) {
+        if (body?.event === 'connection.update') { log('conexao', { ...tag, state: body.data?.state }); return Promise.resolve(); }
+        const r = classifyIncoming(body, sentIds);
+        if (!r) return Promise.resolve();
+        if (r.skip) { if (deps.debug) log('ignorada', { ...tag, motivo: r.skip }); return Promise.resolve(); }
+        const canon = canonNumber(r.phone);
+        const q = (queues.get(canon) ?? Promise.resolve()).then(() => handle(r)).catch((e) => log('falha-fila', { ...tag, erro: e.message }));
+        queues.set(canon, q);
+        q.finally(() => { if (queues.get(canon) === q) queues.delete(canon); });
+        return q;
+    }
+
+    return { onEvent, sentIds, people };
+}

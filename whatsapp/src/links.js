@@ -1,13 +1,16 @@
-// Mantém um assistente + WebSocket por vínculo, sincronizado com o portal.
+// Mantém um assistente + WebSocket por vínculo pessoal e por número de empresa, sincronizado com o portal.
 import { createAssistant } from './assistant.js';
-import { validLinks } from './config.js';
+import { validLinks, validNumbers } from './config.js';
 
-const fingerprint = (l) => JSON.stringify([l.ownerNumber, l.token, l.clientId, l.empresa, l.ownerName, l.maxPerDay]);
+const fingerprint = (l) => l.kind === 'company'
+    ? JSON.stringify(['company', l.phone, l.empresas])
+    : JSON.stringify([l.ownerNumber, l.token, l.clientId, l.empresa, l.ownerName, l.maxPerDay]);
 
 /**
- * deps: { fetchLinks, connect(instance, handlers) -> { close() }, makeAssistant(link), log }
+ * deps: { fetchLinks, fetchNumbers?, connect(instance, handlers) -> { close() }, makeAssistant(link),
+ *         makeCompany?(number), log }
  */
-export function createLinkManager({ fetchLinks, connect, makeAssistant, log }) {
+export function createLinkManager({ fetchLinks, fetchNumbers, connect, makeAssistant, makeCompany, log }) {
     const active = new Map(); // instance -> { fp, assistant, conn }
 
     function stop(instance) {
@@ -19,7 +22,7 @@ export function createLinkManager({ fetchLinks, connect, makeAssistant, log }) {
     }
 
     function start(link) {
-        const assistant = makeAssistant(link);
+        const assistant = link.kind === 'company' ? makeCompany(link) : makeAssistant(link);
         const conn = connect(link.instance, (event, body) => assistant.onEvent(body?.event && body?.data ? body : { event, data: body }));
         active.set(link.instance, { fp: fingerprint(link), assistant, conn });
         log('vinculo ativo', { instance: link.instance });
@@ -27,7 +30,13 @@ export function createLinkManager({ fetchLinks, connect, makeAssistant, log }) {
 
     async function sync() {
         let links;
-        try { links = validLinks(await fetchLinks(), log); } catch (e) { log('sync falhou', { erro: e.message }); return false; }
+        try {
+            links = validLinks(await fetchLinks(), log);
+            if (fetchNumbers && makeCompany) {
+                const mine = new Set(links.map((l) => l.instance));
+                links = links.concat(validNumbers(await fetchNumbers(), log).filter((n) => !mine.has(n.instance)));
+            }
+        } catch (e) { log('sync falhou', { erro: e.message }); return false; }
         const wanted = new Map(links.map((l) => [l.instance, l]));
         for (const instance of [...active.keys()]) if (!wanted.has(instance)) stop(instance);
         for (const [instance, link] of wanted) {
