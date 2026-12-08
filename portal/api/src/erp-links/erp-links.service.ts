@@ -38,6 +38,9 @@ export interface Actor {
 const COUNTS_AS_FAIL = new Set(['credenciais']);
 
 /** Login recusado pelo Sankhya (senha ou usuário errados): é o que conta como tentativa falha. */
+/** CODUSU do SUP no Sankhya. */
+const SUP = 0;
+
 export class ErpCredentialsError extends BadRequestException {}
 
 /**
@@ -125,8 +128,10 @@ export class ErpLinksService {
     const verifiedAt = new Date().toISOString();
     const saved: ErpLinkRecord = { userId: actor.sub, clientId: input.clientId, codUsu: r.codUsu, nomeUsu: r.nomeUsu, verifiedAt };
     const conflict = await this.store.mutate<ErpLinkRecord, boolean>(ERP_LINKS, (rows) => {
-      // um usuário do Sankhya fica ligado a uma só pessoa do portal, por empresa
-      if (rows.some((x) => x.clientId === saved.clientId && x.codUsu === saved.codUsu && x.userId !== saved.userId)) {
+      // um usuário do Sankhya fica ligado a uma só pessoa do portal, por empresa. Exceção: o SUP
+      // (CODUSU 0) pode ser de mais de uma pessoa (decisão do dono, 08/12/2026): quem tem a senha do
+      // SUP já é o SUP no Sankhya; a auditoria continua registrando cada pessoa.
+      if (saved.codUsu !== SUP && rows.some((x) => x.clientId === saved.clientId && x.codUsu === saved.codUsu && x.userId !== saved.userId)) {
         return { rows, result: true };
       }
       return {

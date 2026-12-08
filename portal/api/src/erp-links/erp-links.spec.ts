@@ -151,6 +151,16 @@ describe('Vínculo com o usuário do Sankhya', () => {
     expect(await svc.codUsuFor('u1', ZAPI)).toBe(12);
   });
 
+  it('o SUP pode ser confirmado por mais de uma pessoa (o resto continua com uma só)', async () => {
+    await svc.link(ana, { clientId: ZAPI, login: 'sup', password: SENHA });
+    await svc.link(bia, { clientId: ZAPI, login: 'sup', password: SENHA });
+    expect(await svc.codUsuFor('u1', ZAPI)).toBe(0);
+    expect(await svc.codUsuFor('u2', ZAPI)).toBe(0);
+    // controle: um usuário comum segue exclusivo
+    await svc.link(ana, { clientId: ZAPI, login: 'maria', password: SENHA });
+    await expect(svc.link(bia, { clientId: ZAPI, login: 'maria', password: SENHA })).rejects.toThrow(ConflictException);
+  });
+
   it('refazer troca o vínculo (sem duplicar); desvincular só remove o da própria pessoa', async () => {
     await svc.link(ana, { clientId: ZAPI, login: 'maria', password: SENHA });
     await svc.link(ana, { clientId: ZAPI, login: 'futuro', password: SENHA });

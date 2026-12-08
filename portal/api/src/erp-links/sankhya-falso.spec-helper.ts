@@ -16,6 +16,7 @@ export function sankhyaFalso() {
     VENCIDO: { cod: 11, senha: SENHA, dtlim: '2020-01-01 00:00:00.0' },
     FUTURO: { cod: 13, senha: SENHA, dtlim: '2099-12-31 00:00:00.0' },
     SERVICO: { cod: 99, senha: SENHA_SVC, dtlim: null },
+    SUP: { cod: 0, senha: SENHA, dtlim: null },
   };
   const sessoes = new Map<string, string>(); // jsessionid → usuário
   const corpos: { servico: string; corpo: string }[] = [];
