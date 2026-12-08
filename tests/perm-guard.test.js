@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { checkPerm, ligacoesCitadas } from '../core/perm-guard.js';
 import { criarFontePermissoes, linhasDaConsulta } from '../core/sankhya-perm-source.js';
 import { usuarioAtivo } from '../core/sankhya-perm.js';
+import { READ_TOOLS } from '../core/tool-policy.js';
 
 const CN = 'br.com.sankhya.com.mov.CentralNotas';        // tela de TGFCAB (data-domains)
 const PAR = 'br.com.sankhya.core.cad.parceiros';
@@ -82,8 +83,9 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     assert.match(await pode(fonte, 51, ...find('Parceiro')), /Parceiro \(TGFPAR\)/);
     // SUP lê tudo que tem tela
     for (const e of ['CabecalhoNota', 'Financeiro', 'Parceiro']) assert.equal(await pode(fonte, 0, ...find(e)), null, e);
-    // tabela sem tela nenhuma: negada até para o SUP
-    assert.match(await pode(fonte, 0, ...find('Voa')), /não aparece em nenhuma tela/);
+    // tabela sem tela nenhuma: negada para quem não é SUP; o SUP vê tudo (decisão do dono)
+    assert.match(await pode(fonte, 51, ...find('Voa')), /não aparece em nenhuma tela/);
+    assert.equal(await pode(fonte, 0, ...find('Voa')), null);
     // complemento padrão: Estoque segue a tela de produtos (variação __2 dá acesso ao grupo 10)
     assert.equal(await pode(fonte, 51, ...find('Estoque')), null);
     assert.equal(await pode(fonte, 51, ...find('Produto')), null, 'variação tela__n libera a tela-pai');
@@ -141,8 +143,8 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     const { fonte } = montar();
     assert.equal(await pode(fonte, 51, 'mge_guia', {}), null);
     assert.equal(await pode(fonte, 51, 'mge_session_status', {}), null);
-    assert.match(await pode(fonte, 51, 'mge_dbexplorer_query', { sql: 'SELECT 1 FROM DUAL' }), /não tem checagem de permissão/);
-    assert.match(await pode(fonte, 51, 'mge_kardex_gerar', { codProd: 1 }), /não tem checagem/);
+    assert.match(await pode(fonte, 51, 'mge_dbexplorer_query', { sql: 'SELECT 1 FROM DUAL' }), /tela DbExplorer/);
+    assert.match(await pode(fonte, 51, 'mge_ferramenta_nova_de_leitura', {}), /não tem checagem/);
     // resumo segue as mesmas regras do loadRecords, inclusive nas ligações do agrupamento
     assert.equal(await pode(fonte, 51, 'mge_crud_resumir', { rootEntity: 'CabecalhoNota', agruparPor: ['DTNEG:mes'], somar: ['VLRNOTA'] }), null);
     assert.match(await pode(fonte, 51, 'mge_crud_resumir', { rootEntity: 'Financeiro', somar: ['VLRDESDOB'] }), /Financeiro \(TGFFIN\)/);
@@ -170,5 +172,64 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     e.db.usuarios[51] = [51, 10, '2026-12-08 00:00:00.0'];
     agora += 61 * 1000;
     assert.match(await pode(e.fonte, 51, ...find('Estoque')), /inativo/, 'usuário vencido hoje cai na próxima leitura');
+}
+// ─── MCP normal (todas as ferramentas de busca) ───
+{
+    const DBX = 'br.com.sankhya.DbExplorer';
+    const DIC = 'br.com.sankhya.core.cfg.DicionarioDados';
+    const LOG = 'br.com.sankhya.core.cfg.AdministracaoServidor';
+    const { fonte, db, sent } = montar();
+    db.instancias.push(['Usuario', 'TSIUSU', null]);
+    db.usuarios[53] = [53, 30, null];
+    // grupo 10: DbExplorer e Dicionário; usuário 53 (grupo 30) só tem o Dicionário
+    db.per.push([DBX, 0, 10, '200'], [DIC, 0, 10, '200'], [DIC, 0, 30, '200']);
+    const mcp = (cod, name, args) => checkPerm(name, args, { codUsu: cod, fonte, canal: 'mcp' });
+    // SQL livre: precisa da tela DbExplorer E de cada tabela citada
+    assert.equal(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT NUNOTA FROM TGFCAB' }), null, 'controle positivo');
+    assert.equal(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT 1 FROM DUAL' }), null);
+    assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM TGFCAB C JOIN TGFFIN F ON F.NUNOTA = C.NUNOTA' }), /TGFFIN/);
+    assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM TGFCAB WHERE CODPARC IN (SELECT CODPARC FROM TGFPAR)' }), /TGFPAR/, 'subconsulta também conta');
+    assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: 'WITH X AS (SELECT * FROM TGFFIN) SELECT * FROM X' }), /TGFFIN/, 'CTE');
+    assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM TGFVOA' }), /não aparece em nenhuma tela/);
+    assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM TABLE(PKG.F())' }), /não é possível conferir/);
+    assert.equal(await mcp(51, 'mge_dbexplorer_query', { sql: "SELECT * FROM TGFCAB WHERE OBS = 'FROM TGFFIN'" }), null, 'texto entre aspas não é tabela');
+    assert.equal(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT NOMECAMPO FROM TDDCAM' }), null, 'tabela do dicionário: vale a tela Dicionário de Dados');
+    assert.equal(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM TDDOPC' }), null, 'tabela do dicionário fora dos domínios também segue o Dicionário');
+    assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM TSIPAR' }), /TSIPAR/, 'controle: só TDD/TRD ganham o Dicionário');
+    assert.match(await mcp(53, 'mge_dbexplorer_query', { sql: 'SELECT 1 FROM DUAL' }), /tela DbExplorer/, 'sem a tela DbExplorer');
+    // SUP: tudo, inclusive tabela sem tela e SQL que não dá para conferir
+    for (const sql of ['SELECT * FROM TGFVOA', 'SELECT * FROM TSIUSU', 'SELECT * FROM TABLE(PKG.F())']) assert.equal(await mcp(0, 'mge_dbexplorer_query', { sql }), null, sql);
+    // ferramentas sem tabela: a tela equivalente
+    assert.equal(await mcp(51, 'mge_dd_listar_campos', { tabela: 'TGFCAB' }), null);
+    assert.equal(await mcp(53, 'mge_tela_listar_telas', {}), null, 'Dicionário pelo grupo serve para as ferramentas de telas');
+    assert.match(await mcp(53, 'mge_kardex_gerar', {}), /Kardex/);
+    assert.match(await mcp(51, 'mge_servidor_log', {}), /Administração do Servidor/);
+    db.per.push([LOG, 51, 0, '200']);
+    agora += 61 * 1000;
+    assert.equal(await mcp(51, 'mge_servidor_log', {}), null, 'linha do próprio usuário libera');
+    assert.match(await mcp(51, 'mge_kardex_gerar', {}), /Kardex/);
+    assert.match(await mcp(51, 'mge_modulo_listar', {}), /Módulo Java/);
+    assert.equal(await mcp(0, 'mge_modulo_listar', {}), null);
+    // simular valores de nota = ler TGFCAB
+    assert.equal(await mcp(51, 'mge_simular_valores_nota', {}), null);
+    assert.match(await mcp(53, 'mge_simular_valores_nota', {}), /TGFCAB/);
+    // serviço genérico: só SUP
+    assert.match(await mcp(51, 'mge_generic_raw_service', { serviceName: 'CRUDServiceProvider.loadRecords' }), /só pode ser usado por quem confirmou o usuário SUP/);
+    assert.equal(await mcp(0, 'mge_generic_raw_service', { serviceName: 'X' }), null);
+    // escrita: fora desta trava no MCP normal; no WhatsApp, recusada
+    assert.equal(await mcp(51, 'mge_dd_criar_campo', {}), null);
+    assert.match(await pode(fonte, 51, 'mge_dd_criar_campo', {}), /não está disponível por este canal/);
+    // toda ferramenta de leitura tem regra; uma leitura nova sem regra seria recusada (não passa calada)
+    for (const t of READ_TOOLS) assert.doesNotMatch(String(await mcp(0, t, { sql: 'SELECT 1 FROM DUAL', entityName: 'CabecalhoNota', rootEntity: 'CabecalhoNota', fields: ['NUNOTA'] })), /não tem checagem/, t);
+    READ_TOOLS.add('mge_ferramenta_nova_de_leitura');
+    assert.match(await mcp(51, 'mge_ferramenta_nova_de_leitura', {}), /não tem checagem/);
+    READ_TOOLS.delete('mge_ferramenta_nova_de_leitura');
+    // sem vínculo no MCP normal: orienta a confirmar no portal
+    assert.match(await mcp(null, 'mge_crud_find', { entityName: 'CabecalhoNota', fields: ['NUNOTA'] }), /portal snkia e confirme o usuário do Sankhya/);
+    assert.match(await mcp(null, 'mge_dbexplorer_query', { sql: 'SELECT 1 FROM DUAL' }), /confirme o usuário do Sankhya/);
+    assert.equal(await mcp(null, 'mge_guia', {}), null, 'guia não lê dados');
+    // o nome de tabela tirado do SQL vai entre aspas para as consultas de permissão
+    await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM "TGFCAB\'X"' });
+    assert.ok(!sent.some((q) => /TGFCAB'X/.test(q) && !/TGFCAB''X/.test(q)), 'nome estranho não quebra o SQL interno');
 }
 console.log('perm-guard: ok');

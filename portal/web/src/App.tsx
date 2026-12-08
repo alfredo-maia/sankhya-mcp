@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from './tokens.stylex';
 import { useAuth } from './auth';
+import { api, type SankhyaStatus } from './api';
 import { Login } from './pages/Login';
 import { Clients } from './pages/Clients';
 import { Integracoes } from './pages/Integracoes';
@@ -15,6 +16,7 @@ import { Activator } from './pages/Activator';
 import { Trainings } from './pages/Trainings';
 import { OAuthConsent } from './pages/OAuthConsent';
 import { WhatsappLogin } from './pages/WhatsappLogin';
+import { ConfirmSankhya, SANKHYA_LATER_KEY } from './pages/ConfirmSankhya';
 import { Consultas } from './pages/Consultas';
 import { ConfirmDialog, Icon, roleLabel, ui, useDialog } from './ui';
 import { clearLeaveGuard, leaveGuardMessage } from './leave-guard';
@@ -297,6 +299,26 @@ export function App() {
   const { user, loading, logout } = useAuth();
   // link de login enviado no WhatsApp (?entrar=<id>): página pública, lida uma vez (a página limpa a URL)
   const [waLink] = useState(() => new URLSearchParams(window.location.search).get('entrar'));
+  // usuário do Sankhya confirmado por empresa (MCP normal); "Agora não" vale até fechar o navegador
+  const [sankhya, setSankhya] = useState<SankhyaStatus | null>(null);
+  const [sankhyaLater, setSankhyaLater] = useState(() => {
+    try {
+      return sessionStorage.getItem(SANKHYA_LATER_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    if (!user || waLink) return;
+    let vivo = true;
+    api
+      .sankhyaStatus()
+      .then((r) => vivo && setSankhya(r))
+      .catch(() => vivo && setSankhya(null)); // falha não trava o portal; o MCP segue recusando sem vínculo
+    return () => {
+      vivo = false;
+    };
+  }, [user, waLink]);
   const [view, setView] = useState<View>(viewFromHash);
   const [menuOpen, setMenuOpen] = useState(false);
   const viewRef = useRef(view);
@@ -385,6 +407,23 @@ export function App() {
   // Rede nova (F5): o agente devolveu o link ?confirmar_acesso=<id>; vale depois do login.
   const accessReq = new URLSearchParams(window.location.search).get('confirmar_acesso');
   if (accessReq) return <ConfirmAccess challengeId={accessReq} />;
+
+  // depois do login: confirmar o usuário do Sankhya das empresas pendentes (MCP segue as permissões dele)
+  if (sankhya && sankhya.pendentes.length > 0 && !sankhyaLater) {
+    return (
+      <ConfirmSankhya
+        status={sankhya}
+        onLater={() => {
+          try {
+            sessionStorage.setItem(SANKHYA_LATER_KEY, '1');
+          } catch {
+            /* sem storage: vale só nesta tela */
+          }
+          setSankhyaLater(true);
+        }}
+      />
+    );
+  }
 
   const isAdmin = user.role === 'admin';
   const adminViews: View[] = ['clients', 'integracoes', 'users', 'vpn', 'activator', 'security'];

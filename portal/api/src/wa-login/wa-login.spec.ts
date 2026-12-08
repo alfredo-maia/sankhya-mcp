@@ -372,4 +372,60 @@ describe('WhatsApp: número da empresa e login pelo link', () => {
     const sem = (await clients.create({ name: 'Sem', environment: 'producao', baseUrl, apiType: 'legacy', erpUser: 'a', erpPassword: 'b' } as any)).id;
     await expect(wa.pairNumber(sem, ids.maria)).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  describe('confirmação pelo portal (MCP normal)', () => {
+    const me = (who: string) => ({ sub: ids[who], role: 'operador' });
+
+    it('lista as empresas da pessoa: pendentes e confirmadas; nada de empresa sem concessão', async () => {
+      const st = await wa.portalStatus(me('maria'));
+      expect(st.confirmadas).toEqual([]);
+      expect(st.pendentes.map((c) => c.id).sort()).toEqual([ids.zapi, ids.desligada].sort());
+      expect(st.pendentes.find((c) => c.id === ids.zapi)!.nome).toBe('Zapi Distribuidora');
+      // controle: a Ana só tem a Outra
+      expect((await wa.portalStatus(me('ana'))).pendentes.map((c) => c.id)).toEqual([ids.outra]);
+      // inativo: nada
+      expect(await wa.portalStatus(me('inativo'))).toEqual({ pendentes: [], confirmadas: [] });
+    });
+
+    it('link do portal: página com a marca, login vincula o CODUSU sem criar token nem sessão do WhatsApp', async () => {
+      const { entrar } = await wa.portalLink(me('maria'), [ids.zapi]);
+      const v = await wa.view(entrar);
+      expect(v.modo).toBe('portal');
+      expect(v.empresas.map((e) => e.id)).toEqual([ids.zapi]);
+      expect(v.empresas[0]).toMatchObject({ nome: 'Zapi Distribuidora', primaryColor: '#0b5d4b' });
+      const tokensAntes = (await tokens.listByUser(ids.maria)).length;
+      const out = await wa.login(entrar, { clientId: ids.zapi, login: 'maria', password: SENHA }, '10.0.0.9');
+      expect(out).toMatchObject({ codUsu: 12, nomeUsu: 'MARIA', modo: 'portal', expiresAt: null });
+      expect((await tokens.listByUser(ids.maria)).length).toBe(tokensAntes);
+      expect(await store.readAll(WA_SESSIONS)).toEqual([]);
+      expect(await erp.codUsuFor(ids.maria, ids.zapi)).toBe(12);
+      const st = await wa.portalStatus(me('maria'));
+      expect(st.confirmadas).toEqual([{ id: ids.zapi, nome: 'Zapi Distribuidora', codUsu: 12, nomeUsu: 'MARIA' }]);
+      expect(st.pendentes.map((c) => c.id)).toEqual([ids.desligada]);
+      // o token comum da pessoa passa a levar o CODUSU para a trava do gateway
+      const { plaintext } = await tokens.create({ userId: ids.maria, name: 'agente', clientIds: [ids.zapi], maxAccess: 'read' } as any);
+      const r = await internal.resolve(plaintext, ids.zapi);
+      expect(r).toMatchObject({ erpCodUsu: 12, erpPermissions: true });
+      // link de uso único
+      await expect(wa.login(entrar, { clientId: ids.zapi, login: 'maria', password: SENHA }, '10.0.0.9')).rejects.toBeInstanceOf(NotFoundException);
+      // auditoria sem senha
+      expect(rastros()).not.toContain(SENHA);
+    });
+
+    it('não dá para pedir link de empresa alheia nem usar o link para outra empresa', async () => {
+      await expect(wa.portalLink(me('ana'), [ids.zapi])).rejects.toBeInstanceOf(BadRequestException);
+      const { entrar } = await wa.portalLink(me('maria'), [ids.zapi]);
+      await expect(wa.login(entrar, { clientId: ids.outra, login: 'maria', password: SENHA }, '10.0.0.9')).rejects.toBeInstanceOf(BadRequestException);
+      // sem lista: todas as empresas da pessoa (inclusive a com o assistente desligado: o MCP não depende dele)
+      const todas = await wa.portalLink(me('maria'));
+      expect((await wa.view(todas.entrar)).empresas.map((e) => e.id).sort()).toEqual([ids.zapi, ids.desligada].sort());
+    });
+
+    it('senha errada conta no link e no IP; certo depois funciona', async () => {
+      const { entrar } = await wa.portalLink(me('maria'), [ids.zapi]);
+      await expect(wa.login(entrar, { clientId: ids.zapi, login: 'maria', password: 'errada' }, '10.0.0.7')).rejects.toBeInstanceOf(ErpCredentialsError);
+      const out = await wa.login(entrar, { clientId: ids.zapi, login: 'maria', password: SENHA }, '10.0.0.7');
+      expect(out.codUsu).toBe(12);
+    });
+  });
 });

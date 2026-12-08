@@ -213,8 +213,9 @@ export function createClientRouter({ identity, who, ensureChild }) {
         // ferramentas do canal WhatsApp, aplica mesmo sem a marca (fecha por padrão).
         activeErpPermissions() {
             const a = active?.agentAccess;
-            const on = a?.erpPermissions === true || Array.isArray(who.allowedTools) || Array.isArray(a?.allowedTools);
-            return on ? { codUsu: Number.isInteger(a?.erpCodUsu) ? a.erpCodUsu : null } : null;
+            const whatsapp = Array.isArray(who.allowedTools) || Array.isArray(a?.allowedTools);
+            const on = a?.erpPermissions === true || whatsapp;
+            return on ? { codUsu: Number.isInteger(a?.erpCodUsu) ? a.erpCodUsu : null, canal: whatsapp ? 'whatsapp' : 'mcp' } : null;
         },
         activeMaskPersonalData() {
             return who.maskPersonalData === true || Array.isArray(who.allowedTools) || active?.agentAccess?.maskPersonalData === true;

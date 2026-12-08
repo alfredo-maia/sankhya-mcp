@@ -37,8 +37,11 @@ export interface WaLoginLinkRecord {
   idHash: string;
   userId: string;
   instance: string;
-  /** 'company' = número da empresa; 'personal' = conversa consigo mesmo (vínculo pessoal). */
-  mode: 'company' | 'personal';
+  /**
+   * 'company' = número da empresa; 'personal' = conversa consigo mesmo (vínculo pessoal);
+   * 'portal' = confirmação do usuário do Sankhya depois do login no portal (vale para o MCP normal).
+   */
+  mode: 'company' | 'personal' | 'portal';
   clientIds: string[];
   createdAt: string;
   expiresAt: string;
@@ -72,4 +75,9 @@ export class WaLoginDto {
   @IsUUID('4') clientId!: string;
   @IsString() @MinLength(1) @MaxLength(40) login!: string;
   @IsString() @MinLength(1) @MaxLength(200) password!: string;
+}
+
+export class PortalSankhyaLinkDto {
+  /** Empresas a confirmar; vazio = todas as pendentes. */
+  @IsOptional() @IsUUID('4', { each: true }) clientIds?: string[];
 }

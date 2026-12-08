@@ -396,13 +396,14 @@ async function buildMcpServerFor(ctx) {
         return checkBlocked(name, args, compiled, { tableOfEntity: ctx._entityLookup.get(key) });
     };
 
-    // Trava de permissões do Sankhya (canal WhatsApp): {codUsu} ou null = não aplica.
+    // Trava de permissões do Sankhya (WhatsApp e MCP normal): {codUsu, canal} ou null = não aplica.
     // Com lista de ferramentas do canal, aplica mesmo sem a marca do portal (fecha por padrão).
     ctx.currentErpPerm = () => {
         if (ctx.mode === 'multi') return ctx.router.activeErpPermissions?.() ?? null;
         const a = ctx.agentAccess;
-        const on = a?.erpPermissions === true || Array.isArray(a?.allowedTools);
-        return on ? { codUsu: Number.isInteger(a?.erpCodUsu) ? a.erpCodUsu : null } : null;
+        const whatsapp = Array.isArray(a?.allowedTools);
+        const on = a?.erpPermissions === true || whatsapp;
+        return on ? { codUsu: Number.isInteger(a?.erpCodUsu) ? a.erpCodUsu : null, canal: whatsapp ? 'whatsapp' : 'mcp' } : null;
     };
     // Recusa a leitura se o usuário do Sankhya da pessoa não tiver "Consultar" numa tela da tabela.
     ctx.guardPerm = async (name, args, upstream) => {
@@ -413,7 +414,7 @@ async function buildMcpServerFor(ctx) {
         if (!ctx._permSource.has(key)) {
             ctx._permSource.set(key, permSourceFor(key, (sql) => upstream.callTool({ name: 'mge_dbexplorer_query', arguments: { sql } })));
         }
-        return checkPerm(name, args, { codUsu: perm.codUsu, fonte: ctx._permSource.get(key) });
+        return checkPerm(name, args, { codUsu: perm.codUsu, canal: perm.canal ?? 'whatsapp', fonte: ctx._permSource.get(key) });
     };
 
     // P3: no single (cliente fixo), anexa o briefing às instructions da sessão.

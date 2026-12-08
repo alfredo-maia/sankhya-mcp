@@ -29,9 +29,10 @@ export function maskPersonalDataFor(purpose: TokenPurpose | null | undefined): b
 }
 
 /**
- * Aplicar as permissões de tela do Sankhya do próprio usuário (core/perm-guard.js no gateway):
- * só no canal WhatsApp. O Sankhya não aplica esse acesso nas leituras pela API.
+ * Aplicar as permissões de tela do Sankhya do próprio usuário (core/perm-guard.js no gateway).
+ * O Sankhya não aplica esse acesso nas leituras pela API. Vale para TODAS as credenciais
+ * (WhatsApp, token de agente e OAuth): decisão do dono em 08/12/2026, ligado para todas as empresas.
  */
-export function erpPermissionsFor(purpose: TokenPurpose | null | undefined): boolean {
-  return purpose === 'whatsapp';
+export function erpPermissionsFor(_purpose: TokenPurpose | null | undefined): boolean {
+  return true;
 }

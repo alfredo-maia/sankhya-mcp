@@ -1,0 +1,34 @@
+// Tabelas lidas por um SELECT (core/sql-tables.js), usadas pela trava do SQL livre. Casos que
+// tentam esconder uma tabela (comentário, aspas, subconsulta, CTE, lista com vírgula, UNION) e
+// controles positivos (texto entre aspas e funções com FROM não viram tabela).
+import assert from 'node:assert/strict';
+import { tabelasDoSql as t } from '../core/sql-tables.js';
+
+const tab = (sql) => t(sql).tabelas;
+assert.deepEqual(tab('SELECT * FROM TGFCAB'), ['TGFCAB']);
+assert.deepEqual(tab('select c.nunota from tgfcab c inner join tgfpar p on p.codparc = c.codparc'), ['TGFCAB', 'TGFPAR']);
+assert.deepEqual(tab('SELECT * FROM TGFCAB C, TGFPAR P, TGFTOP WHERE 1=1'), ['TGFCAB', 'TGFPAR', 'TGFTOP']);
+assert.deepEqual(tab('SELECT * FROM (SELECT * FROM TGFFIN) X, TSIUSU U'), ['TGFFIN', 'TSIUSU'], 'lista continua depois da subconsulta');
+assert.deepEqual(tab('SELECT * FROM TGFCAB WHERE CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE EXISTS (SELECT 1 FROM TSIUSU))'), ['TGFCAB', 'TGFPAR', 'TSIUSU']);
+assert.deepEqual(tab('SELECT (SELECT MAX(INTERNO) FROM TSIUSU) FROM DUAL'), ['TSIUSU'], 'subconsulta escalar no SELECT');
+assert.deepEqual(tab('WITH X AS (SELECT * FROM TGFFIN), Y AS (SELECT * FROM X) SELECT * FROM Y JOIN TGFPAR P ON 1 = 1'), ['TGFFIN', 'TGFPAR'], 'CTE não é tabela, o que ela lê é');
+assert.deepEqual(tab('SELECT * FROM TGFCAB UNION ALL SELECT * FROM TGFFIN MINUS SELECT * FROM TFPFUN'), ['TFPFUN', 'TGFCAB', 'TGFFIN']);
+assert.deepEqual(tab('SELECT * FROM SANKHYA.TSIUSU'), ['TSIUSU'], 'esquema');
+assert.deepEqual(tab('SELECT * FROM "TSIUSU"'), ['TSIUSU'], 'aspas duplas');
+assert.deepEqual(tab('SELECT * FROM [dbo].[TSIUSU]'), ['TSIUSU'], 'colchetes (SQL Server)');
+assert.deepEqual(tab('SELECT * FROM tsiusu u'), ['TSIUSU'], 'minúsculas');
+assert.deepEqual(tab('SELECT * FROM/**/TSIUSU'), ['TSIUSU'], 'comentário colado');
+assert.deepEqual(tab('SELECT * FROM TGFCAB -- FROM TSIUSU\n'), ['TGFCAB'], 'comentário de linha não é tabela');
+assert.deepEqual(tab("SELECT * FROM TGFCAB WHERE OBS = 'x FROM TSIUSU' AND Y = 'a''b FROM TFPFUN'"), ['TGFCAB'], 'texto entre aspas não é tabela');
+assert.deepEqual(tab('SELECT EXTRACT(YEAR FROM DTNEG), TRIM(BOTH \' \' FROM NOMEPARC) FROM TGFCAB'), ['TGFCAB'], 'FROM de função');
+assert.deepEqual(tab('SELECT 1 FROM DUAL'), []);
+assert.deepEqual(tab('SELECT CAST(1 AS NUMBER(10)) FROM TGFPRO'), ['TGFPRO']);
+assert.deepEqual(tab('SELECT * FROM TGFCAB C LEFT OUTER JOIN TGFTOP T ON T.CODTIPOPER = C.CODTIPOPER RIGHT JOIN TGFVEN V ON 1=1 FULL OUTER JOIN TGFEMP E ON 1=1'), ['TGFCAB', 'TGFEMP', 'TGFTOP', 'TGFVEN']);
+assert.deepEqual(tab('SELECT * FROM TGFCAB AS C JOIN TGFPAR AS P ON 1=1'), ['TGFCAB', 'TGFPAR']);
+// o que não dá para conferir vira dúvida (quem chama recusa)
+for (const sql of ['SELECT * FROM TABLE(PKG.F())', 'SELECT * FROM TGFCAB C CROSS APPLY F(C.NUNOTA)', 'SELECT * FROM PKG.F(1)',
+    'SELECT * FROM XMLTABLE(\'/a\' PASSING X)', 'SELECT * FROM OPENQUERY(L, \'select 1\')', 'SELECT * FROM LATERAL (SELECT 1 FROM DUAL)', 'SELECT * FROM', 'SELECT * FROM (SELECT 1 FROM TGFCAB']) {
+    assert.ok(t(sql).duvida, sql);
+}
+assert.equal(t('SELECT * FROM TGFCAB C JOIN TGFPAR P ON 1=1').duvida, null);
+console.log('sql-tables: ok');

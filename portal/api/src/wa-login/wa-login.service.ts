@@ -261,7 +261,7 @@ export class WaLoginService {
   }
 
   /** Link novo (ou o ainda válido da mesma pessoa, para as mesmas empresas). */
-  private async issueLink(userId: string, instance: string, mode: 'company' | 'personal', clientIds: string[]): Promise<string> {
+  private async issueLink(userId: string, instance: string, mode: 'company' | 'personal' | 'portal', clientIds: string[]): Promise<string> {
     const now = this.now();
     const pkey = `${userId}|${instance}`;
     const key = [...clientIds].sort().join(',');
@@ -302,18 +302,53 @@ export class WaLoginService {
     return rec;
   }
 
-  /** Empresas do link que a pessoa ainda pode usar (ativa, assistente ligado, concessão). */
+  /** Empresas do link que a pessoa ainda pode usar (ativa, concessão; no WhatsApp, assistente ligado). */
   private async companiesOf(rec: WaLoginLinkRecord): Promise<ClientPublic[]> {
     const user = await this.users.findById(rec.userId);
     if (!user || !user.active || (rec.mode === 'company' && !user.whatsappAllowed)) return [];
-    const granted = user.role === 'admin' ? null : new Set((await this.grants.listByUser(user.id)).map((g) => g.clientId));
     const ids = new Set(rec.clientIds);
-    return (await this.clients.list()).filter(
-      (c) => ids.has(c.id) && c.active && c.features?.whatsapp?.enabled && (!granted || granted.has(c.id)),
+    return (await this.grantedCompanies(user)).filter(
+      (c) => ids.has(c.id) && (rec.mode === 'portal' || c.features?.whatsapp?.enabled),
     );
   }
 
-  async view(id: string): Promise<{ empresas: PublicCompany[]; pessoa: string; telefone: string | null }> {
+  /** Empresas ativas com concessão para a pessoa (admin: todas as ativas). */
+  private async grantedCompanies(user: { id: string; role: string }): Promise<ClientPublic[]> {
+    const granted = user.role === 'admin' ? null : new Set((await this.grants.listByUser(user.id)).map((g) => g.clientId));
+    return (await this.clients.list()).filter((c) => c.active && (!granted || granted.has(c.id)));
+  }
+
+  // ─── confirmação pelo portal (MCP normal) ───
+
+  /** Empresas da pessoa: as que já têm o usuário do Sankhya confirmado e as pendentes. */
+  async portalStatus(actor: { sub: string; role: string }): Promise<{
+    pendentes: { id: string; nome: string }[];
+    confirmadas: { id: string; nome: string; codUsu: number; nomeUsu: string }[];
+  }> {
+    const user = await this.users.findById(actor.sub);
+    if (!user || !user.active) return { pendentes: [], confirmadas: [] };
+    const pendentes: { id: string; nome: string }[] = [];
+    const confirmadas: { id: string; nome: string; codUsu: number; nomeUsu: string }[] = [];
+    for (const c of await this.grantedCompanies(user)) {
+      const nome = c.branding?.displayName || c.name;
+      const link = await this.erpLinks.linkOf(user.id, c.id);
+      if (link) confirmadas.push({ id: c.id, nome, codUsu: link.codUsu, nomeUsu: link.nomeUsu });
+      else pendentes.push({ id: c.id, nome });
+    }
+    return { pendentes, confirmadas };
+  }
+
+  /** Link de uso único (1 h) para a página com a marca da empresa; só para empresas da pessoa. */
+  async portalLink(actor: { sub: string; role: string }, clientIds?: string[]): Promise<{ entrar: string }> {
+    const user = await this.users.findById(actor.sub);
+    if (!user || !user.active) throw new NotFoundException(GONE);
+    const mine = await this.grantedCompanies(user);
+    const ids = clientIds?.length ? mine.filter((c) => clientIds.includes(c.id)).map((c) => c.id) : mine.map((c) => c.id);
+    if (!ids.length) throw new BadRequestException('Nenhuma empresa disponível para confirmar.');
+    return { entrar: await this.issueLink(user.id, 'portal', 'portal', ids) };
+  }
+
+  async view(id: string): Promise<{ empresas: PublicCompany[]; pessoa: string; telefone: string | null; modo: WaLoginLinkRecord['mode'] }> {
     const rec = await this.findLink(id);
     const companies = await this.companiesOf(rec);
     if (companies.length === 0) throw new NotFoundException(GONE);
@@ -328,6 +363,7 @@ export class WaLoginService {
       })),
       pessoa: String(user?.name ?? '').split(/\s+/)[0] ?? '',
       telefone: user?.phone ? maskPhone(user.phone) : null,
+      modo: rec.mode,
     };
   }
 
@@ -336,7 +372,7 @@ export class WaLoginService {
     id: string,
     input: { clientId: string; login: string; password: string },
     ip: string | null,
-  ): Promise<{ empresa: string; nomeUsu: string; codUsu: number; expiresAt: string }> {
+  ): Promise<{ empresa: string; nomeUsu: string; codUsu: number; expiresAt: string | null; modo: WaLoginLinkRecord['mode'] }> {
     const ipKey = `ip:${ip ?? '?'}`;
     this.perIp.check([ipKey]);
     const rec = await this.findLink(id);
@@ -350,7 +386,7 @@ export class WaLoginService {
 
       let bound;
       try {
-        bound = await this.erpLinks.link({ sub: user.id, role: user.role }, input);
+        bound = await this.erpLinks.link({ sub: user.id, role: user.role }, input, { whatsapp: rec.mode !== 'portal' });
       } catch (e) {
         if (e instanceof ErpCredentialsError) {
           this.perIp.fail([ipKey]);
@@ -398,9 +434,11 @@ export class WaLoginService {
         }));
       }
       this.perIp.reset(ipKey);
-      await this.audit.log({ actorUserId: user.id, tokenId: null, clientId: company.id, action: 'whatsapp.login',
-        result: 'ok', detail: `${rec.mode} codUsu=${bound.link!.codUsu} validade=${days}d` });
-      return { empresa: company.branding?.displayName || company.name, nomeUsu: bound.link!.nomeUsu, codUsu: bound.link!.codUsu, expiresAt };
+      const portal = rec.mode === 'portal';
+      await this.audit.log({ actorUserId: user.id, tokenId: null, clientId: company.id, action: portal ? 'sankhya.login' : 'whatsapp.login',
+        result: 'ok', detail: portal ? `portal codUsu=${bound.link!.codUsu}` : `${rec.mode} codUsu=${bound.link!.codUsu} validade=${days}d` });
+      return { empresa: company.branding?.displayName || company.name, nomeUsu: bound.link!.nomeUsu, codUsu: bound.link!.codUsu,
+        expiresAt: portal ? null : expiresAt, modo: rec.mode };
     } finally {
       this.inFlight.delete(rec.idHash);
     }

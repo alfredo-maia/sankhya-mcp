@@ -5,8 +5,9 @@ describe('política do canal WhatsApp', () => {
     expect(allowedToolsFor(null)).toBeNull();
     expect(allowedToolsFor(undefined)).toBeNull();
     expect(maskPersonalDataFor(null)).toBe(false);
-    expect(erpPermissionsFor(null)).toBe(false);
-    expect(erpPermissionsFor(undefined)).toBe(false);
+    // permissões de tela do Sankhya valem também no MCP normal (token comum e OAuth)
+    expect(erpPermissionsFor(null)).toBe(true);
+    expect(erpPermissionsFor(undefined)).toBe(true);
   });
 
   it('WhatsApp: só serviços do Sankhya, sem SQL livre, escrita ou memória; com máscara', () => {
