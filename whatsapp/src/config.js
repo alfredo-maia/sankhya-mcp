@@ -48,6 +48,7 @@ export function loadConfig(env = process.env) {
         maxPerDay: Number(env.WA_MAX_PER_DAY || 60),
         dataDir: env.WA_DATA_DIR || '/data',
         debug: env.WA_DEBUG === 'true',
+        tz: env.WA_TZ || 'America/Sao_Paulo',
     };
     if (!cfg.evolutionKey) throw new Error('EVOLUTION_API_KEY não definido.');
     if (!cfg.internalKey || cfg.internalKey.length < 16) throw new Error('PORTAL_INTERNAL_KEY não definido (mesma chave do portal).');

@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { REPLY_MARK, canonNumber, classifyIncoming, loginText, maskPhone } from './filter.js';
-import { claudeArgs } from './claude.js';
+import { claudeArgs, replyTextOf, errorKindOf } from './claude.js';
 import { mcpConfigFor, SESSION_TTL_MS, MAX_REPLY_CHARS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
 
 /** Quanto tempo a resposta do portal vale no cache (ignore/ok). Login nunca é guardado. */
@@ -135,11 +135,12 @@ export function createCompanyAssistant(number, deps) {
             const res = await slot(() => runClaude(claudeArgs({
                 prompt: r.text.slice(0, MAX_PROMPT_CHARS),
                 link: { empresa: g.empresa, ownerName: g.ownerName },
-                mcpConfigPath, model, resumeId,
+                mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz,
             }), { cwd: p.dir }));
             state.sessionId = res.session_id || state.sessionId; state.lastAt = now(); save(p);
             log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou: !!resumeId, erro: !!res.is_error });
-            await reply(r.phone, res.result || 'Não consegui responder agora.');
+            if (res.is_error) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
+            await reply(r.phone, replyTextOf(res));
             Promise.resolve(onAnswered(number)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });

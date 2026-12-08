@@ -57,10 +57,10 @@ const manager = createLinkManager({
     fetchNumbers: () => portal('/internal/whatsapp/numbers'),
     connect,
     makeAssistant: (link) => createAssistant(link, { evolution, runClaude, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
-        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, ownerJid: (i) => evolution.ownerJid(i), sender,
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, ownerJid: (i) => evolution.ownerJid(i), sender,
         onAnswered: (l) => reportStatus(l.instance, { messageAt: true }) }),
     makeCompany: (n) => createCompanyAssistant(n, { evolution, runClaude, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
-        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, sender,
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender,
         onAnswered: (x) => reportStatus(x.instance, { messageAt: true }) }),
     log,
 });
