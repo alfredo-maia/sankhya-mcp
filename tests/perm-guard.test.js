@@ -142,7 +142,11 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     assert.equal(await pode(fonte, 51, 'mge_guia', {}), null);
     assert.equal(await pode(fonte, 51, 'mge_session_status', {}), null);
     assert.match(await pode(fonte, 51, 'mge_dbexplorer_query', { sql: 'SELECT 1 FROM DUAL' }), /não tem checagem de permissão/);
-    assert.match(await pode(fonte, 51, 'mge_crud_resumir', { rootEntity: 'CabecalhoNota' }), /não tem checagem/);
+    assert.match(await pode(fonte, 51, 'mge_consulta_produtos', { codProd: 1 }), /não tem checagem/);
+    // resumo: mesma checagem da entidade raiz e das ligações de agrupamento/soma
+    assert.equal(await pode(fonte, 51, 'mge_crud_resumir', { rootEntity: 'CabecalhoNota', somar: ['VLRNOTA'] }), null);
+    assert.match(await pode(fonte, 51, 'mge_crud_resumir', { rootEntity: 'Financeiro', somar: ['VLRDESDOB'] }), /Financeiro/);
+    assert.match(await pode(fonte, 51, 'mge_crud_resumir', { rootEntity: 'CabecalhoNota', agruparPor: ['Parceiro.NOMEPARC'], somar: ['VLRNOTA'] }), /Parceiro/);
 }
 {
     // falha ou resposta truncada da leitura de permissões = nega

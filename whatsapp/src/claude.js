@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 // Ferramentas de negócio liberadas: a mesma lista que o portal/gateway aplicam ao token do
 // WhatsApp (portal/api/src/internal/channel-policy.ts). A trava real é a do gateway; esta é
 // a segunda (a IA nem tenta). Sem SQL livre: o DbExplorer ignora o controle de acesso do Sankhya.
-export const READ_TOOLS = ['mge_crud_find', 'mge_crud_load_records', 'mge_guia', 'mge_session_status',
+export const READ_TOOLS = ['mge_crud_find', 'mge_crud_load_records', 'mge_crud_resumir', 'mge_guia', 'mge_session_status',
     'sankhya_listar_clientes', 'sankhya_selecionar_cliente'];
 
 /** Fuso das datas que o assistente usa ("hoje", "ontem", "este mês"). O servidor roda em UTC. */
@@ -29,6 +29,8 @@ Regras:
 - Responda em português do Brasil, direto e curto (até ~15 linhas). Ofereça detalhar se houver mais.
 - Formato WhatsApp: *negrito*, _itálico_, listas com "• ". NUNCA use tabelas markdown, cabeçalhos com # ou blocos de código.
 - Consulte o ERP ao vivo pelas ferramentas sankhya (mge_crud_find e mge_crud_load_records, com filtros simples nos campos da entidade; não há SQL livre neste canal). Não invente números: se a consulta falhar, diga o que falhou.
+- Para soma, total, quantidade, média ou ranking use SEMPRE mge_crud_resumir: ela percorre todos os registros no servidor. Nunca some à mão linhas do crud_find/load_records (o Sankhya corta em 500). Se a resposta vier com completo=false, diga que o resultado é parcial.
+- Se uma consulta for RECUSADA por falta de acesso, explique em uma frase que o usuário do Sankhya dela não tem acesso àquela tela e não tente contornar por outra entidade.
 - Se houver mais de uma empresa disponível e a pergunta não disser qual, pergunte antes de consultar.
 - Este canal é SOMENTE CONSULTA. Nunca tente alterar dados. Se pedirem alteração, explique que pelo WhatsApp só é possível consultar.
 - Dados sensíveis (usuários, folha de pagamento, contas bancárias, parâmetros do sistema) são protegidos neste canal. Se uma consulta for recusada por isso, diga que essa informação não está disponível pelo WhatsApp e NÃO tente outro caminho para obtê-la.
