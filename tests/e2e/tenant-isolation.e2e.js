@@ -65,7 +65,20 @@ async function fakeErp(tag) {
                 res.writeHead(200, { 'content-type': 'text/xml' });
                 return res.end(`<serviceResponse status="1"><responseBody><entities total="1"><metadata><fields><field name="CODPARC"/><field name="CGC_CPF"/><field name="NOMEPARC"/><field name="Endereco_NOMEEND"/></fields></metadata><entity><f0>77</f0><f1>11222333000181</f1><f2>LOJA ${tag}</f2><f3>RUA DAS FLORES</f3></entity></entities></responseBody></serviceResponse>`);
             }
-            if (/TDDINS/.test(body)) return send({ status: '1', responseBody: { fieldsMetadata: [{ name: 'NOMETAB' }], rows: [[/'Usuario'/.test(body) ? 'TSIUSU' : 'TGFPAR']] } });
+            const sql = (() => { try { return String(JSON.parse(body)?.requestBody?.sql ?? ''); } catch { return ''; } })();
+            const rows = (names, data) => send({ status: '1', responseBody: { fieldsMetadata: names.map((name) => ({ name })), rows: data } });
+            // ── permissões do Sankhya (trava do canal WhatsApp): VENDEDOR (CODUSU 51, grupo 10) só
+            //    tem Consultar no Cadastro de Parceiros; Financeiro e Cidade existem, sem acesso. ──
+            if (/FROM TSIUSU WHERE UPPER\(NOMEUSU\) = 'VENDEDOR'/.test(sql)) return rows(['CODUSU', 'NOMEUSU', 'DTLIMACESSO'], [[51, 'VENDEDOR', null]]);
+            if (/FROM TSIUSU WHERE CODUSU = 51\b/.test(sql)) return rows(['CODUSU', 'CODGRUPO', 'DTLIMACESSO'], [[51, 10, null]]);
+            if (/FROM TSIGPU/.test(sql)) return rows(['CODGRUPO', 'DATAINICIO', 'DATAFIM'], []);
+            if (/FROM TDDPER/.test(sql)) return rows(['IDACESSO', 'CODUSU', 'CODGRUPO', 'ACESSO'], /CODGRUPO IN \(10\b/.test(sql) ? [['br.com.sankhya.core.cad.parceiros', 0, 10, '200']] : []);
+            if (/FROM TRDPCO|FROM TRDCON/.test(sql)) return rows(['RESOURCEID', 'ENTITYNAME'], []);
+            const ENT = { Parceiro: 'TGFPAR', Usuario: 'TSIUSU', Financeiro: 'TGFFIN', Cidade: 'TSICID' };
+            const inst = /FROM TDDINS WHERE NOMETAB = '([A-Z0-9_]+)'/.exec(sql)?.[1];
+            if (inst) return rows(['NOMEINSTANCIA', 'NOMETAB', 'RESOURCEID'], Object.entries(ENT).filter(([, t]) => t === inst).map(([e, t]) => [e, t, t === 'TGFPAR' ? 'br.com.sankhya.core.cad.parceiros' : null]));
+            const ent = /NOMEINSTANCIA = '([^']*)'/.exec(sql || body)?.[1];
+            if (/TDDINS/.test(sql || body)) return rows(['NOMETAB'], ENT[ent] ? [[ENT[ent]]] : []);
             return send({ status: '1', responseBody: { fieldsMetadata: [{ name: 'ORIGEM' }], rows: [[`EMPRESA=${tag} USUARIO_ERP=${user}`]] } });
         });
     });
@@ -198,6 +211,14 @@ try {
     const links = await (await fetch(`${P}/internal/whatsapp/links`, { method: 'POST', headers: { 'x-internal-key': INTERNAL_KEY, 'content-type': 'application/json' }, body: '{}' })).json();
     const TW = (Array.isArray(links) ? links : links.links || []).find((l) => l.ownerNumber?.endsWith('991230001') || l.ownerNumber?.endsWith('91230001'))?.token;
     assert.ok(TW, 'token do WhatsApp criado pelo portal');
+    // a pessoa entra com o usuário do Sankhya pelo link do WhatsApp (o gateway passa a aplicar as telas dele)
+    const waLink = (Array.isArray(links) ? links : links.links || []).find((l) => l.token === TW);
+    const gate = await (await fetch(`${P}/internal/whatsapp/sender`, { method: 'POST', headers: { 'x-internal-key': INTERNAL_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ instance: waLink.instance, phone: '5562991230001' }) })).json();
+    assert.equal(gate.state, 'login', JSON.stringify(gate));
+    const entrar = new URL(gate.url).searchParams.get('entrar');
+    const tentarAntes = await (async () => { const c = await connect(TW, cZapi.id); return c.callTool({ name: 'mge_crud_find', arguments: { entityName: 'Parceiro', fields: ['NOMEPARC'] } }); })();
+    const lg = await fetch(`${P}/public/wa-login/${entrar}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ clientId: cZapi.id, login: 'VENDEDOR', password: 'senha-do-erp-e2e' }) });
+    assert.ok(lg.ok, `login do WhatsApp: ${lg.status} ${await lg.clone().text()}`);
     const wa = await connect(TW, cZapi.id);
     const waMulti = await connect(TW);
     const refusedText = /RECUSADO|não está disponível pelo WhatsApp/;
@@ -249,6 +270,29 @@ try {
         assert.equal(u.isError, true); assert.match(text(u), /TSIUSU|protegid/);
         const inj = await wa.callTool({ name: 'mge_crud_find', arguments: { entityName: "Parceiro' OR '1'='1", fields: ['NOMEPARC'] } });
         assert.equal(inj.isError, true); assert.doesNotMatch(text(inj), /CLIENTE ZAPI/);
+    });
+    check('WhatsApp sem usuário do Sankhya confirmado: toda leitura recusada', async () => {
+        assert.equal(tentarAntes.isError, true); assert.match(text(tentarAntes), /usuário do Sankhya não está confirmado/); assert.doesNotMatch(text(tentarAntes), /CLIENTE ZAPI/);
+    });
+    check('WhatsApp: só lê o que o usuário do Sankhya pode na tela (single e multi)', async () => {
+        assert.match(text(await wa.callTool({ name: 'mge_crud_find', arguments: { entityName: 'Parceiro', fields: ['NOMEPARC'] } })), /CLIENTE ZAPI/, 'controle positivo: Parceiro liberado');
+        await waMulti.callTool({ name: 'sankhya_selecionar_cliente', arguments: { cliente: cZapi.id } });
+        for (const [c, name, args, motivo] of [
+            [wa, 'mge_crud_find', { entityName: 'Financeiro', fields: ['VLRDESDOB'] }, /não tem acesso de consulta à tela que mostra Financeiro \(TGFFIN\)/],
+            [waMulti, 'mge_crud_find', { entityName: 'Financeiro', fields: ['VLRDESDOB'] }, /Financeiro \(TGFFIN\)/],
+            [wa, 'mge_crud_load_records', { rootEntity: 'Financeiro', criteriaExpression: '1 = 1' }, /Financeiro \(TGFFIN\)/],
+            // ligação para entidade sem acesso, nos campos e no filtro
+            [wa, 'mge_crud_load_records', { rootEntity: 'Parceiro', fieldset: 'CODPARC,Cidade.NOMECID', criteriaExpression: '1 = 1' }, /Cidade \(TSICID\)/],
+            [wa, 'mge_crud_load_records', { rootEntity: 'Parceiro', criteriaExpression: "this.Cidade.NOMECID = 'GOIANIA'" }, /Cidade \(TSICID\)/],
+            // ligação que não existe no dicionário
+            [wa, 'mge_crud_find', { entityName: 'Parceiro', fields: ['Inexistente.NOME'] }, /ligação Inexistente/],
+            // maiúsculas diferentes não acham outra instância
+            [wa, 'mge_crud_find', { entityName: 'financeiro', fields: ['VLRDESDOB'] }, /não existe no dicionário/],
+        ]) {
+            const r = await c.callTool({ name, arguments: args });
+            assert.equal(r.isError, true, JSON.stringify(args)); assert.match(text(r), motivo, JSON.stringify(args));
+            assert.doesNotMatch(text(r), /CLIENTE ZAPI|LOJA ZAPI/, 'nada do ERP na recusa');
+        }
     });
     check('controle: o MCP normal (token comum) segue com SQL e sem máscara', async () => {
         assert.match(text(await query(sZapi)), /EMPRESA=ZAPI/);

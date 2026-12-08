@@ -209,6 +209,13 @@ export function createClientRouter({ identity, who, ensureChild }) {
             if (a && w) return a.filter((t) => w.includes(t));
             return a || w;
         },
+        // Trava de telas do Sankhya do cliente ativo: {codUsu} ou null (não aplica). Com lista de
+        // ferramentas do canal WhatsApp, aplica mesmo sem a marca (fecha por padrão).
+        activeErpPermissions() {
+            const a = active?.agentAccess;
+            const on = a?.erpPermissions === true || Array.isArray(who.allowedTools) || Array.isArray(a?.allowedTools);
+            return on ? { codUsu: Number.isInteger(a?.erpCodUsu) ? a.erpCodUsu : null } : null;
+        },
         activeMaskPersonalData() {
             return who.maskPersonalData === true || Array.isArray(who.allowedTools) || active?.agentAccess?.maskPersonalData === true;
         },
