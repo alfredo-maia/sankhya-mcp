@@ -43,6 +43,9 @@ assert.equal(classify({ event: 'contacts.update' }, link), null);
     assert.ok(!args.includes('--resume'));
     assert.match(systemPrompt(link), /SOMENTE CONSULTA/);
     assert.match(systemPrompt(link), /NUNCA use tabelas/);
+    // recusa de acesso não é lembrada: a liberação pode ter mudado entre uma pergunta e outra
+    assert.match(systemPrompt(link), /consulte o Sankhya de novo/);
+    assert.match(systemPrompt(link), /nunca repita uma recusa anterior sem chamar a ferramenta/);
     assert.equal(claudeArgs({ prompt: 'x', link, mcpConfigPath: 'm', resumeId: 'S1' }).at(-1), 'S1');
 }
 
