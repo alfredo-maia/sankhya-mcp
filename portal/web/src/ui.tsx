@@ -333,6 +333,10 @@ const s = stylex.create({
     display: 'flex',
     flexWrap: 'nowrap',
     gap: space.md,
+    // no celular as abas rolam de lado em vez de empurrar a página
+    overflowX: 'auto',
+    scrollbarWidth: 'none',
+    maxWidth: '100%',
   },
   tab: {
     appearance: 'none',
@@ -351,6 +355,48 @@ const s = stylex.create({
     scrollSnapAlign: 'start',
   },
   tabOn: { color: colors.text, borderBottomColor: colors.primary },
+  // interruptor liga/desliga (role="switch")
+  switchBtn: {
+    appearance: 'none',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: space.sm,
+    alignSelf: 'flex-start',
+    padding: '4px 0',
+    border: 'none',
+    background: 'none',
+    color: colors.text,
+    font: 'inherit',
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: { default: 'pointer', ':disabled': 'not-allowed' },
+    opacity: { default: 1, ':disabled': 0.55 },
+    outline: { default: 'none' },
+    ':focus-visible > span:first-child': { boxShadow: `0 0 0 2px ${colors.bg}, 0 0 0 4px ${colors.focus}` },
+  },
+  switchTrack: {
+    position: 'relative',
+    width: 36,
+    height: 20,
+    flexShrink: 0,
+    borderRadius: 999,
+    backgroundColor: colors.borderStrong,
+    transition: 'background-color 160ms cubic-bezier(0.16, 1, 0.3, 1)',
+  },
+  switchTrackOn: { backgroundColor: colors.primary },
+  switchThumb: {
+    position: 'absolute',
+    top: 2,
+    left: 2,
+    width: 16,
+    height: 16,
+    borderRadius: '50%',
+    backgroundColor: '#ffffff',
+    boxShadow: '0 1px 2px rgba(0, 0, 0, 0.3)',
+    transition: 'transform 160ms cubic-bezier(0.16, 1, 0.3, 1)',
+    '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+  },
+  switchThumbOn: { transform: 'translateX(16px)' },
   muted: { color: colors.textMuted, fontSize: 13 },
   mono: {
     fontFamily: fonts.mono,
@@ -434,7 +480,7 @@ export function Hint({ text, id }: { text: ReactNode; id?: string }) {
   );
 }
 
-const DESCRIBABLE = new Set<unknown>(['input', 'select', 'textarea', Input]);
+const DESCRIBABLE = new Set<unknown>(['input', 'select', 'textarea', Input, Switch]);
 
 /** Liga `id` ao primeiro input/select/textarea dentro de `node` (somando ao aria-describedby existente). */
 function withDescribedBy(node: ReactNode, id: string): ReactNode {
@@ -1447,8 +1493,15 @@ export function Tabs<T extends string>({
   onChange: (id: T) => void;
   label: string;
 }) {
+  // aba ativa sempre visível quando a lista rola de lado (celular, link direto para a aba)
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [value]);
   return (
     <div
+      ref={listRef}
       role="tablist"
       aria-label={label}
       onKeyDown={(e) => {
@@ -1475,6 +1528,40 @@ export function Tabs<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+/** Interruptor liga/desliga. Dentro de <Field> o rótulo do campo vira o nome acessível. */
+export function Switch({
+  checked,
+  onChange,
+  disabled,
+  on = 'Ligado',
+  off = 'Desligado',
+  ...rest
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+  on?: string;
+  off?: string;
+  'aria-describedby'?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      {...rest}
+      {...stylex.props(s.switchBtn)}
+    >
+      <span {...stylex.props(s.switchTrack, checked && s.switchTrackOn)} aria-hidden="true">
+        <span {...stylex.props(s.switchThumb, checked && s.switchThumbOn)} />
+      </span>
+      <span>{checked ? on : off}</span>
+    </button>
   );
 }
 

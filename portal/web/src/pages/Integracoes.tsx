@@ -20,7 +20,8 @@ import {
   Alert,
   Badge,
   Status,
-  Drawer,
+  Tabs,
+  Switch,
   EnvBadge,
   PageHeader,
   LoadError,
@@ -41,6 +42,24 @@ const s = stylex.create({
     '@media (max-width: 640px)': { width: '100%' },
   },
   footErr: { flexBasis: '100%', fontSize: 13, fontWeight: 600, color: colors.danger },
+  // página da empresa
+  pageHead: { display: 'flex', flexDirection: 'column', gap: space.xs, alignItems: 'flex-start' },
+  back: { fontSize: 14, color: colors.textMuted, padding: 0 },
+  pageTitle: { margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: '-0.01em', display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  saveBar: {
+    position: 'sticky',
+    bottom: 0,
+    zIndex: 2,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    gap: space.sm,
+    padding: `${space.sm} 0`,
+    backgroundColor: colors.bg,
+    borderTop: `1px solid ${colors.border}`,
+  },
+  saveHint: { marginRight: 'auto', fontSize: 13, color: colors.textMuted },
   actionInk: { color: colors.primary },
 
   // lista densa: uma linha por empresa (grade de tabela)
@@ -116,12 +135,6 @@ const s = stylex.create({
   fieldNote: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.4 },
 });
 
-const onOffItems = (
-  <>
-    <option value="nao">Não</option>
-    <option value="sim">Sim</option>
-  </>
-);
 
 interface FeatureForm {
   kbEnabled: boolean;
@@ -226,6 +239,24 @@ function memorySummary(f: FeaturesConfig | null | undefined): string {
   return on.join(', ');
 }
 
+type CompanyTab = 'recursos' | 'whatsapp' | 'pagina' | 'seguranca';
+const TABS: { id: CompanyTab; label: string }[] = [
+  { id: 'recursos', label: 'Recursos' },
+  { id: 'whatsapp', label: 'WhatsApp' },
+  { id: 'pagina', label: 'Página da empresa' },
+  { id: 'seguranca', label: 'Segurança' },
+];
+const isTab = (v: string | undefined): v is CompanyTab => TABS.some((t) => t.id === v);
+
+/** "#/integracoes/<id>/<aba>" → { id, tab } (link direto para a empresa e a aba). */
+function companyFromHash(): { id: string | null; tab: CompanyTab } {
+  const [, id, t] = window.location.hash.replace(/^#\/?/, '').split('/');
+  return { id: id || null, tab: isTab(t) ? t : 'recursos' };
+}
+const setHash = (h: string) => {
+  if (window.location.hash !== h) window.location.hash = h;
+};
+
 export function Integracoes() {
   const [clients, setClients] = useState<ClientPublic[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -240,6 +271,7 @@ export function Integracoes() {
   const [notice, setNotice] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [tab, setTab] = useState<CompanyTab>(() => companyFromHash().tab);
   // site, identidade visual e WhatsApp da empresa (salvos junto com os recursos)
   const [company, setCompany] = useState<BrandingForm & { whatsappNumber: string }>({ website: '', branding: emptyBranding(), whatsappNumber: '' });
   const snapshot = useRef('');
@@ -258,19 +290,76 @@ export function Integracoes() {
     load();
   }, []);
 
+  // abre a empresa do link (#/integracoes/<id>/<aba>) quando a lista chega
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!loaded || opened.current) return;
+    opened.current = true;
+    const { id, tab: t } = companyFromHash();
+    const c = id ? clients.find((x) => x.id === id) : null;
+    if (c) {
+      startEdit(c, false);
+      setTab(t);
+    } else if (id) setHash('#/integracoes');
+  }, [loaded, clients]);
+
   function set<K extends keyof FeatureForm>(k: K, v: FeatureForm[K]) {
     setForm((f) => ({ ...f, [k]: v }));
   }
 
   const current = () => JSON.stringify([form, company]);
   const dirty = formOpen && current() !== snapshot.current;
+  const listView = !(formOpen && editing);
+
+  // Voltar do navegador: sai da empresa (pergunta se houver alteração não salva)
+  const clientsRef = useRef(clients);
+  clientsRef.current = clients;
+  const state = useRef({ formOpen, dirty, editingId: editing?.id ?? null });
+  state.current = { formOpen, dirty, editingId: editing?.id ?? null };
+  useEffect(() => {
+    const onHash = () => {
+      const { id, tab: t } = companyFromHash();
+      const cur = state.current;
+      if (!cur.formOpen) {
+        // link de uma empresa com a lista aberta (colado, ou Avançar do navegador)
+        const c = id ? clientsRef.current.find((x) => x.id === id) : null;
+        if (c) {
+          startEdit(c, false);
+          setTab(t);
+        }
+        return;
+      }
+      if (id === cur.editingId) {
+        setTab(t);
+        return;
+      }
+      if (cur.dirty) {
+        setHash(`#/integracoes/${cur.editingId}`);
+        setConfirmDiscard(true);
+      } else {
+        closeEdit();
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  function goTab(t: CompanyTab) {
+    setTab(t);
+    if (editing) setHash(`#/integracoes/${editing.id}${t === 'recursos' ? '' : `/${t}`}`);
+  }
   useLeaveGuard(
     dirty,
     'As alterações de recursos desta empresa não foram salvas. Sair mesmo assim?',
   );
 
-  function startEdit(c: ClientPublic) {
+  function startEdit(c: ClientPublic, push = true) {
     setErr(null);
+    setNotice(null);
+    if (push) {
+      setTab('recursos');
+      setHash(`#/integracoes/${c.id}`);
+    }
     setEditing(c);
     const next = formFrom(c.features);
     const comp = {
@@ -284,11 +373,17 @@ export function Integracoes() {
     setFormOpen(true);
   }
 
-  function cancelEdit() {
+  function closeEdit() {
     setFormOpen(false);
     setConfirmDiscard(false);
     setEditing(null);
     setErr(null);
+    window.scrollTo({ top: 0 });
+  }
+
+  function cancelEdit() {
+    closeEdit();
+    setHash('#/integracoes');
   }
 
   function requestClose() {
@@ -315,8 +410,7 @@ export function Integracoes() {
       });
       setNotice(`Recursos de ${saved.name} salvos.`);
       setSavedId(saved.id);
-      setFormOpen(false);
-      setEditing(null);
+      cancelEdit();
       await load();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Não foi possível salvar os recursos.');
@@ -334,324 +428,332 @@ export function Integracoes() {
 
   return (
     <div {...stylex.props(s.grid)}>
-      <PageHeader
-        title="Integrações / Recursos"
-        lede="Ligue ou desligue recursos opt-in por empresa — base de conhecimento, memória e assistente no WhatsApp — e defina seus limites."
-        actions={
-          loaded && clients.length === 0 ? undefined : (
-            <div {...stylex.props(s.search)}>
-              <Input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar empresa ou ambiente"
-                aria-label="Buscar empresas"
-                disabled={!!loadErr}
-              />
-            </div>
-          )
-        }
-      />
-      {err && !formOpen && <Alert kind="err">{err}</Alert>}
-      {notice && !formOpen && <Alert kind="ok">{notice}</Alert>}
+      {listView && (
+        <>
+        <PageHeader
+          title="Integrações / Recursos"
+          lede="Ligue ou desligue recursos opt-in por empresa — base de conhecimento, memória e assistente no WhatsApp — e defina seus limites."
+          actions={
+            loaded && clients.length === 0 ? undefined : (
+              <div {...stylex.props(s.search)}>
+                <Input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Buscar empresa ou ambiente"
+                  aria-label="Buscar empresas"
+                  disabled={!!loadErr}
+                />
+              </div>
+            )
+          }
+        />
+        {err && !formOpen && <Alert kind="err">{err}</Alert>}
+        {notice && !formOpen && <Alert kind="ok">{notice}</Alert>}
 
-      <Drawer
-        open={formOpen}
-        onClose={requestClose}
-        title={
-          editing ? (
-            <span {...stylex.props(ui.rowWrap)}>
-              Recursos de {editing.name} <EnvBadge environment={editing.environment} />
-            </span>
-          ) : (
-            'Recursos'
-          )
-        }
-        footer={
-          <>
+        </>
+      )}
+      {formOpen && editing && (
+        <>
+          <div {...stylex.props(s.pageHead)}>
+            <button type="button" onClick={requestClose} {...stylex.props(ui.textAction, s.back)}>
+              ‹ Integrações
+            </button>
+            <h1 {...stylex.props(s.pageTitle)}>
+              {editing.name} <EnvBadge environment={editing.environment} />
+            </h1>
+            <span {...stylex.props(ui.muted)}>Recursos desligados por padrão. Ligue só o que esta empresa contratou.</span>
+          </div>
+          <Tabs<CompanyTab>
+            label={`Configurações de ${editing.name}`}
+            value={tab}
+            onChange={goTab}
+            items={TABS}
+          />
+          <Card>
+            <div role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label as string} {...stylex.props(ui.stack)}>
+              {tab === 'recursos' && (
+                <>
+                  <Section
+                    title="Base de conhecimento"
+                    desc="Permite que os agentes consultem e gravem a base de conhecimento da empresa."
+                  >
+                    <div {...stylex.props(s.formGrid)}>
+                      <Field
+                        label="Base de conhecimento"
+                        hint="Quando ligada, os agentes desta empresa têm acesso à base de conhecimento."
+                      >
+                        <Switch checked={form.kbEnabled} onChange={(v) => set('kbEnabled', v)} />
+                      </Field>
+                    </div>
+                  </Section>
+
+                  <Section
+                    title="Memória"
+                    desc="Memória de projeto dos agentes: captura automática, memória do time, briefing e limites."
+                    divider
+                  >
+                    <div {...stylex.props(s.formGrid)}>
+                      <Field
+                        label="Memória"
+                        hint="Liga o recurso de memória. As sub-opções e os limites abaixo só valem com a memória ligada."
+                      >
+                        <Switch checked={form.memEnabled} onChange={(v) => set('memEnabled', v)} />
+                      </Field>
+                      <Field
+                        label="Captura automática"
+                        hint="Captura observações da sessão automaticamente, sem pedido explícito."
+                      >
+                        <Switch checked={form.memCapture} onChange={(v) => set('memCapture', v)} disabled={!form.memEnabled} />
+                      </Field>
+                      <Field
+                        label="Memória do time"
+                        hint="Compartilha a memória entre os agentes do time desta empresa."
+                      >
+                        <Switch checked={form.memTeam} onChange={(v) => set('memTeam', v)} disabled={!form.memEnabled} />
+                      </Field>
+                      <Field
+                        label="Briefing automático"
+                        hint="Gera um briefing de contexto no início da sessão."
+                      >
+                        <Switch checked={form.memBriefing} onChange={(v) => set('memBriefing', v)} disabled={!form.memEnabled} />
+                      </Field>
+
+                      <div {...stylex.props(s.full)}>
+                        <span {...stylex.props(s.fieldNote)}>
+                          Limites — deixe em branco para não aplicar limite.
+                        </span>
+                      </div>
+                      <Field
+                        label="Retenção (dias)"
+                        hint="Por quantos dias a memória é mantida. Vazio = sem limite."
+                      >
+                        <Input
+                          type="number"
+                          min={0}
+                          value={form.retentionDays}
+                          disabled={!form.memEnabled}
+                          onChange={(e) => set('retentionDays', e.target.value)}
+                          placeholder="sem limite"
+                        />
+                      </Field>
+                      <Field
+                        label="Máx. de caracteres do briefing"
+                        hint="Tamanho máximo do briefing gerado. Vazio = sem limite."
+                      >
+                        <Input
+                          type="number"
+                          min={0}
+                          value={form.briefingMaxChars}
+                          disabled={!form.memEnabled}
+                          onChange={(e) => set('briefingMaxChars', e.target.value)}
+                          placeholder="sem limite"
+                        />
+                      </Field>
+                      <Field
+                        label="Limite de recall"
+                        hint="Quantidade máxima de itens trazidos por consulta de memória. Vazio = sem limite."
+                      >
+                        <Input
+                          type="number"
+                          min={0}
+                          value={form.recallLimit}
+                          disabled={!form.memEnabled}
+                          onChange={(e) => set('recallLimit', e.target.value)}
+                          placeholder="sem limite"
+                        />
+                      </Field>
+                    </div>
+                  </Section>
+                </>
+              )}
+              {tab === 'whatsapp' && (
+                <>
+                  <Section
+                    title="Assistente no WhatsApp"
+                    desc="Responde pelo número da empresa a quem tem “Permite WhatsApp” e também no número de cada usuário vinculado na aba Conectar. Só leitura e só responde quando a pessoa escreve."
+                  >
+                    <div {...stylex.props(s.formGrid)}>
+                      <Field
+                        label="Assistente"
+                        hint="Liga o assistente nesta empresa: no número da empresa (logo abaixo) e no número de cada usuário vinculado na aba Conectar."
+                      >
+                        <Switch checked={form.waEnabled} onChange={(v) => set('waEnabled', v)} />
+                      </Field>
+                      <Field
+                        label="Perguntas por dia, por usuário"
+                        hint="Vazio usa o padrão do servidor (60). Vale só com o assistente ligado."
+                      >
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={1000}
+                          value={form.waMaxPerDay}
+                          disabled={!form.waEnabled}
+                          onChange={(e) => set('waMaxPerDay', e.target.value)}
+                          placeholder="60"
+                        />
+                      </Field>
+                      <Field
+                        label="Tabelas protegidas"
+                        hint="O assistente não consulta estas tabelas. Vazio usa o padrão: usuários, folha, contas bancárias e parâmetros (TSIUSU, TFP*, TSICTA, TSIPAR). Use * no fim para prefixo."
+                      >
+                        <Input
+                          value={form.waBlocked}
+                          disabled={!form.waEnabled}
+                          onChange={(e) => set('waBlocked', e.target.value)}
+                          placeholder="TSIUSU, TFP*, TSICTA, TSIPAR"
+                          spellCheck={false}
+                        />
+                      </Field>
+                      <Field
+                        label="Validade do login (dias)"
+                        hint="Quanto tempo vale o login feito pelo link do WhatsApp. Depois o assistente manda um link novo. Vazio usa o padrão (7). De 1 a 90."
+                      >
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={90}
+                          value={form.waLoginDays}
+                          disabled={!form.waEnabled}
+                          onChange={(e) => set('waLoginDays', e.target.value)}
+                          placeholder="7"
+                        />
+                      </Field>
+                    </div>
+                  </Section>
+
+                  <Section
+                    title="WhatsApp da empresa"
+                    desc="O número que responde aos usuários desta empresa com “Permite WhatsApp”. Quem ainda não entrou recebe um link para confirmar o usuário do Sankhya na página da empresa."
+                    divider
+                  >
+                    <Field label="Número" hint="Com DDD. O ideal é um chip por empresa (com o logo na foto do perfil); o mesmo chip pode atender mais de uma.">
+                      <Input
+                        inputMode="tel"
+                        value={company.whatsappNumber}
+                        onChange={(e) => setCompany((c) => ({ ...c, whatsappNumber: e.target.value }))}
+                        placeholder="(62) 3212-3456"
+                        maxLength={30}
+                      />
+                    </Field>
+                    {editing?.whatsappNumber && <WaNumberPairing clientId={editing.id} />}
+                  </Section>
+                </>
+              )}
+              {tab === 'pagina' && (
+                <>
+                  <Section
+                    title="Página da empresa"
+                    desc="Logo, nome e cor que os usuários desta empresa veem ao entrar pelo link do WhatsApp."
+                  >
+                    {editing && (
+                      <CompanyBrandingFields
+                        clientId={editing.id}
+                        value={company}
+                        onChange={(v) => setCompany((c) => ({ ...c, ...v }))}
+                      />
+                    )}
+                    {editing?.slug && (
+                      <span {...stylex.props(ui.muted)}>Endereço da página: …/?empresa={editing.slug}</span>
+                    )}
+                  </Section>
+                </>
+              )}
+              {tab === 'seguranca' && (
+                <>
+                  <Section
+                    title="Segurança de acesso"
+                    desc="Quanto tempo um agente conectado por login fica autorizado e se esta empresa ainda aceita tokens fixos."
+                  >
+                    <div {...stylex.props(s.formGrid)}>
+                      <Field
+                        label="Duração do login do agente (horas)"
+                        hint="Depois desse prazo o agente pede login de novo, mesmo em uso. Vazio usa o padrão (8 h). De 1 a 24."
+                      >
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={24}
+                          value={form.secSessionHours}
+                          onChange={(e) => set('secSessionHours', e.target.value)}
+                          placeholder="8"
+                        />
+                      </Field>
+                      <Field
+                        label="Aceitar token fixo"
+                        hint="Desligado, só entram agentes conectados por login (com 2FA). Tokens fixos desta empresa param na hora; o assistente do WhatsApp continua."
+                      >
+                        <select
+                          value={form.secOauthOnly ? 'nao' : 'sim'}
+                          onChange={(e) => set('secOauthOnly', e.target.value === 'nao')}
+                          {...stylex.props(ui.input)}
+                        >
+                          <option value="sim">Aceitar (token fixo e login)</option>
+                          <option value="nao">Só login</option>
+                        </select>
+                      </Field>
+                    </div>
+                  </Section>
+                </>
+              )}
+            </div>
+          </Card>
+          <div {...stylex.props(s.saveBar)}>
             {err && (
               <span {...stylex.props(s.footErr)} role="alert">
                 {err}
               </span>
             )}
-            <Button variant="primary" onClick={save} disabled={busy}>
-              {busy ? 'Salvando…' : 'Salvar recursos'}
-            </Button>
+            <span {...stylex.props(s.saveHint)}>{dirty ? 'Alterações não salvas' : 'Tudo salvo'}</span>
             <Button variant="ghost" onClick={requestClose} disabled={busy}>
               Cancelar
             </Button>
-          </>
-        }
-      >
-        <div {...stylex.props(ui.stack)}>
-          <span {...stylex.props(ui.muted)}>
-            Recursos desligados por padrão. Ligue só o que esta empresa contratou.
-          </span>
+            <Button variant="primary" onClick={save} disabled={busy || !dirty}>
+              {busy ? 'Salvando…' : 'Salvar'}
+            </Button>
+          </div>
+        </>
+      )}
 
-          <Section
-            title="Base de conhecimento"
-            desc="Permite que os agentes consultem e gravem a base de conhecimento da empresa."
-          >
-            <div {...stylex.props(s.formGrid)}>
-              <Field
-                label="Base de conhecimento"
-                hint="Quando ligada, os agentes desta empresa têm acesso à base de conhecimento."
-              >
-                <select
-                  value={form.kbEnabled ? 'sim' : 'nao'}
-                  onChange={(e) => set('kbEnabled', e.target.value === 'sim')}
-                  {...stylex.props(ui.input)}
-                >
-                  {onOffItems}
-                </select>
-              </Field>
-            </div>
-          </Section>
+      {listView && (
+        <>
 
-          <Section
-            title="Memória"
-            desc="Memória de projeto dos agentes: captura automática, memória do time, briefing e limites."
-            divider
-          >
-            <div {...stylex.props(s.formGrid)}>
-              <Field
-                label="Memória"
-                hint="Liga o recurso de memória. As sub-opções e os limites abaixo só valem com a memória ligada."
-              >
-                <select
-                  value={form.memEnabled ? 'sim' : 'nao'}
-                  onChange={(e) => set('memEnabled', e.target.value === 'sim')}
-                  {...stylex.props(ui.input)}
-                >
-                  {onOffItems}
-                </select>
-              </Field>
-              <Field
-                label="Captura automática"
-                hint="Captura observações da sessão automaticamente, sem pedido explícito."
-              >
-                <select
-                  value={form.memCapture ? 'sim' : 'nao'}
-                  onChange={(e) => set('memCapture', e.target.value === 'sim')}
-                  disabled={!form.memEnabled}
-                  {...stylex.props(ui.input)}
-                >
-                  {onOffItems}
-                </select>
-              </Field>
-              <Field
-                label="Memória do time"
-                hint="Compartilha a memória entre os agentes do time desta empresa."
-              >
-                <select
-                  value={form.memTeam ? 'sim' : 'nao'}
-                  onChange={(e) => set('memTeam', e.target.value === 'sim')}
-                  disabled={!form.memEnabled}
-                  {...stylex.props(ui.input)}
-                >
-                  {onOffItems}
-                </select>
-              </Field>
-              <Field
-                label="Briefing automático"
-                hint="Gera um briefing de contexto no início da sessão."
-              >
-                <select
-                  value={form.memBriefing ? 'sim' : 'nao'}
-                  onChange={(e) => set('memBriefing', e.target.value === 'sim')}
-                  disabled={!form.memEnabled}
-                  {...stylex.props(ui.input)}
-                >
-                  {onOffItems}
-                </select>
-              </Field>
-
-              <div {...stylex.props(s.full)}>
-                <span {...stylex.props(s.fieldNote)}>
-                  Limites — deixe em branco para não aplicar limite.
-                </span>
+        {loadErr && <LoadError message={loadErr} onRetry={load} />}
+        {!loaded && !loadErr && (
+          <Card xstyle={s.listCard}>
+            <div aria-busy="true" aria-label="Carregando empresas" role="region">
+              <div {...stylex.props(s.cols, s.headRow)} aria-hidden="true">
+                <span>Empresa</span>
+                <span>Base de conhecimento</span>
+                <span>Memória</span>
+                <span>WhatsApp</span>
+                <span />
               </div>
-              <Field
-                label="Retenção (dias)"
-                hint="Por quantos dias a memória é mantida. Vazio = sem limite."
-              >
-                <Input
-                  type="number"
-                  min={0}
-                  value={form.retentionDays}
-                  disabled={!form.memEnabled}
-                  onChange={(e) => set('retentionDays', e.target.value)}
-                  placeholder="sem limite"
-                />
-              </Field>
-              <Field
-                label="Máx. de caracteres do briefing"
-                hint="Tamanho máximo do briefing gerado. Vazio = sem limite."
-              >
-                <Input
-                  type="number"
-                  min={0}
-                  value={form.briefingMaxChars}
-                  disabled={!form.memEnabled}
-                  onChange={(e) => set('briefingMaxChars', e.target.value)}
-                  placeholder="sem limite"
-                />
-              </Field>
-              <Field
-                label="Limite de recall"
-                hint="Quantidade máxima de itens trazidos por consulta de memória. Vazio = sem limite."
-              >
-                <Input
-                  type="number"
-                  min={0}
-                  value={form.recallLimit}
-                  disabled={!form.memEnabled}
-                  onChange={(e) => set('recallLimit', e.target.value)}
-                  placeholder="sem limite"
-                />
-              </Field>
+              {[0, 1, 2].map((i) => (
+                <div key={i} {...stylex.props(s.cols, s.row, s.skelRow)} aria-hidden="true">
+                  <span>
+                    <Skeleton width="60%" height={14} />
+                  </span>
+                  <span {...stylex.props(s.facts)}>
+                    <Skeleton width={60} />
+                    <Skeleton width="70%" />
+                    <Skeleton width={60} />
+                  </span>
+                  <span {...stylex.props(s.actCell)}>
+                    <Skeleton width={56} />
+                  </span>
+                </div>
+              ))}
             </div>
-          </Section>
+          </Card>
+        )}
 
-          <Section
-            title="Assistente no WhatsApp"
-            desc="Responde pelo número da empresa a quem tem “Permite WhatsApp” e também no número de cada usuário vinculado na aba Conectar. Só leitura e só responde quando a pessoa escreve."
-            divider
-          >
-            <div {...stylex.props(s.formGrid)}>
-              <Field
-                label="Assistente no WhatsApp"
-                hint="Quando ligado, os usuários com acesso a esta empresa veem a opção na aba Conectar."
-              >
-                <select
-                  value={form.waEnabled ? 'sim' : 'nao'}
-                  onChange={(e) => set('waEnabled', e.target.value === 'sim')}
-                  {...stylex.props(ui.input)}
-                >
-                  {onOffItems}
-                </select>
-              </Field>
-              <Field
-                label="Perguntas por dia, por usuário"
-                hint="Vazio usa o padrão do servidor (60). Vale só com o assistente ligado."
-              >
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={1000}
-                  value={form.waMaxPerDay}
-                  disabled={!form.waEnabled}
-                  onChange={(e) => set('waMaxPerDay', e.target.value)}
-                  placeholder="60"
-                />
-              </Field>
-              <Field
-                label="Tabelas protegidas"
-                hint="O assistente não consulta estas tabelas. Vazio usa o padrão: usuários, folha, contas bancárias e parâmetros (TSIUSU, TFP*, TSICTA, TSIPAR). Use * no fim para prefixo."
-              >
-                <Input
-                  value={form.waBlocked}
-                  disabled={!form.waEnabled}
-                  onChange={(e) => set('waBlocked', e.target.value)}
-                  placeholder="TSIUSU, TFP*, TSICTA, TSIPAR"
-                  spellCheck={false}
-                />
-              </Field>
-              <Field
-                label="Validade do login (dias)"
-                hint="Quanto tempo vale o login feito pelo link do WhatsApp. Depois o assistente manda um link novo. Vazio usa o padrão (7). De 1 a 90."
-              >
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={90}
-                  value={form.waLoginDays}
-                  disabled={!form.waEnabled}
-                  onChange={(e) => set('waLoginDays', e.target.value)}
-                  placeholder="7"
-                />
-              </Field>
-            </div>
-          </Section>
-
-          <Section
-            title="Página da empresa"
-            desc="Logo, nome e cor que os usuários desta empresa veem ao entrar pelo link do WhatsApp."
-            divider
-          >
-            {editing && (
-              <CompanyBrandingFields
-                clientId={editing.id}
-                value={company}
-                onChange={(v) => setCompany((c) => ({ ...c, ...v }))}
-              />
-            )}
-            {editing?.slug && (
-              <span {...stylex.props(ui.muted)}>Endereço da página: …/?empresa={editing.slug}</span>
-            )}
-          </Section>
-
-          <Section
-            title="WhatsApp da empresa"
-            desc="O número que responde aos usuários desta empresa com “Permite WhatsApp”. Quem ainda não entrou recebe um link para confirmar o usuário do Sankhya na página da empresa."
-            divider
-          >
-            <Field label="Número" hint="Com DDD. O ideal é um chip por empresa (com o logo na foto do perfil); o mesmo chip pode atender mais de uma.">
-              <Input
-                inputMode="tel"
-                value={company.whatsappNumber}
-                onChange={(e) => setCompany((c) => ({ ...c, whatsappNumber: e.target.value }))}
-                placeholder="(62) 3212-3456"
-                maxLength={30}
-              />
-            </Field>
-            {editing?.whatsappNumber && <WaNumberPairing clientId={editing.id} />}
-          </Section>
-
-          <Section
-            title="Segurança de acesso"
-            desc="Quanto tempo um agente conectado por login fica autorizado e se esta empresa ainda aceita tokens fixos."
-            divider
-          >
-            <div {...stylex.props(s.formGrid)}>
-              <Field
-                label="Duração do login do agente (horas)"
-                hint="Depois desse prazo o agente pede login de novo, mesmo em uso. Vazio usa o padrão (8 h). De 1 a 24."
-              >
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={24}
-                  value={form.secSessionHours}
-                  onChange={(e) => set('secSessionHours', e.target.value)}
-                  placeholder="8"
-                />
-              </Field>
-              <Field
-                label="Aceitar token fixo"
-                hint="Desligado, só entram agentes conectados por login (com 2FA). Tokens fixos desta empresa param na hora; o assistente do WhatsApp continua."
-              >
-                <select
-                  value={form.secOauthOnly ? 'nao' : 'sim'}
-                  onChange={(e) => set('secOauthOnly', e.target.value === 'nao')}
-                  {...stylex.props(ui.input)}
-                >
-                  <option value="sim">Aceitar (token fixo e login)</option>
-                  <option value="nao">Só login</option>
-                </select>
-              </Field>
-            </div>
-          </Section>
-        </div>
-      </Drawer>
-
-      {loadErr && <LoadError message={loadErr} onRetry={load} />}
-      {!loaded && !loadErr && (
-        <Card xstyle={s.listCard}>
-          <div aria-busy="true" aria-label="Carregando empresas" role="region">
+        {visible.length > 0 && (
+          <Card xstyle={s.listCard}>
             <div {...stylex.props(s.cols, s.headRow)} aria-hidden="true">
               <span>Empresa</span>
               <span>Base de conhecimento</span>
@@ -659,122 +761,96 @@ export function Integracoes() {
               <span>WhatsApp</span>
               <span />
             </div>
-            {[0, 1, 2].map((i) => (
-              <div key={i} {...stylex.props(s.cols, s.row, s.skelRow)} aria-hidden="true">
-                <span>
-                  <Skeleton width="60%" height={14} />
-                </span>
-                <span {...stylex.props(s.facts)}>
-                  <Skeleton width={60} />
-                  <Skeleton width="70%" />
-                  <Skeleton width={60} />
-                </span>
-                <span {...stylex.props(s.actCell)}>
-                  <Skeleton width={56} />
-                </span>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      {visible.length > 0 && (
-        <Card xstyle={s.listCard}>
-          <div {...stylex.props(s.cols, s.headRow)} aria-hidden="true">
-            <span>Empresa</span>
-            <span>Base de conhecimento</span>
-            <span>Memória</span>
-            <span>WhatsApp</span>
-            <span />
-          </div>
-          <ul {...stylex.props(s.list)} aria-label="Empresas e recursos">
-            {visible.map((c) => {
-              const kbOn = c.features?.knowledgeBase?.enabled ?? false;
-              const memOn = c.features?.memory?.enabled ?? false;
-              const sub = memorySummary(c.features);
-              const waOn = c.features?.whatsapp?.enabled ?? false;
-              const waMax = c.features?.whatsapp?.maxPerDay;
-              return (
-                <li key={c.id} {...stylex.props(s.item, savedId === c.id && s.itemSaved)}>
-                  <div {...stylex.props(s.cols, s.row)}>
-                    <span {...stylex.props(s.nameCell)}>
-                      <span {...stylex.props(s.rowName)}>{c.name}</span>
-                      <EnvBadge environment={c.environment} />
-                    </span>
-                    <div {...stylex.props(s.facts)}>
-                      <span {...stylex.props(s.cell)}>
-                        {kbOn ? (
-                          <Status tone="ok">Ligada</Status>
-                        ) : (
-                          <Badge tone="off">Desligada</Badge>
-                        )}
+            <ul {...stylex.props(s.list)} aria-label="Empresas e recursos">
+              {visible.map((c) => {
+                const kbOn = c.features?.knowledgeBase?.enabled ?? false;
+                const memOn = c.features?.memory?.enabled ?? false;
+                const sub = memorySummary(c.features);
+                const waOn = c.features?.whatsapp?.enabled ?? false;
+                const waMax = c.features?.whatsapp?.maxPerDay;
+                return (
+                  <li key={c.id} {...stylex.props(s.item, savedId === c.id && s.itemSaved)}>
+                    <div {...stylex.props(s.cols, s.row)}>
+                      <span {...stylex.props(s.nameCell)}>
+                        <span {...stylex.props(s.rowName)}>{c.name}</span>
+                        <EnvBadge environment={c.environment} />
                       </span>
-                      <span {...stylex.props(s.cell)}>
-                        {memOn ? (
-                          <>
+                      <div {...stylex.props(s.facts)}>
+                        <span {...stylex.props(s.cell)}>
+                          {kbOn ? (
                             <Status tone="ok">Ligada</Status>
-                            {sub && <span {...stylex.props(s.subFlags)}> · {sub}</span>}
-                          </>
-                        ) : (
-                          <Badge tone="off">Desligada</Badge>
-                        )}
-                      </span>
-                      <span {...stylex.props(s.cell)}>
-                        {waOn ? (
-                          <>
-                            <Status tone="ok">Ligado</Status>
-                            {waMax != null && <span {...stylex.props(s.subFlags)}> · {waMax}/dia</span>}
-                          </>
-                        ) : (
-                          <Badge tone="off">Desligado</Badge>
-                        )}
+                          ) : (
+                            <Badge tone="off">Desligada</Badge>
+                          )}
+                        </span>
+                        <span {...stylex.props(s.cell)}>
+                          {memOn ? (
+                            <>
+                              <Status tone="ok">Ligada</Status>
+                              {sub && <span {...stylex.props(s.subFlags)}> · {sub}</span>}
+                            </>
+                          ) : (
+                            <Badge tone="off">Desligada</Badge>
+                          )}
+                        </span>
+                        <span {...stylex.props(s.cell)}>
+                          {waOn ? (
+                            <>
+                              <Status tone="ok">Ligado</Status>
+                              {waMax != null && <span {...stylex.props(s.subFlags)}> · {waMax}/dia</span>}
+                            </>
+                          ) : (
+                            <Badge tone="off">Desligado</Badge>
+                          )}
+                        </span>
+                      </div>
+                      <span {...stylex.props(s.actCell)}>
+                        <button
+                          type="button"
+                          onClick={() => startEdit(c)}
+                          {...stylex.props(ui.textAction, s.actionInk)}
+                        >
+                          {editing?.id === c.id ? 'Editando…' : 'Configurar'}
+                        </button>
                       </span>
                     </div>
-                    <span {...stylex.props(s.actCell)}>
-                      <button
-                        type="button"
-                        onClick={() => startEdit(c)}
-                        {...stylex.props(ui.textAction, s.actionInk)}
-                      >
-                        {editing?.id === c.id ? 'Editando…' : 'Configurar'}
-                      </button>
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-      )}
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        )}
 
-      {loaded && clients.length > 0 && visible.length === 0 && (
-        <Card>
-          <div {...stylex.props(ui.stack)}>
-            <span>Nenhuma empresa para “{query.trim()}”.</span>
-            <div>
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                {...stylex.props(ui.textAction, s.actionInk)}
-              >
-                Limpar busca
-              </button>
+        {loaded && clients.length > 0 && visible.length === 0 && (
+          <Card>
+            <div {...stylex.props(ui.stack)}>
+              <span>Nenhuma empresa para “{query.trim()}”.</span>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  {...stylex.props(ui.textAction, s.actionInk)}
+                >
+                  Limpar busca
+                </button>
+              </div>
             </div>
-          </div>
-        </Card>
-      )}
+          </Card>
+        )}
 
-      {loaded && clients.length === 0 && (
-        <Card>
-          <div {...stylex.props(ui.stack)}>
-            <strong>Nenhuma empresa cadastrada ainda.</strong>
-            <span {...stylex.props(ui.muted)}>
-              Cadastre empresas em Clientes. Depois volte aqui para ligar os recursos de cada uma.
-            </span>
-          </div>
-        </Card>
-      )}
+        {loaded && clients.length === 0 && (
+          <Card>
+            <div {...stylex.props(ui.stack)}>
+              <strong>Nenhuma empresa cadastrada ainda.</strong>
+              <span {...stylex.props(ui.muted)}>
+                Cadastre empresas em Clientes. Depois volte aqui para ligar os recursos de cada uma.
+              </span>
+            </div>
+          </Card>
+        )}
 
+        </>
+      )}
       <ConfirmClose
         open={confirmDiscard}
         onConfirm={cancelEdit}
