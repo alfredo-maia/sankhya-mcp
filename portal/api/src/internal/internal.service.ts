@@ -27,6 +27,7 @@ import {
 import { TokenPurpose } from '../tokens/token.types';
 import { AccessRiskService } from '../access-risk/access-risk.service';
 import { ErpLinksService } from '../erp-links/erp-links.service';
+import { WaLoginService } from '../wa-login/wa-login.service';
 import { ToolCallsService } from '../audit/tool-calls.service';
 import { allowedToolsFor, maskPersonalDataFor } from './channel-policy';
 
@@ -114,6 +115,7 @@ export class InternalService {
     @Optional() private readonly risk?: AccessRiskService,
     @Optional() private readonly toolCalls?: ToolCallsService,
     @Optional() private readonly erpLinks?: ErpLinksService,
+    @Optional() private readonly waLogin?: WaLoginService,
   ) {}
 
   /**
@@ -396,6 +398,19 @@ export class InternalService {
         detail: `usuário inexistente/inativo (${via})`,
       });
       throw new UnauthorizedException('usuário inexistente ou inativo');
+    }
+
+    // número da empresa no WhatsApp: a sessão só vale enquanto o usuário tiver "Permite WhatsApp"
+    if (purpose === 'whatsapp' && !user.whatsappAllowed && (await this.waLogin?.isCompanySessionToken(tokenId))) {
+      await this.audit.log({
+        actorUserId: user.id,
+        tokenId,
+        clientId,
+        action,
+        result: 'denied',
+        detail: 'sem "Permite WhatsApp" (número da empresa)',
+      });
+      throw new ForbiddenException('Este usuário não tem mais acesso pelo WhatsApp.');
     }
 
     // acesso: admin tem write; demais dependem da concessão

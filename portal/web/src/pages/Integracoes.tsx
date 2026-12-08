@@ -29,6 +29,7 @@ import {
   ui,
 } from '../ui';
 import { useLeaveGuard } from '../leave-guard';
+import { WaNumberPairing } from './WaNumberPairing';
 import { CompanyBrandingFields, emptyBranding, type BrandingForm } from './CompanyBrandingFields';
 
 const s = stylex.create({
@@ -135,6 +136,8 @@ interface FeatureForm {
   waMaxPerDay: string;
   /** Tabelas protegidas, separadas por vírgula ou espaço; vazio = padrão do sistema. */
   waBlocked: string;
+  /** Dias que vale o login pelo link do WhatsApp; vazio = padrão (7). */
+  waLoginDays: string;
   /** Horas da sessão por login; vazio = padrão (8). */
   secSessionHours: string;
   secOauthOnly: boolean;
@@ -155,6 +158,7 @@ function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
     waEnabled: f?.whatsapp?.enabled ?? false,
     waMaxPerDay: num(f?.whatsapp?.maxPerDay),
     waBlocked: (f?.whatsapp?.blockedTables ?? []).join(', '),
+    waLoginDays: num(f?.whatsapp?.loginValidityDays),
     secSessionHours: num(f?.security?.sessionHours),
     secOauthOnly: f?.security?.oauthOnly ?? false,
   };
@@ -195,6 +199,7 @@ function featuresFrom(form: FeatureForm): FeaturesConfig {
           enabled: true,
           maxPerDay: numOrNull(form.waMaxPerDay),
           blockedTables: blockedFrom(form.waBlocked),
+          loginValidityDays: numOrNull(form.waLoginDays),
         }
       : { enabled: false },
     security: {
@@ -510,7 +515,7 @@ export function Integracoes() {
 
           <Section
             title="Assistente no WhatsApp"
-            desc="Cada usuário vincula o próprio número na aba Conectar e consulta o ERP pelo chat com ele mesmo. Só leitura e só responde quando o usuário escreve."
+            desc="Responde pelo número da empresa a quem tem “Permite WhatsApp” e também no número de cada usuário vinculado na aba Conectar. Só leitura e só responde quando a pessoa escreve."
             divider
           >
             <div {...stylex.props(s.formGrid)}>
@@ -553,6 +558,21 @@ export function Integracoes() {
                   spellCheck={false}
                 />
               </Field>
+              <Field
+                label="Validade do login (dias)"
+                hint="Quanto tempo vale o login feito pelo link do WhatsApp. Depois o assistente manda um link novo. Vazio usa o padrão (7). De 1 a 90."
+              >
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={90}
+                  value={form.waLoginDays}
+                  disabled={!form.waEnabled}
+                  onChange={(e) => set('waLoginDays', e.target.value)}
+                  placeholder="7"
+                />
+              </Field>
             </div>
           </Section>
 
@@ -575,10 +595,10 @@ export function Integracoes() {
 
           <Section
             title="WhatsApp da empresa"
-            desc="O número que responde aos usuários desta empresa com “Permite WhatsApp”. A conexão do número entra na próxima etapa."
+            desc="O número que responde aos usuários desta empresa com “Permite WhatsApp”. Quem ainda não entrou recebe um link para confirmar o usuário do Sankhya na página da empresa."
             divider
           >
-            <Field label="Número" hint="Com DDD. Não pode ser o mesmo de outra empresa.">
+            <Field label="Número" hint="Com DDD. O ideal é um chip por empresa (com o logo na foto do perfil); o mesmo chip pode atender mais de uma.">
               <Input
                 inputMode="tel"
                 value={company.whatsappNumber}
@@ -587,6 +607,7 @@ export function Integracoes() {
                 maxLength={30}
               />
             </Field>
+            {editing?.whatsappNumber && <WaNumberPairing clientId={editing.id} />}
           </Section>
 
           <Section

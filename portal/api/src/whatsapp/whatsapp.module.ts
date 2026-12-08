@@ -11,5 +11,6 @@ import { WhatsappGatewayClient } from './whatsapp-gateway.client';
   imports: [GrantsModule, UsersModule, ClientsModule],
   providers: [WhatsappService, WhatsappGatewayClient],
   controllers: [WhatsappController, WhatsappInternalController],
+  exports: [WhatsappGatewayClient],
 })
 export class WhatsappModule {}

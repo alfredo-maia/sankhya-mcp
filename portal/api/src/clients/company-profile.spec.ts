@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { StoreService } from '../store/store.service';
 import { VaultService } from '../vault/vault.service';
 import { VpnService } from '../vpn/vpn.service';
@@ -36,13 +36,13 @@ describe('empresa: WhatsApp, endereço da página e identidade visual', () => {
     expect((await clients.findBySlug('social-distribuidora-producao'))?.id).toBe(a.id);
   });
 
-  it('WhatsApp da empresa: válido e não repetido entre empresas (com ou sem o 9)', async () => {
+  it('WhatsApp da empresa: válido; o mesmo chip pode atender várias empresas (com ou sem o 9)', async () => {
     const social = await mk('Social', 'producao', { whatsappNumber: '(62) 99123-0496' });
     expect(social.whatsappNumber).toBe('5562991230496');
-    await expect(mk('Zapi', 'producao', { whatsappNumber: '556291230496' })).rejects.toBeInstanceOf(ConflictException);
-    const zapi = await mk('Zapi');
+    const zapi = await mk('Zapi', 'producao', { whatsappNumber: '556291230496' });
+    expect(zapi.whatsappNumber).toBe('556291230496');
     await expect(clients.update(zapi.id, { whatsappNumber: '123' } as any)).rejects.toBeInstanceOf(BadRequestException);
-    await expect(clients.update(zapi.id, { whatsappNumber: '+55 62 9 9123-0496' } as any)).rejects.toBeInstanceOf(ConflictException);
+    expect((await clients.update(zapi.id, { whatsappNumber: '+55 62 9 9123-0496' } as any)).whatsappNumber).toBe('5562991230496');
     // null limpa
     expect((await clients.update(social.id, { whatsappNumber: null } as any)).whatsappNumber).toBeNull();
   });

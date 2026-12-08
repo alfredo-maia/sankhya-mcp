@@ -14,6 +14,7 @@ import { VpnNetworks } from './pages/VpnNetworks';
 import { Activator } from './pages/Activator';
 import { Trainings } from './pages/Trainings';
 import { OAuthConsent } from './pages/OAuthConsent';
+import { WhatsappLogin } from './pages/WhatsappLogin';
 import { Consultas } from './pages/Consultas';
 import { ConfirmDialog, Icon, roleLabel, ui, useDialog } from './ui';
 import { clearLeaveGuard, leaveGuardMessage } from './leave-guard';
@@ -294,6 +295,8 @@ function focusContent() {
 
 export function App() {
   const { user, loading, logout } = useAuth();
+  // link de login enviado no WhatsApp (?entrar=<id>): página pública, lida uma vez (a página limpa a URL)
+  const [waLink] = useState(() => new URLSearchParams(window.location.search).get('entrar'));
   const [view, setView] = useState<View>(viewFromHash);
   const [menuOpen, setMenuOpen] = useState(false);
   const viewRef = useRef(view);
@@ -360,6 +363,9 @@ export function App() {
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, [menuOpen]);
+
+  // antes do login do portal: quem abre é um usuário da empresa, sem conta no portal
+  if (waLink) return <WhatsappLogin linkId={waLink} />;
 
   if (loading) {
     return (
