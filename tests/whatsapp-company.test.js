@@ -295,4 +295,23 @@ function montar(extra = {}) {
     assert.doesNotMatch(sentP[0], /OAuth|token|authenticate/i);
 }
 
+// 13) data de hoje no horário de Brasília (o servidor roda em UTC): 08/12 02:37 UTC ainda é 07/12 em Brasília
+{
+    const { nowText, systemPrompt } = await import('../whatsapp/src/claude.js');
+    const t = new Date('2026-12-08T02:37:00Z');
+    assert.equal(nowText(t), 'segunda-feira, 07/12/2026, 23:37');
+    assert.match(systemPrompt({ empresa: 'Zapi' }, t), /Agora é segunda-feira, 07\/12\/2026, 23:37 \(horário de Brasília\)/);
+    assert.equal(nowText(new Date('2026-12-08T03:00:00Z')), 'terça-feira, 08/12/2026, 00:00');
+    // o número da empresa manda a data do relógio do serviço em cada pergunta
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'wa-data-'));
+    const prompts = [];
+    const relogio = new Date('2027-03-01T02:10:00Z'); // longe do relógio real: prova que vem do relógio do serviço
+    const a = createCompanyAssistant(NUM, { evolution: { sendText: async () => ({}), presence: async () => ({}) },
+        runClaude: async (args) => { prompts.push(args[args.indexOf('--system-prompt') + 1]); return { result: 'ok', session_id: 'S' }; },
+        log: () => {}, dataDir, mcpUrl: 'u', now: () => relogio.getTime(),
+        sender: async () => ({ state: 'ok', token: 'smcp_m', clientId: 'z', empresa: 'Zapi', ownerName: 'M' }) });
+    await a.onEvent(inbound(MARIA));
+    assert.match(prompts[0], /domingo, 28\/02\/2027, 23:10/);
+}
+
 console.log('whatsapp-company: ok');

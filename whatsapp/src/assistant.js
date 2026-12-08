@@ -80,7 +80,7 @@ export function createAssistant(link, deps) {
         evolution.presence(link.instance, replyTo()).catch(() => {});
         const t0 = now();
         try {
-            const r = await runClaude(claudeArgs({ prompt: text, link, mcpConfigPath, model, resumeId }), { cwd: dir });
+            const r = await runClaude(claudeArgs({ prompt: text, link, mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz }), { cwd: dir });
             state.sessionId = r.session_id || state.sessionId; state.lastAt = now(); save();
             log('resposta', { ...tag, ms: now() - t0, turnos: r.num_turns, retomou: !!resumeId, erro: !!r.is_error });
             if (r.is_error) log('erro do claude', { ...tag, motivo: errorKindOf(r) });

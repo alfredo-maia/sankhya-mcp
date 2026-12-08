@@ -9,9 +9,22 @@ import { spawn } from 'node:child_process';
 export const READ_TOOLS = ['mge_crud_find', 'mge_crud_load_records', 'mge_guia', 'mge_session_status',
     'sankhya_listar_clientes', 'sankhya_selecionar_cliente'];
 
-export function systemPrompt(link) {
+/** Fuso das datas que o assistente usa ("hoje", "ontem", "este mês"). O servidor roda em UTC. */
+export const DEFAULT_TZ = 'America/Sao_Paulo';
+
+/** "segunda-feira, 07/12/2026, 23:37" no fuso informado. */
+export function nowText(now = new Date(), tz = DEFAULT_TZ) {
+    const d = new Date(now);
+    const dia = d.toLocaleDateString('pt-BR', { timeZone: tz, weekday: 'long' });
+    const data = d.toLocaleDateString('pt-BR', { timeZone: tz, day: '2-digit', month: '2-digit', year: 'numeric' });
+    const hora = d.toLocaleTimeString('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit' });
+    return `${dia}, ${data}, ${hora}`;
+}
+
+export function systemPrompt(link, now = new Date(), tz = DEFAULT_TZ) {
     const empresa = link.empresa ? ` da empresa ${link.empresa}` : '';
     return `Você é o assistente pessoal do ERP Sankhya${empresa}, atendendo ${link.ownerName || 'o usuário'} pelo WhatsApp.
+Agora é ${nowText(now, tz)} (horário de Brasília). Use esta data para "hoje", "ontem", "esta semana", "este mês" etc.; nunca suponha outra data. Nos filtros do ERP, use datas no formato dd/mm/aaaa.
 Regras:
 - Responda em português do Brasil, direto e curto (até ~15 linhas). Ofereça detalhar se houver mais.
 - Formato WhatsApp: *negrito*, _itálico_, listas com "• ". NUNCA use tabelas markdown, cabeçalhos com # ou blocos de código.
@@ -25,11 +38,11 @@ Regras:
 - Valores em R$ no formato brasileiro; datas dd/mm/aaaa.`;
 }
 
-export function claudeArgs({ prompt, link, mcpConfigPath, model = 'sonnet', resumeId = null }) {
+export function claudeArgs({ prompt, link, mcpConfigPath, model = 'sonnet', resumeId = null, now = new Date(), tz = DEFAULT_TZ }) {
     const args = ['-p', prompt, '--output-format', 'json', '--model', model,
         '--tools', '', '--strict-mcp-config', '--mcp-config', mcpConfigPath,
         '--allowedTools', READ_TOOLS.map((t) => `mcp__sankhya__${t}`).join(','),
-        '--system-prompt', systemPrompt(link),
+        '--system-prompt', systemPrompt(link, now, tz),
         '--settings', JSON.stringify({ disableAllHooks: true })];
     if (resumeId) args.push('--resume', resumeId);
     return args;

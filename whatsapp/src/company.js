@@ -135,7 +135,7 @@ export function createCompanyAssistant(number, deps) {
             const res = await slot(() => runClaude(claudeArgs({
                 prompt: r.text.slice(0, MAX_PROMPT_CHARS),
                 link: { empresa: g.empresa, ownerName: g.ownerName },
-                mcpConfigPath, model, resumeId,
+                mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz,
             }), { cwd: p.dir }));
             state.sessionId = res.session_id || state.sessionId; state.lastAt = now(); save(p);
             log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou: !!resumeId, erro: !!res.is_error });
