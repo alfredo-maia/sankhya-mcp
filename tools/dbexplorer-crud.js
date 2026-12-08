@@ -2,7 +2,8 @@
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
 import { xmlEscape } from "../core/config.js";
 import { callJson, callXml, errorResult, jsonResult } from "../core/http.js";
-import { cabecalho, ordemValida } from "../core/crud-paging.js";
+import { cabecalho, ordemValida, lerCampo, listarTudo } from "../core/crud-paging.js";
+import { chaveDaEntidade } from "./crud-resumo.js";
 import { smartQuery } from "../core/relay.js";
 
 export default [
@@ -79,7 +80,9 @@ export default [
                 description: "Parâmetros posicionais para os '?' da expressão"
             },
             pagina: { type: "integer", description: "Página (0, 1, 2...) de 50 registros, na ordem de ordenarPor. Sem pagina, o Sankhya devolve até 500 e corta o resto." },
-            ordenarPor: { type: "string", description: "Ordem dos registros (ex.: this.NUNOTA, this.DTNEG DESC). Recomendado com pagina, para as páginas não se repetirem." }
+            ordenarPor: { type: "string", description: "Ordem dos registros (ex.: this.NUNOTA, this.DTNEG DESC). Recomendado com pagina, para as páginas não se repetirem." },
+            todas: { type: "boolean", description: "true = o MCP percorre o filtro inteiro e devolve todas as linhas (até maxLinhas), em JSON. Para somas, contagens e rankings prefira mge_crud_resumir." },
+            maxLinhas: { type: "integer", description: "Com todas=true: máximo de linhas devolvidas (padrão 1000, máximo 5000)." }
         },
         required: ["rootEntity", "criteriaExpression"]
     }
@@ -88,6 +91,28 @@ export default [
     const paramsXml = (args.parameters || [])
         .map(p => `<parameter type="${xmlEscape(p.type || "S")}">${xmlEscape(p.value)}</parameter>`)
         .join("");
+    if (args.todas === true) {
+        if (args.pagina !== undefined) return errorResult("Use todas=true OU pagina, não os dois.");
+        const fs = String(args.fieldset ?? "*").trim();
+        let campos = "*";
+        if (fs && fs !== "*") {
+            campos = [];
+            for (const f of fs.split(",").map((x) => x.trim()).filter(Boolean)) {
+                const c = lerCampo(f);
+                if (!c || c.periodo) return errorResult(`fieldset inválido para todas=true: ${f}. Use CAMPO ou Ligacao.CAMPO separados por vírgula.`);
+                campos.push(c);
+            }
+        }
+        const maxLinhas = Math.min(Math.max(Number.isInteger(args.maxLinhas) ? args.maxLinhas : 1000, 1), 5000);
+        try {
+            return jsonResult(await listarTudo({ rootEntity: args.rootEntity, criteriaExpression: String(args.criteriaExpression ?? "").trim() || "1 = 1", parameters: args.parameters ?? [], campos, maxLinhas, prazoMs: 120000 }, {
+                chave: (ent) => chaveDaEntidade(ent),
+                loadRecords: async (x) => (await callXml("CRUDServiceProvider.loadRecords", x, { module: "mge" })).data,
+            }));
+        } catch (e) {
+            return errorResult(`Leitura não concluída: ${e.message}`);
+        }
+    }
     if (args.pagina !== undefined && (!Number.isInteger(args.pagina) || args.pagina < 0 || args.pagina > 100000)) return errorResult("pagina deve ser um inteiro a partir de 0.");
     if (args.ordenarPor !== undefined && !ordemValida(args.ordenarPor)) return errorResult("ordenarPor inválido: use campos da entidade, ex.: this.NUNOTA ou this.DTNEG DESC, this.NUNOTA.");
     const extra = (Number.isInteger(args.pagina) ? ` offsetPage="${args.pagina}"` : "") + (args.ordenarPor ? ` orderByExpression="${xmlEscape(args.ordenarPor)}"` : "");

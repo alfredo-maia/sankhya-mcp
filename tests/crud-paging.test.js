@@ -6,7 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-    cabecalho, lerRegistros, montarLoadRecords, decodificarMensagem, criarResumo, resumir, validarResumo, lerCampo, ordemValida,
+    cabecalho, lerRegistros, montarLoadRecords, decodificarMensagem, listarTudo, criarResumo, resumir, validarResumo, lerCampo, ordemValida,
 } from '../core/crud-paging.js';
 process.env.INFISICAL_CLIENT_ID = '';
 process.env.INFISICAL_CLIENT_SECRET = '';
@@ -24,6 +24,7 @@ const NOTAS = Array.from({ length: 4321 }, (_, i) => ({
     DTNEG: `${String((i % 28) + 1).padStart(2, '0')}/${['09', '10', '11'][i % 3]}/2026`,
     CODPARC: i % 9,
     Parceiro_NOMEPARC: i % 9 === 7 ? 'A & B <LTDA>' : `CLIENTE ${i % 9}`,
+    Parceiro_Cidade_NOMECID: ['GOIANIA', 'ANAPOLIS', 'UBERLANDIA'][i % 9 % 3],
 }));
 const ITENS = NOTAS.slice(0, 260).flatMap((n) => [1, 2, 3].map((seq) => ({ NUNOTA: n.NUNOTA, SEQUENCIA: seq, VLRTOT: seq * 10 })));
 
@@ -36,8 +37,9 @@ function fakeErp(dados, { teto = 2000, corte = 500, pagina = 50 } = {}) {
             pedidos.push(xml);
             const ds = /<dataSet ([^>]*)>/.exec(xml)[1];
             const attr = (n) => new RegExp(`${n}="([^"]*)"`).exec(ds)?.[1];
-            const raiz = /<entity path=""><fieldset list="([^"]*)"/.exec(xml)[1].split(',');
-            const ligs = [...xml.matchAll(/<entity path="([^"]+)"><fieldset list="([^"]*)"/g)].flatMap(([, p, l]) => l.split(',').map((c) => `${p}_${c}`));
+            let raiz = /<entity path=""><fieldset list="([^"]*)"/.exec(xml)[1].split(',');
+            if (raiz.includes('*')) raiz = Object.keys(dados[0]).filter((c) => !c.includes('_'));
+            const ligs = [...xml.matchAll(/<entity path="([^"]+)"><fieldset list="([^"]*)"/g)].flatMap(([, p, l]) => l.split(',').map((c) => `${p.replace(/\./g, '_')}_${c}`));
             const campos = [...raiz, ...ligs];
             const params = [...xml.matchAll(/<parameter type="[^"]*">([^<]*)<\/parameter>/g)].map((m) => Number(m[1]));
             const expr = /<expression>([\s\S]*)<\/expression>/.exec(xml)[1].replace(/&gt;/g, '>');
@@ -88,7 +90,9 @@ assert.equal(validarResumo({ rootEntity: 'CabecalhoNota', limite: 99999 }).limit
 assert.equal(validarResumo({ rootEntity: 'CabecalhoNota', maxRegistros: 10 ** 9 }).maxRegistros, 300000);
 assert.equal(validarResumo({ rootEntity: 'CabecalhoNota' }).criteriaExpression, '1 = 1');
 assert.deepEqual(lerCampo('Parceiro.NOMEPARC'), { ligacao: 'Parceiro', campo: 'NOMEPARC', periodo: null, coluna: 'Parceiro_NOMEPARC', spec: 'Parceiro.NOMEPARC' });
-assert.equal(lerCampo('A.B.C'), null);
+assert.deepEqual(lerCampo('Parceiro.Cidade.NOMECID'), { ligacao: 'Parceiro.Cidade', campo: 'NOMECID', periodo: null, coluna: 'Parceiro_Cidade_NOMECID', spec: 'Parceiro.Cidade.NOMECID' });
+assert.equal(lerCampo('A.B.C.D.E'), null, 'no máximo 3 ligações');
+assert.equal(lerCampo('A..B'), null);
 assert.ok(ordemValida('this.DTNEG DESC, this.NUNOTA'));
 for (const ruim of ['this.NUNOTA; DROP', 'NUNOTA) UNION', '1=1', '"x"']) assert.ok(!ordemValida(ruim), ruim);
 const xmlMontado = montarLoadRecords({ rootEntity: 'CabecalhoNota', raiz: ['NUNOTA'], criteria: `this.OBS = '<a&b>'`, parameters: [{ type: 'S', value: 'x"y' }] });
@@ -184,6 +188,34 @@ assert.ok(xmlMontado.includes('&lt;a&amp;b&gt;') && xmlMontado.includes('x&quot;
     const travado = { async loadRecords() { return '<serviceResponse status="1"><entities total="2" limitedResultSize="2"><metadata><fields><field name="NUNOTA" /></fields></metadata><entity><f0>5</f0></entity><entity><f0>5</f0></entity></entities></serviceResponse>'; } };
     const r = await resumir(validarResumo({ rootEntity: 'CabecalhoNota' }), { loadRecords: travado.loadRecords, chave: async () => ({ campos: ['NUNOTA'], numerica: true }), pausa: semPausa });
     assert.equal(r.completo, false); assert.equal(r.chamadas, 2);
+}
+// ── ligação de 2 níveis no agrupamento (Parceiro.Cidade.NOMECID) ──
+{
+    const erp = fakeErp(NOTAS);
+    const r = await resumir(validarResumo({ rootEntity: 'CabecalhoNota', agruparPor: ['Parceiro.Cidade.NOMECID'], somar: ['VLRNOTA'] }), { loadRecords: erp.loadRecords, chave: async () => ({ campos: ['NUNOTA'], numerica: true }), pausa: semPausa });
+    assert.equal(r.gruposTotal, 3);
+    for (const g of r.grupos) {
+        const da = NOTAS.filter((n) => n.Parceiro_Cidade_NOMECID === g.grupo['Parceiro.Cidade.NOMECID']);
+        assert.equal(g.contagem, da.length); assert.equal(g.soma.VLRNOTA, soma(da, 'VLRNOTA'));
+    }
+    assert.match(erp.pedidos[0], /<entity path="Parceiro\.Cidade"><fieldset list="NOMECID"\/>/);
+}
+// ── todas=true: lista o filtro inteiro até maxLinhas; passou disso, avisa que é parcial ──
+{
+    const erp = fakeErp(NOTAS);
+    const io = { loadRecords: erp.loadRecords, chave: async () => ({ campos: ['NUNOTA'], numerica: true }), pausa: semPausa };
+    const base = { rootEntity: 'CabecalhoNota', criteriaExpression: 'this.CODPARC = ?', parameters: [{ type: 'I', value: 7 }], prazoMs: 120000 };
+    const sete = NOTAS.filter((n) => n.CODPARC === 7);
+    const tudo = await listarTudo({ ...base, campos: [lerCampo('VLRNOTA'), lerCampo('Parceiro.NOMEPARC')], maxLinhas: 5000 }, io);
+    assert.equal(tudo.completo, true); assert.equal(tudo.quantidade, sete.length); assert.equal(tudo.aviso, undefined);
+    assert.deepEqual(tudo.linhas.map((l) => Number(l.NUNOTA)), sete.map((n) => n.NUNOTA), 'todas, na ordem, sem repetir');
+    assert.equal(tudo.linhas[0].Parceiro_NOMEPARC, 'A & B <LTDA>');
+    const cortado = await listarTudo({ ...base, campos: '*', maxLinhas: 100 }, io);
+    assert.equal(cortado.completo, false); assert.equal(cortado.quantidade, 100); assert.match(cortado.aviso, /mais de 100 linhas/);
+    assert.ok('DTNEG' in cortado.linhas[0], 'fieldset * traz os campos da entidade');
+    const grandeErp = fakeErp(NOTAS);
+    const muitas = await listarTudo({ rootEntity: 'CabecalhoNota', criteriaExpression: '1 = 1', campos: '*', maxLinhas: 2500, prazoMs: 120000 }, { ...io, loadRecords: grandeErp.loadRecords });
+    assert.equal(muitas.quantidade, 2500); assert.equal(muitas.completo, false); assert.equal(grandeErp.pedidos.length, 2, 'para assim que passa do limite');
 }
 // ── sem chave primária: recusa (sem chave a leitura em blocos não é confiável) ──
 await assert.rejects(resumir(validarResumo({ rootEntity: 'X' }), { loadRecords: async () => '', chave: async () => ({ campos: [], numerica: false }) }), /chave primária/);

@@ -11,8 +11,8 @@
 // de tela do Sankhya, máscara LGPD) valem para o resumo.
 
 const NOME = /^[A-Za-z][A-Za-z0-9_]{0,79}$/;
-/** CAMPO, Ligacao.CAMPO e, para datas, :dia | :mes | :ano. */
-const CAMPO = /^([A-Za-z][A-Za-z0-9_]{0,79})(?:\.([A-Za-z][A-Za-z0-9_]{0,79}))?(?::(dia|mes|ano))?$/;
+/** CAMPO, Ligacao.CAMPO ou até 3 ligações (Parceiro.Cidade.NOMECID) e, para datas, :dia | :mes | :ano. */
+const CAMPO = /^((?:[A-Za-z][A-Za-z0-9_]{0,79}\.){0,3})([A-Za-z][A-Za-z0-9_]{0,79})(?::(dia|mes|ano))?$/;
 /** Ordenação do loadRecords: campos da entidade, com ASC/DESC. */
 const ORDEM = /^\s*(?:this\.)?[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)?(?:\s+(?:ASC|DESC))?\s*(?:,\s*(?:this\.)?[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)?(?:\s+(?:ASC|DESC))?\s*)*$/i;
 
@@ -30,10 +30,11 @@ export function ordemValida(o) {
 export function lerCampo(spec) {
     const m = CAMPO.exec(String(spec ?? '').trim());
     if (!m) return null;
-    const [, a, b, periodo] = m;
-    const ligacao = b ? a : null;
-    const campo = (b ?? a).toUpperCase();
-    return { ligacao, campo, periodo: periodo ?? null, coluna: ligacao ? `${ligacao}_${campo}` : campo, spec: String(spec).trim() };
+    const [, prefixo, nome, periodo] = m;
+    const ligacao = prefixo ? prefixo.slice(0, -1) : null;
+    const campo = nome.toUpperCase();
+    // o Sankhya devolve o campo da ligação como Caminho_Com_Underline_CAMPO (Parceiro_Cidade_NOMECID)
+    return { ligacao, campo, periodo: periodo ?? null, coluna: ligacao ? `${ligacao.replace(/\./g, '_')}_${campo}` : campo, spec: String(spec).trim() };
 }
 
 /** Atributos do <entities> e situação da resposta do loadRecords/crud.find (XML). */
@@ -154,39 +155,44 @@ export function criarResumo(agrupar, somar) {
 }
 
 /**
- * Lê TODOS os registros do filtro, em blocos, e devolve o resumo.
- * @param {object} a argumentos da ferramenta (já validados por validarResumo)
+ * Percorre TODOS os registros do filtro, em blocos, entregando cada bloco a `consumir`;
+ * para no teto `maxRegistros` (verificado a cada bloco) ou no prazo.
+ * @param {{rootEntity:string, criteriaExpression:string, parameters?:Array, campos:Array<ReturnType<typeof lerCampo>>|'*',
+ *          maxRegistros:number, prazoMs:number}} a
  * @param {{loadRecords:(xml:string)=>Promise<string>, chave:(entidade:string)=>Promise<{campos:string[], numerica:boolean}>,
- *          (numerica = a 1ª coluna da chave é numérica)
- *          pausa?:()=>Promise<void>, agora?:()=>number}} io
+ *          pausa?:()=>Promise<void>, agora?:()=>number}} io  (numerica = a 1ª coluna da chave é numérica)
+ * @returns {Promise<{completo:boolean, parcial:string|null, lidas:number, chamadas:number, leitura:string, colunas:string[]}>}
  */
-export async function resumir(a, io) {
+export async function percorrer(a, io, consumir) {
     const agora = io.agora ?? (() => Date.now());
     const pausa = io.pausa ?? (() => new Promise((r) => setTimeout(r, 150)));
     const inicio = agora();
     const { campos: pk, numerica } = await io.chave(a.rootEntity);
     if (!pk.length) throw new Error(`Não foi possível descobrir a chave primária de ${a.rootEntity}; sem ela a leitura em blocos não é confiável.`);
-    const raiz = new Set(pk);
+    const todosCampos = a.campos === '*';
+    const raiz = new Set(todosCampos ? ['*'] : pk);
     const ligacoes = {};
-    for (const c of [...a.agrupar, ...a.somar]) {
+    for (const c of todosCampos ? [] : a.campos) {
         if (c.ligacao) (ligacoes[c.ligacao] ??= new Set()).add(c.campo);
         else raiz.add(c.campo);
     }
     const lig = Object.fromEntries(Object.entries(ligacoes).map(([k, v]) => [k, [...v]]));
-    const resumo = criarResumo(a.agrupar, a.somar);
     const params = a.parameters ?? [];
     const crit = `(${a.criteriaExpression})`;
-    let lidas = 0; let chamadas = 0; let parcial = null; let modo;
+    let lidas = 0; let chamadas = 0; let parcial = null; let modo; let colunas = [];
 
     const ler = async (xml) => {
         if (chamadas > 0) await pausa();
         chamadas++;
         const out = await io.loadRecords(xml);
-        return { head: cabecalho(out), ...lerRegistros(out) };
+        const r = lerRegistros(out);
+        if (r.colunas.length) colunas = r.colunas;
+        return { head: cabecalho(out), ...r };
     };
+    const entregar = (linhas) => { lidas += linhas.length; consumir(linhas); };
     const parar = () => {
-        if (lidas >= a.maxRegistros) return `limite de ${a.maxRegistros} registros por resumo`;
-        if (agora() - inicio > a.prazoMs) return `limite de ${Math.round(a.prazoMs / 1000)} s por resumo`;
+        if (lidas >= a.maxRegistros) return `limite de ${a.maxRegistros} registros`;
+        if (agora() - inicio > a.prazoMs) return `limite de ${Math.round(a.prazoMs / 1000)} s`;
         return null;
     };
 
@@ -206,7 +212,7 @@ export async function resumir(a, io) {
             const cortado = !!r.head.limitedResultSize && r.linhas.length > 0;
             const maior = Math.max(...r.linhas.map((x) => numero(x[k])).filter((n) => n !== null));
             const aceitas = cortado && composta ? r.linhas.filter((x) => numero(x[k]) < maior) : r.linhas;
-            resumo.add(aceitas); lidas += aceitas.length;
+            entregar(aceitas);
             if (!cortado) break;
             if (!Number.isFinite(maior) || (ultima !== null && maior <= ultima) || (composta && aceitas.length === 0)) {
                 parcial = composta && aceitas.length === 0
@@ -222,21 +228,55 @@ export async function resumir(a, io) {
         modo = 'paginas';
         for (let pagina = 0; ; pagina++) {
             const r = await ler(montarLoadRecords({ rootEntity: a.rootEntity, raiz: [...raiz], ligacoes: lig, criteria: crit, parameters: params, offsetPage: pagina, orderBy: pk.map((c) => `this.${c}`).join(', ') }));
-            resumo.add(r.linhas); lidas += r.linhas.length;
+            entregar(r.linhas);
             if (!r.head.hasMore) break;
             if ((parcial = parar())) break;
         }
     }
     return {
+        completo: parcial === null, parcial, lidas, chamadas, colunas,
+        leitura: modo === 'chave' ? `blocos pela chave ${pk.join(', ')}` : `páginas de 50 na ordem ${pk.join(', ')}`,
+    };
+}
+
+/** Lê TODOS os registros do filtro, em blocos, e devolve o resumo (grupos e totais). */
+export async function resumir(a, io) {
+    const resumo = criarResumo(a.agrupar, a.somar);
+    const r = await percorrer({ ...a, campos: [...a.agrupar, ...a.somar] }, io, (linhas) => resumo.add(linhas));
+    return {
         entidade: a.rootEntity,
         filtro: a.criteriaExpression,
-        completo: parcial === null,
-        ...(parcial ? { parcial: `Resultado PARCIAL: parou no ${parcial}. Diga isso ao usuário e sugira um filtro menor (período ou empresa).` } : {}),
-        registrosLidos: lidas,
-        chamadas,
-        leitura: modo === 'chave' ? `blocos pela chave ${pk.join(', ')}` : `páginas de 50 na ordem ${pk.join(', ')}`,
+        completo: r.completo,
+        ...(r.parcial ? { parcial: `Resultado PARCIAL: parou no ${r.parcial} por resumo. Diga isso ao usuário e sugira um filtro menor (período ou empresa).` } : {}),
+        registrosLidos: r.lidas,
+        chamadas: r.chamadas,
+        leitura: r.leitura,
         ordem: a.ordem,
         ...resumo.resultado(a.ordem, a.limite),
+    };
+}
+
+/**
+ * Lista TODAS as linhas do filtro (até maxLinhas), para o mge_crud_load_records com todas=true.
+ * @returns {Promise<{entidade, colunas, linhas, quantidade, completo, chamadas, leitura, aviso?}>}
+ */
+export async function listarTudo(a, io) {
+    const linhas = [];
+    // lê até passar do limite (maxLinhas + 1) para saber se há mais
+    const r = await percorrer({ ...a, maxRegistros: a.maxLinhas + 1 }, io, (bloco) => {
+        for (const l of bloco) { if (linhas.length > a.maxLinhas) break; linhas.push(l); }
+    });
+    const cortado = linhas.length > a.maxLinhas;
+    const completo = r.completo && !cortado;
+    return {
+        entidade: a.rootEntity,
+        colunas: r.colunas,
+        linhas: linhas.slice(0, a.maxLinhas),
+        quantidade: Math.min(linhas.length, a.maxLinhas),
+        completo,
+        chamadas: r.chamadas,
+        leitura: r.leitura,
+        ...(completo ? {} : { aviso: `Resultado PARCIAL: ${cortado ? `há mais de ${a.maxLinhas} linhas` : `parou no ${r.parcial}`}. Para totais e rankings use mge_crud_resumir; para ver mais, filtre melhor ou aumente maxLinhas (máx. 5000).` }),
     };
 }
 
