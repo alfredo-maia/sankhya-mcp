@@ -18,6 +18,7 @@ import { log, ALLOW_WRITE } from "./core/config.js";
 import { visibleTools, checkCall } from "./core/tool-policy.js";
 
 import dbexplorerCrudTools from "./tools/dbexplorer-crud.js";
+import crudResumoTools from "./tools/crud-resumo.js";
 import vendasTools from "./tools/vendas.js";
 import dicionarioDadosTools from "./tools/dicionario-dados.js";
 import dashboardGadgetTools from "./tools/dashboard-gadget.js";
@@ -48,6 +49,7 @@ const allTools = [
     ...genericTools,
     ...dashboardGadgetTools,
     ...dbexplorerCrudTools,
+    ...crudResumoTools,
     ...vendasTools,
     ...dicionarioDadosTools,
     ...menuTools,

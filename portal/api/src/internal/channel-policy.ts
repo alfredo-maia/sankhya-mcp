@@ -11,6 +11,7 @@ import type { TokenPurpose } from '../tokens/token.types';
 export const WHATSAPP_ALLOWED_TOOLS: readonly string[] = Object.freeze([
   'mge_crud_find',
   'mge_crud_load_records',
+  'mge_crud_resumir',
   'mge_guia',
   'mge_session_status',
   'sankhya_listar_clientes',

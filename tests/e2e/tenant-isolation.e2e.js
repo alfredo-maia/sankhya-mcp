@@ -74,6 +74,8 @@ async function fakeErp(tag) {
             if (/FROM TSIGPU/.test(sql)) return rows(['CODGRUPO', 'DATAINICIO', 'DATAFIM'], []);
             if (/FROM TDDPER/.test(sql)) return rows(['IDACESSO', 'CODUSU', 'CODGRUPO', 'ACESSO'], /CODGRUPO IN \(10\b/.test(sql) ? [['br.com.sankhya.core.cad.parceiros', 0, 10, '200']] : []);
             if (/FROM TRDPCO|FROM TRDCON/.test(sql)) return rows(['RESOURCEID', 'ENTITYNAME'], []);
+            if (/USER_CONSTRAINTS/.test(sql)) return rows(['COLUMN_NAME'], [['CODPARC']]);
+            if (/FROM TDDCAM/.test(sql)) return rows(['TIPCAMPO'], [['I']]);
             const ENT = { Parceiro: 'TGFPAR', Usuario: 'TSIUSU', Financeiro: 'TGFFIN', Cidade: 'TSICID' };
             const inst = /FROM TDDINS WHERE NOMETAB = '([A-Z0-9_]+)'/.exec(sql)?.[1];
             if (inst) return rows(['NOMEINSTANCIA', 'NOMETAB', 'RESOURCEID'], Object.entries(ENT).filter(([, t]) => t === inst).map(([e, t]) => [e, t, t === 'TGFPAR' ? 'br.com.sankhya.core.cad.parceiros' : null]));
@@ -227,7 +229,8 @@ try {
             const names = (await c.listTools()).tools.map((t) => t.name);
             assert.ok(names.includes('mge_crud_find'), 'crud listado');
             for (const bad of ['mge_dbexplorer_query', 'mge_dmexe', 'mge_dd_listar_tabelas', 'mge_generic_raw_service']) assert.ok(!names.includes(bad), `${bad} não pode aparecer`);
-            assert.ok(names.every((n) => ['mge_crud_find', 'mge_crud_load_records', 'mge_guia', 'mge_session_status', 'sankhya_listar_clientes', 'sankhya_selecionar_cliente'].includes(n)), names.join(','));
+            assert.ok(names.includes('mge_crud_resumir'), 'resumo listado no canal');
+            assert.ok(names.every((n) => ['mge_crud_find', 'mge_crud_load_records', 'mge_crud_resumir', 'mge_guia', 'mge_session_status', 'sankhya_listar_clientes', 'sankhya_selecionar_cliente'].includes(n)), names.join(','));
         }
     });
     check('WhatsApp: SQL livre e outras ferramentas chamadas direto são recusadas (sem chegar ao ERP)', async () => {
@@ -276,6 +279,8 @@ try {
     });
     check('WhatsApp: só lê o que o usuário do Sankhya pode na tela (single e multi)', async () => {
         assert.match(text(await wa.callTool({ name: 'mge_crud_find', arguments: { entityName: 'Parceiro', fields: ['NOMEPARC'] } })), /CLIENTE ZAPI/, 'controle positivo: Parceiro liberado');
+        const res = JSON.parse(text(await wa.callTool({ name: 'mge_crud_resumir', arguments: { rootEntity: 'Parceiro', agruparPor: ['NOMEPARC'] } })));
+        assert.equal(res.completo, true); assert.equal(res.totais.contagem, 1); assert.equal(res.grupos[0].grupo.NOMEPARC, 'LOJA ZAPI', 'resumo liberado lê pelo loadRecords');
         await waMulti.callTool({ name: 'sankhya_selecionar_cliente', arguments: { cliente: cZapi.id } });
         for (const [c, name, args, motivo] of [
             [wa, 'mge_crud_find', { entityName: 'Financeiro', fields: ['VLRDESDOB'] }, /não tem acesso de consulta à tela que mostra Financeiro \(TGFFIN\)/],
@@ -284,6 +289,9 @@ try {
             // ligação para entidade sem acesso, nos campos e no filtro
             [wa, 'mge_crud_load_records', { rootEntity: 'Parceiro', fieldset: 'CODPARC,Cidade.NOMECID', criteriaExpression: '1 = 1' }, /Cidade \(TSICID\)/],
             [wa, 'mge_crud_load_records', { rootEntity: 'Parceiro', criteriaExpression: "this.Cidade.NOMECID = 'GOIANIA'" }, /Cidade \(TSICID\)/],
+            // resumo: mesma trava, inclusive na ligação usada para agrupar
+            [wa, 'mge_crud_resumir', { rootEntity: 'Financeiro', somar: ['VLRDESDOB'] }, /Financeiro \(TGFFIN\)/],
+            [wa, 'mge_crud_resumir', { rootEntity: 'Parceiro', agruparPor: ['Cidade.NOMECID'] }, /Cidade \(TSICID\)/],
             // ligação que não existe no dicionário
             [wa, 'mge_crud_find', { entityName: 'Parceiro', fields: ['Inexistente.NOME'] }, /ligação Inexistente/],
             // maiúsculas diferentes não acham outra instância

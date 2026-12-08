@@ -1,7 +1,9 @@
 // Tools: mge_dbexplorer_query, mge_crud_find, mge_crud_load_records
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
 import { xmlEscape } from "../core/config.js";
-import { callJson, callXml, jsonResult } from "../core/http.js";
+import { callJson, callXml, errorResult, jsonResult } from "../core/http.js";
+import { cabecalho, ordemValida, lerCampo, listarTudo } from "../core/crud-paging.js";
+import { chaveDaEntidade } from "./crud-resumo.js";
 import { smartQuery } from "../core/relay.js";
 
 export default [
@@ -50,13 +52,16 @@ export default [
         : `<criterio ${criterioAttrs}/>`;
     const xml = `<serviceRequest serviceName="crud.find"><requestBody><entity name="${xmlEscape(args.entityName)}">${criterioXml}<fields>${fieldsXml}</fields></entity><clientEventList/></requestBody></serviceRequest>`;
     const result = await callXml("crud.find", xml, { module: "mge" });
-    return jsonResult(result.data);
+    const h = cabecalho(result.data);
+    if (!h.limitedResultSize) return jsonResult(result.data);
+    return { content: [{ type: "text", text: typeof result.data === "string" ? result.data : JSON.stringify(result.data) },
+        { type: "text", text: `ATENÇÃO: o Sankhya cortou o resultado em ${h.limitedResultSize} registros; há mais. Para totais, contagens ou rankings use mge_crud_resumir (lê tudo); para listar, use mge_crud_load_records com pagina.` }] };
     }
   },
   {
     definition: {
     name: "mge_crud_load_records",
-    description: "Carrega registros avançados com dataSet via CRUDServiceProvider.loadRecords (XML). Suporta join com fieldset e critérios parametrizados.",
+    description: "Carrega registros avançados com dataSet via CRUDServiceProvider.loadRecords (XML). Suporta join com fieldset e critérios parametrizados. Sem pagina devolve até 500 registros (o Sankhya corta o resto e avisa); com pagina devolve 50 por página e diz se há mais. Para totais, contagens e rankings use mge_crud_resumir.",
     inputSchema: {
         type: "object",
         properties: {
@@ -73,7 +78,11 @@ export default [
                     }
                 },
                 description: "Parâmetros posicionais para os '?' da expressão"
-            }
+            },
+            pagina: { type: "integer", description: "Página (0, 1, 2...) de 50 registros, na ordem de ordenarPor. Sem pagina, o Sankhya devolve até 500 e corta o resto." },
+            ordenarPor: { type: "string", description: "Ordem dos registros (ex.: this.NUNOTA, this.DTNEG DESC). Recomendado com pagina, para as páginas não se repetirem." },
+            todas: { type: "boolean", description: "true = o MCP percorre o filtro inteiro e devolve todas as linhas (até maxLinhas), em JSON. Para somas, contagens e rankings prefira mge_crud_resumir." },
+            maxLinhas: { type: "integer", description: "Com todas=true: máximo de linhas devolvidas (padrão 1000, máximo 5000)." }
         },
         required: ["rootEntity", "criteriaExpression"]
     }
@@ -82,9 +91,41 @@ export default [
     const paramsXml = (args.parameters || [])
         .map(p => `<parameter type="${xmlEscape(p.type || "S")}">${xmlEscape(p.value)}</parameter>`)
         .join("");
-    const xml = `<serviceRequest serviceName="CRUDServiceProvider.loadRecords"><requestBody><dataSet rootEntity="${xmlEscape(args.rootEntity)}"><entity><fieldset list="${xmlEscape(args.fieldset || "*")}"/></entity><criteria>${paramsXml}<expression>${xmlEscape(args.criteriaExpression)}</expression></criteria></dataSet><clientEventList/></requestBody></serviceRequest>`;
+    if (args.todas === true) {
+        if (args.pagina !== undefined) return errorResult("Use todas=true OU pagina, não os dois.");
+        const fs = String(args.fieldset ?? "*").trim();
+        let campos = "*";
+        if (fs && fs !== "*") {
+            campos = [];
+            for (const f of fs.split(",").map((x) => x.trim()).filter(Boolean)) {
+                const c = lerCampo(f);
+                if (!c || c.periodo) return errorResult(`fieldset inválido para todas=true: ${f}. Use CAMPO ou Ligacao.CAMPO separados por vírgula.`);
+                campos.push(c);
+            }
+        }
+        const maxLinhas = Math.min(Math.max(Number.isInteger(args.maxLinhas) ? args.maxLinhas : 1000, 1), 5000);
+        try {
+            return jsonResult(await listarTudo({ rootEntity: args.rootEntity, criteriaExpression: String(args.criteriaExpression ?? "").trim() || "1 = 1", parameters: args.parameters ?? [], campos, maxLinhas, prazoMs: 120000 }, {
+                chave: (ent) => chaveDaEntidade(ent),
+                loadRecords: async (x) => (await callXml("CRUDServiceProvider.loadRecords", x, { module: "mge" })).data,
+            }));
+        } catch (e) {
+            return errorResult(`Leitura não concluída: ${e.message}`);
+        }
+    }
+    if (args.pagina !== undefined && (!Number.isInteger(args.pagina) || args.pagina < 0 || args.pagina > 100000)) return errorResult("pagina deve ser um inteiro a partir de 0.");
+    if (args.ordenarPor !== undefined && !ordemValida(args.ordenarPor)) return errorResult("ordenarPor inválido: use campos da entidade, ex.: this.NUNOTA ou this.DTNEG DESC, this.NUNOTA.");
+    const extra = (Number.isInteger(args.pagina) ? ` offsetPage="${args.pagina}"` : "") + (args.ordenarPor ? ` orderByExpression="${xmlEscape(args.ordenarPor)}"` : "");
+    const xml = `<serviceRequest serviceName="CRUDServiceProvider.loadRecords"><requestBody><dataSet rootEntity="${xmlEscape(args.rootEntity)}"${extra}><entity><fieldset list="${xmlEscape(args.fieldset || "*")}"/></entity><criteria>${paramsXml}<expression>${xmlEscape(args.criteriaExpression)}</expression></criteria></dataSet><clientEventList/></requestBody></serviceRequest>`;
     const result = await callXml("CRUDServiceProvider.loadRecords", xml, { module: "mge" });
-    return jsonResult(result.data);
+    const h = cabecalho(result.data);
+    const nota = h.hasMore
+        ? `HÁ MAIS REGISTROS: esta é a página ${h.offsetPage ?? args.pagina}; chame de novo com pagina=${(h.offsetPage ?? args.pagina) + 1} (mesmo filtro e ordenarPor). Para totais ou rankings use mge_crud_resumir.`
+        : h.limitedResultSize
+            ? `ATENÇÃO: o Sankhya cortou o resultado em ${h.limitedResultSize} registros; há mais. Para totais, contagens ou rankings use mge_crud_resumir (lê tudo); para listar tudo, use pagina=0, 1, 2... com ordenarPor.`
+            : null;
+    if (!nota) return jsonResult(result.data);
+    return { content: [{ type: "text", text: typeof result.data === "string" ? result.data : JSON.stringify(result.data) }, { type: "text", text: nota }] };
     }
   }
 ];
