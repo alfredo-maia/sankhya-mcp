@@ -58,7 +58,11 @@ export function identificarNota(args) {
 /** Status da NF-e que permitem segunda via: A = autorizada, E = encerrada (mesmo critério da 4.36). */
 const AUTORIZADA = new Set(['A', 'E']);
 
-export function criarSegundaVia({ query = smartQuery, sessao = comSessaoFixa, chamar = callXmlInSession, baixar = downloadSessionFile } = {}) {
+const PEDACO = 1000;
+const PEDACOS_POR_CONSULTA = 16;
+const XML_MAX = 2_000_000;
+
+export function criarSegundaVia({ query = smartQuery, sessao = comSessaoFixa, chamar = callXmlInSession, baixar = downloadSessionFile, dbType = process.env.SANKHYA_DB_TYPE } = {}) {
     async function notaPorId(id) {
         const d = await query(`SELECT CAB.NUNOTA, CAB.NUMNOTA, CAB.CHAVENFE, CAB.STATUSNFE, CAB.TIPMOV, CAB.CODPARC FROM TGFCAB CAB WHERE CAB.${id.coluna} = ${id.valor}`);
         return objetos(d)[0] ?? null;
@@ -78,10 +82,27 @@ export function criarSegundaVia({ query = smartQuery, sessao = comSessaoFixa, ch
         });
     }
 
+    // O DbExplorer devolve CLOB como "oracle.sql.CLOB@…": lê em pedaços de texto. 1000 caracteres
+    // por pedaço cabem nos 4000 bytes do VARCHAR2 mesmo com acentos (até 4 bytes por caractere).
     async function xmlDaNota(nuNota) {
-        const d = await query(`SELECT NFE.XMLENVCLI FROM TGFNFE NFE WHERE NFE.NUNOTA = ${nuNota}`);
-        const x = rowsOf(d)[0]?.[0];
-        const texto = x === null || x === undefined ? '' : String(x);
+        const sqlServer = dbType === 'sqlserver';
+        const tam = Number(rowsOf(await query(sqlServer
+            ? `SELECT DATALENGTH(NFE.XMLENVCLI) FROM TGFNFE NFE WHERE NFE.NUNOTA = ${nuNota}`
+            : `SELECT DBMS_LOB.GETLENGTH(NFE.XMLENVCLI) FROM TGFNFE NFE WHERE NFE.NUNOTA = ${nuNota}`))[0]?.[0] ?? 0);
+        if (!Number.isFinite(tam) || tam <= 0) return null;
+        if (tam > XML_MAX) throw new Error(`XML de ${tam} caracteres passa do limite`);
+        let texto = '';
+        for (let ini = 1; ini <= tam; ini += PEDACO * PEDACOS_POR_CONSULTA) {
+            const cols = [];
+            for (let k = 0; k < PEDACOS_POR_CONSULTA && ini + k * PEDACO <= tam; k++) {
+                const de = ini + k * PEDACO;
+                cols.push(sqlServer
+                    ? `SUBSTRING(CAST(NFE.XMLENVCLI AS VARCHAR(MAX)), ${de}, ${PEDACO}) P${k}`
+                    : `DBMS_LOB.SUBSTR(NFE.XMLENVCLI, ${PEDACO}, ${de}) P${k}`);
+            }
+            const linha = rowsOf(await query(`SELECT ${cols.join(', ')} FROM TGFNFE NFE WHERE NFE.NUNOTA = ${nuNota}`))[0] ?? [];
+            texto += linha.map((p) => (p === null || p === undefined ? '' : String(p))).join('');
+        }
         return /<(?:\w+:)?(?:nfeProc|NFe)\b/.test(texto) ? texto : null;
     }
 

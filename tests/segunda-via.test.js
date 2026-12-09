@@ -28,7 +28,14 @@ function fake({ cab, nfeXml = null, fins = [], danfe = ok('<documento valor="pre
     const query = async (sql) => {
         log.sql.push(sql);
         if (/FROM TGFCAB/.test(sql)) return tabela(['NUNOTA', 'NUMNOTA', 'CHAVENFE', 'STATUSNFE', 'TIPMOV', 'CODPARC'], cab ? [cab] : []);
-        if (/FROM TGFNFE/.test(sql)) return tabela(['XMLENVCLI'], nfeXml === null ? [] : [[nfeXml]]);
+        if (/GETLENGTH|DATALENGTH/.test(sql)) return tabela(['TAM'], nfeXml === null ? [] : [[nfeXml.length]]);
+        if (/FROM TGFNFE/.test(sql)) {
+            // imita DBMS_LOB.SUBSTR(campo, qtd, inicio) / SUBSTRING(campo, inicio, qtd)
+            const partes = [...sql.matchAll(/DBMS_LOB\.SUBSTR\(NFE\.XMLENVCLI, (\d+), (\d+)\)|SUBSTRING\(CAST\(NFE\.XMLENVCLI AS VARCHAR\(MAX\)\), (\d+), (\d+)\)/g)]
+                .map((m) => (m[1] ? nfeXml.substr(Number(m[2]) - 1, Number(m[1])) : nfeXml.substr(Number(m[3]) - 1, Number(m[4]))));
+            if (/XMLENVCLI FROM/.test(sql)) return tabela(['XMLENVCLI'], [['oracle.sql.CLOB@4f325007']]);
+            return tabela(partes.map((_, i) => `P${i}`), [partes]);
+        }
         if (/FROM TGFFIN/.test(sql)) return tabela(['NUFIN', 'NUNOTA', 'NUMNOTA', 'DESDOBRAMENTO', 'DTVENC', 'VLRDESDOB', 'DHBAIXA', 'RECDESP', 'NOSSONUM', 'LINHADIGITAVEL', 'CODIGOBARRA', 'EMVPIX', 'CODCTABCOINT', 'TIPOBOLETO'], fins);
         throw new Error(`SQL inesperado: ${sql}`);
     };
@@ -92,6 +99,13 @@ await test('XML: só com xml=true, do TGFNFE.XMLENVCLI, e só se for XML de NF-e
     const [arq] = recurso(r);
     assert.equal(arq.resource.mimeType, 'application/xml');
     assert.equal(Buffer.from(arq.resource.blob, 'base64').toString('utf8'), xml);
+    // XML grande (mais de 16 pedaços de 1000): várias consultas, texto inteiro e na ordem; acentos ok
+    const grande = `<nfeProc>${'ação-'.repeat(7000)}</nfeProc>`;
+    const g = fake({ cab: CAB, nfeXml: grande });
+    const rg = await g.sv.nota({ nuNota: 12345, danfe: false, xml: true });
+    assert.equal(Buffer.from(recurso(rg)[0].resource.blob, 'base64').toString('utf8'), grande);
+    assert.ok(g.log.sql.filter((q) => /DBMS_LOB\.SUBSTR/.test(q)).length >= 3);
+    assert.ok(g.log.sql.every((q) => !/SELECT NFE\.XMLENVCLI FROM/.test(q)), 'não lê o CLOB inteiro (vem como oracle.sql.CLOB@)');
     const sem = await fake({ cab: CAB, nfeXml: 'lixo' }).sv.nota({ nuNota: 12345, danfe: false, xml: true });
     assert.ok(sem.isError); assert.match(sem.content[0].text, /XML autorizado/);
     // DANFE ok + XML ausente: entrega o DANFE e avisa
