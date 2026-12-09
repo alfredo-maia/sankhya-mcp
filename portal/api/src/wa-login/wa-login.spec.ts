@@ -16,7 +16,7 @@ import { OauthService } from '../oauth/oauth.service';
 import { InternalService } from '../internal/internal.service';
 import { ErpCredentialsError, ErpLinksService } from '../erp-links/erp-links.service';
 import { SENHA, SENHA_SVC, sankhyaFalso } from '../erp-links/sankhya-falso.spec-helper';
-import { LINK_MAX_FAILS, WaLoginService } from './wa-login.service';
+import { LINK_MAX_FAILS, WaLoginService, sankhyaHost } from './wa-login.service';
 import { WA_SESSIONS } from './wa-login.types';
 
 /**
@@ -162,7 +162,7 @@ describe('WhatsApp: número da empresa e login pelo link', () => {
 
   it('a página do link mostra só as empresas da pessoa, com a marca; nada de outra empresa', async () => {
     const v = await wa.view(await loginLink('maria'));
-    expect(v.empresas).toEqual([{ id: ids.zapi, nome: 'Zapi Distribuidora', environment: 'producao', primaryColor: '#0b5d4b', logoDataUrl: null }]);
+    expect(v.empresas).toEqual([{ id: ids.zapi, nome: 'Zapi Distribuidora', environment: 'producao', sankhya: new URL(baseUrl).host, primaryColor: '#0b5d4b', logoDataUrl: null }]);
     expect(v.pessoa).toBe('Maria');
     expect(v.telefone).not.toContain('91230001');
     const vb = await wa.view(await loginLink('bia'));
@@ -427,5 +427,16 @@ describe('WhatsApp: número da empresa e login pelo link', () => {
       const out = await wa.login(entrar, { clientId: ids.zapi, login: 'maria', password: SENHA }, '10.0.0.7');
       expect(out.codUsu).toBe(12);
     });
+  });
+});
+
+describe('endereço do Sankhya mostrado na página do link', () => {
+  it('só host e porta: nunca usuário, senha, caminho ou consulta', () => {
+    expect(sankhyaHost('http://200.170.147.225:58037/mge')).toBe('200.170.147.225:58037');
+    expect(sankhyaHost('https://erp.exemplo.com.br/mge?x=1')).toBe('erp.exemplo.com.br');
+    expect(sankhyaHost('https://usuario:segredo@erp.exemplo.com.br:8443/mge')).toBe('erp.exemplo.com.br:8443');
+  });
+  it('endereço inválido ou de outro protocolo: nada', () => {
+    for (const v of ['', null, undefined, 'nao-e-url', 'ftp://erp/mge', 'javascript:alert(1)']) expect(sankhyaHost(v as any)).toBeNull();
   });
 });

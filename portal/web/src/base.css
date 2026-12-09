@@ -122,3 +122,13 @@ details[open] > summary [data-chevron] {
     transition: none;
   }
 }
+
+/* Página do link de login (marca da empresa): sempre clara. Sem isto, com o navegador no tema
+   escuro, o preenchimento automático pintava os campos de preto (regra escura acima). */
+[data-scheme='light'] input:-webkit-autofill,
+[data-scheme='light'] input:-webkit-autofill:hover,
+[data-scheme='light'] input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #17202b;
+  caret-color: #17202b;
+  box-shadow: 0 0 0 1000px #ffffff inset;
+}

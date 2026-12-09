@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { api, ApiError, type WaLoginDone, type WaLoginView } from '../api';
+import { api, ApiError, type WaLoginCompany, type WaLoginDone, type WaLoginView } from '../api';
+import { envLabel, isProductionEnv } from '../env';
 
 /**
  * Página do link de login enviado no WhatsApp (spec 0002). Pública: o próprio link é a credencial
@@ -45,6 +46,8 @@ const s = stylex.create({
     boxSizing: 'border-box',
     backgroundColor: PAGE,
     color: INK,
+    // a página tem a marca da empresa e é sempre clara, mesmo com o navegador no tema escuro
+    colorScheme: 'light',
     display: 'flex',
     justifyContent: 'center',
     alignItems: { default: 'center', [PHONE]: 'flex-start' },
@@ -144,6 +147,22 @@ const s = stylex.create({
     fontSize: 15,
   },
   note: { margin: 0, fontSize: 13, color: MUTED },
+  where: {
+    margin: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+    padding: '10px 14px',
+    borderRadius: 10,
+    border: `1px solid ${LINE}`,
+    backgroundColor: PAGE,
+    fontSize: 14,
+    color: MUTED,
+  },
+  whereHost: { color: INK, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 14, overflowWrap: 'anywhere' },
+  envTest: { color: '#8a4b00', fontWeight: 700 },
+  choiceText: { display: 'flex', flexDirection: 'column', minWidth: 0 },
+  choiceSub: { fontSize: 13, color: MUTED, overflowWrap: 'anywhere' },
   done: { display: 'flex', flexDirection: 'column', gap: 12 },
   check: {
     width: 44,
@@ -154,8 +173,11 @@ const s = stylex.create({
     display: 'grid',
     placeItems: 'center',
   },
-  center: { minHeight: '100dvh', display: 'grid', placeItems: 'center', backgroundColor: PAGE, color: MUTED, padding: 16 },
+  center: { colorScheme: 'light', minHeight: '100dvh', display: 'grid', placeItems: 'center', backgroundColor: PAGE, color: MUTED, padding: 16 },
 });
+
+/** "Homologação · 10.0.0.5:8180": diz em qual Sankhya a pessoa vai entrar. */
+const ondeEntra = (c: WaLoginCompany) => [envLabel(c.environment), c.sankhya].filter(Boolean).join(' · ');
 
 const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
@@ -206,7 +228,7 @@ export function WhatsappLogin({ linkId }: { linkId: string }) {
 
   if (gone) {
     return (
-      <main {...stylex.props(s.center)} style={{ ['--brand' as string]: DEFAULT_BRAND } as CSSProperties}>
+      <main {...stylex.props(s.center)} style={{ ['--brand' as string]: DEFAULT_BRAND } as CSSProperties} data-scheme="light">
         <div {...stylex.props(s.card)}>
           <div {...stylex.props(s.body)}>
             <h1 {...stylex.props(s.title)}>Link expirado</h1>
@@ -222,7 +244,7 @@ export function WhatsappLogin({ linkId }: { linkId: string }) {
   // várias empresas e nenhuma escolhida ainda: o cabeçalho mostra todas (sem a marca de uma só)
   const nome = company?.nome ?? view.empresas.map((c) => c.nome).join(' · ');
   return (
-    <main {...stylex.props(s.page)} style={vars}>
+    <main {...stylex.props(s.page)} style={vars} data-scheme="light">
       <div {...stylex.props(s.card)}>
         <header {...stylex.props(s.band)}>
           <span {...stylex.props(s.logoWrap)} aria-hidden="true">
@@ -274,6 +296,15 @@ export function WhatsappLogin({ linkId }: { linkId: string }) {
                 {view.pessoa ? `${view.pessoa}, ` : ''}{portal ? 'o MCP' : 'o assistente'} vai mostrar só o que o seu usuário do Sankhya pode ver.
                 {view.telefone ? ` Link enviado para ${view.telefone}.` : ''}
               </p>
+              {company && (
+                <p {...stylex.props(s.where)}>
+                  <span>
+                    Sankhya da {company.nome} ·{' '}
+                    <span {...stylex.props(!isProductionEnv(company.environment) && s.envTest)}>{envLabel(company.environment)}</span>
+                  </span>
+                  {company.sankhya && <span {...stylex.props(s.whereHost)}>{company.sankhya}</span>}
+                </p>
+              )}
               <form {...stylex.props(s.form)} onSubmit={submit} noValidate>
                 {view.empresas.length > 1 && (
                   <fieldset {...stylex.props(s.choices)}>
@@ -288,7 +319,10 @@ export function WhatsappLogin({ linkId }: { linkId: string }) {
                           onChange={() => setClientId(c.id)}
                           {...stylex.props(s.radio)}
                         />
-                        {c.nome}
+                        <span {...stylex.props(s.choiceText)}>
+                          {c.nome}
+                          <span {...stylex.props(s.choiceSub)}>{ondeEntra(c)}</span>
+                        </span>
                       </label>
                     ))}
                   </fieldset>
