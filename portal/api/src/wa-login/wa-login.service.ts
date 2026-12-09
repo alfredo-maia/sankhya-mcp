@@ -43,8 +43,20 @@ export interface PublicCompany {
   id: string;
   nome: string;
   environment: string;
+  /** Endereço do Sankhya onde a pessoa entra (host:porta), para ela saber em que ambiente está. */
+  sankhya: string | null;
   primaryColor: string | null;
   logoDataUrl: string | null;
+}
+
+/** host:porta do endereço do Sankhya; sem usuário, senha, caminho ou consulta. */
+export function sankhyaHost(baseUrl: string | null | undefined): string | null {
+  try {
+    const u = new URL(String(baseUrl ?? ''));
+    return /^https?:$/.test(u.protocol) && u.host ? u.host : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -358,6 +370,7 @@ export class WaLoginService {
         id: c.id,
         nome: c.branding?.displayName || c.name,
         environment: c.environment,
+        sankhya: sankhyaHost(c.baseUrl),
         primaryColor: c.branding?.primaryColor ?? null,
         logoDataUrl: c.branding?.logoDataUrl ?? null,
       })),

@@ -171,6 +171,8 @@ export interface WaLoginCompany {
   id: string;
   nome: string;
   environment: string;
+  /** host:porta do Sankhya onde a pessoa entra (null = endereço não mostrado). */
+  sankhya: string | null;
   primaryColor: string | null;
   logoDataUrl: string | null;
 }
