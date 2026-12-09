@@ -45,6 +45,11 @@ export function blockedTableIn(args, compiled) {
 }
 
 const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity' };
+/** Ferramentas que leem tabelas fixas (sem entidade no argumento). */
+const TABELAS_DA_FERRAMENTA = Object.freeze({
+    mge_nota_segunda_via: ['TGFCAB', 'TGFNFE'],
+    mge_boleto_segunda_via: ['TGFFIN'],
+});
 
 /**
  * Decide se a chamada pode seguir.
@@ -55,6 +60,8 @@ export async function checkBlocked(name, args, compiled, { tableOfEntity } = {})
     if (!compiled) return null;
     const hit = blockedTableIn(args, compiled);
     if (hit) return refusal(hit);
+    const fixa = TABELAS_DA_FERRAMENTA[name];
+    if (fixa) for (const t of fixa) if (isBlockedTable(t, compiled)) return refusal(t);
     const argName = ENTITY_ARG[name];
     if (argName) {
         const entity = String(args?.[argName] ?? '');

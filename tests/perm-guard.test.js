@@ -213,6 +213,14 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     // simular valores de nota = ler TGFCAB
     assert.equal(await mcp(51, 'mge_simular_valores_nota', {}), null);
     assert.match(await mcp(53, 'mge_simular_valores_nota', {}), /TGFCAB/);
+    // segunda via: DANFE/XML segue a tela de notas; boleto, a do financeiro (51 vê notas, não o financeiro)
+    for (const canal of ['mcp', 'whatsapp']) {
+        const c = (cod, name) => checkPerm(name, { nuNota: 1 }, { codUsu: cod, fonte, canal });
+        assert.equal(await c(51, 'mge_nota_segunda_via'), null, canal);
+        assert.match(await c(51, 'mge_boleto_segunda_via'), /TGFFIN/, canal);
+        assert.match(await c(53, 'mge_nota_segunda_via'), /TGFCAB/, canal);
+        assert.equal(await c(0, 'mge_boleto_segunda_via'), null, `SUP ${canal}`);
+    }
     // serviço genérico: só SUP
     assert.match(await mcp(51, 'mge_generic_raw_service', { serviceName: 'CRUDServiceProvider.loadRecords' }), /só pode ser usado por quem confirmou o usuário SUP/);
     assert.equal(await mcp(0, 'mge_generic_raw_service', { serviceName: 'X' }), null);

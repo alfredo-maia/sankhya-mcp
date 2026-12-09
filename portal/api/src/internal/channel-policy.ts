@@ -5,13 +5,16 @@ import type { TokenPurpose } from '../tokens/token.types';
  * pelo `--allowedTools` do assistente): mesmo uma IA enganada por injeção de prompt, ou
  * alguém usando o token do WhatsApp direto no MCP, não passa daqui.
  *
- * Só serviços do Sankhya que respeitam o acesso do usuário (crud). Sem SQL livre
+ * Só serviços do Sankhya que respeitam o acesso do usuário (crud e segunda via, que o gateway confere
+ * pela tela de notas e do financeiro). Sem SQL livre
  * (mge_dbexplorer_query ignora o controle de acesso do Sankhya), sem escrita, sem memória.
  */
 export const WHATSAPP_ALLOWED_TOOLS: readonly string[] = Object.freeze([
   'mge_crud_find',
   'mge_crud_load_records',
   'mge_crud_resumir',
+  'mge_nota_segunda_via',
+  'mge_boleto_segunda_via',
   'mge_guia',
   'mge_session_status',
   'sankhya_listar_clientes',

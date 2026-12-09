@@ -84,7 +84,9 @@ export function createAssistant(link, deps) {
             state.sessionId = r.session_id || state.sessionId; state.lastAt = now(); save();
             log('resposta', { ...tag, ms: now() - t0, turnos: r.num_turns, retomou: !!resumeId, erro: !!r.is_error });
             if (r.is_error) log('erro do claude', { ...tag, motivo: errorKindOf(r) });
-            await reply(replyTextOf(r));
+            const texto = replyTextOf(r);
+            if (deps.anexos && !r.is_error) await deps.anexos.responder(link.instance, replyTo(), texto, reply);
+            else await reply(texto);
             Promise.resolve(onAnswered(link)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });
