@@ -34,7 +34,8 @@ const inbound = (from, text = 'saldo do produto 10', extra = {}) => ({
     assert.equal(classifyIncoming(inbound('x', 'oi', { remoteJid: 'status@broadcast', participant: `${MARIA}@s.whatsapp.net` })).skip, 'grupo');
     // o próprio chip (inclusive as respostas do assistente) nunca vira pergunta
     assert.equal(classifyIncoming({ ...inbound(MARIA), data: { key: { id: 'A', fromMe: true, remoteJid: `${MARIA}@s.whatsapp.net` }, message: { conversation: 'x' } } }).skip, 'do-proprio-numero');
-    assert.equal(classifyIncoming(inbound(MARIA, `${REPLY_MARK} eco`)).skip, 'marca-propria');
+    // texto colado que começa com 🤖 é da pessoa (as respostas do assistente saem fromMe)
+    assert.deepEqual(classifyIncoming(inbound(MARIA, `${REPLY_MARK} eco`)), { text: `${REPLY_MARK} eco`, phone: MARIA });
     assert.equal(classifyIncoming({ event: 'messages.upsert', data: { key: { id: 'I', fromMe: false, remoteJid: `${MARIA}@s.whatsapp.net` }, message: { imageMessage: {} } } }).skip, 'sem-texto');
     assert.equal(senderPnOf({ remoteJid: '1@lid', senderPn: `${BIA}@s.whatsapp.net` }), BIA);
     const txt = loginText({ url: 'https://p/?entrar=abc', empresas: ['Zapi'], minutes: 60 });

@@ -65,7 +65,8 @@ export function classifyIncoming(body, sentIds = new Set()) {
     if (!phone || !/^\d{10,15}$/.test(phone)) return { skip: 'sem-numero' };
     const text = textOf(body.data?.message);
     if (!text) return { skip: 'sem-texto' };
-    if (text.startsWith(REPLY_MARK)) return { skip: 'marca-propria' };
+    // aqui a mensagem é SEMPRE de outra pessoa (as respostas saem fromMe): começar com 🤖 (texto
+    // colado de uma resposta anterior) não é motivo para ignorar
     return { text, phone };
 }
 

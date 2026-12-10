@@ -45,6 +45,11 @@ assert.equal(classify({ event: 'contacts.update' }, link), null);
     assert.match(systemPrompt(link), /NUNCA use tabelas/);
     // recusa de acesso não é lembrada: a liberação pode ter mudado entre uma pergunta e outra
     assert.match(systemPrompt(link), /consulte o Sankhya de novo/);
+    // segunda via: só entrega depois do "sim" da pessoa; nada de sugerir boleto pago ou afirmar o que não consultou
+    assert.match(systemPrompt(link), /Só chame de novo com o código de confirmação quando a pessoa responder que sim, numa mensagem dela/);
+    assert.match(systemPrompt(link), /boleto só de título em aberto/);
+    assert.match(systemPrompt(link), /Não afirme o que a consulta não mostrou/);
+    assert.match(systemPrompt(link), /alterou o título, NÃO passe linha digitável/);
     assert.match(systemPrompt(link), /nunca repita uma recusa anterior sem chamar a ferramenta/);
     assert.equal(claudeArgs({ prompt: 'x', link, mcpConfigPath: 'm', resumeId: 'S1' }).at(-1), 'S1');
 }
