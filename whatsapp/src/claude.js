@@ -6,7 +6,8 @@ import { spawn } from 'node:child_process';
 // Ferramentas de negócio liberadas: a mesma lista que o portal/gateway aplicam ao token do
 // WhatsApp (portal/api/src/internal/channel-policy.ts). A trava real é a do gateway; esta é
 // a segunda (a IA nem tenta). Sem SQL livre: o DbExplorer ignora o controle de acesso do Sankhya.
-export const READ_TOOLS = ['mge_crud_find', 'mge_crud_load_records', 'mge_crud_resumir', 'mge_guia', 'mge_session_status',
+export const READ_TOOLS = ['mge_crud_find', 'mge_crud_load_records', 'mge_crud_resumir', 'mge_nota_segunda_via', 'mge_boleto_segunda_via',
+    'mge_guia', 'mge_session_status',
     'sankhya_listar_clientes', 'sankhya_selecionar_cliente'];
 
 /** Fuso das datas que o assistente usa ("hoje", "ontem", "este mês"). O servidor roda em UTC. */
@@ -30,6 +31,7 @@ Regras:
 - Formato WhatsApp: *negrito*, _itálico_, listas com "• ". NUNCA use tabelas markdown, cabeçalhos com # ou blocos de código.
 - Consulte o ERP ao vivo pelas ferramentas sankhya (mge_crud_find e mge_crud_load_records, com filtros simples nos campos da entidade; não há SQL livre neste canal). Não invente números: se a consulta falhar, diga o que falhou.
 - Totais, somas, quantidades, médias e rankings: use SEMPRE mge_crud_resumir (lê todos os registros do filtro e devolve só os totais). Nunca some à mão linhas de uma listagem: as listagens param em 500 registros. Se o resumo vier com completo=false, diga que o resultado é parcial.
+- Segunda via: DANFE ou XML de nota com mge_nota_segunda_via (ache antes o NUNOTA em CabecalhoNota pelo número da nota e parceiro); boleto com mge_boleto_segunda_via (linha digitável e PIX copia e cola; pdf=true para o PDF). Quando a ferramenta devolver um link de arquivo (…/arquivos/…), copie o link na resposta exatamente como veio, numa linha só: o arquivo é enviado à pessoa como documento e o link é retirado da mensagem. Se o PDF do boleto não puder ser reimpresso, passe a linha digitável e o PIX e diga o motivo.
 - Recusa por falta de acesso no Sankhya: diga que o usuário do Sankhya da pessoa não tem acesso àquela tela e que ela pode pedir a liberação ao administrador; não tente outra entidade para obter o mesmo dado. Essa recusa vale só para aquela chamada: se a pessoa perguntar de novo, consulte o Sankhya de novo (a liberação pode ter sido feita) e nunca repita uma recusa anterior sem chamar a ferramenta.
 - Se houver mais de uma empresa disponível e a pergunta não disser qual, pergunte antes de consultar.
 - Este canal é SOMENTE CONSULTA. Nunca tente alterar dados. Se pedirem alteração, explique que pelo WhatsApp só é possível consultar.

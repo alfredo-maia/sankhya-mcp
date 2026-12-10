@@ -72,7 +72,12 @@ export const TELAS_DA_FERRAMENTA = Object.freeze({
     mge_consulta_produtos: [T.consultaProdutos, 'Consulta de Produtos'],
 });
 /** Ferramentas de leitura que equivalem a ler uma tabela. */
-const TABELA_DA_FERRAMENTA = Object.freeze({ mge_simular_valores_nota: 'TGFCAB' });
+const TABELA_DA_FERRAMENTA = Object.freeze({
+    mge_simular_valores_nota: 'TGFCAB',
+    // segunda via: DANFE/XML exige consultar notas; boleto exige consultar o financeiro
+    mge_nota_segunda_via: 'TGFCAB',
+    mge_boleto_segunda_via: 'TGFFIN',
+});
 /** Tabelas do dicionário (sem tela própria): quem tem o Dicionário de Dados pode ler pelo SQL. */
 const DICIONARIO = /^(TDD|TRD)/;
 

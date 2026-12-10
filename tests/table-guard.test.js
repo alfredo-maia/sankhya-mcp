@@ -60,4 +60,10 @@ assert.match(lastSql, /NOMEINSTANCIA = 'Usuario'/);
 const empty = entityTableLookup(async () => ({ content: [{ type: 'text', text: '{"responseBody":{"rows":[]}}' }] }));
 assert.equal(await empty('Nada'), null);
 
+// segunda via lê tabelas fixas: bloqueio do financeiro vale para o boleto, não para a nota
+const semFin = compileBlocked(['TGFFIN']);
+assert.match(await checkBlocked('mge_boleto_segunda_via', { nuFin: 1, pdf: true }, semFin), /TGFFIN/);
+assert.equal(await checkBlocked('mge_nota_segunda_via', { nuNota: 1 }, semFin), null);
+assert.match(await checkBlocked('mge_nota_segunda_via', { nuNota: 1 }, compileBlocked(['TGFNFE'])), /TGFNFE/);
+
 console.log('table-guard: ok');

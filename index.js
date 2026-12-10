@@ -19,6 +19,7 @@ import { visibleTools, checkCall } from "./core/tool-policy.js";
 
 import dbexplorerCrudTools from "./tools/dbexplorer-crud.js";
 import crudResumoTools from "./tools/crud-resumo.js";
+import segundaViaTools from "./tools/segunda-via.js";
 import vendasTools from "./tools/vendas.js";
 import dicionarioDadosTools from "./tools/dicionario-dados.js";
 import dashboardGadgetTools from "./tools/dashboard-gadget.js";
@@ -50,6 +51,7 @@ const allTools = [
     ...dashboardGadgetTools,
     ...dbexplorerCrudTools,
     ...crudResumoTools,
+    ...segundaViaTools,
     ...vendasTools,
     ...dicionarioDadosTools,
     ...menuTools,

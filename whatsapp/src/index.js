@@ -11,6 +11,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { io } from 'socket.io-client';
 import { loadConfig } from './config.js';
 import { evolutionClient } from './evolution.js';
+import { criarAnexos, origemDoGateway } from './anexos.js';
 import { runClaude } from './claude.js';
 import { createAssistant } from './assistant.js';
 import { createLinkManager } from './links.js';
@@ -19,6 +20,8 @@ import { createCompanyAssistant } from './company.js';
 const log = (msg, extra) => console.log(`${new Date().toISOString()} ${msg}${extra ? ' ' + JSON.stringify(extra) : ''}`);
 const cfg = loadConfig();
 const evolution = evolutionClient({ baseUrl: cfg.evolutionUrl, apiKey: cfg.evolutionKey });
+// arquivos das respostas (DANFE, boleto): baixados do gateway interno e enviados como documento
+const anexos = criarAnexos({ gatewayBase: origemDoGateway(cfg.mcpUrl), evolution, log });
 
 async function portal(path, body) {
     const r = await fetch(`${cfg.portalUrl}${path}`, { method: 'POST', signal: AbortSignal.timeout(15000),
@@ -57,10 +60,10 @@ const manager = createLinkManager({
     fetchNumbers: () => portal('/internal/whatsapp/numbers'),
     connect,
     makeAssistant: (link) => createAssistant(link, { evolution, runClaude, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
-        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, ownerJid: (i) => evolution.ownerJid(i), sender,
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, ownerJid: (i) => evolution.ownerJid(i), sender, anexos,
         onAnswered: (l) => reportStatus(l.instance, { messageAt: true }) }),
     makeCompany: (n) => createCompanyAssistant(n, { evolution, runClaude, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
-        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender,
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos,
         onAnswered: (x) => reportStatus(x.instance, { messageAt: true }) }),
     log,
 });

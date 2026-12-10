@@ -140,7 +140,9 @@ export function createCompanyAssistant(number, deps) {
             state.sessionId = res.session_id || state.sessionId; state.lastAt = now(); save(p);
             log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou: !!resumeId, erro: !!res.is_error });
             if (res.is_error) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
-            await reply(r.phone, replyTextOf(res));
+            const texto = replyTextOf(res);
+            if (deps.anexos && !res.is_error) await deps.anexos.responder(number.instance, r.phone, texto, (t) => reply(r.phone, t));
+            else await reply(r.phone, texto);
             Promise.resolve(onAnswered(number)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });

@@ -59,6 +59,7 @@ function permSourceFor(clientId, callQuery) {
     return e.fonte;
 }
 import { maskResult } from './core/lgpd-mask.js';
+import { baseDoGateway, criarArquivos } from './core/arquivos.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
 import { memoryBriefingBlock } from './core/memory-briefing.js';
@@ -190,6 +191,19 @@ app.use((error, _req, res, next) => {
         code: -32000, message: BODY_LIMIT_ALERT,
         data: { codigo: "HTTP_BODY_TOO_LARGE", limiteJarBytes: MAX_JAR_BYTES, recebidaPeloHandler: false }
     } });
+});
+
+// Arquivos devolvidos pelas ferramentas (DANFE, XML, boleto): link de uso temporário. Quem tem o
+// link baixa (id aleatório de 32 letras); some depois de 30 minutos. Ver core/arquivos.js.
+const arquivos = criarArquivos();
+app.get("/arquivos/:id", (req, res) => {
+    const a = arquivos.obter(req.params.id);
+    res.set("Cache-Control", "no-store");
+    res.set("X-Content-Type-Options", "nosniff");
+    if (!a) return res.status(404).type("text/plain").send("Link vencido ou inexistente.");
+    res.set("Content-Type", a.tipo);
+    res.set("Content-Disposition", `attachment; filename="${a.nome}"`);
+    res.send(a.dados);
 });
 
 app.get("/health", (_req, res) => {
@@ -617,7 +631,8 @@ async function buildMcpServerFor(ctx) {
     // registro no portal, ligado ao usuário do token. Não atrasa a resposta.
     // Canal WhatsApp: dados pessoais saem mascarados (LGPD), qualquer que seja a ferramenta.
     const handleMasked = async (request) => {
-        const result = await handleCall(request);
+        // arquivo vira link ANTES da máscara (a máscara só deixa passar texto)
+        const result = arquivos.substituir(await handleCall(request), baseDoGateway());
         // recusa é texto do próprio gateway (e precisa continuar marcada como recusa)
         return ctx.maskOn() && !REFUSALS.has(result) ? maskResult(result) : result;
     };

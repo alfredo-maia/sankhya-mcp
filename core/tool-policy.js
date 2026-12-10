@@ -24,6 +24,8 @@ export const READ_TOOLS = new Set([
     "mge_consulta_produtos",
     "mge_kardex_gerar",
     "mge_simular_valores_nota",
+    "mge_nota_segunda_via",
+    "mge_boleto_segunda_via",
     "mge_dd_listar_tabelas",
     "mge_dd_listar_campos",
     "mge_dd_listar_eventos",
