@@ -62,7 +62,8 @@ const PEDACO = 1000;
 const PEDACOS_POR_CONSULTA = 16;
 const XML_MAX = 2_000_000;
 
-export function criarSegundaVia({ query = smartQuery, sessao = comSessaoFixa, chamar = callXmlInSession, baixar = downloadSessionFile, dbType = process.env.SANKHYA_DB_TYPE } = {}) {
+export function criarSegundaVia({ query = smartQuery, sessao = comSessaoFixa, chamar = callXmlInSession, baixar = downloadSessionFile, dbType = process.env.SANKHYA_DB_TYPE,
+    pdfBoleto = process.env.SANKHYA_BOLETO_PDF === 'true' } = {}) {
     async function notaPorId(id) {
         const d = await query(`SELECT CAB.NUNOTA, CAB.NUMNOTA, CAB.CHAVENFE, CAB.STATUSNFE, CAB.TIPMOV, CAB.CODPARC FROM TGFCAB CAB WHERE CAB.${id.coluna} = ${id.valor}`);
         return objetos(d)[0] ?? null;
@@ -161,6 +162,9 @@ export function criarSegundaVia({ query = smartQuery, sessao = comSessaoFixa, ch
 
     /** Por que o PDF de um título não pode ser reimpresso (null = pode). */
     function motivoSemPdf(t) {
+        // A reimpressão (buildPreVisualizacao) regrava campos do TGFFIN: fica desligada até ser
+        // provada em homologação (SANKHYA_BOLETO_PDF=true liga).
+        if (!pdfBoleto) return 'reimpressão do PDF do boleto ainda não liberada; use a linha digitável ou o PIX copia e cola';
         if (t.DHBAIXA) return 'título já baixado (pago)';
         if (!t.NOSSONUM) return 'boleto ainda não gerado (sem nosso número); gerar o primeiro boleto é feito no Sankhya';
         const tipo = String(t.TIPOBOLETO ?? 'A');
@@ -242,7 +246,7 @@ export default [
     {
         definition: {
             name: "mge_boleto_segunda_via",
-            description: "Segunda via de boleto de um título a receber (nuFin) ou dos títulos de uma nota (nuNota): linha digitável, código de barras, nosso número e PIX copia e cola. Com pdf=true reimprime o PDF do boleto, só de título em aberto que já tem nosso número (mesmo número e mesmo código de barras); boleto por API do banco ou PIX cobrança não é reimpresso. O PDF volta como link de download; repasse o link exatamente como veio.",
+            description: "Segunda via de boleto de um título a receber (nuFin) ou dos títulos de uma nota (nuNota): linha digitável, código de barras, nosso número e PIX copia e cola. Com pdf=true reimprime o PDF do boleto (quando liberado no ambiente), só de título em aberto que já tem nosso número (mesmo número e mesmo código de barras); boleto por API do banco ou PIX cobrança não é reimpresso. O PDF volta como link de download; repasse o link exatamente como veio.",
             inputSchema: {
                 type: "object",
                 properties: {

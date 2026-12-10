@@ -23,7 +23,7 @@ const ok = (inner) => ({ data: `<serviceResponse serviceName="x" status="1"><res
 const falha = (msg) => ({ data: `<serviceResponse serviceName="x" status="0"><statusMessage><![CDATA[${Buffer.from(msg, 'latin1').toString('base64')}]]></statusMessage></serviceResponse>` });
 
 /** Sankhya falso: registra SQL e serviços chamados, e em qual sessão. */
-function fake({ cab, nfeXml = null, fins = [], danfe = ok('<documento valor="preVisualizacao_1"/>'), boleto = ok('<boleto valor="boleto_1"/>'), arquivo = PDF } = {}) {
+function fake({ pdfBoleto = true, cab, nfeXml = null, fins = [], danfe = ok('<documento valor="preVisualizacao_1"/>'), boleto = ok('<boleto valor="boleto_1"/>'), arquivo = PDF } = {}) {
     const log = { sql: [], servicos: [], downloads: [] };
     const query = async (sql) => {
         log.sql.push(sql);
@@ -42,7 +42,7 @@ function fake({ cab, nfeXml = null, fins = [], danfe = ok('<documento valor="pre
     const sessao = async (fluxo) => fluxo('S1');
     const chamar = async (servico, corpo, session) => { log.servicos.push({ servico, corpo, session }); return servico.startsWith('ImpressaoNotasSP') ? danfe : boleto; };
     const baixar = async (chave, session) => { log.downloads.push({ chave, session }); return arquivo; };
-    return { sv: criarSegundaVia({ query, sessao, chamar, baixar }), log };
+    return { sv: criarSegundaVia({ query, sessao, chamar, baixar, pdfBoleto }), log };
 }
 
 const CAB = [12345, 9876, '52261200000000000000550010000098761000000010', 'A', 'V', 10];
@@ -158,6 +158,16 @@ await test('boleto pdf: recusa título pago, sem nosso número, de API bancária
         assert.match(JSON.parse(r.content[0].text).titulos[0].pdf, re);
         assert.equal(recurso(r).length, 0);
     }
+});
+
+await test('boleto pdf desligado (padrão em produção): não chama o serviço, devolve só os dados', async () => {
+    const { sv, log } = fake({ pdfBoleto: false, fins: [FIN()] });
+    const r = await sv.boleto({ nuFin: 500, pdf: true });
+    assert.equal(log.servicos.length, 0);
+    assert.equal(recurso(r).length, 0);
+    const { titulos } = JSON.parse(r.content[0].text);
+    assert.match(titulos[0].pdf, /ainda não liberada/);
+    assert.equal(titulos[0].linhaDigitavel, FIN()[9]);
 });
 
 await test('boleto: argumentos inválidos não chegam ao SQL', async () => {
