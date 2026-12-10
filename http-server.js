@@ -47,6 +47,8 @@ import {
 import { READ_TOOLS } from './core/tool-policy.js';
 import { compileAllowed, checkChannel } from './core/channel-guard.js';
 import { checkPerm } from './core/perm-guard.js';
+import { criarVinculo, textoComLink } from './core/erp-vinculo.js';
+const vinculoErp = criarVinculo();
 import { criarFontePermissoes } from './core/sankhya-perm-source.js';
 
 // Dados de permissão por cliente, compartilhados entre as sessões (o cache vive na fonte:
@@ -428,7 +430,22 @@ async function buildMcpServerFor(ctx) {
         if (!ctx._permSource.has(key)) {
             ctx._permSource.set(key, permSourceFor(key, (sql) => upstream.callTool({ name: 'mge_dbexplorer_query', arguments: { sql } })));
         }
-        return checkPerm(name, args, { codUsu: perm.codUsu, canal: perm.canal ?? 'whatsapp', fonte: ctx._permSource.get(key) });
+        const fonte = ctx._permSource.get(key);
+        const canal = perm.canal ?? 'whatsapp';
+        const negado = await checkPerm(name, args, { codUsu: perm.codUsu, canal, fonte });
+        // MCP normal sem vínculo: o portal diz se a pessoa já confirmou (segue sem reconectar)
+        // ou devolve o link de confirmação, que vai na própria recusa.
+        if (!negado || canal !== 'mcp' || Number.isInteger(perm.codUsu)) return negado;
+        const v = await vinculoErp(ctx.identity, ctx.currentClientId());
+        if (v?.codUsu !== undefined) {
+            ctx.setErpCodUsu(v.codUsu);
+            return checkPerm(name, args, { codUsu: v.codUsu, canal, fonte });
+        }
+        return v?.url ? textoComLink(v) : negado;
+    };
+    ctx.setErpCodUsu = (codUsu) => {
+        if (ctx.mode === 'multi') ctx.router.setActiveErpCodUsu?.(codUsu);
+        else if (ctx.agentAccess) ctx.agentAccess.erpCodUsu = codUsu;
     };
 
     // P3: no single (cliente fixo), anexa o briefing às instructions da sessão.

@@ -360,6 +360,12 @@ export class WaLoginService {
     return { entrar: await this.issueLink(user.id, 'portal', 'portal', ids) };
   }
 
+  /** Endereço completo do link de confirmação (o MCP devolve na recusa por falta de vínculo). */
+  async portalLinkUrl(actor: { sub: string; role: string }, clientId: string): Promise<string> {
+    const { entrar } = await this.portalLink(actor, [clientId]);
+    return this.linkUrl(entrar);
+  }
+
   async view(id: string): Promise<{ empresas: PublicCompany[]; pessoa: string; telefone: string | null; modo: WaLoginLinkRecord['mode'] }> {
     const rec = await this.findLink(id);
     const companies = await this.companiesOf(rec);

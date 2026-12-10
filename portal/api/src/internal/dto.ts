@@ -53,6 +53,12 @@ export class MyClientsDto {
   oauthToken?: string;
 }
 
+/** Vínculo com o usuário do Sankhya pedido pelo MCP (recusa por falta de vínculo). */
+export class SankhyaVinculoDto extends MyClientsDto {
+  @IsUUID()
+  clientId!: string;
+}
+
 /** Write-back dos nós do ativador descobertos pelo REGISTER (MCP → portal). */
 export class ActivatorNodesDto {
   @IsArray()

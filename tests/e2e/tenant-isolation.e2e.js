@@ -158,7 +158,12 @@ try {
     const antes = await connect(TZ, cZapi.id);
     const recusaAntes = await query(antes);
     assert.equal(recusaAntes.isError, true, 'MCP normal sem usuário do Sankhya confirmado');
-    assert.match(text(recusaAntes), /confirme o usuário do Sankhya/); assert.doesNotMatch(text(recusaAntes), /EMPRESA=/);
+    assert.doesNotMatch(text(recusaAntes), /EMPRESA=/);
+    // a própria recusa traz o link de confirmação (uso único) da dona do token, para esta empresa
+    assert.match(text(recusaAntes), /ainda não foi confirmado na empresa/);
+    const entrarMcp = /\?entrar=([A-Za-z0-9_-]{16,})/.exec(text(recusaAntes))?.[1];
+    assert.ok(entrarMcp, `link na recusa: ${text(recusaAntes)}`);
+    assert.doesNotMatch(text(recusaAntes), /senha-do-erp-e2e|svc-zapi/);
     // confirmação pelo portal (depois do login com 2FA): mesma página com a marca da empresa
     async function confirmarSankhya(jwt, clientId, login) {
         const st = await api('GET', '/me/sankhya', null, jwt);
@@ -170,7 +175,12 @@ try {
         assert.equal(r.codUsu, 51);
         assert.ok((await api('GET', '/me/sankhya', null, jwt)).confirmadas.some((c) => c.id === clientId && c.codUsu === 51));
     }
-    await confirmarSankhya(jZapi, cZapi.id, 'VENDEDOR');
+    // Zapi: confirma pelo link que veio na recusa do MCP; a MESMA sessão passa a ler, sem reconectar
+    assert.equal((await api('GET', `/public/wa-login/${entrarMcp}`)).modo, 'portal');
+    assert.equal((await api('POST', `/public/wa-login/${entrarMcp}`, { clientId: cZapi.id, login: 'VENDEDOR', password: 'senha-do-erp-e2e' })).codUsu, 51);
+    await assert.rejects(api('POST', `/public/wa-login/${entrarMcp}`, { clientId: cZapi.id, login: 'VENDEDOR', password: 'senha-do-erp-e2e' }), /404/, 'link de uso único');
+    assert.match(text(await query(antes)), /EMPRESA=ZAPI/, 'mesma sessão lê depois de confirmar');
+    // Social: pelo portal (tela depois do login)
     await confirmarSankhya(jSocial, cSocial.id, 'VENDEDOR');
     // a confirmação não abre empresa alheia
     await assert.rejects(api('POST', '/me/sankhya/link', { clientIds: [cSocial.id] }, jZapi), /400/);

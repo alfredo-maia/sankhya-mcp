@@ -211,6 +211,10 @@ export function createClientRouter({ identity, who, ensureChild }) {
         },
         // Trava de telas do Sankhya do cliente ativo: {codUsu} ou null (não aplica). Com lista de
         // ferramentas do canal WhatsApp, aplica mesmo sem a marca (fecha por padrão).
+        // Vínculo confirmado no meio da sessão (core/erp-vinculo.js): vale para o cliente ativo.
+        setActiveErpCodUsu(codUsu) {
+            if (active?.agentAccess && Number.isInteger(codUsu)) active.agentAccess.erpCodUsu = codUsu;
+        },
         activeErpPermissions() {
             const a = active?.agentAccess;
             const whatsapp = Array.isArray(who.allowedTools) || Array.isArray(a?.allowedTools);

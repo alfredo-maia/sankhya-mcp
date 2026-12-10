@@ -4,6 +4,7 @@ import {
   Optional,
   NotFoundException,
   UnauthorizedException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { TokensService } from '../tokens/tokens.service';
 import { UsersService } from '../users/users.service';
@@ -285,6 +286,43 @@ export class InternalService {
    * escopo `clientIds` restringe ainda mais; token OAuth fixo devolve só o seu.
    * Nunca lista clientes de outro usuário (anti-enumeração).
    */
+  /**
+   * Recusa do MCP por falta de vínculo com o usuário do Sankhya: se a pessoa já confirmou
+   * (ex.: depois de abrir o link), devolve o CODUSU para o gateway seguir sem reconectar; senão,
+   * um link de uso único (1 h) para a página de confirmação dessa empresa. A senha do Sankhya só
+   * é digitada na página. Token do WhatsApp tem o próprio fluxo (link de login): recusado aqui.
+   */
+  async sankhyaVinculo(
+    agentToken: string | undefined,
+    oauthToken: string | undefined,
+    clientId: string,
+  ): Promise<{ codUsu: number } | { url: string; empresa: string; minutos: number }> {
+    let userId: string;
+    if (agentToken) {
+      const t = await this.tokens.verifyAndTouch(agentToken);
+      if (!t) throw new UnauthorizedException('token de agente inválido ou expirado');
+      if (t.purpose === 'whatsapp') throw new ForbiddenException('o WhatsApp confirma pelo link de login do próprio canal');
+      userId = t.userId;
+    } else if (oauthToken) {
+      const id = await this.oauth.verifyAccessToken(oauthToken);
+      if (!id) throw new UnauthorizedException('token OAuth inválido ou expirado');
+      userId = id.userId;
+    } else {
+      throw new UnauthorizedException('informe agentToken ou oauthToken');
+    }
+    // só empresa que esta credencial alcança (mesma regra da lista de clientes do MCP)
+    const mine = await this.myClients(agentToken, oauthToken);
+    const alvo = mine.clients.find((c) => c.clientId === clientId);
+    if (!alvo) throw new ForbiddenException('empresa fora do alcance desta credencial');
+    const user = await this.users.findById(userId);
+    if (!user || !user.active) throw new UnauthorizedException('usuário inexistente ou inativo');
+    const codUsu = (await this.erpLinks?.codUsuFor(user.id, clientId)) ?? null;
+    if (codUsu !== null) return { codUsu };
+    if (!this.waLogin) throw new ServiceUnavailableException('confirmação indisponível');
+    const url = await this.waLogin.portalLinkUrl({ sub: user.id, role: user.role }, clientId);
+    return { url, empresa: `${alvo.name} (${alvo.environment})`, minutos: 60 };
+  }
+
   async myClients(
     agentToken?: string,
     oauthToken?: string,

@@ -20,6 +20,7 @@ import {
   ToolCallDto,
   ResolveDto,
   ResolveOAuthDto,
+  SankhyaVinculoDto,
 } from './dto';
 import { InternalGuard } from './internal.guard';
 
@@ -70,6 +71,16 @@ export class InternalController {
   @HttpCode(200)
   check(@Body() dto: CheckDto): Promise<CheckResult> {
     return this.internal.check(dto.agentToken, dto.oauthToken, { clientIp: dto.clientIp, userAgent: dto.userAgent }, { clientId: dto.clientId, access: dto.access });
+  }
+
+  /**
+   * Recusa por falta de vínculo com o usuário do Sankhya (MCP normal): CODUSU, se já confirmado,
+   * ou o link de confirmação de uso único. Exige X-Internal-Key.
+   */
+  @Post('sankhya-vinculo')
+  @HttpCode(200)
+  sankhyaVinculo(@Body() dto: SankhyaVinculoDto): ReturnType<InternalService['sankhyaVinculo']> {
+    return this.internal.sankhyaVinculo(dto.agentToken, dto.oauthToken, dto.clientId);
   }
 
   /** Auditoria: o gateway registra cada chamada de ferramenta. Exige X-Internal-Key. */
