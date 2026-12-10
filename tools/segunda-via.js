@@ -13,6 +13,16 @@
 //   título (TGFFIN), por isso só reimprime título em aberto que JÁ tem nosso número, de conta de
 //   boleto comum (TIPOBOLETO A/B): mesmo nosso número e mesmo código de barras. Conta de API
 //   bancária (R) ou PIX cobrança (I) pode registrar de novo no banco: recusado.
+//   Com o parâmetro RECALCBOLIMP ligado, a reimpressão RECALCULA linha digitável e código de barras
+//   (valor/vencimento atuais) e regrava no TGFFIN: o PDF é recusado. Depois de reimprimir, o título
+//   é relido; se nosso número, linha ou código de barras mudou, nada é enviado e a chamada falha
+//   (fica na auditoria).
+//
+// Confirmação: nada sai (arquivo, linha digitável, PIX) antes de a pessoa confirmar um resumo
+// (parceiro, nota, valor, vencimento). A 1ª chamada devolve confirmacaoPendente com um código
+// assinado (HMAC) sobre esses dados, que vale 15 min; a 2ª chamada, com o código, só entrega se o
+// Sankhya ainda tiver os MESMOS dados. Assim o que sai é exatamente o que a pessoa viu e confirmou.
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { callXmlInSession, comSessaoFixa, downloadSessionFile, errorResult, jsonResult, wrapServiceRequest } from "../core/http.js";
 import { smartQuery } from "../core/relay.js";
 import { decodificarMensagem } from "../core/crud-paging.js";
@@ -58,14 +68,50 @@ export function identificarNota(args) {
 /** Status da NF-e que permitem segunda via: A = autorizada, E = encerrada (mesmo critério da 4.36). */
 const AUTORIZADA = new Set(['A', 'E']);
 
+const CONFIRMACAO_MS = 15 * 60 * 1000;
+
+/** Código de confirmação: "<vencimento base36>.<hmac hex>" (hex: passa pelas travas do canal). */
+export function criarConfirmacao({ segredo = process.env.SEGUNDA_VIA_SEGREDO || randomBytes(32).toString('hex'), agora = Date.now, validadeMs = CONFIRMACAO_MS } = {}) {
+    const assinar = (exp, dados) => createHmac('sha256', segredo).update(`${exp}|${JSON.stringify(dados)}`).digest('hex').slice(0, 40);
+    return {
+        emitir(dados) { const exp = agora() + validadeMs; return `${exp.toString(36)}.${assinar(exp, dados)}`; },
+        /** 'ok' | 'vencida' | 'diferente' */
+        conferir(codigo, dados) {
+            const m = /^([0-9a-z]{1,12})\.([0-9a-f]{40})$/.exec(String(codigo ?? ''));
+            if (!m) return 'diferente';
+            const exp = parseInt(m[1], 36);
+            const esperado = Buffer.from(assinar(exp, dados));
+            if (!timingSafeEqual(esperado, Buffer.from(m[2]))) return 'diferente';
+            return agora() > exp ? 'vencida' : 'ok';
+        },
+    };
+}
+
+const COMO_CONFIRMAR = 'Mostre este resumo à pessoa e pergunte se é isso mesmo. Só depois que ELA responder que sim, chame de novo '
+    + 'com os MESMOS argumentos e confirmacao igual ao código abaixo. Nunca confirme por conta própria; se ela disser que não, não chame de novo.';
+const ALERTA_BOLETO = 'Antes de pagar, confira no boleto o beneficiário, o valor e o vencimento. Se algo estiver diferente, não pague e fale com o financeiro.';
+
 const PEDACO = 1000;
 const PEDACOS_POR_CONSULTA = 16;
 const XML_MAX = 2_000_000;
 
 export function criarSegundaVia({ query = smartQuery, sessao = comSessaoFixa, chamar = callXmlInSession, baixar = downloadSessionFile, dbType = process.env.SANKHYA_DB_TYPE,
-    pdfBoleto = process.env.SANKHYA_BOLETO_PDF === 'true' } = {}) {
+    pdfBoleto = process.env.SANKHYA_BOLETO_PDF === 'true', confirmacao = criarConfirmacao() } = {}) {
+    /** Sem código: devolve o resumo para a pessoa confirmar. Código errado ou vencido: erro + novo resumo. */
+    function pedirConfirmacao(args, dados, resumo) {
+        const estado = args?.confirmacao ? confirmacao.conferir(args.confirmacao, dados) : null;
+        if (estado === 'ok') return null;
+        const pendente = { confirmacaoPendente: { resumo, confirmacao: confirmacao.emitir(dados), comoConfirmar: COMO_CONFIRMAR } };
+        if (estado === null) return { content: [{ type: 'text', text: JSON.stringify(pendente) }] };
+        const motivo = estado === 'vencida'
+            ? 'A confirmação venceu (vale 15 min).'
+            : 'A confirmação não corresponde a este pedido ou os dados mudaram no Sankhya desde o resumo. Nada foi enviado.';
+        return errorResult(`${motivo} Mostre o resumo novo à pessoa e confirme de novo. ${JSON.stringify(pendente)}`);
+    }
+
     async function notaPorId(id) {
-        const d = await query(`SELECT CAB.NUNOTA, CAB.NUMNOTA, CAB.CHAVENFE, CAB.STATUSNFE, CAB.TIPMOV, CAB.CODPARC FROM TGFCAB CAB WHERE CAB.${id.coluna} = ${id.valor}`);
+        const d = await query('SELECT CAB.NUNOTA, CAB.NUMNOTA, CAB.CHAVENFE, CAB.STATUSNFE, CAB.TIPMOV, CAB.CODPARC, CAB.DTNEG, CAB.VLRNOTA, PAR.NOMEPARC '
+            + `FROM TGFCAB CAB LEFT JOIN TGFPAR PAR ON (PAR.CODPARC = CAB.CODPARC) WHERE CAB.${id.coluna} = ${id.valor}`);
         return objetos(d)[0] ?? null;
     }
 
@@ -120,6 +166,11 @@ export function criarSegundaVia({ query = smartQuery, sessao = comSessaoFixa, ch
         if (!AUTORIZADA.has(String(cab.STATUSNFE ?? ''))) {
             return errorResult(`A nota ${cab.NUMNOTA ?? nuNota} não é uma NF-e autorizada (status ${cab.STATUSNFE ?? 'vazio'}). A segunda via só sai de nota autorizada.`);
         }
+        const pendente = pedirConfirmacao(args,
+            ['nota', nuNota, cab.NUMNOTA ?? null, cab.CHAVENFE ?? null, cab.CODPARC ?? null, cab.STATUSNFE, querDanfe, querXml],
+            { nota: cab.NUMNOTA ?? nuNota, parceiro: cab.NOMEPARC ?? null, emissao: cab.DTNEG ?? null, valor: cab.VLRNOTA ?? null,
+                arquivos: [querDanfe && 'DANFE (PDF)', querXml && 'XML'].filter(Boolean) });
+        if (pendente) return pendente;
         const content = [];
         const problemas = [];
         if (querDanfe) {
@@ -153,18 +204,35 @@ export function criarSegundaVia({ query = smartQuery, sessao = comSessaoFixa, ch
         }
         const d = await query(
             'SELECT FIN.NUFIN, FIN.NUNOTA, FIN.NUMNOTA, FIN.DESDOBRAMENTO, FIN.DTVENC, FIN.VLRDESDOB, FIN.DHBAIXA, FIN.RECDESP, ' +
-            'FIN.NOSSONUM, FIN.LINHADIGITAVEL, FIN.CODIGOBARRA, FIN.EMVPIX, FIN.CODCTABCOINT, CTA.TIPOBOLETO ' +
-            `FROM TGFFIN FIN LEFT JOIN TSICTA CTA ON (CTA.CODCTABCOINT = FIN.CODCTABCOINT) WHERE ${filtro} AND FIN.RECDESP = 1 ORDER BY FIN.DTVENC, FIN.NUFIN`,
+            'FIN.NOSSONUM, FIN.LINHADIGITAVEL, FIN.CODIGOBARRA, FIN.EMVPIX, FIN.CODCTABCOINT, CTA.TIPOBOLETO, FIN.CODPARC, PAR.NOMEPARC ' +
+            'FROM TGFFIN FIN LEFT JOIN TSICTA CTA ON (CTA.CODCTABCOINT = FIN.CODCTABCOINT) LEFT JOIN TGFPAR PAR ON (PAR.CODPARC = FIN.CODPARC) ' +
+            // em aberto primeiro: é o que a pessoa costuma querer pagar
+            `WHERE ${filtro} AND FIN.RECDESP = 1 ORDER BY CASE WHEN FIN.DHBAIXA IS NULL THEN 0 ELSE 1 END, FIN.DTVENC, FIN.NUFIN`,
         );
         const lista = objetos(d).slice(0, 24);
         return { lista };
     }
 
+    /**
+     * Parâmetro RECALCBOLIMP ("Recalcular Linha Dig. Receb. e Cód. Barras Receb?", padrão Não).
+     * Ligado (para qualquer usuário), a reimpressão gera linha e código de barras NOVOS. Na dúvida
+     * (consulta falhou), trata como ligado.
+     */
+    async function recalculaNaReimpressao() {
+        try {
+            return objetos(await query("SELECT PAR.LOGICO FROM TSIPAR PAR WHERE PAR.CHAVE = 'RECALCBOLIMP'"))
+                .some((p) => String(p.LOGICO ?? '').toUpperCase() === 'S');
+        } catch {
+            return true;
+        }
+    }
+
     /** Por que o PDF de um título não pode ser reimpresso (null = pode). */
-    function motivoSemPdf(t) {
+    function motivoSemPdf(t, recalcula = false) {
         // A reimpressão (buildPreVisualizacao) regrava campos do TGFFIN: fica desligada até ser
         // provada em homologação (SANKHYA_BOLETO_PDF=true liga).
         if (!pdfBoleto) return 'reimpressão do PDF do boleto ainda não liberada; use a linha digitável ou o PIX copia e cola';
+        if (recalcula) return 'o Sankhya desta empresa está configurado para recalcular a linha digitável na reimpressão (parâmetro RECALCBOLIMP); use a linha digitável registrada';
         if (t.DHBAIXA) return 'título já baixado (pago)';
         if (!t.NOSSONUM) return 'boleto ainda não gerado (sem nosso número); gerar o primeiro boleto é feito no Sankhya';
         const tipo = String(t.TIPOBOLETO ?? 'A');
@@ -191,32 +259,62 @@ export function criarSegundaVia({ query = smartQuery, sessao = comSessaoFixa, ch
         });
     }
 
+    /** Nosso número, linha e código de barras do título agora no Sankhya. */
+    async function identidadeAtual(nuFin) {
+        const t = objetos(await query(`SELECT FIN.NOSSONUM, FIN.LINHADIGITAVEL, FIN.CODIGOBARRA FROM TGFFIN FIN WHERE FIN.NUFIN = ${Number(nuFin)}`))[0];
+        return t ?? null;
+    }
+    const mesmo = (a, b) => String(a ?? '') === String(b ?? '');
+
     async function boleto(args) {
         const r = await titulos(args);
         if (r.erro) return errorResult(r.erro);
         if (!r.lista.length) return errorResult('Nenhum título a receber encontrado.');
         const querPdf = args?.pdf === true;
+        const abertos = r.lista.filter((t) => !t.DHBAIXA);
+        const base = (t) => ({
+            nuFin: Number(t.NUFIN), nuNota: t.NUNOTA ?? null, numNota: t.NUMNOTA ?? null, parcela: t.DESDOBRAMENTO ?? null,
+            parceiro: t.NOMEPARC ?? null, vencimento: t.DTVENC ?? null, valor: t.VLRDESDOB ?? null,
+            situacao: t.DHBAIXA ? `pago em ${String(t.DHBAIXA).slice(0, 10)}` : 'em aberto',
+        });
+        // Título pago não tem o que pagar: nunca sai linha, código de barras ou PIX dele.
+        if (!abertos.length) {
+            return { content: [{ type: 'text', text: JSON.stringify({ titulos: r.lista.map(base), aviso: 'Todos os títulos encontrados já estão pagos: não há boleto a pagar.' }) }] };
+        }
+        const pendente = pedirConfirmacao(args,
+            ['boleto', querPdf, ...r.lista.map((t) => [Number(t.NUFIN), t.CODPARC ?? null, t.VLRDESDOB ?? null, t.DTVENC ?? null, t.DHBAIXA ?? null, t.NOSSONUM ?? null, t.LINHADIGITAVEL ?? null, t.CODIGOBARRA ?? null, t.EMVPIX ?? null])],
+            { titulos: r.lista.map(base), entrega: querPdf ? 'PDF do boleto (quando possível), linha digitável e PIX dos títulos em aberto' : 'linha digitável e PIX dos títulos em aberto' });
+        if (pendente) return pendente;
+
+        const recalcula = querPdf && pdfBoleto ? await recalculaNaReimpressao() : false;
         const content = [];
         const saida = [];
         for (const t of r.lista) {
-            const item = {
-                nuFin: Number(t.NUFIN), nuNota: t.NUNOTA ?? null, numNota: t.NUMNOTA ?? null, parcela: t.DESDOBRAMENTO ?? null,
-                vencimento: t.DTVENC ?? null, valor: t.VLRDESDOB ?? null, pago: !!t.DHBAIXA,
-                nossoNumero: t.NOSSONUM ?? null, linhaDigitavel: t.LINHADIGITAVEL ?? null, codigoBarras: t.CODIGOBARRA ?? null,
-                pixCopiaECola: t.EMVPIX ?? null,
-            };
-            if (querPdf) {
-                const motivo = motivoSemPdf(t);
-                if (motivo) item.pdf = `não reimpresso: ${motivo}`;
-                else {
-                    const p = await pdfDoBoleto(t);
-                    if (p.erro) item.pdf = `não reimpresso: ${p.erro}`;
-                    else { item.pdf = 'anexo'; content.push(arquivo(`Boleto-${t.NUMNOTA ?? t.NUFIN}-${t.DESDOBRAMENTO ?? 1}.pdf`, 'application/pdf', p.pdf)); }
+            const item = base(t);
+            if (!t.DHBAIXA) {
+                Object.assign(item, { nossoNumero: t.NOSSONUM ?? null, linhaDigitavel: t.LINHADIGITAVEL ?? null, codigoBarras: t.CODIGOBARRA ?? null, pixCopiaECola: t.EMVPIX ?? null });
+                if (querPdf) {
+                    const motivo = motivoSemPdf(t, recalcula);
+                    if (motivo) item.pdf = `não reimpresso: ${motivo}`;
+                    else {
+                        const p = await pdfDoBoleto(t);
+                        if (p.erro) item.pdf = `não reimpresso: ${p.erro}`;
+                        else {
+                            // A reimpressão não pode mudar o boleto registrado no banco.
+                            const depois = await identidadeAtual(t.NUFIN);
+                            if (!depois || !mesmo(depois.NOSSONUM, t.NOSSONUM) || !mesmo(depois.LINHADIGITAVEL, t.LINHADIGITAVEL) || !mesmo(depois.CODIGOBARRA, t.CODIGOBARRA)) {
+                                return errorResult(`ATENÇÃO: a reimpressão do título ${Number(t.NUFIN)} (nota ${t.NUMNOTA ?? '-'}, parcela ${t.DESDOBRAMENTO ?? 1}) alterou no Sankhya o nosso número, `
+                                    + 'a linha digitável ou o código de barras. Nada foi enviado. Avise o financeiro para conferir o título com o banco antes de qualquer pagamento.');
+                            }
+                            item.pdf = 'anexo';
+                            content.push(arquivo(`Boleto-${t.NUMNOTA ?? t.NUFIN}-${t.DESDOBRAMENTO ?? 1}.pdf`, 'application/pdf', p.pdf));
+                        }
+                    }
                 }
             }
             saida.push(item);
         }
-        return { content: [{ type: 'text', text: JSON.stringify({ titulos: saida }) }, ...content] };
+        return { content: [{ type: 'text', text: JSON.stringify({ titulos: saida, alerta: ALERTA_BOLETO }) }, ...content] };
     }
 
     return { nota, boleto, motivoSemPdf };
@@ -228,7 +326,7 @@ export default [
     {
         definition: {
             name: "mge_nota_segunda_via",
-            description: "Segunda via de uma NF-e autorizada: DANFE em PDF (padrão) e, se pedido, o XML autorizado. Informe nuNota (número único) ou a chave de acesso. O arquivo volta como um link de download; repasse o link exatamente como veio (no WhatsApp ele é enviado como documento). Para achar o NUNOTA pelo número da nota, consulte CabecalhoNota (NUMNOTA, CODPARC) antes.",
+            description: "Segunda via de uma NF-e autorizada: DANFE em PDF (padrão) e, se pedido, o XML autorizado. Informe nuNota (número único) ou a chave de acesso. O arquivo volta como um link de download; repasse o link exatamente como veio (no WhatsApp ele é enviado como documento). Para achar o NUNOTA pelo número da nota, consulte CabecalhoNota (NUMNOTA, CODPARC) antes. A 1ª chamada devolve confirmacaoPendente com um resumo (parceiro, nota, valor): mostre à pessoa e só chame de novo com confirmacao depois que ela confirmar.",
             inputSchema: {
                 type: "object",
                 properties: {
@@ -236,6 +334,7 @@ export default [
                     chave: { type: "string", description: "Chave de acesso da NF-e (44 dígitos)" },
                     danfe: { type: "boolean", description: "DANFE em PDF (padrão true)" },
                     xml: { type: "boolean", description: "Também o XML autorizado (padrão false)" },
+                    confirmacao: { type: "string", description: "Código de confirmacaoPendente, enviado só depois que a pessoa confirmar o resumo" },
                 },
             },
         },
@@ -246,13 +345,14 @@ export default [
     {
         definition: {
             name: "mge_boleto_segunda_via",
-            description: "Segunda via de boleto de um título a receber (nuFin) ou dos títulos de uma nota (nuNota): linha digitável, código de barras, nosso número e PIX copia e cola. Com pdf=true reimprime o PDF do boleto (quando liberado no ambiente), só de título em aberto que já tem nosso número (mesmo número e mesmo código de barras); boleto por API do banco ou PIX cobrança não é reimpresso. O PDF volta como link de download; repasse o link exatamente como veio.",
+            description: "Segunda via de boleto de um título a receber (nuFin) ou dos títulos de uma nota (nuNota): linha digitável, código de barras, nosso número e PIX copia e cola. Com pdf=true reimprime o PDF do boleto (quando liberado no ambiente), só de título em aberto que já tem nosso número (mesmo número e mesmo código de barras); boleto por API do banco ou PIX cobrança não é reimpresso. Título pago não traz linha nem PIX. A 1ª chamada devolve confirmacaoPendente com um resumo (parceiro, nota, parcela, valor, vencimento, situação): mostre à pessoa e só chame de novo com confirmacao depois que ela confirmar. O PDF volta como link de download; repasse o link exatamente como veio.",
             inputSchema: {
                 type: "object",
                 properties: {
                     nuFin: { type: "integer", description: "Número único do título (NUFIN)" },
                     nuNota: { type: "integer", description: "Número único da nota: traz os títulos a receber dela" },
                     pdf: { type: "boolean", description: "Reimprimir o PDF do boleto (padrão false)" },
+                    confirmacao: { type: "string", description: "Código de confirmacaoPendente, enviado só depois que a pessoa confirmar o resumo" },
                 },
             },
         },
