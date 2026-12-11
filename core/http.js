@@ -13,7 +13,9 @@ import { isGatewayConfigured, gatewayAttachMode, gatewayTokenHeader, looksLikeGa
 // "Erro interno. Não autorizado." mesmo para o SUP.
 const resParam = (resourceID) => resourceID ? `&resourceID=${encodeURIComponent(resourceID)}` : "";
 
-async function callJson(serviceName, requestBody, { module = "mge", resourceID = null, retrySession = true } = {}) {
+// timeoutMs: limite desta chamada; o padrão é SANKHYA_HTTP_TIMEOUT_MS. Serviços que montam
+// arquivos no servidor (ex.: AdministracaoServidorSP.getLog) passam um limite maior.
+async function callJson(serviceName, requestBody, { module = "mge", resourceID = null, retrySession = true, timeoutMs = HTTP_TIMEOUT_MS } = {}) {
     let session = await getSession();
     let lastResult = null;
     let attachToken = gatewayAttachMode() === "always" && isGatewayConfigured();
@@ -30,7 +32,7 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
         const payload = { serviceName, requestBody };
         const start = Date.now();
         try {
-            const r = await axios.post(url, payload, { headers, timeout: HTTP_TIMEOUT_MS });
+            const r = await axios.post(url, payload, { headers, timeout: timeoutMs });
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: r.data?.status });
             if (retrySession && looksLikeSessionExpired(r.data) && attempt < MAX_RELOGIN_RETRIES) {
                 session = await getSession(true);
