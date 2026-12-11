@@ -11,7 +11,7 @@ process.env.SANKHYA_TARGET = 'SOCIAL';
 process.env.SANKHYA_MGE_PASS = 'test-only';
 process.env.SANKHYA_LOG_PATH = path.join(dir, 'audit.log');
 
-const { extrairNomeArquivo, filtrarLog, mascarar, RESOURCE_ID } = await import('../tools/servidor-log.js');
+const { extrairNomeArquivo, filtrarLog, mascarar, RESOURCE_ID, abrirPacoteProtegido, explicarRecusa, LOG_TIMEOUT_MS } = await import('../tools/servidor-log.js');
 const { READ_TOOLS } = await import('../core/tool-policy.js');
 
 assert.equal(RESOURCE_ID, 'br.com.sankhya.core.cfg.AdministracaoServidor');
@@ -58,4 +58,22 @@ function zip(files) {
 }
 const z = zip({ 'server.log': texto, 'mge-ds.xml': '<password>SEGREDO</password>' });
 assert.equal(readZipEntries(z).get('server.log').toString(), texto);
+
+// pacote de verdade do 4.36 com Proteção Avançada de Dados (zip4j, AES-256)
+const { readFileSync } = await import('node:fs');
+const protegido = readFileSync(new URL('./fixtures/servidor-log/server.log_20261211155500_logWithPass.zip', import.meta.url));
+const interno = abrirPacoteProtegido(protegido, 'Tst_s3nha-ALEATORIA_09');
+const ent = readZipEntries(interno);
+assert.match(ent.get('server.log').toString(), /linha protegida/);
+assert.ok(ent.has('mge-ds.xml'), 'o ZIP interno é o pacote original');
+assert.match(mascarar(ent.get('server.log').toString()), /password=\*\*\*/);
+assert.throws(() => abrirPacoteProtegido(protegido, 'senha-errada'), /não confere/);
+const adulterado = Buffer.from(protegido); adulterado[120] ^= 0xff;
+assert.throws(() => abrirPacoteProtegido(adulterado, 'Tst_s3nha-ALEATORIA_09'), /corrompido|não confere|inválido/);
+assert.equal(abrirPacoteProtegido(z, 'qualquer'), z, 'ZIP sem senha passa direto');
+
+// recusa do ERP vira orientação; limite de tempo próprio
+assert.match(explicarRecusa('java.lang.NullPointerException'), /interna do ERP.*server\.log/s);
+assert.doesNotMatch(explicarRecusa('CORE_E00156 outra coisa'), /interna do ERP/);
+assert.ok(LOG_TIMEOUT_MS >= 60000, 'limite do log maior que o geral de 20 s');
 console.log('servidor-log: ok');
