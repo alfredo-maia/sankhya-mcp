@@ -45,6 +45,7 @@ import {
     ROUTING_TOOLS,
 } from './core/client-router.js';
 import { READ_TOOLS } from './core/tool-policy.js';
+import { callOptionsFor } from './core/tool-timeouts.js';
 import { compileAllowed, checkChannel } from './core/channel-guard.js';
 import { checkPerm } from './core/perm-guard.js';
 import { criarVinculo, textoComLink } from './core/erp-vinculo.js';
@@ -612,7 +613,7 @@ async function buildMcpServerFor(ctx) {
             if (deniedMulti) return refuse(deniedMulti);
             const result = isUploadCall(name, fwd)
                 ? await handleUpload(name, fwd, router.activeUpstream(), router.activeAccessKey(), router.activeName())
-                : await router.activeUpstream().callTool({ name, arguments: fwd });
+                : await router.activeUpstream().callTool({ name, arguments: fwd }, undefined, callOptionsFor(name));
             const p = router.activeProfile() || {};
             const context = `MCP=portal:${router.activeName()}; empresa=${p.company}; ambiente=${p.environment}; URL=${p.url}; usuário=${p.user}`;
             // P4: captura automática (fire-and-forget) de escritas ERP bem-sucedidas.
@@ -634,7 +635,7 @@ async function buildMcpServerFor(ctx) {
         if (denied) return refuse(denied);
         const result = isUploadCall(name, args)
             ? await handleUpload(name, args, upstream, agentAccess.key, agentAccess.name)
-            : await upstream.callTool({ name, arguments: args });
+            : await upstream.callTool({ name, arguments: args }, undefined, callOptionsFor(name));
         const { name: accName, profile } = agentAccess;
         const detail = JSON.stringify(result);
         const context = `MCP=${accName}; empresa=${profile.company}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}`;
