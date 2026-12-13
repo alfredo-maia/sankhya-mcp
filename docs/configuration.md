@@ -26,7 +26,7 @@ O mapeamento de projetos Infisical em [core/config.js](../core/config.js) perten
 | `SANKHYA_AM_BASE_URL`, `SANKHYA_AM_USER`, `SANKHYA_AM_PASS` | Variáveis diretas utilizadas quando o target é `AM`. |
 | `SANKHYA_ALLOW_WRITE` | `false` oculta/bloqueia escritas. O código assume `true` se omitido; o `.env.example` define `false` explicitamente. |
 | `SANKHYA_HTTP_TIMEOUT_MS` | Timeout das chamadas ao ERP; padrão `20000` ms. |
-| `SANKHYA_LOG_TIMEOUT_MS` | Timeout da `mge_servidor_log` (gerar e baixar o pacote de log); padrão `120000` ms. |
+| `SANKHYA_LOG_TIMEOUT_MS` | Timeout da `mge_servidor_log` (gerar e baixar o pacote de log); padrão `280000` ms (o gateway dá 300 s a esta tool; acima disso a chamada cai antes da mensagem clara). |
 | `SANKHYA_COOKIES_PATH` | Arquivo privado de sessão. Sobrescreva em instalações fora do host original. |
 | `SANKHYA_LOG_PATH` | Log de auditoria; padrão do código `core/logs/audit.log`. |
 

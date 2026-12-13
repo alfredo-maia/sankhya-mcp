@@ -76,4 +76,9 @@ assert.equal(abrirPacoteProtegido(z, 'qualquer'), z, 'ZIP sem senha passa direto
 assert.match(explicarRecusa('java.lang.NullPointerException'), /interna do ERP.*server\.log/s);
 assert.doesNotMatch(explicarRecusa('CORE_E00156 outra coisa'), /interna do ERP/);
 assert.ok(LOG_TIMEOUT_MS >= 60000, 'limite do log maior que o geral de 20 s');
+assert.equal(LOG_TIMEOUT_MS, 280000, 'padrão de 280 s (produção monta o pacote em ~133 s)');
+const { callOptionsFor, LONG_TOOL_TIMEOUT_MS } = await import('../core/tool-timeouts.js');
+assert.deepEqual(callOptionsFor('mge_servidor_log'), { timeout: LONG_TOOL_TIMEOUT_MS }, 'gateway não corta o log nos 60 s do SDK');
+assert.ok(LOG_TIMEOUT_MS < LONG_TOOL_TIMEOUT_MS, 'limite da tool abaixo do prazo do gateway');
+assert.equal(callOptionsFor('mge_dbexplorer_query'), undefined, 'demais tools seguem o padrão do SDK');
 console.log('servidor-log: ok');

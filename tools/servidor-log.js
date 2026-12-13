@@ -26,8 +26,10 @@ export const RESOURCE_ID = "br.com.sankhya.core.cfg.AdministracaoServidor";
 const MAX_LINHAS = 2000;
 const MAX_BYTES_SAIDA = 200 * 1024;
 const TS_LINHA = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})/;
-// Montar o pacote leva de 10 a 22 s em homologação; o limite geral de 20 s não basta.
-export const LOG_TIMEOUT_MS = Number(process.env.SANKHYA_LOG_TIMEOUT_MS || 120000);
+// Montar o pacote leva de 10 a 22 s em homologação e 133 s em produção da Social
+// (12/12/2026); o limite geral de 20 s não basta. Fica abaixo dos 300 s que o
+// gateway dá a esta tool (core/tool-timeouts.js).
+export const LOG_TIMEOUT_MS = Number(process.env.SANKHYA_LOG_TIMEOUT_MS || 280000);
 
 const ehLog = (nome) => /\.log(\.\d+)?$/i.test(nome) || /(^|\/)server\.log/i.test(nome);
 
