@@ -110,6 +110,39 @@ describe('InternalService.resolve', () => {
     expect((await comVinculo.resolve(await newToken(bia.id), outra.id)).erpCodUsu).toBe(5);
   });
 
+  it('sankhya-vinculo: CODUSU se já confirmado; senão link da própria pessoa, só para empresa do alcance do token', async () => {
+    const ana = await users.create({ username: 'ana', password: 'ana-forte-123', role: 'admin' });
+    const outra = await clients.create({
+      name: 'Outra', environment: 'homologacao', baseUrl: 'https://outra.com/mge', apiType: 'legacy',
+      erpUser: 'mcp', erpPassword: 'x',
+    } as any);
+    await store.mutate('erp_links', () => ({
+      rows: [{ userId: ana.id, clientId, codUsu: 77, nomeUsu: 'ANA', verifiedAt: new Date().toISOString() }],
+      result: true,
+    }));
+    const pedidos: { sub: string; clientId: string }[] = [];
+    const wa = { portalLinkUrl: async (actor: { sub: string }, cid: string) => { pedidos.push({ sub: actor.sub, clientId: cid }); return 'https://portal.exemplo/?entrar=abcdefghijklmnopqrstuvwx'; } };
+    const svc = new InternalService(tokens, users, grants, clients, new VpnService(store), audit,
+      new OauthService(store, grants), undefined, undefined,
+      new ErpLinksService(store, clients, grants, audit), wa as any);
+    // já confirmado: devolve o código e não gera link
+    expect(await svc.sankhyaVinculo(await newToken(ana.id), undefined, clientId)).toEqual({ codUsu: 77 });
+    expect(pedidos).toHaveLength(0);
+    // pendente: link da própria dona do token, para aquela empresa
+    const r = await svc.sankhyaVinculo(await newToken(ana.id), undefined, outra.id);
+    expect(r).toEqual({ url: 'https://portal.exemplo/?entrar=abcdefghijklmnopqrstuvwx', empresa: 'Outra (homologacao)', minutos: 60 });
+    expect(pedidos).toEqual([{ sub: ana.id, clientId: outra.id }]);
+    // token limitado a outra empresa não pede link desta
+    await expect(svc.sankhyaVinculo(await newToken(ana.id, [clientId]), undefined, outra.id)).rejects.toBeInstanceOf(ForbiddenException);
+    // token do WhatsApp tem o próprio fluxo
+    const wtok = (await tokens.create({ userId: ana.id, name: 'w', clientIds: null, purpose: 'whatsapp' } as any)).plaintext;
+    await expect(svc.sankhyaVinculo(wtok, undefined, outra.id)).rejects.toBeInstanceOf(ForbiddenException);
+    // credencial inválida ou ausente
+    await expect(svc.sankhyaVinculo('smcp_invalido_123', undefined, outra.id)).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(svc.sankhyaVinculo(undefined, undefined, outra.id)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(pedidos).toHaveLength(1);
+  });
+
   it('resolve devolve relay/writeStrategy/activator do cadastro e o write-back grava nós', async () => {
     const admin = await users.create({
       username: 'admin2',
