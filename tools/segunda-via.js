@@ -91,6 +91,16 @@ const COMO_CONFIRMAR = 'Mostre este resumo à pessoa e pergunte se é isso mesmo
     + 'com os MESMOS argumentos e confirmacao igual ao código abaixo. Nunca confirme por conta própria; se ela disser que não, não chame de novo.';
 const ALERTA_BOLETO = 'Antes de pagar, confira no boleto o beneficiário, o valor e o vencimento. Se algo estiver diferente, não pague e fale com o financeiro.';
 
+/** Data do Sankhya em dd/mm/aaaa: o DbExplorer devolve "2026-09-04 00:00:00.0"; já em dd/mm/aaaa fica igual. */
+export function dataBr(v) {
+    if (v === null || v === undefined || v === '') return null;
+    const s = String(v).trim();
+    const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+    const br = /^\d{2}\/\d{2}\/\d{4}/.exec(s);
+    return br ? br[0] : s;
+}
+
 const PEDACO = 1000;
 const PEDACOS_POR_CONSULTA = 16;
 const XML_MAX = 2_000_000;
@@ -168,7 +178,7 @@ export function criarSegundaVia({ query = smartQuery, sessao = comSessaoFixa, ch
         }
         const pendente = pedirConfirmacao(args,
             ['nota', nuNota, cab.NUMNOTA ?? null, cab.CHAVENFE ?? null, cab.CODPARC ?? null, cab.STATUSNFE, querDanfe, querXml],
-            { nota: cab.NUMNOTA ?? nuNota, parceiro: cab.NOMEPARC ?? null, emissao: cab.DTNEG ?? null, valor: cab.VLRNOTA ?? null,
+            { nota: cab.NUMNOTA ?? nuNota, parceiro: cab.NOMEPARC ?? null, emissao: dataBr(cab.DTNEG), valor: cab.VLRNOTA ?? null,
                 arquivos: [querDanfe && 'DANFE (PDF)', querXml && 'XML'].filter(Boolean) });
         if (pendente) return pendente;
         const content = [];
@@ -274,8 +284,8 @@ export function criarSegundaVia({ query = smartQuery, sessao = comSessaoFixa, ch
         const abertos = r.lista.filter((t) => !t.DHBAIXA);
         const base = (t) => ({
             nuFin: Number(t.NUFIN), nuNota: t.NUNOTA ?? null, numNota: t.NUMNOTA ?? null, parcela: t.DESDOBRAMENTO ?? null,
-            parceiro: t.NOMEPARC ?? null, vencimento: t.DTVENC ?? null, valor: t.VLRDESDOB ?? null,
-            situacao: t.DHBAIXA ? `pago em ${String(t.DHBAIXA).slice(0, 10)}` : 'em aberto',
+            parceiro: t.NOMEPARC ?? null, vencimento: dataBr(t.DTVENC), valor: t.VLRDESDOB ?? null,
+            situacao: t.DHBAIXA ? `pago em ${dataBr(t.DHBAIXA)}` : 'em aberto',
         });
         // Título pago não tem o que pagar: nunca sai linha, código de barras ou PIX dele.
         if (!abertos.length) {

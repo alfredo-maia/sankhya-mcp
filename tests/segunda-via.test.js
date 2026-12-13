@@ -9,7 +9,7 @@ Object.assign(process.env, { INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '
     SANKHYA_MGE_PASS: 'test-only', SANKHYA_LOG_PATH: path.join(dir, 'audit.log'),
     SANKHYA_COOKIES_PATH: path.join(dir, 'cookies.json'), SANKHYA_BASE_URL: 'http://127.0.0.1:9' });
 
-const { criarSegundaVia, criarConfirmacao, erroDoServico, identificarNota } = await import('../tools/segunda-via.js');
+const { criarSegundaVia, criarConfirmacao, dataBr, erroDoServico, identificarNota } = await import('../tools/segunda-via.js');
 const { criarArquivos, nomeSeguro, baseDoGateway, ARQUIVO_URI, ID_RE } = await import('../core/arquivos.js');
 const { maskResult } = await import('../core/lgpd-mask.js');
 const { READ_TOOLS } = await import('../core/tool-policy.js');
@@ -282,6 +282,18 @@ await test('boleto pdf: se a reimpressão mudou nosso número, linha ou código 
         assert.doesNotMatch(r.content[0].text, /23790/);
         assert.ok(log.sql.some((q) => /^SELECT FIN\.NOSSONUM, FIN\.LINHADIGITAVEL, FIN\.CODIGOBARRA FROM TGFFIN FIN WHERE FIN\.NUFIN = 500$/.test(q)));
     }
+});
+
+await test('datas em dd/mm/aaaa (o DbExplorer devolve ISO)', async () => {
+    assert.equal(dataBr('2026-09-04 00:00:00.0'), '04/09/2026');
+    assert.equal(dataBr('05/01/2027 10:00:00'), '05/01/2027');
+    assert.equal(dataBr(null), null);
+    const { sv } = fake({ fins: [FIN({ DTVENC: '2026-09-02 00:00:00.0', DHBAIXA: '2026-09-04 00:00:00.0' })] });
+    const t = JSON.parse((await sv.boleto({ nuFin: 500 })).content[0].text).titulos[0];
+    assert.equal(t.vencimento, '02/09/2026');
+    assert.equal(t.situacao, 'pago em 04/09/2026');
+    const n = JSON.parse((await fake({ cab: CAB }).sv.nota({ nuNota: 12345 })).content[0].text).confirmacaoPendente.resumo;
+    assert.equal(n.emissao, '01/12/2026');
 });
 
 await test('boleto: argumentos inválidos não chegam ao SQL', async () => {
