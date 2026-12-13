@@ -193,6 +193,8 @@ export async function lerLinhas(etapas, fn) {
 const NIVEL = /^\S+ \S+\s+(ERROR|SEVERE|FATAL|WARN(?:ING)?|INFO|DEBUG|TRACE)\b/;
 const EXCECAO = /^(?:Caused by: )?([\w$]+(?:\.[\w$]+)+(?:Exception|Error|Throwable)|[\w$]*(?:Exception|Error))\b/;
 const MAX_LINHA = 2000;
+const SAIDA_PADRAO = /^\S+ \S+\s+\w+\s+\[(stderr|stdout)\]\s+\(([^)]*)\)\s?(.*)$/;
+const CONTINUACAO = /^\s*(at\s|Caused by:|Suppressed:|\.\.\.\s*\d+\s+more)/;
 
 /**
  * Agrupa os blocos de erro do log: uma linha com data e as linhas seguintes sem data
@@ -203,8 +205,10 @@ export function criarColetorDeErros({ maxGrupos = 1000, maxLinhasBloco = 150, ma
     const grupos = new Map();
     let atual = null, arquivo = null, linhas = 0, blocosDeErro = 0, gruposDescartados = 0, de = null, ate = null;
 
-    function fecha() {
-        const b = atual; atual = null;
+    const abertos = new Map(); // blocos do stderr ainda abertos, por thread
+    function fecha(b = atual) {
+        if (b === atual) atual = null;
+        if (b?.saida) abertos.delete(b.saida);
         if (!b || !(/^(ERROR|SEVERE|FATAL)$/.test(b.nivel) || b.frames > 0)) return;
         blocosDeErro++;
         const categoria = /\[([^\]]+)\]/.exec(b.cabecalho)?.[1] ?? "";
@@ -230,36 +234,54 @@ export function criarColetorDeErros({ maxGrupos = 1000, maxLinhasBloco = 150, ma
             linhas++;
             const l = bruta.length > MAX_LINHA ? bruta.slice(0, MAX_LINHA) + "…" : bruta;
             const m = TS_LINHA.exec(l);
+            let alvo = atual, t;
             if (m) {
-                fecha();
                 const ts = `${m[1]} ${m[2]}`;
                 if (!de || ts < de) de = ts;
                 if (!ate || ts > ate) ate = ts;
-                atual = { ts, nivel: NIVEL.exec(l)?.[1] ?? "", cabecalho: mascarar(l), linhas: [mascarar(l)], omitidas: 0,
-                    frames: 0, primeirosFrames: [], excecoes: [], excecoesTexto: [], causas: [] };
-                const x = /\b([\w$]+(?:\.[\w$]+)+(?:Exception|Error))\b/.exec(l);
-                if (x) atual.excecoes.push(x[1]);
-                return;
+                // printStackTrace() sai por System.err e o WildFly grava cada linha com data:
+                // "ERROR [stderr] (task-7) \tat ...". Frame, "Caused by" e "... N more" continuam o
+                // bloco aberto pela mesma thread, mesmo com outras threads no meio (Zapi, 13/12/2026).
+                const s = SAIDA_PADRAO.exec(l);
+                const chave = s ? `${s[1]}|${s[2]}` : null;
+                if (s && abertos.has(chave) && CONTINUACAO.test(s[3])) {
+                    alvo = abertos.get(chave);
+                    t = s[3].trim();
+                } else {
+                    fecha();
+                    if (chave && abertos.has(chave)) fecha(abertos.get(chave));
+                    const novo = { ts, nivel: NIVEL.exec(l)?.[1] ?? "", cabecalho: mascarar(l), linhas: [mascarar(l)], omitidas: 0,
+                        frames: 0, primeirosFrames: [], excecoes: [], excecoesTexto: [], causas: [], saida: chave };
+                    const x = /\b([\w$]+(?:\.[\w$]+)+(?:Exception|Error))\b/.exec(l);
+                    if (x) novo.excecoes.push(x[1]);
+                    if (chave) {
+                        abertos.set(chave, novo);
+                        if (abertos.size > 200) fecha(abertos.values().next().value);
+                    } else atual = novo;
+                    return;
+                }
             }
-            if (!atual) return;
-            const t = l.trim();
+            if (!alvo) return;
+            t ??= l.trim();
+            const atualOuAlvo = alvo;
             if (/^at\s/.test(t)) {
-                atual.frames++;
-                if (atual.primeirosFrames.length < 6) atual.primeirosFrames.push(t.replace(/:\d+\)$/, ")"));
+                atualOuAlvo.frames++;
+                if (atualOuAlvo.primeirosFrames.length < 6) atualOuAlvo.primeirosFrames.push(t.replace(/:\d+\)$/, ")"));
             } else {
                 const x = EXCECAO.exec(t);
                 if (x) {
-                    atual.excecoes.push(x[1]);
-                    atual.excecoesTexto.push(mascarar(t));
-                    if (t.startsWith("Caused by:")) atual.causas.push(mascarar(t));
+                    atualOuAlvo.excecoes.push(x[1]);
+                    atualOuAlvo.excecoesTexto.push(mascarar(t));
+                    if (t.startsWith("Caused by:")) atualOuAlvo.causas.push(mascarar(t));
                 }
             }
             // as linhas "Caused by" sempre ficam: a causa raiz costuma estar no fim
-            if (atual.linhas.length < maxLinhasBloco || t.startsWith("Caused by:")) atual.linhas.push(mascarar(l));
-            else atual.omitidas++;
+            if (atualOuAlvo.linhas.length < maxLinhasBloco || t.startsWith("Caused by:")) atualOuAlvo.linhas.push(mascarar(l));
+            else atualOuAlvo.omitidas++;
         },
         fim() {
             fecha();
+            for (const b of [...abertos.values()]) fecha(b);
             return { linhasLidas: linhas, periodo: de ? { de, ate } : null, blocosDeErro, gruposDescartados, grupos: [...grupos.values()] };
         }
     };

@@ -74,6 +74,29 @@ sel = P.selecionarStacks(res.grupos, {});
 assert.match(sel.stacks[0].stack, /CARuntime/, 'mais recente primeiro');
 assert.equal(P.selecionarStacks(res.grupos, { max: 1 }).stacks.length, 1);
 
+// stack trace pelo stderr: o WildFly põe data em cada linha; vira um bloco só por thread
+{
+  const c = P.criarColetorDeErros();
+  c.arquivo('server.log');
+  const st = (th, x) => `2026-12-13 17:15:02,038 ERROR [stderr] (default task-${th}) ${x}`;
+  for (let k = 0; k < 2; k++) {
+    c.linha(st(7, 'java.lang.NullPointerException: campo nulo'));
+    c.linha(st(7, '\tat br.com.sankhya.modelcore.util.DataSetEntity.addField(DataSetEntity.java:48)'));
+    c.linha(st(9, 'outra thread no meio: mensagem solta'));
+    c.linha(st(7, '\tat br.com.sankhya.modelcore.facades.CRUDServiceProviderBean.loadRecords(CRUDServiceProviderBean.java:309)'));
+    c.linha(st(7, 'Caused by: java.sql.SQLException: falhou'));
+    c.linha(st(7, '\t... 12 more'));
+  }
+  const r = c.fim();
+  const npe = r.grupos.filter((g) => /NullPointer/.test(g.stack));
+  assert.equal(npe.length, 1, 'frames do stderr não viram grupos separados');
+  assert.equal(npe[0].ocorrencias, 2);
+  assert.match(npe[0].stack, /addField[\s\S]*loadRecords[\s\S]*Caused by: java\.sql\.SQLException/);
+  assert.doesNotMatch(npe[0].stack, /outra thread/);
+  assert.match(npe[0].causaRaiz, /^Caused by: java\.sql\.SQLException/);
+  assert.equal(r.grupos.length, 2, 'a NPE da task-7 e a mensagem ERROR solta da task-9');
+}
+
 // zip sintético em disco: entradas e linhas lidas em fluxo
 function zip(files) {
   const parts = [], cd = []; let off = 0;
