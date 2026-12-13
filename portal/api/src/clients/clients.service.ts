@@ -202,6 +202,9 @@ export class ClientsService {
             : [...new Set(dto.whatsapp.blockedTables.map((t) => t.trim().toUpperCase()).filter(Boolean))];
       if (dto.whatsapp.loginValidityDays !== undefined)
         out.whatsapp.loginValidityDays = dto.whatsapp.loginValidityDays;
+      if (dto.whatsapp.memoria !== undefined) out.whatsapp.memoria = !!dto.whatsapp.memoria;
+      if (dto.whatsapp.memoriaDias !== undefined)
+        out.whatsapp.memoriaDias = dto.whatsapp.memoriaDias;
     }
     // segurança de acesso: prazo da sessão por login e "só login"
     if (dto.security === null) out.security = null;

@@ -151,6 +151,10 @@ interface FeatureForm {
   waBlocked: string;
   /** Dias que vale o login pelo link do WhatsApp; vazio = padrão (7). */
   waLoginDays: string;
+  /** Memória de longo prazo do assistente, por pessoa. */
+  waMemoria: boolean;
+  /** Dias que cada lembrança vale; vazio = padrão (90). */
+  waMemoriaDias: string;
   /** Horas da sessão por login; vazio = padrão (8). */
   secSessionHours: string;
   secOauthOnly: boolean;
@@ -172,6 +176,8 @@ function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
     waMaxPerDay: num(f?.whatsapp?.maxPerDay),
     waBlocked: (f?.whatsapp?.blockedTables ?? []).join(', '),
     waLoginDays: num(f?.whatsapp?.loginValidityDays),
+    waMemoria: f?.whatsapp?.memoria ?? false,
+    waMemoriaDias: num(f?.whatsapp?.memoriaDias),
     secSessionHours: num(f?.security?.sessionHours),
     secOauthOnly: f?.security?.oauthOnly ?? false,
   };
@@ -213,6 +219,8 @@ function featuresFrom(form: FeatureForm): FeaturesConfig {
           maxPerDay: numOrNull(form.waMaxPerDay),
           blockedTables: blockedFrom(form.waBlocked),
           loginValidityDays: numOrNull(form.waLoginDays),
+          memoria: form.waMemoria,
+          memoriaDias: numOrNull(form.waMemoriaDias),
         }
       : { enabled: false },
     security: {
@@ -620,6 +628,27 @@ export function Integracoes() {
                           disabled={!form.waEnabled}
                           onChange={(e) => set('waLoginDays', e.target.value)}
                           placeholder="7"
+                        />
+                      </Field>
+                      <Field
+                        label="Memória de longo prazo"
+                        hint="O assistente lembra preferências e assuntos de cada pessoa entre conversas. A memória de uma pessoa nunca aparece para outra, nem em outra empresa. Quem escrever /esquecer apaga a própria memória."
+                      >
+                        <Switch checked={form.waMemoria} onChange={(v) => set('waMemoria', v)} disabled={!form.waEnabled} />
+                      </Field>
+                      <Field
+                        label="Validade da memória (dias)"
+                        hint="Depois desse prazo cada lembrança é apagada. Vazio usa o padrão (90). De 1 a 365."
+                      >
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={365}
+                          value={form.waMemoriaDias}
+                          disabled={!form.waEnabled || !form.waMemoria}
+                          onChange={(e) => set('waMemoriaDias', e.target.value)}
+                          placeholder="90"
                         />
                       </Field>
                     </div>

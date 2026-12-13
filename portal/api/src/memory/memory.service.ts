@@ -309,6 +309,49 @@ export class MemoryService {
     }
   }
 
+  /** ai-memory configurado neste ambiente (AI_MEMORY_ADMIN_TOKEN)? */
+  configured(): boolean {
+    return this.client.configured();
+  }
+
+  // ===== Escopo fechado (WhatsApp) ======================================
+  // workspace/projeto montados SÓ pelo chamador interno (WaMemoryService), a partir de
+  // identidade que o portal já confirmou. Nenhuma rota expõe estes parâmetros.
+
+  /** Grava uma página no projeto privado do usuário (criador; fica `restricted`). */
+  async writeScoped(userId: string, workspace: string, project: string, text: string): Promise<{ path: string }> {
+    this.ensureConfigured();
+    const { username, aimKey } = await this.ensureCredential(userId);
+    // Lembrança curta e de uma linha: o título é a própria lembrança (é o que a listagem devolve).
+    const title = text.replace(/\s+/g, ' ').trim().slice(0, 300) || 'nota';
+    const path = `notes/mem-${Date.now()}-${randomUUID().slice(0, 8)}.md`;
+    const out = await this.wrap(() =>
+      this.client.writePage(aimKey, { workspace, project, path, body: `# ${title}\n` }),
+    );
+    const tenant: Tenant = { workspace, personalProject: project, teamProject: project, username, aimKey };
+    await this.restrictOrRollback(userId, tenant, project, out.path);
+    return { path: out.path };
+  }
+
+  /** Páginas mais recentes do projeto (texto sem marcação). Projeto inexistente → []. */
+  async listScoped(userId: string, workspace: string, project: string, limit: number): Promise<{ path: string; text: string }[]> {
+    this.ensureConfigured();
+    const { aimKey } = await this.ensureCredential(userId);
+    const records = await this.wrap(() => this.client.list(aimKey, { workspace, project, limit }));
+    return records.map((r) => ({
+      path: r.path,
+      text: (typeof r.title === 'string' && r.title.trim() ? r.title : this.textOf(r)).replace(/<\/?mark>/g, '').trim(),
+    }));
+  }
+
+  /** Apaga uma página do projeto. true = havia a página. */
+  async deleteScoped(userId: string, workspace: string, project: string, path: string): Promise<boolean> {
+    this.ensureConfigured();
+    const { aimKey } = await this.ensureCredential(userId);
+    const out = await this.wrap(() => this.client.deletePage(aimKey, { workspace, project, path }));
+    return out.deleted;
+  }
+
   private projectFor(t: Tenant, scope: MemoryScope): string {
     return scope === 'team' ? t.teamProject : t.personalProject;
   }

@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { REPLY_MARK, canonNumber, classifyIncoming, loginText, maskPhone } from './filter.js';
 import { claudeArgs, replyTextOf, errorKindOf } from './claude.js';
+import { ehEsquecer, esquecerMemoria, extrairLembrancas, gravarLembrancas, lerMemoria } from './memoria.js';
 import { mcpConfigFor, SESSION_TTL_MS, MAX_REPLY_CHARS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
 
 /** Quanto tempo a resposta do portal vale no cache (ignore/ok). Login nunca é guardado. */
@@ -118,6 +119,10 @@ export function createCompanyAssistant(number, deps) {
         const today = new Date(now()).toISOString().slice(0, 10);
         if (state.day !== today) { state.day = today; state.count = 0; }
         if (/^\/(novo|reset)\b/i.test(r.text)) { state.sessionId = null; save(p); return reply(r.phone, 'Conversa reiniciada.'); }
+        // memória: o portal identifica a pessoa e a empresa pela sessão; aqui só vão instância e telefone
+        const quem = { instance: number.instance, phone: r.phone };
+        const mtag = { ...tag, fone: maskPhone(r.phone) };
+        if (ehEsquecer(r.text)) return reply(r.phone, await esquecerMemoria(deps, quem, g, log, mtag));
         const max = g.maxPerDay ?? deps.maxPerDay ?? 60;
         if (state.count >= max) return reply(r.phone, `Limite de ${max} perguntas por dia atingido. Volte amanhã.`);
         state.count++; save(p);
@@ -129,20 +134,22 @@ export function createCompanyAssistant(number, deps) {
             p.token = g.token;
         }
         const resumeId = state.sessionId && now() - state.lastAt < SESSION_TTL_MS ? state.sessionId : null;
+        const memoria = await lerMemoria(deps, quem, g, log, mtag);
         evolution.presence(number.instance, r.phone).catch(() => {});
         const t0 = now();
         try {
             const res = await slot(() => runClaude(claudeArgs({
                 prompt: r.text.slice(0, MAX_PROMPT_CHARS),
                 link: { empresa: g.empresa, ownerName: g.ownerName },
-                mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz,
+                mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz, memoria,
             }), { cwd: p.dir }));
             state.sessionId = res.session_id || state.sessionId; state.lastAt = now(); save(p);
             log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou: !!resumeId, erro: !!res.is_error });
             if (res.is_error) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
-            const texto = replyTextOf(res);
+            const { limpo: texto, lembrancas } = extrairLembrancas(replyTextOf(res));
             if (deps.anexos && !res.is_error) await deps.anexos.responder(number.instance, r.phone, texto, (t) => reply(r.phone, t));
             else await reply(r.phone, texto);
+            if (memoria !== null && !res.is_error) await gravarLembrancas(deps, quem, lembrancas, log, mtag);
             Promise.resolve(onAnswered(number)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });

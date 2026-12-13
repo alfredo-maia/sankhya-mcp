@@ -61,6 +61,8 @@ export type SenderAnswer =
       ownerName: string;
       nomeUsu: string | null;
       maxPerDay: number | null;
+      /** Memória de longo prazo ligada na empresa atendida (features.whatsapp.memoria). */
+      memoria: boolean;
       expiresAt: string;
     };
 

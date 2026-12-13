@@ -114,6 +114,8 @@ export class WhatsappFeatureDto {
   @Matches(/^[A-Za-z0-9_]{2,40}\*?$/, { each: true, message: 'tabela inválida (ex.: TSIUSU ou TFP*)' })
   blockedTables?: string[] | null;
   @IsOptional() @IsInt() @Min(1) @Max(90) loginValidityDays?: number | null;
+  @IsOptional() @IsBoolean() memoria?: boolean;
+  @IsOptional() @IsInt() @Min(1) @Max(365) memoriaDias?: number | null;
 }
 
 export class SecurityFeatureDto {
