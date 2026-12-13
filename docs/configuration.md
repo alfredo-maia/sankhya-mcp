@@ -26,7 +26,11 @@ O mapeamento de projetos Infisical em [core/config.js](../core/config.js) perten
 | `SANKHYA_AM_BASE_URL`, `SANKHYA_AM_USER`, `SANKHYA_AM_PASS` | Variáveis diretas utilizadas quando o target é `AM`. |
 | `SANKHYA_ALLOW_WRITE` | `false` oculta/bloqueia escritas. O código assume `true` se omitido; o `.env.example` define `false` explicitamente. |
 | `SANKHYA_HTTP_TIMEOUT_MS` | Timeout das chamadas ao ERP; padrão `20000` ms. |
-| `SANKHYA_LOG_TIMEOUT_MS` | Timeout da `mge_servidor_log` (gerar e baixar o pacote de log); padrão `280000` ms (o gateway dá 300 s a esta tool; acima disso a chamada cai antes da mensagem clara). |
+| `SANKHYA_LOG_TIMEOUT_MS` | `mge_servidor_log`: prazo para o ERP montar o pacote de log e, no download, prazo de inatividade (sem receber bytes); padrão `280000` ms. |
+| `SANKHYA_LOG_MAX_MB` | `mge_servidor_log`: tamanho máximo do pacote baixado e do pacote decifrado; padrão `500`. |
+| `SANKHYA_LOG_DOWNLOAD_TIMEOUT_MS` | `mge_servidor_log`: prazo total do download do pacote; padrão `1800000` (30 min; produção da Social leva ~16 min). |
+| `SANKHYA_LOG_WAIT_MS` | `mge_servidor_log`: quanto cada chamada espera pela leitura em segundo plano antes de responder "em andamento"; padrão `240000` (abaixo dos 300 s do gateway). |
+| `SANKHYA_LOG_CACHE_MS` | `mge_servidor_log`: por quanto tempo as stack traces lidas são reaproveitadas por outras chamadas; padrão `1800000`. |
 | `SANKHYA_COOKIES_PATH` | Arquivo privado de sessão. Sobrescreva em instalações fora do host original. |
 | `SANKHYA_LOG_PATH` | Log de auditoria; padrão do código `core/logs/audit.log`. |
 
