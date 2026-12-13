@@ -16,6 +16,7 @@ import { LoginLimiter } from '../auth/login-limiter';
 import { ErpCredentialsError, ErpLinksService } from '../erp-links/erp-links.service';
 import { ClientPublic, waLoginDaysOf } from '../clients/client.types';
 import { canonPhone, normalizePhone } from '../users/phone';
+import { UserRecord } from '../users/user.types';
 import { WhatsappGatewayClient } from '../whatsapp/whatsapp-gateway.client';
 import { WhatsappLinkRecord, maskPhone } from '../whatsapp/whatsapp.types';
 import {
@@ -181,8 +182,35 @@ export class WaLoginService {
    * empresa atendida), mandar o link de login, ou responder com o token da sessão.
    */
   async sender(input: { instance: string; phone: string; switchCompany?: boolean }): Promise<SenderAnswer> {
+    const who = await this.who(input);
+    if ('ignore' in who) return { state: 'ignore', reason: who.ignore };
+    const { mode, user, eligible, personal } = who;
+    if (!input.switchCompany) {
+      const ok = await this.activeSession(mode, user.id, eligible, personal);
+      if (ok) return { ...ok, ownerName: user.name };
+    }
+    const url = this.linkUrl(await this.issueLink(user.id, input.instance, mode, eligible.map((c) => c.id)));
+    return { state: 'login', url, empresas: eligible.map((c) => c.branding?.displayName || c.name), minutes: LINK_TTL_MS / 60_000 };
+  }
+
+  /**
+   * Quem está sendo atendido agora nesta instância (mesmas regras do `sender`), sem efeito
+   * colateral: nunca emite link. null = ninguém com sessão válida. Usado pela memória do
+   * WhatsApp para montar o escopo só a partir do que o portal confirmou.
+   */
+  async speaker(input: { instance: string; phone: string }): Promise<{ userId: string; clientId: string } | null> {
+    const who = await this.who(input);
+    if ('ignore' in who) return null;
+    const ok = await this.activeSession(who.mode, who.user.id, who.eligible, who.personal);
+    return ok ? { userId: who.user.id, clientId: ok.clientId } : null;
+  }
+
+  private async who(input: { instance: string; phone: string }): Promise<
+    | { ignore: string }
+    | { mode: 'company' | 'personal'; user: UserRecord; eligible: ClientPublic[]; personal?: WhatsappLinkRecord }
+  > {
     const canon = canonPhone(input.phone);
-    if (!canon) return { state: 'ignore', reason: 'telefone-invalido' };
+    if (!canon) return { ignore: 'telefone-invalido' };
     const all = await this.clients.list();
 
     let mode: 'company' | 'personal';
@@ -192,32 +220,26 @@ export class WaLoginService {
     if (input.instance.startsWith(NUMBER_INSTANCE_PREFIX)) {
       mode = 'company';
       served = this.servedBy(all, input.instance.slice(NUMBER_INSTANCE_PREFIX.length));
-      if (served.length === 0) return { state: 'ignore', reason: 'numero-sem-empresa' };
+      if (served.length === 0) return { ignore: 'numero-sem-empresa' };
       const user = await this.users.findByPhone(canon);
-      if (!user || !user.active) return { state: 'ignore', reason: 'desconhecido' };
-      if (!user.whatsappAllowed) return { state: 'ignore', reason: 'sem-permite-whatsapp' };
+      if (!user || !user.active) return { ignore: 'desconhecido' };
+      if (!user.whatsappAllowed) return { ignore: 'sem-permite-whatsapp' };
       userId = user.id;
     } else {
       mode = 'personal';
       personal = (await this.store.readAll<WhatsappLinkRecord>(WA_PERSONAL_LINKS)).find((r) => r.instance === input.instance);
-      if (!personal || canonPhone(personal.phone) !== canon) return { state: 'ignore', reason: 'nao-e-o-dono' };
+      if (!personal || canonPhone(personal.phone) !== canon) return { ignore: 'nao-e-o-dono' };
       const ids = new Set(personal.clientIds);
       served = all.filter((c) => ids.has(c.id) && c.active && c.features?.whatsapp?.enabled);
       userId = personal.userId;
     }
 
     const user = await this.users.findById(userId);
-    if (!user || !user.active) return { state: 'ignore', reason: 'usuario-inativo' };
+    if (!user || !user.active) return { ignore: 'usuario-inativo' };
     const granted = user.role === 'admin' ? null : new Set((await this.grants.listByUser(userId)).map((g) => g.clientId));
     const eligible = served.filter((c) => !granted || granted.has(c.id));
-    if (eligible.length === 0) return { state: 'ignore', reason: 'sem-concessao' };
-
-    if (!input.switchCompany) {
-      const ok = await this.activeSession(mode, user.id, eligible, personal);
-      if (ok) return { ...ok, ownerName: user.name };
-    }
-    const url = this.linkUrl(await this.issueLink(user.id, input.instance, mode, eligible.map((c) => c.id)));
-    return { state: 'login', url, empresas: eligible.map((c) => c.branding?.displayName || c.name), minutes: LINK_TTL_MS / 60_000 };
+    if (eligible.length === 0) return { ignore: 'sem-concessao' };
+    return { mode, user, eligible, personal };
   }
 
   /** Login confirmado e ainda no prazo da empresa? */
@@ -247,6 +269,7 @@ export class WaLoginService {
         empresa: `${c.name} (${c.environment})`,
         nomeUsu: valid.nomeUsu,
         maxPerDay: c.features?.whatsapp?.maxPerDay ?? null,
+        memoria: c.features?.whatsapp?.memoria === true,
         expiresAt: s.expiresAt,
       };
     }
@@ -262,6 +285,7 @@ export class WaLoginService {
         empresa: eligible.map((x) => `${x.name} (${x.environment})`).join(', '),
         nomeUsu: valid.nomeUsu,
         maxPerDay: limits.length ? Math.min(...limits) : null,
+        memoria: c.features?.whatsapp?.memoria === true,
         expiresAt: this.iso(valid.until),
       };
     }

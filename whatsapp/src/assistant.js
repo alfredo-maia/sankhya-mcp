@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { REPLY_MARK, classify, digitsOf, loginText } from './filter.js';
 import { claudeArgs, replyTextOf, errorKindOf } from './claude.js';
+import { ehEsquecer, esquecerMemoria, extrairLembrancas, gravarLembrancas, lerMemoria } from './memoria.js';
 
 export const SESSION_TTL_MS = 30 * 60 * 1000;
 export const MAX_REPLY_CHARS = 4000;
@@ -55,38 +56,43 @@ export function createAssistant(link, deps) {
         await reply(loginText(g));
     }
 
-    /** Pergunta ao portal se o dono pode ser atendido agora (login do Sankhya no prazo). */
+    /** Pergunta ao portal se o dono pode ser atendido agora (login do Sankhya no prazo). Devolve a resposta dele ou null. */
     async function admitted(text) {
         const switchCompany = /^\/empresa\b/i.test(text);
         let g;
         try { g = await deps.sender({ instance: link.instance, phone: link.ownerNumber, switchCompany }); } catch (e) {
             log('portal indisponivel', { ...tag, erro: e.message });
             await reply('Não consegui consultar agora. Tente de novo em instantes.');
-            return false;
+            return null;
         }
-        if (!g || g.state === 'ignore') { log('ignorada', { ...tag, motivo: g?.reason ?? 'sem-resposta' }); return false; }
-        if (g.state === 'login') { await sendLogin(g, switchCompany); return false; }
-        return g.state === 'ok' && !switchCompany;
+        if (!g || g.state === 'ignore') { log('ignorada', { ...tag, motivo: g?.reason ?? 'sem-resposta' }); return null; }
+        if (g.state === 'login') { await sendLogin(g, switchCompany); return null; }
+        return g.state === 'ok' && !switchCompany ? g : null;
     }
 
     async function answer(text) {
-        if (!(await admitted(text))) return;
+        const g = await admitted(text);
+        if (!g) return;
+        const quem = { instance: link.instance, phone: link.ownerNumber };
         const today = new Date(now()).toISOString().slice(0, 10);
         if (state.day !== today) { state.day = today; state.count = 0; }
         if (/^\/(novo|reset)\b/i.test(text)) { state.sessionId = null; save(); return reply('Conversa reiniciada.'); }
+        if (ehEsquecer(text)) return reply(await esquecerMemoria(deps, quem, g, log, tag));
         if (state.count >= maxPerDay) return reply(`Limite de ${maxPerDay} perguntas por dia atingido. Volte amanhã.`);
         state.count++; save();
         const resumeId = state.sessionId && now() - state.lastAt < SESSION_TTL_MS ? state.sessionId : null;
+        const memoria = await lerMemoria(deps, quem, g, log, tag);
         evolution.presence(link.instance, replyTo()).catch(() => {});
         const t0 = now();
         try {
-            const r = await runClaude(claudeArgs({ prompt: text, link, mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz }), { cwd: dir });
+            const r = await runClaude(claudeArgs({ prompt: text, link, mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz, memoria }), { cwd: dir });
             state.sessionId = r.session_id || state.sessionId; state.lastAt = now(); save();
             log('resposta', { ...tag, ms: now() - t0, turnos: r.num_turns, retomou: !!resumeId, erro: !!r.is_error });
             if (r.is_error) log('erro do claude', { ...tag, motivo: errorKindOf(r) });
-            const texto = replyTextOf(r);
+            const { limpo: texto, lembrancas } = extrairLembrancas(replyTextOf(r));
             if (deps.anexos && !r.is_error) await deps.anexos.responder(link.instance, replyTo(), texto, reply);
             else await reply(texto);
+            if (memoria !== null && !r.is_error) await gravarLembrancas(deps, quem, lembrancas, log, tag);
             Promise.resolve(onAnswered(link)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });

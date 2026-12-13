@@ -10,6 +10,7 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { UsersService } from './users.service';
 import { CreateUserDto, SetActiveDto, SetPasswordDto, UpdateProfileDto } from './dto';
 import { UserPublic } from './user.types';
@@ -21,6 +22,7 @@ import { AuthUser } from '../auth/jwt.types';
 import { GrantsService } from '../grants/grants.service';
 import { TokensService } from '../tokens/tokens.service';
 import { AuditService } from '../audit/audit.service';
+import { WaMemoryService } from '../memory/wa-memory.service';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -30,6 +32,7 @@ export class UsersController {
     private readonly grants: GrantsService,
     private readonly tokens: TokensService,
     private readonly audit: AuditService,
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   @Get()
@@ -138,5 +141,23 @@ export class UsersController {
     await this.users.remove(id);
     await this.grants.removeByUser(id); // cascata: limpa concessões órfãs
     await this.tokens.removeByUser(id); // cascata: revoga/remove tokens do usuário
+    await this.forgetWhatsappMemory(id);
+  }
+
+  /**
+   * Cascata: apaga a memória do assistente do WhatsApp da pessoa. Busca sem importar o módulo de
+   * memória (ele já importa o de usuários). Falha não desfaz a exclusão: sem usuário a memória já
+   * fica inacessível; o erro vai para a auditoria.
+   */
+  private async forgetWhatsappMemory(userId: string): Promise<void> {
+    let svc: WaMemoryService;
+    try {
+      svc = this.moduleRef.get(WaMemoryService, { strict: false });
+    } catch {
+      return; // módulo de memória fora desta montagem (ex.: testes)
+    }
+    await svc.esquecerUsuario(userId).catch(async (e: Error) => {
+      await this.audit.log({ actorUserId: userId, tokenId: null, clientId: null, action: 'wa.memoria.usuario-excluido', result: 'error', detail: e.message.slice(0, 200) });
+    });
   }
 }

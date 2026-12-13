@@ -102,6 +102,10 @@ export interface WhatsappFeature {
   blockedTables?: string[] | null;
   /** Dias que vale o login feito pelo link do WhatsApp (padrão 7). */
   loginValidityDays?: number | null;
+  /** Memória de longo prazo por pessoa (opt-in). */
+  memoria?: boolean;
+  /** Dias que cada lembrança vale (padrão 90). */
+  memoriaDias?: number | null;
 }
 /** Pedido de confirmação de acesso de uma rede nova (link do agente). */
 export interface AccessChallenge {

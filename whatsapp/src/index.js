@@ -16,6 +16,7 @@ import { runClaude } from './claude.js';
 import { createAssistant } from './assistant.js';
 import { createLinkManager } from './links.js';
 import { createCompanyAssistant } from './company.js';
+import { criarMemoria } from './memoria.js';
 
 const log = (msg, extra) => console.log(`${new Date().toISOString()} ${msg}${extra ? ' ' + JSON.stringify(extra) : ''}`);
 const cfg = loadConfig();
@@ -55,15 +56,17 @@ function connect(instance, onEvent) {
 
 // o portal decide, a cada mensagem, se a pessoa é atendida (e com qual token) ou recebe o link de login
 const sender = (q) => portal('/internal/whatsapp/sender', q);
+// memória de longo prazo (opt-in por empresa): o portal monta o escopo pela sessão da pessoa
+const memoria = criarMemoria(portal);
 const manager = createLinkManager({
     fetchLinks: () => portal('/internal/whatsapp/links'),
     fetchNumbers: () => portal('/internal/whatsapp/numbers'),
     connect,
     makeAssistant: (link) => createAssistant(link, { evolution, runClaude, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
-        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, ownerJid: (i) => evolution.ownerJid(i), sender, anexos,
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, ownerJid: (i) => evolution.ownerJid(i), sender, anexos, memoria,
         onAnswered: (l) => reportStatus(l.instance, { messageAt: true }) }),
     makeCompany: (n) => createCompanyAssistant(n, { evolution, runClaude, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
-        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos,
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos, memoria,
         onAnswered: (x) => reportStatus(x.instance, { messageAt: true }) }),
     log,
 });

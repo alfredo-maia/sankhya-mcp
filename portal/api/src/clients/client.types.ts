@@ -122,6 +122,23 @@ export interface WhatsappFeature {
    * Depois disso o assistente manda um link novo. null/ausente = padrão (7).
    */
   loginValidityDays?: number | null;
+  /**
+   * Memória de longo prazo do assistente (preferências e contexto de trabalho), separada por
+   * empresa + número do WhatsApp + pessoa. Opt-in: ausente/false = desligada.
+   */
+  memoria?: boolean;
+  /** Dias que cada lembrança vale. null/ausente = padrão (90), entre 1 e 365. */
+  memoriaDias?: number | null;
+}
+
+export const DEFAULT_WA_MEMORY_DAYS = 90;
+export const MAX_WA_MEMORY_DAYS = 365;
+
+/** Dias de validade da memória do WhatsApp na empresa (padrão 90, entre 1 e 365). */
+export function waMemoryDaysOf(features: FeaturesConfig | null | undefined): number {
+  const d = features?.whatsapp?.memoriaDias;
+  if (typeof d !== 'number' || !Number.isFinite(d)) return DEFAULT_WA_MEMORY_DAYS;
+  return Math.min(MAX_WA_MEMORY_DAYS, Math.max(1, Math.floor(d)));
 }
 
 export const DEFAULT_WA_LOGIN_DAYS = 7;
