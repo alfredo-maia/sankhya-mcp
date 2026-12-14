@@ -9,8 +9,10 @@ import path from 'node:path';
 import { classifyIncoming, textOf } from '../whatsapp/src/filter.js';
 import { midiaDe, recusaDaMidia, limparTranscricao, criarProcessadorDeMidia, perguntaDaMidia, ecoDaFala, executar,
     MAX_SEGUNDOS, MAX_BYTES } from '../whatsapp/src/midia.js';
-import { claudeArgs, entradaDoClaude, resultadoDoClaude } from '../whatsapp/src/claude.js';
+import { claudeArgs, entradaDoClaude, resultadoDoClaude, runClaude } from '../whatsapp/src/claude.js';
+import { chmodSync } from 'node:fs';
 import { createCompanyAssistant, SEM_MIDIA_MSG } from '../whatsapp/src/company.js';
+import { evolutionClient, bytesComoObjeto } from '../whatsapp/src/evolution.js';
 
 const MARIA = '556291230001';
 const NUM = { instance: 'snkia-n-556299990000', phone: '5562999990000', empresas: [{ clientId: 'z', nome: 'Zapi' }], kind: 'company' };
@@ -311,6 +313,67 @@ if (process.env.WA_WHISPER_BIN && existsSync(process.env.WA_WHISPER_BIN) && proc
         console.log(`  ${arq} -> JPEG de ${jpg.length} bytes`);
     }
     assert.deepEqual(readdirSync(tmp), []);
+}
+
+// 11) chave da mídia: chega como Buffer pelo WebSocket e precisa ir à Evolution como {"0":..,"1":..}
+//     (em JSON o Buffer vira {"type":"Buffer","data":[...]} e a Evolution falha com "bad decrypt")
+{
+    const chave = Buffer.from([7, 200, 13]);
+    assert.deepEqual(bytesComoObjeto(chave), { 0: 7, 1: 200, 2: 13 });
+    assert.deepEqual(bytesComoObjeto(new Uint8Array([1, 2])), { 0: 1, 1: 2 });
+    assert.deepEqual(bytesComoObjeto({ type: 'Buffer', data: [5, 6] }), { 0: 5, 1: 6 });
+    assert.equal(bytesComoObjeto('base64=='), 'base64==');
+    const corpos = [];
+    const ev = evolutionClient({ baseUrl: 'http://evo', apiKey: 'k', fetchImpl: async (url, init) => {
+        corpos.push({ url, body: JSON.parse(init.body) });
+        return { ok: true, status: 200, text: async () => '{"base64":"QQ=="}' };
+    } });
+    const msg = { key: { id: 'K', fromMe: false }, message: { audioMessage: { mediaKey: chave, fileEncSha256: Buffer.from([9]), seconds: 3, url: 'https://mmg' } } };
+    await ev.mediaBase64('snkia-n-1', msg);
+    const enviado = corpos[0].body.message.message.audioMessage;
+    assert.deepEqual(enviado.mediaKey, { 0: 7, 1: 200, 2: 13 });
+    assert.deepEqual(enviado.fileEncSha256, { 0: 9 });
+    assert.equal(enviado.seconds, 3);
+    assert.equal(enviado.url, 'https://mmg');
+    assert.ok(!JSON.stringify(corpos[0].body).includes('"type":"Buffer"'), 'nenhum Buffer em JSON cru');
+    assert.equal(corpos[0].url, 'http://evo/chat/getBase64FromMediaMessage/snkia-n-1');
+    // mesmo caminho que a mensagem faz de verdade: Buffer dentro do evento do socket.io
+    const parser = await import('../whatsapp/node_modules/socket.io-parser/build/cjs/index.js').catch(() => null);
+    if (parser) {
+        const pk = new parser.Encoder().encode({ type: 2, nsp: '/', data: ['messages.upsert', msg] });
+        const recebido = await new Promise((res) => { const d = new parser.Decoder(); d.on('decoded', (x) => res(x.data[1])); for (const c of pk) d.add(c); });
+        assert.ok(Buffer.isBuffer(recebido.message.audioMessage.mediaKey), 'o socket.io entrega Buffer');
+        corpos.length = 0;
+        await ev.mediaBase64('snkia-n-1', recebido);
+        assert.deepEqual(corpos[0].body.message.message.audioMessage.mediaKey, { 0: 7, 1: 200, 2: 13 });
+    }
+}
+
+// 12) runClaude de verdade (processo filho) com um "claude" falso: a imagem vai pela entrada padrão
+//     em stream-json e a resposta é o evento "result" da saída em stream-json
+{
+    const dir = mkdtempSync(path.join(tmpdir(), 'wa-claude-falso-'));
+    const bin = path.join(dir, 'claude');
+    writeFileSync(bin, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (!args.includes('--input-format')) { console.log(JSON.stringify({ result: 'sem stdin: ' + args[1], session_id: 'S0', num_turns: 1 })); process.exit(0); }
+let s = ''; process.stdin.on('data', (d) => s += d).on('end', () => {
+  const m = JSON.parse(s.trim()).message;
+  const tipos = m.content.map((c) => c.type).join('+');
+  const img = m.content.find((c) => c.type === 'image');
+  console.log(JSON.stringify({ type: 'system', subtype: 'init' }));
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, session_id: 'S1',
+    result: tipos + ' ' + img.source.media_type + ' ' + Buffer.from(img.source.data, 'base64').length + ' bytes; texto=' + m.content.at(-1).text }));
+});
+`);
+    chmodSync(bin, 0o755);
+    const imagens = [{ media_type: 'image/jpeg', data: Buffer.alloc(300_000, 7).toString('base64') }];
+    const r = await runClaude(claudeArgs({ prompt: 'veja a foto', link: {}, mcpConfigPath: '/x.json', imagens }),
+        { bin, cwd: dir, input: entradaDoClaude('veja a foto', imagens) });
+    assert.equal(r.result, 'image+text image/jpeg 300000 bytes; texto=veja a foto', 'imagem grande chega inteira pela entrada padrão');
+    assert.equal(r.session_id, 'S1');
+    const sem = await runClaude(claudeArgs({ prompt: 'oi', link: {}, mcpConfigPath: '/x.json' }), { bin, cwd: dir });
+    assert.equal(sem.result, 'sem stdin: oi', 'sem imagem: pergunta como argumento, como antes');
 }
 
 console.log('whatsapp-midia: ok');
