@@ -17,12 +17,19 @@ import { createAssistant } from './assistant.js';
 import { createLinkManager } from './links.js';
 import { createCompanyAssistant } from './company.js';
 import { criarMemoria } from './memoria.js';
+import { existsSync } from 'node:fs';
+import { criarProcessadorDeMidia } from './midia.js';
 
 const log = (msg, extra) => console.log(`${new Date().toISOString()} ${msg}${extra ? ' ' + JSON.stringify(extra) : ''}`);
 const cfg = loadConfig();
 const evolution = evolutionClient({ baseUrl: cfg.evolutionUrl, apiKey: cfg.evolutionKey });
 // arquivos das respostas (DANFE, boleto): baixados do gateway interno e enviados como documento
 const anexos = criarAnexos({ gatewayBase: origemDoGateway(cfg.mcpUrl), evolution, log });
+// áudio, vídeo e imagem recebidos (número da empresa): transcrição e imagem preparadas no servidor
+const midia = cfg.whisperBin && cfg.whisperModel && existsSync(cfg.whisperBin) && existsSync(cfg.whisperModel)
+    ? criarProcessadorDeMidia({ evolution, whisperBin: cfg.whisperBin, whisperModel: cfg.whisperModel, threads: cfg.midiaThreads })
+    : null;
+log(midia ? 'midia: audio, video e imagem ligados' : 'midia: desligada (sem whisper); responde que só lê texto');
 
 async function portal(path, body) {
     const r = await fetch(`${cfg.portalUrl}${path}`, { method: 'POST', signal: AbortSignal.timeout(15000),
@@ -66,7 +73,7 @@ const manager = createLinkManager({
         model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, ownerJid: (i) => evolution.ownerJid(i), sender, anexos, memoria,
         onAnswered: (l) => reportStatus(l.instance, { messageAt: true }) }),
     makeCompany: (n) => createCompanyAssistant(n, { evolution, runClaude, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
-        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos, memoria,
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos, memoria, midia,
         onAnswered: (x) => reportStatus(x.instance, { messageAt: true }) }),
     log,
 });

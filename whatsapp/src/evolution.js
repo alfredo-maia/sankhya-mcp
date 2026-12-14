@@ -35,6 +35,8 @@ export function evolutionClient({ baseUrl, apiKey, fetchImpl = fetch }) {
     const api = {
         call,
         sendText: (instance, number, text) => call('POST', `/message/sendText/${instance}`, { number, text }),
+        /** Mídia de uma mensagem recebida (áudio, vídeo, imagem) em base64, a partir da própria mensagem. */
+        mediaBase64: (instance, message) => call('POST', `/chat/getBase64FromMediaMessage/${instance}`, { message, convertToMp4: false }),
         /** Documento (PDF, XML) em base64, com o nome do arquivo. */
         sendDocument: (instance, number, { fileName, mimetype, base64, caption }) =>
             call('POST', `/message/sendMedia/${instance}`, { number, mediatype: 'document', mimetype, media: base64, fileName, ...(caption ? { caption } : {}) }),

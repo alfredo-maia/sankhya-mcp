@@ -7,7 +7,8 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { REPLY_MARK, canonNumber, classifyIncoming, loginText, maskPhone } from './filter.js';
-import { claudeArgs, replyTextOf, errorKindOf } from './claude.js';
+import { claudeArgs, entradaDoClaude, replyTextOf, errorKindOf } from './claude.js';
+import { recusaDaMidia, perguntaDaMidia, ecoDaFala } from './midia.js';
 import { ehEsquecer, esquecerMemoria, extrairLembrancas, gravarLembrancas, lerMemoria } from './memoria.js';
 import { mcpConfigFor, SESSION_TTL_MS, MAX_REPLY_CHARS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
 
@@ -16,11 +17,15 @@ export const GATE_CACHE_MS = 30 * 1000;
 /** O mesmo link não é reenviado à mesma pessoa antes disso (ela pode estar abrindo). */
 export const LINK_RESEND_MS = 2 * 60 * 1000;
 export const MAX_PROMPT_CHARS = 2000;
+/** Pergunta vinda de áudio ou vídeo (até 2 min de fala transcrita). */
+export const MAX_PROMPT_MIDIA_CHARS = 4000;
+export const SEM_MIDIA_MSG = 'Ainda não consigo ouvir áudio nem ver vídeo, imagem ou figurinha por aqui. Mande sua pergunta por texto.';
+const NOME_MIDIA = { audio: 'ouvir o áudio', video: 'abrir o vídeo', imagem: 'abrir a imagem', figurinha: 'abrir a figurinha' };
 
 /**
  * number: { instance, phone, empresas }
  * deps: { evolution, runClaude, log, dataDir, mcpUrl, model, maxPerDay, sender({instance, phone, switchCompany}),
- *         now, onAnswered, maxConcurrent, debug }
+ *         now, onAnswered, maxConcurrent, debug, midia? (criarProcessadorDeMidia) }
  */
 export function createCompanyAssistant(number, deps) {
     const { evolution, runClaude, log, dataDir, mcpUrl, model = 'sonnet', now = () => Date.now(), onAnswered = () => {} } = deps;
@@ -123,9 +128,27 @@ export function createCompanyAssistant(number, deps) {
         const quem = { instance: number.instance, phone: r.phone };
         const mtag = { ...tag, fone: maskPhone(r.phone) };
         if (ehEsquecer(r.text)) return reply(r.phone, await esquecerMemoria(deps, quem, g, log, mtag));
+        if (r.midia) {
+            const recusa = recusaDaMidia(r.midia) ?? (deps.midia ? null : SEM_MIDIA_MSG);
+            if (recusa) { log('midia recusada', { ...mtag, tipo: r.midia.nome ?? r.midia.tipo, segundos: r.midia.segundos ?? null }); return reply(r.phone, recusa); }
+        }
         const max = g.maxPerDay ?? deps.maxPerDay ?? 60;
         if (state.count >= max) return reply(r.phone, `Limite de ${max} perguntas por dia atingido. Volte amanhã.`);
         state.count++; save(p);
+        // áudio, vídeo, imagem: transcrição e imagem preparadas aqui, no servidor
+        let prompt = r.text.slice(0, MAX_PROMPT_CHARS); let imagens = []; let eco = '';
+        if (r.midia) {
+            evolution.presence(number.instance, r.phone).catch(() => {});
+            const t1 = now();
+            let m;
+            try { m = await deps.midia.processar(number.instance, r.data, r.midia); } catch (e) {
+                log('midia falhou', { ...mtag, tipo: r.midia.tipo, erro: e.message });
+                return reply(r.phone, `Não consegui ${NOME_MIDIA[r.midia.tipo]}. Tente de novo ou mande sua pergunta por texto.`);
+            }
+            log('midia', { ...mtag, tipo: r.midia.tipo, segundos: r.midia.segundos ?? null, ms: now() - t1, fala: m.fala == null ? null : m.fala.length, imagens: m.imagens.length });
+            if (m.fala === '' && !r.midia.legenda && !m.imagens.length) return reply(r.phone, 'Não ouvi fala nesse áudio. Pode repetir ou mandar por texto?');
+            prompt = perguntaDaMidia(r.midia, m).slice(0, MAX_PROMPT_MIDIA_CHARS); imagens = m.imagens; eco = ecoDaFala(m.fala);
+        }
         // token da sessão (troca quando a pessoa entra de novo ou muda de empresa): conversa nova
         const mcpConfigPath = path.join(p.dir, 'mcp.json');
         if (p.token !== g.token) {
@@ -139,14 +162,15 @@ export function createCompanyAssistant(number, deps) {
         const t0 = now();
         try {
             const res = await slot(() => runClaude(claudeArgs({
-                prompt: r.text.slice(0, MAX_PROMPT_CHARS),
+                prompt,
                 link: { empresa: g.empresa, ownerName: g.ownerName },
-                mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz, memoria,
-            }), { cwd: p.dir }));
+                mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz, memoria, imagens,
+            }), { cwd: p.dir, input: imagens.length ? entradaDoClaude(prompt, imagens) : null }));
             state.sessionId = res.session_id || state.sessionId; state.lastAt = now(); save(p);
             log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou: !!resumeId, erro: !!res.is_error });
             if (res.is_error) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
-            const { limpo: texto, lembrancas } = extrairLembrancas(replyTextOf(res));
+            const { limpo, lembrancas } = extrairLembrancas(replyTextOf(res));
+            const texto = res.is_error ? limpo : `${eco}${limpo}`;
             if (deps.anexos && !res.is_error) await deps.anexos.responder(number.instance, r.phone, texto, (t) => reply(r.phone, t));
             else await reply(r.phone, texto);
             if (memoria !== null && !res.is_error) await gravarLembrancas(deps, quem, lembrancas, log, mtag);

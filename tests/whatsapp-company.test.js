@@ -36,7 +36,8 @@ const inbound = (from, text = 'saldo do produto 10', extra = {}) => ({
     assert.equal(classifyIncoming({ ...inbound(MARIA), data: { key: { id: 'A', fromMe: true, remoteJid: `${MARIA}@s.whatsapp.net` }, message: { conversation: 'x' } } }).skip, 'do-proprio-numero');
     // texto colado que começa com 🤖 é da pessoa (as respostas do assistente saem fromMe)
     assert.deepEqual(classifyIncoming(inbound(MARIA, `${REPLY_MARK} eco`)), { text: `${REPLY_MARK} eco`, phone: MARIA });
-    assert.equal(classifyIncoming({ event: 'messages.upsert', data: { key: { id: 'I', fromMe: false, remoteJid: `${MARIA}@s.whatsapp.net` }, message: { imageMessage: {} } } }).skip, 'sem-texto');
+    assert.equal(classifyIncoming({ event: 'messages.upsert', data: { key: { id: 'I', fromMe: false, remoteJid: `${MARIA}@s.whatsapp.net` }, message: { protocolMessage: {} } } }).skip, 'sem-texto');
+    assert.equal(classifyIncoming({ event: 'messages.upsert', data: { key: { id: 'I2', fromMe: false, remoteJid: `${MARIA}@s.whatsapp.net` }, message: { imageMessage: {} } } }).midia.tipo, 'imagem');
     assert.equal(senderPnOf({ remoteJid: '1@lid', senderPn: `${BIA}@s.whatsapp.net` }), BIA);
     const txt = loginText({ url: 'https://p/?entrar=abc', empresas: ['Zapi'], minutes: 60 });
     assert.match(txt, /da Zapi/);

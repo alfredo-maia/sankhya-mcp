@@ -4,6 +4,8 @@
 // - Número da empresa (classifyIncoming): só mensagem de texto RECEBIDA (de outra pessoa), fora
 //   de grupo; quem é a pessoa e se pode usar é o portal que decide (/internal/whatsapp/sender).
 
+import { desembrulhar, midiaDe } from './midia.js';
+
 export const REPLY_MARK = '🤖';
 
 /** Só os dígitos do número de um JID ("5511999990000:12@s.whatsapp.net" -> "5511999990000"). */
@@ -12,9 +14,10 @@ export const digitsOf = (jid) => String(jid ?? '').split('@')[0].split(':')[0].r
 /** Forma canônica para comparar números do Brasil com ou sem o 9 adicional. */
 export const canonNumber = (d) => String(d ?? '').replace(/^55(\d{2})9(\d{8})$/, '55$1$2');
 
-/** Texto de uma mensagem do Baileys (conversa simples ou texto estendido). */
+/** Texto de uma mensagem do Baileys (conversa simples ou texto estendido, inclusive temporária). */
 export function textOf(message) {
-    const t = message?.conversation ?? message?.extendedTextMessage?.text ?? null;
+    const m = desembrulhar(message);
+    const t = m?.conversation ?? m?.extendedTextMessage?.text ?? null;
     return typeof t === 'string' ? t.trim() : null;
 }
 
@@ -52,7 +55,7 @@ export function senderPnOf(key) {
 
 /**
  * Número da empresa: mensagem recebida de alguém.
- * @returns null (não é mensagem) | { skip: motivo } | { text, phone }
+ * @returns null (não é mensagem) | { skip: motivo } | { text, phone, midia?, data? }
  */
 export function classifyIncoming(body, sentIds = new Set()) {
     if (body?.event !== 'messages.upsert') return null;
@@ -64,7 +67,12 @@ export function classifyIncoming(body, sentIds = new Set()) {
     const phone = senderPnOf(key);
     if (!phone || !/^\d{10,15}$/.test(phone)) return { skip: 'sem-numero' };
     const text = textOf(body.data?.message);
-    if (!text) return { skip: 'sem-texto' };
+    if (!text) {
+        // áudio, vídeo, imagem (e o que ainda não lemos, para responder em vez de ficar em silêncio)
+        const midia = midiaDe(body.data?.message);
+        if (midia) return { text: midia.legenda ?? '', phone, midia, data: { key, message: body.data.message } };
+        return { skip: 'sem-texto' };
+    }
     // aqui a mensagem é SEMPRE de outra pessoa (as respostas saem fromMe): começar com 🤖 (texto
     // colado de uma resposta anterior) não é motivo para ignorar
     return { text, phone };
