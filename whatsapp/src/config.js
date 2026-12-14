@@ -49,6 +49,10 @@ export function loadConfig(env = process.env) {
         dataDir: env.WA_DATA_DIR || '/data',
         debug: env.WA_DEBUG === 'true',
         tz: env.WA_TZ || 'America/Sao_Paulo',
+        // áudio e vídeo: transcrição local (whisper.cpp); sem binário/modelo, o assistente avisa que só lê texto
+        whisperBin: env.WA_WHISPER_BIN || '',
+        whisperModel: env.WA_WHISPER_MODEL || '',
+        midiaThreads: Number(env.WA_MIDIA_THREADS || 3),
     };
     if (!cfg.evolutionKey) throw new Error('EVOLUTION_API_KEY não definido.');
     if (!cfg.internalKey || cfg.internalKey.length < 16) throw new Error('PORTAL_INTERNAL_KEY não definido (mesma chave do portal).');

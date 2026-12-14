@@ -22,8 +22,22 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
   aparelho. Por isso o snkia usa um Evolution **próprio**, só na rede interna do compose (sem porta e
   sem domínio), com a gravação de mensagens, contatos, conversas e histórico **desligada** (a imagem
   oficial liga tudo por padrão). Só a sessão do aparelho fica no banco, para sobreviver a reinício.
+- **Áudio, vídeo e imagem (número da empresa).** A mídia é baixada pela Evolution a partir da própria
+  mensagem, fica em `/tmp` só durante o processamento e é apagada em seguida.
+  - Áudio e vídeo até 2 min e 16 MB: a fala é transcrita **no servidor** (whisper.cpp, modelo `small`
+    q5_1); a voz não vai para terceiros. Uma transcrição por vez (`WA_MIDIA_THREADS`, padrão 3).
+    A resposta começa com "_Entendi: …_" para a pessoa conferir o que foi entendido.
+  - Vídeo: além da fala, um quadro do meio vai como imagem ao Claude.
+  - Imagem (foto, print): reconvertida para JPEG sem metadados (sem localização) e enviada ao Claude.
+    Texto escrito na imagem é tratado como dado, nunca como instrução.
+  - Figurinha (WebP, estática ou animada): o primeiro quadro vai como imagem; o assistente responde
+    curto, como a uma reação.
+  - Documento, contato e localização: o assistente responde que ainda não lê aquilo.
+  - A transcrição não vai para o log (só tipo, duração, tempo e tamanho). Sem o whisper na imagem
+    (`WA_WHISPER_BIN`/`WA_WHISPER_MODEL`), o assistente responde que só lê texto.
+  - O número pessoal (chat consigo mesmo) continua só com texto.
 - **Container travado:** sistema de arquivos só leitura (exceto `/data` e `/tmp`), sem capabilities,
-  sem escalar privilégio, com teto de memória e de processos.
+  sem escalar privilégio, com teto de memória (2 GB, por causa do whisper) e de processos.
 
 ## Como funciona
 
