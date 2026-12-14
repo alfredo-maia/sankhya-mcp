@@ -17,6 +17,19 @@ export function waPairNumber(number) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Campos binários da mensagem (mediaKey, fileSha256...) chegam pelo WebSocket como Buffer. Em JSON o
+ * Buffer vira {"type":"Buffer","data":[...]}, que a Evolution não entende (monta a chave errada e a
+ * decifragem falha com "bad decrypt"). Ela espera o formato do Uint8Array: {"0":b0,"1":b1,...}.
+ */
+export function bytesComoObjeto(v) {
+    if (Buffer.isBuffer(v) || v instanceof Uint8Array) return Object.fromEntries(Array.from(v, (b, i) => [i, b]));
+    if (v && typeof v === 'object' && v.type === 'Buffer' && Array.isArray(v.data)) return Object.fromEntries(v.data.map((b, i) => [i, b]));
+    if (Array.isArray(v)) return v.map(bytesComoObjeto);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, bytesComoObjeto(x)]));
+    return v;
+}
+
 export function evolutionClient({ baseUrl, apiKey, fetchImpl = fetch }) {
     async function call(method, path, body) {
         const res = await fetchImpl(`${baseUrl}${path}`, {
@@ -36,7 +49,7 @@ export function evolutionClient({ baseUrl, apiKey, fetchImpl = fetch }) {
         call,
         sendText: (instance, number, text) => call('POST', `/message/sendText/${instance}`, { number, text }),
         /** Mídia de uma mensagem recebida (áudio, vídeo, imagem) em base64, a partir da própria mensagem. */
-        mediaBase64: (instance, message) => call('POST', `/chat/getBase64FromMediaMessage/${instance}`, { message, convertToMp4: false }),
+        mediaBase64: (instance, message) => call('POST', `/chat/getBase64FromMediaMessage/${instance}`, { message: bytesComoObjeto(message), convertToMp4: false }),
         /** Documento (PDF, XML) em base64, com o nome do arquivo. */
         sendDocument: (instance, number, { fileName, mimetype, base64, caption }) =>
             call('POST', `/message/sendMedia/${instance}`, { number, mediatype: 'document', mimetype, media: base64, fileName, ...(caption ? { caption } : {}) }),
