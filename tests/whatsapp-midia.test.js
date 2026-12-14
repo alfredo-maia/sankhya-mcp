@@ -9,7 +9,8 @@ import path from 'node:path';
 import { classifyIncoming, textOf } from '../whatsapp/src/filter.js';
 import { midiaDe, recusaDaMidia, limparTranscricao, criarProcessadorDeMidia, perguntaDaMidia, ecoDaFala, executar,
     MAX_SEGUNDOS, MAX_BYTES } from '../whatsapp/src/midia.js';
-import { claudeArgs, entradaDoClaude, resultadoDoClaude } from '../whatsapp/src/claude.js';
+import { claudeArgs, entradaDoClaude, resultadoDoClaude, runClaude } from '../whatsapp/src/claude.js';
+import { chmodSync } from 'node:fs';
 import { createCompanyAssistant, SEM_MIDIA_MSG } from '../whatsapp/src/company.js';
 import { evolutionClient, bytesComoObjeto } from '../whatsapp/src/evolution.js';
 
@@ -346,6 +347,33 @@ if (process.env.WA_WHISPER_BIN && existsSync(process.env.WA_WHISPER_BIN) && proc
         await ev.mediaBase64('snkia-n-1', recebido);
         assert.deepEqual(corpos[0].body.message.message.audioMessage.mediaKey, { 0: 7, 1: 200, 2: 13 });
     }
+}
+
+// 12) runClaude de verdade (processo filho) com um "claude" falso: a imagem vai pela entrada padrão
+//     em stream-json e a resposta é o evento "result" da saída em stream-json
+{
+    const dir = mkdtempSync(path.join(tmpdir(), 'wa-claude-falso-'));
+    const bin = path.join(dir, 'claude');
+    writeFileSync(bin, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (!args.includes('--input-format')) { console.log(JSON.stringify({ result: 'sem stdin: ' + args[1], session_id: 'S0', num_turns: 1 })); process.exit(0); }
+let s = ''; process.stdin.on('data', (d) => s += d).on('end', () => {
+  const m = JSON.parse(s.trim()).message;
+  const tipos = m.content.map((c) => c.type).join('+');
+  const img = m.content.find((c) => c.type === 'image');
+  console.log(JSON.stringify({ type: 'system', subtype: 'init' }));
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, session_id: 'S1',
+    result: tipos + ' ' + img.source.media_type + ' ' + Buffer.from(img.source.data, 'base64').length + ' bytes; texto=' + m.content.at(-1).text }));
+});
+`);
+    chmodSync(bin, 0o755);
+    const imagens = [{ media_type: 'image/jpeg', data: Buffer.alloc(300_000, 7).toString('base64') }];
+    const r = await runClaude(claudeArgs({ prompt: 'veja a foto', link: {}, mcpConfigPath: '/x.json', imagens }),
+        { bin, cwd: dir, input: entradaDoClaude('veja a foto', imagens) });
+    assert.equal(r.result, 'image+text image/jpeg 300000 bytes; texto=veja a foto', 'imagem grande chega inteira pela entrada padrão');
+    assert.equal(r.session_id, 'S1');
+    const sem = await runClaude(claudeArgs({ prompt: 'oi', link: {}, mcpConfigPath: '/x.json' }), { bin, cwd: dir });
+    assert.equal(sem.result, 'sem stdin: oi', 'sem imagem: pergunta como argumento, como antes');
 }
 
 console.log('whatsapp-midia: ok');
