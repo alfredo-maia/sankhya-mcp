@@ -99,6 +99,10 @@ export class VpnAgent {
             }, () => {});
             return;
         }
+        // Senha recusada e certificado são o diagnóstico: as linhas ERROR que
+        // vêm depois (detalhes do certificado, digest) não podem sobrescrevê-lo.
+        if (proc.verdict && c.state === 'error') return;
+        if (c.state === 'auth_failed' || c.state === 'cert_mismatch') proc.verdict = c.state;
         this.set(c.state, c.error);
     }
 
