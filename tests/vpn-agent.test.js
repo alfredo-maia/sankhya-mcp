@@ -129,6 +129,31 @@ const settle = () => new Promise((r) => setImmediate(r));
     assert.match(h.last().lastError, /cdcd/);
 }
 
+{   // log real do openfortivpn 1.19 (VPN NOVA, 15/12): as linhas ERROR do
+    // certificado depois do digest não podem apagar o diagnóstico
+    const h = harness();
+    h.desired = A;
+    await tick(h);
+    const d = '1f75f1d35cad5231eda5616338d8dc0dc9abed1425eca42d79e6dce46544d097';
+    for (const l of [
+        'ERROR:  Gateway certificate validation failed, and the certificate digest is not in the local whitelist. If you trust it, rerun with:',
+        'ERROR:      --trusted-cert ' + d,
+        'ERROR:  or add this line to your configuration file:',
+        'ERROR:      trusted-cert = ' + d,
+        'ERROR:  Gateway certificate:',
+        'ERROR:          CN=FGT60FTK21063211',
+        'ERROR:      sha256 digest:',
+        'ERROR:          ' + d,
+        'INFO:   Closed connection to gateway.',
+    ]) h.tun().onLine(l);
+    h.tun().onExit(1);
+    h.t += 60 * 60 * 1000;
+    await tick(h);
+    assert.equal(h.started.length, 1);
+    assert.equal(h.last().state, 'cert_mismatch');
+    assert.match(h.last().lastError, /cadastre o certificado 1f75f1d3/);
+}
+
 {   // outra VPN manual já conectada: não sobe, avisa
     const h = harness();
     h.ppp = ['ppp0'];
