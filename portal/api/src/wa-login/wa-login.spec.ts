@@ -55,7 +55,7 @@ describe('WhatsApp: número da empresa e login pelo link', () => {
   const build = () => {
     erp = new ErpLinksService(store, clients, grants, audit);
     wa = new WaLoginService(store, new VaultService(), tokens, grants, clients, users, audit, erp, gateway as any);
-    internal = new InternalService(tokens, users, grants, clients, new VpnService(store), audit, new OauthService(store, grants),
+    internal = new InternalService(tokens, users, grants, clients, new VpnService(store, new VaultService()), audit, new OauthService(store, grants),
       undefined, undefined, erp, wa);
   };
 
@@ -69,7 +69,7 @@ describe('WhatsApp: número da empresa e login pelo link', () => {
     await new Promise<void>((r) => fake.server.listen(0, '127.0.0.1', () => r()));
     baseUrl = `http://127.0.0.1:${(fake.server.address() as AddressInfo).port}/mge`;
     users = new UsersService(store);
-    clients = new ClientsService(store, new VaultService(), new VpnService(store));
+    clients = new ClientsService(store, new VaultService(), new VpnService(store, new VaultService()));
     grants = new GrantsService(store);
     tokens = new TokensService(store);
     audit = new AuditService(store);

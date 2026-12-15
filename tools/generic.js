@@ -6,6 +6,7 @@ import { callJson, callXml, errorResult, jsonResult } from "../core/http.js";
 import axios from "axios";
 import { extractSaveRecordResult, isSaveRecord, saveRecordGuideUri } from "../core/save-record.js";
 import { recusaDdl } from "../core/ddl-guard.js";
+import { assertClientVpnActive } from "../core/vpn-guard.js";
 
 export default [
   {
@@ -23,6 +24,7 @@ export default [
     handler: async (args) => {
     if (args.nomusu || args.interno) {
         // Login explícito com credenciais informadas pelo chamador
+        await assertClientVpnActive();
         const url = `${BASE_URL}/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login`;
         const payload = {
             serviceName: "MobileLoginSP.login",

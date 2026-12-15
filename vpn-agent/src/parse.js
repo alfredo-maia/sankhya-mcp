@@ -1,0 +1,67 @@
+// Lê as linhas do openfortivpn e traduz em estado do túnel. Puro (sem I/O),
+// para testar com os logs reais que já vimos na VPS.
+
+const CERT_HINT = /--trusted-cert\s+([0-9a-f]{64})/i;
+
+/**
+ * Classifica uma linha do log. Devolve null se a linha não muda o estado, ou
+ * { state, error?, iface?, certHint? }.
+ */
+export function classifyLine(line) {
+    const s = String(line || '').trim();
+    if (!s) return null;
+    const iface = s.match(/Using interface (ppp\d+)/);
+    if (iface) return { iface: iface[1] };
+    if (/Tunnel is up and running/i.test(s)) return { state: 'up' };
+    if (/Could not authenticate|login failed|Permission denied|authentication failed/i.test(s)) {
+        return { state: 'auth_failed', error: 'Usuário ou senha da VPN recusados pelo gateway.' };
+    }
+    const hint = s.match(CERT_HINT);
+    if (hint) {
+        return {
+            state: 'cert_mismatch',
+            certHint: hint[1].toLowerCase(),
+            error: `O certificado do gateway não confere com o cadastrado. Se você confia neste gateway, cadastre o certificado ${hint[1].toLowerCase()}.`,
+        };
+    }
+    if (/Gateway certificate validation failed|certificate verify failed/i.test(s)) {
+        return { state: 'cert_mismatch', error: 'O certificado do gateway não pôde ser validado.' };
+    }
+    if (/connect: (Operation timed out|Connection refused|No route to host|Network is unreachable)|Could not resolve|Name or service not known|Temporary failure in name resolution/i.test(s)) {
+        return { state: 'unreachable', error: `Gateway da VPN não responde (${s.replace(/^ERROR:\s*/, '')}).` };
+    }
+    if (/handshake failure|SSL_connect/i.test(s)) {
+        return { state: 'error', error: `Falha no TLS com o gateway (${s.replace(/^ERROR:\s*/, '')}).` };
+    }
+    if (/^ERROR:/.test(s) && !/Could not log out|Closed connection/i.test(s)) {
+        return { state: 'error', error: s.replace(/^ERROR:\s*/, '') };
+    }
+    return null;
+}
+
+/** Monta o arquivo de configuração do openfortivpn (sem DNS do túnel). */
+export function buildConfig(d) {
+    const lines = [
+        `host = ${d.host}`,
+        `port = ${d.port}`,
+        `username = ${d.username}`,
+        `password = ${d.password}`,
+        // As rotas vêm do FortiGate; DNS do túnel não mexe no servidor.
+        'set-routes = 1',
+        'set-dns = 0',
+        'pppd-use-peerdns = 0',
+    ];
+    if (d.trustedCert) lines.push(`trusted-cert = ${d.trustedCert}`);
+    for (const l of lines) {
+        if (/[\r\n]/.test(l)) throw new Error('valor de configuração da VPN com quebra de linha');
+    }
+    return lines.join('\n') + '\n';
+}
+
+/** Backoff de reconexão: 5 s, 10 s, 20 s ... até 15 min. */
+export function backoffMs(attempt) {
+    return Math.min(5000 * 2 ** Math.max(0, attempt - 1), 15 * 60 * 1000);
+}
+
+/** Depois de quantas recusas de senha seguidas o agente para de tentar. */
+export const MAX_AUTH_FAILS = 3;

@@ -850,7 +850,7 @@ export function Clients() {
               <div {...stylex.props(s.full)}>
                 <Field
                   label="Rede VPN"
-                  hint="Se o ERP fica numa rede interna (LAN), escolha a VPN que o alcança. Se é acessível direto pela internet, deixe em “Nenhuma”."
+                  hint="Se o ERP fica numa rede interna (LAN), escolha a VPN que o alcança. O MCP só entra no ERP quando essa VPN é a ativa (uma por vez, em Redes VPN). Se é acessível direto pela internet, deixe em “Nenhuma”."
                 >
                   <select
                     value={form.vpnNetworkId}
@@ -865,7 +865,7 @@ export function Clients() {
                     )}
                     {vpns.map((v) => (
                       <option key={v.id} value={v.id}>
-                        {v.label} ({v.subnets.join(', ')})
+                        {v.label} ({v.gateway})
                       </option>
                     ))}
                   </select>

@@ -19,6 +19,7 @@ index.js.bak-*
 
 # compose secrets (coordenadas do Postgres)
 deploy/compose.env
+deploy/vpn-agent.env
 compose.env
 
 # assistente WhatsApp: segredos

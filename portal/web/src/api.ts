@@ -287,7 +287,15 @@ export interface TrainingManifest {
 }
 
 export type VpnType = 'fortinet-ssl' | 'ipsec';
-export type TunnelStatus = 'up' | 'down' | 'unknown';
+export type TunnelStatus = 'up' | 'connecting' | 'down' | 'inactive' | 'unknown';
+export type AgentTunnelState =
+  | 'idle'
+  | 'connecting'
+  | 'up'
+  | 'auth_failed'
+  | 'cert_mismatch'
+  | 'unreachable'
+  | 'error';
 
 export interface VpnNetwork {
   id: string;
@@ -298,11 +306,31 @@ export interface VpnNetwork {
   probeTarget?: string | null;
   active: boolean;
   notes?: string | null;
+  /** Há usuário e senha salvos (a senha nunca volta da API). */
+  hasCredential: boolean;
+  /** É a VPN conectada agora (uma por vez). */
+  isActive: boolean;
   status?: TunnelStatus;
-  /** ISO: quando a API fez o teste TCP que gerou `status`. */
+  tunnelState?: AgentTunnelState | null;
+  lastError?: string | null;
+  /** Rotas que o FortiGate enviou (só da rede ativa). */
+  routes?: string[];
+  connectedAt?: string | null;
+  /** ISO: quando a API calculou `status`. */
   checkedAt?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface VpnTestResult {
+  networkId: string;
+  label: string;
+  ok: boolean;
+  status: TunnelStatus;
+  tunnelState: AgentTunnelState | null;
+  lastError: string | null;
+  routes: string[];
+  waitedMs: number;
 }
 
 export interface MyClient extends ClientPublic {
@@ -779,6 +807,8 @@ export const api = {
   updateVpn: (id: string, dto: Record<string, unknown>) =>
     req<VpnNetwork>('PATCH', `/vpn-networks/${id}`, dto),
   deleteVpn: (id: string) => req<void>('DELETE', `/vpn-networks/${id}`),
+  testVpn: (id: string) => req<VpnTestResult>('POST', `/vpn-networks/${id}/test`),
+  disconnectVpn: () => req<void>('POST', '/vpn-networks/disconnect'),
   vpnStatus: (id: string) =>
     req<{ status: TunnelStatus }>('GET', `/vpn-networks/${id}/status`),
 };

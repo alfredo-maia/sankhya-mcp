@@ -16,8 +16,9 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 
-// CRUD de redes VPN — só admin. Metadado apenas; a credencial do túnel vive no
-// env_file do sidecar (deploy), nunca aqui.
+// Redes VPN — só admin. A credencial fica cifrada no cofre e nunca volta para a
+// tela. "Testar" torna a rede a ativa (uma VPN por vez): o vpn-agent derruba o
+// túnel anterior e sobe este.
 @Controller('vpn-networks')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('admin')
@@ -35,14 +36,35 @@ export class VpnController {
     return { status, checkedAt: new Date().toISOString() };
   }
 
+  /** Conecta esta rede (derruba a que estiver ativa) e espera o resultado. */
+  @Post(':id/test')
+  @HttpCode(200)
+  test(@Param('id') id: string) {
+    return this.vpn.test(id);
+  }
+
+  /** Desconecta a VPN ativa. */
+  @Post('disconnect')
+  @HttpCode(204)
+  async disconnect(): Promise<void> {
+    await this.vpn.disconnect();
+  }
+
   @Post()
-  create(@Body() dto: CreateVpnNetworkDto) {
-    return this.vpn.create(dto);
+  async create(@Body() dto: CreateVpnNetworkDto) {
+    const rec = await this.vpn.create(dto);
+    return this.publicOf(rec.id);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateVpnNetworkDto) {
-    return this.vpn.update(id, dto);
+  async update(@Param('id') id: string, @Body() dto: UpdateVpnNetworkDto) {
+    await this.vpn.update(id, dto);
+    return this.publicOf(id);
+  }
+
+  /** Visão pública (sem senha) de uma rede recém-gravada. */
+  private async publicOf(id: string): Promise<VpnNetworkPublic | undefined> {
+    return (await this.vpn.listPublicWithStatus()).find((r) => r.id === id);
   }
 
   @Delete(':id')

@@ -103,7 +103,7 @@ describe('WhatsApp: memória de longo prazo isolada por empresa, número e pesso
     await new Promise<void>((r) => fake.server.listen(0, '127.0.0.1', () => r()));
     const baseUrl = `http://127.0.0.1:${(fake.server.address() as AddressInfo).port}/mge`;
     users = new UsersService(store);
-    clients = new ClientsService(store, new VaultService(), new VpnService(store));
+    clients = new ClientsService(store, new VaultService(), new VpnService(store, new VaultService()));
     grants = new GrantsService(store);
     tokens = new TokensService(store);
     audit = new AuditService(store);

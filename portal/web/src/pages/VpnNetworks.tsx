@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
-import { api, ApiError, type ClientPublic, type VpnNetwork, type VpnType } from '../api';
+import { api, ApiError, type ClientPublic, type VpnNetwork, type VpnTestResult, type VpnType } from '../api';
 import {
   Button,
   Input,
@@ -48,15 +48,31 @@ const s = stylex.create({
   usedByItem: { display: 'inline-flex', alignItems: 'center', gap: 6, color: colors.text },
   notes: { fontSize: 13, color: colors.textMuted, overflowWrap: 'anywhere' },
   notesVal: { color: colors.text },
+  netErr: { fontSize: 13, color: colors.danger, overflowWrap: 'anywhere' },
 });
 
-// Um estado só por rede: desligada vence o teste do túnel; sem endereço de
-// teste não há como saber se o túnel está no ar.
-function netState(n: VpnNetwork): { tone: 'ok' | 'err' | 'off'; label: string } {
+// Uma VPN por vez: só a ativa tem estado de túnel; as outras estão desconectadas.
+const FAIL_LABEL: Record<string, string> = {
+  auth_failed: 'Senha recusada',
+  cert_mismatch: 'Certificado diferente',
+  unreachable: 'Gateway sem resposta',
+  error: 'Falha ao conectar',
+};
+function netState(n: VpnNetwork): { tone: 'ok' | 'warn' | 'err' | 'off'; label: string } {
   if (!n.active) return { tone: 'off', label: 'Desligada' };
-  if (n.status === 'up') return { tone: 'ok', label: 'No ar' };
-  if (n.status === 'down') return { tone: 'err', label: 'Fora do ar' };
-  return { tone: 'off', label: 'Sem verificação' };
+  if (!n.isActive) return { tone: 'off', label: 'Desconectada' };
+  if (n.status === 'up') return { tone: 'ok', label: 'Conectada' };
+  if (n.status === 'connecting') return { tone: 'warn', label: 'Conectando…' };
+  if (n.status === 'down') return { tone: 'err', label: FAIL_LABEL[n.tunnelState ?? ''] ?? 'Fora do ar' };
+  return { tone: 'err', label: 'Serviço de VPN sem resposta' };
+}
+
+function testMessage(r: VpnTestResult): string {
+  if (r.ok) {
+    return `VPN ${r.label} conectada.${r.routes.length ? ` Rotas recebidas: ${r.routes.join(', ')}.` : ''}`;
+  }
+  if (r.status === 'connecting') return `VPN ${r.label} ainda conectando. Acompanhe o estado na lista.`;
+  return `VPN ${r.label} não conectou: ${r.lastError ?? FAIL_LABEL[r.tunnelState ?? ''] ?? 'sem detalhe'}`;
 }
 
 const TYPE_LABEL: Record<VpnType, string> = {
@@ -73,8 +89,9 @@ const EMPTY = {
   label: '',
   type: 'fortinet-ssl' as VpnType,
   gateway: '',
-  subnets: '',
-  probeTarget: '',
+  username: '',
+  password: '',
+  trustedCert: '',
   notes: '',
 };
 
@@ -127,7 +144,11 @@ export function VpnNetworks() {
   }
   useEffect(() => {
     load();
-    const t = setInterval(() => setTick((x) => x + 1), 30_000);
+    // estado do túnel muda sozinho (queda, reconexão): recarrega a cada 15 s
+    const t = setInterval(() => {
+      setTick((x) => x + 1);
+      void load();
+    }, 15_000);
     return () => clearInterval(t);
   }, []);
 
@@ -149,8 +170,9 @@ export function VpnNetworks() {
       label: n.label,
       type: n.type,
       gateway: n.gateway,
-      subnets: n.subnets.join(', '),
-      probeTarget: n.probeTarget ?? '',
+      username: '',
+      password: '',
+      trustedCert: '',
       notes: n.notes ?? '',
     });
     setTried(false);
@@ -161,7 +183,9 @@ export function VpnNetworks() {
   const missing = [
     !form.label.trim() && 'Rótulo',
     !form.gateway.trim() && 'Gateway',
-    !form.subnets.trim() && 'Sub-redes',
+    // credencial: obrigatória ao criar; na edição, vazia = manter a salva
+    !editing?.hasCredential && !form.username.trim() && 'Usuário da VPN',
+    !editing?.hasCredential && !form.password && 'Senha da VPN',
   ].filter(Boolean) as string[];
 
   async function create() {
@@ -171,23 +195,19 @@ export function VpnNetworks() {
     setErr(null);
     setBusy(true);
     try {
-      const subnets = form.subnets
-        .split(/[\s,]+/)
-        .map((x) => x.trim())
-        .filter(Boolean);
       const dto: Record<string, unknown> = {
         label: form.label.trim(),
         type: form.type,
         gateway: form.gateway.trim(),
-        subnets,
       };
+      // senha/usuário/certificado vazios = manter os salvos
+      if (form.username.trim()) dto.username = form.username.trim();
+      if (form.password) dto.password = form.password;
+      if (form.trustedCert.trim()) dto.trustedCert = form.trustedCert.trim();
       if (editing) {
-        // vazio limpa o campo na API (vira null)
-        dto.probeTarget = form.probeTarget.trim();
-        dto.notes = form.notes.trim();
+        dto.notes = form.notes.trim(); // vazio limpa o campo na API (vira null)
         await api.updateVpn(editing.id, dto);
       } else {
-        if (form.probeTarget.trim()) dto.probeTarget = form.probeTarget.trim();
         if (form.notes.trim()) dto.notes = form.notes.trim();
         await api.createVpn(dto);
       }
@@ -205,6 +225,47 @@ export function VpnNetworks() {
       );
     } finally {
       setBusy(false);
+    }
+  }
+
+  // Testar: conecta esta rede e derruba a ativa (com confirmação se houver outra)
+  const [testing, setTesting] = useState<string | null>(null);
+  const [confirmTest, setConfirmTest] = useState<VpnNetwork | null>(null);
+  const [testResult, setTestResult] = useState<VpnTestResult | null>(null);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const activeNet = nets.find((n) => n.isActive) ?? null;
+
+  function askTest(n: VpnNetwork) {
+    if (activeNet && activeNet.id !== n.id) setConfirmTest(n);
+    else void runTest(n);
+  }
+
+  async function runTest(n: VpnNetwork) {
+    setConfirmTest(null);
+    setErr(null);
+    setTestResult(null);
+    setTesting(n.id);
+    try {
+      setTestResult(await api.testVpn(n.id));
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Falha ao testar a VPN');
+    } finally {
+      setTesting(null);
+      await load();
+    }
+  }
+
+  async function disconnect() {
+    setErr(null);
+    setTestResult(null);
+    setDisconnecting(true);
+    try {
+      await api.disconnectVpn();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Falha ao desconectar a VPN');
+    } finally {
+      setDisconnecting(false);
+      await load();
     }
   }
 
@@ -230,12 +291,17 @@ export function VpnNetworks() {
     <div {...stylex.props(s.grid)}>
       <PageHeader
         title="Redes VPN"
-        lede="Uma rede por túnel, não por cliente: vários ambientes do mesmo site usam a mesma VPN. O estado do túnel vem de uma conexão de teste a um endereço da rede do cliente."
+        lede="Uma VPN conectada por vez. Testar conecta a rede escolhida e desconecta a que estiver ativa; as rotas da rede interna vêm do próprio FortiGate. Clientes vinculados a uma VPN só são acessados pelo MCP quando ela é a ativa."
         actions={
           <>
+            {activeNet && (
+              <Button variant="ghost" disabled={disconnecting} aria-busy={disconnecting} onClick={() => void disconnect()}>
+                Desconectar {activeNet.label}
+              </Button>
+            )}
             {nets.length > 0 && (
               <Button variant="ghost" disabled={refreshing} aria-busy={refreshing} onClick={() => void refresh()}>
-                Verificar túneis
+                Atualizar
               </Button>
             )}
             <Button variant="primary" onClick={openForm}>
@@ -245,6 +311,7 @@ export function VpnNetworks() {
         }
       />
       {err && <Alert kind="err">{err}</Alert>}
+      {testResult && <Alert kind={testResult.ok ? 'ok' : 'err'}>{testMessage(testResult)}</Alert>}
       {loadErr && <LoadError message={loadErr} onRetry={() => void refresh()} />}
 
       {!loaded && !loadErr && (
@@ -281,13 +348,25 @@ export function VpnNetworks() {
                       <span {...stylex.props(s.name)}>{n.label}</span>
                       <span {...stylex.props(s.type)}>{typeLabel(n.type)}</span>
                       <Status tone={st.tone}>{st.label}</Status>
-                      {n.active && n.status && n.status !== 'unknown' && n.checkedAt && (
+                      {n.isActive && n.status === 'up' && n.connectedAt && (
                         <span {...stylex.props(s.checked)}>
-                          verificado <time dateTime={n.checkedAt}>{relTime(n.checkedAt)}</time>
+                          desde <time dateTime={n.connectedAt}>{relTime(n.connectedAt)}</time>
                         </span>
                       )}
                     </div>
                     <span {...stylex.props(s.actions)}>
+                      {n.active && (
+                        <button
+                          type="button"
+                          onClick={() => askTest(n)}
+                          disabled={testing !== null}
+                          aria-busy={testing === n.id}
+                          aria-label={`Testar a VPN ${n.label} (conecta esta e desconecta a ativa)`}
+                          {...stylex.props(ui.textAction, s.textAction)}
+                        >
+                          {testing === n.id ? 'Testando…' : 'Testar'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openEdit(n)}
@@ -309,16 +388,19 @@ export function VpnNetworks() {
                     <span>
                       Gateway <span {...stylex.props(ui.mono, s.detailVal)}>{n.gateway}</span>
                     </span>
-                    <span>
-                      Sub-redes <span {...stylex.props(s.detailVal)}>{n.subnets.join(', ')}</span>
-                    </span>
-                    {n.probeTarget && (
+                    {n.isActive && (n.routes?.length ?? 0) > 0 && (
                       <span>
-                        Teste <span {...stylex.props(s.detailVal)}>{n.probeTarget}</span>
+                        Rotas recebidas <span {...stylex.props(ui.mono, s.detailVal)}>{n.routes!.join(', ')}</span>
                       </span>
                     )}
+                    {!n.hasCredential && <span>Sem usuário e senha</span>}
                     {clientsOk && users.length === 0 && <span>Nenhum cliente</span>}
                   </div>
+                  {n.isActive && n.lastError && (
+                    <span {...stylex.props(s.netErr)} role="status">
+                      {n.lastError}
+                    </span>
+                  )}
                   {users.length > 0 && (
                     <div {...stylex.props(s.usedBy)}>
                       <span>Usada por:</span>
@@ -397,38 +479,61 @@ export function VpnNetworks() {
             aria-invalid={(tried && !form.gateway.trim()) || undefined}
           />
           <span id="vpn-gw-hint" {...stylex.props(s.hint)}>
-            Endereço público do túnel, <code {...stylex.props(ui.mono, ui.monoWords)}>host:porta</code>. A credencial do túnel não fica aqui: vai no{' '}
-            <span {...stylex.props(ui.mono)}>env_file</span> do sidecar openfortivpn, no deploy.
+            Endereço público do FortiGate, <code {...stylex.props(ui.mono, ui.monoWords)}>host:porta</code>. A rede interna não precisa ser informada: as rotas vêm do FortiGate ao conectar.
           </span>
         </Field>
-        <Field label="Sub-redes da rede do cliente">
+        <Field label="Usuário da VPN">
           <Input
-            mono
-            value={form.subnets}
-            onChange={(e) => set('subnets', e.target.value)}
-            aria-describedby="vpn-subnets-hint"
-            aria-invalid={(tried && !form.subnets.trim()) || undefined}
+            value={form.username}
+            autoComplete="off"
+            placeholder={editing?.hasCredential ? 'deixe em branco para manter' : undefined}
+            onChange={(e) => set('username', e.target.value)}
+            aria-invalid={(tried && !editing?.hasCredential && !form.username.trim()) || undefined}
           />
-          <span id="vpn-subnets-hint" {...stylex.props(s.hint)}>
-            Notação CIDR, separadas por vírgula, ex.: <code {...stylex.props(ui.mono, ui.monoWords)}>192.168.100.0/24, 10.0.0.0/16</code>
+        </Field>
+        <Field label="Senha da VPN">
+          <Input
+            type="password"
+            value={form.password}
+            autoComplete="new-password"
+            placeholder={editing?.hasCredential ? 'deixe em branco para manter' : undefined}
+            onChange={(e) => set('password', e.target.value)}
+            aria-describedby="vpn-pass-hint"
+            aria-invalid={(tried && !editing?.hasCredential && !form.password) || undefined}
+          />
+          <span id="vpn-pass-hint" {...stylex.props(s.hint)}>
+            Usuário e senha da VPN (não são os do ERP). Ficam cifrados no portal e a senha não volta para esta tela.
           </span>
         </Field>
-        <Field label="Endereço de teste (opcional)">
+        <Field label="Certificado do gateway (opcional)">
           <Input
             mono
-            placeholder="ex.: 192.168.100.92:8180"
-            value={form.probeTarget}
-            onChange={(e) => set('probeTarget', e.target.value)}
-            aria-describedby="vpn-probe-hint"
+            value={form.trustedCert}
+            placeholder={editing ? 'deixe em branco para manter' : 'hash SHA-256 (64 caracteres)'}
+            onChange={(e) => set('trustedCert', e.target.value)}
+            aria-describedby="vpn-cert-hint"
           />
-          <span id="vpn-probe-hint" {...stylex.props(s.hint)}>
-            <code {...stylex.props(ui.mono, ui.monoWords)}>host:porta</code> na rede do cliente. Uma conexão TCP a este endereço diz se o túnel está no ar.
+          <span id="vpn-cert-hint" {...stylex.props(s.hint)}>
+            O <code {...stylex.props(ui.mono, ui.monoWords)}>trusted-cert</code> do openfortivpn. Se ficar em branco e o gateway usar certificado próprio, o Testar mostra o valor a cadastrar.
           </span>
         </Field>
         <Field label="Observações (opcional)">
           <Input value={form.notes} onChange={(e) => set('notes', e.target.value)} />
         </Field>
       </Drawer>
+
+      <ConfirmDialog
+        open={confirmTest !== null}
+        title={confirmTest ? `Conectar a VPN ${confirmTest.label}?` : 'Conectar VPN?'}
+        confirmLabel="Desconectar e testar"
+        onConfirm={() => confirmTest && void runTest(confirmTest)}
+        onCancel={() => setConfirmTest(null)}
+      >
+        <span>
+          Só uma VPN fica conectada por vez. A VPN {activeNet?.label} será desconectada, e os
+          clientes que dependem dela ficam sem acesso pelo MCP até ela ser ativada de novo.
+        </span>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={removing !== null}

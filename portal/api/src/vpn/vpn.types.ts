@@ -1,8 +1,10 @@
-// Modelo de "rede VPN" — entidade própria (não por cliente), porque vários
-// clientes/ambientes de um mesmo site (ex.: SOCIAL interno prod + homolog)
-// compartilham o MESMO túnel FortiGate. Aqui guardamos só METADADO: a
-// credencial da VPN vive no env_file do sidecar openfortivpn (Fase 2), nunca
-// no portal/cofre, para não duplicar segredo nem acoplar deploy ao banco.
+// Modelo de "rede VPN" — entidade própria (não por cliente), vinculada aos
+// clientes por `vpnNetworkId`. Modelo "uma VPN por vez" (issue #117): o admin
+// clica em Testar numa rede, o portal a marca como ativa e o serviço vpn-agent
+// (openfortivpn no host) derruba o túnel anterior e sobe este. As rotas da LAN
+// vêm do próprio FortiGate, então `subnets` é opcional (só documentação). A
+// credencial da VPN fica cifrada no cofre (coleção `vpn_secrets`) e só sai
+// decifrada para o vpn-agent, pela API interna.
 
 export type VpnType = 'fortinet-ssl' | 'ipsec';
 export const VPN_TYPES: VpnType[] = ['fortinet-ssl', 'ipsec'];
@@ -14,23 +16,82 @@ export function isVpnType(v: unknown): v is VpnType {
 /** Metadado persistido de uma rede VPN (coleção `vpn_networks`). */
 export interface VpnNetworkRecord {
   id: string;
-  label: string; // identificador curto ex.: "social-lan"
+  label: string; // nome curto ex.: "social-lan"
   type: VpnType;
   gateway: string; // host:porta público do FortiGate (ex.: vpn.cliente.com:443)
-  subnets: string[]; // faixas LAN cobertas (CIDR IPv4), ex.: ["192.168.100.0/24"]
-  probeTarget?: string | null; // host:porta DENTRO da LAN p/ aferir se o túnel está up
-  active: boolean;
+  subnets: string[]; // opcional (pode ser []): as rotas vêm do FortiGate
+  probeTarget?: string | null; // opcional: host:porta DENTRO da LAN p/ conferir alcance
+  active: boolean; // cadastro habilitado (não confundir com a rede ATIVA no túnel)
   notes?: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export type TunnelStatus = 'up' | 'down' | 'unknown';
+/** Estado do túnel informado pelo vpn-agent. */
+export type AgentTunnelState =
+  | 'idle' // nenhuma rede pedida, nada conectado
+  | 'connecting'
+  | 'up'
+  | 'auth_failed' // usuário/senha recusados (parou de tentar)
+  | 'cert_mismatch' // certificado do gateway diferente do cadastrado
+  | 'unreachable' // gateway não responde
+  | 'error';
 
-/** Visão pública (idêntica ao registro; não há segredo a ocultar). */
+export const AGENT_TUNNEL_STATES: AgentTunnelState[] = [
+  'idle',
+  'connecting',
+  'up',
+  'auth_failed',
+  'cert_mismatch',
+  'unreachable',
+  'error',
+];
+
+/**
+ * Status de uma rede na visão do portal:
+ * - inactive: não é a rede ativa (outra VPN, ou nenhuma, está conectada);
+ * - up/connecting/down: é a rede ativa, conforme o último relato do agente;
+ * - unknown: é a ativa, mas o agente não relatou nada recente.
+ */
+export type TunnelStatus = 'up' | 'connecting' | 'down' | 'inactive' | 'unknown';
+
+/** Documento único (coleção `vpn_state`) com a rede ativa e o relato do agente. */
+export interface VpnStateRecord {
+  id: 'singleton';
+  activeNetworkId: string | null;
+  requestedAt: string | null; // quando o admin pediu a troca (Testar/Desconectar)
+  agent: {
+    networkId: string | null;
+    state: AgentTunnelState;
+    lastError: string | null;
+    routes: string[];
+    connectedAt: string | null;
+    reportedAt: string;
+  } | null;
+}
+
+/** Visão pública: sem segredo; só diz se há credencial. */
 export interface VpnNetworkPublic extends VpnNetworkRecord {
-  status?: TunnelStatus; // preenchido sob demanda pelo controller de status
-  checkedAt?: string; // ISO: quando o teste TCP que gerou o status terminou
+  hasCredential: boolean;
+  isActive: boolean; // é a rede ativa no túnel
+  status?: TunnelStatus;
+  tunnelState?: AgentTunnelState | null; // detalhe do agente (só p/ a ativa)
+  lastError?: string | null;
+  routes?: string[];
+  connectedAt?: string | null;
+  checkedAt?: string; // ISO: quando o status foi calculado
+}
+
+/** O que o vpn-agent recebe para conectar (credencial em claro). */
+export interface VpnAgentDesired {
+  networkId: string;
+  label: string;
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  trustedCert: string | null;
+  requestedAt: string | null;
 }
 
 // ---- utilitários de CIDR IPv4 (sem dependência externa) ----

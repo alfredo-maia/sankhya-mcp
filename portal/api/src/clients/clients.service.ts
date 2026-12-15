@@ -512,16 +512,15 @@ export class ClientsService {
   }
 
   /**
-   * Resolve a rede VPN associada ao cliente (FK explícita ou por subnet do
-   * baseUrl) e seu status de túnel, para o teste decidir o preflight de rede.
+   * Rede VPN vinculada ao cliente (só o vínculo explícito: faixas iguais podem
+   * ser de clientes diferentes) e seu status, para o preflight do teste.
    */
   private async vpnHintFor(
     rec: ClientRecord,
   ): Promise<{ label: string; status: string } | undefined> {
-    let net = rec.vpnNetworkId
+    const net = rec.vpnNetworkId
       ? await this.vpn.findRecord(rec.vpnNetworkId)
       : undefined;
-    if (!net) net = await this.vpn.requiredForBaseUrl(rec.baseUrl);
     if (!net) return undefined;
     const status = await this.vpn.statusOf(net);
     return { label: net.label, status };

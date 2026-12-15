@@ -38,12 +38,12 @@ describe('Segurança de acesso por empresa (F4)', () => {
     store = new StoreService();
     await store.onModuleInit();
     users = new UsersService(store);
-    clients = new ClientsService(store, new VaultService(), new VpnService(store));
+    clients = new ClientsService(store, new VaultService(), new VpnService(store, new VaultService()));
     const grants = new GrantsService(store);
     tokens = new TokensService(store);
     audit = new AuditService(store);
     oauth = new OauthService(store, grants, clients, audit);
-    internal = new InternalService(tokens, users, grants, clients, new VpnService(store), audit, oauth);
+    internal = new InternalService(tokens, users, grants, clients, new VpnService(store, new VaultService()), audit, oauth);
     const c = await clients.create({
       name: 'Perfumista', environment: 'producao', baseUrl: 'https://erp.com/mge', apiType: 'gateway',
       erpUser: 'mcp', erpPassword: 's3nha', gwClientId: 'cid', gwClientSecret: 'csec', gwToken: 'xtok',

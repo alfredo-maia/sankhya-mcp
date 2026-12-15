@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+const { classifyLine, buildConfig, backoffMs } = await import('../vpn-agent/src/parse.js');
+const { VpnAgent } = await import('../vpn-agent/src/agent.js');
+
+// ---- parser: linhas reais vistas na VPS (fortivpn-client e fortivpn-client-bmc)
+assert.deepEqual(classifyLine('INFO:   Tunnel is up and running.'), { state: 'up' });
+assert.deepEqual(classifyLine('Using interface ppp0'), { iface: 'ppp0' });
+assert.equal(classifyLine('ERROR:  Could not authenticate to gateway. Please check the password, client certificate, etc.').state, 'auth_failed');
+assert.equal(classifyLine('ERROR:  connect: Operation timed out').state, 'unreachable');
+assert.equal(classifyLine('ERROR:  SSL_connect: error:14094410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure').state, 'error');
+const cert = classifyLine('ERROR:      --trusted-cert FE4B7135E81B70C8FE6FF93209ABB15DB02CEC927603A7A4B0FCF0160511D5C9');
+assert.equal(cert.state, 'cert_mismatch');
+assert.equal(cert.certHint, 'fe4b7135e81b70c8fe6ff93209abb15db02cec927603a7a4b0fcf0160511d5c9');
+assert.equal(classifyLine('INFO:   Could not log out.'), null);
+assert.equal(classifyLine('INFO:   Closed connection to gateway.'), null);
+assert.equal(classifyLine('WARN:   Could not load config file "/etc/openfortivpn/config"'), null);
+
+// ---- config: sem DNS do túnel, com certificado, recusa quebra de linha
+const conf = buildConfig({ host: 'vpn.x', port: 4433, username: 'u', password: 'p#1 =x', trustedCert: 'ab'.repeat(32) });
+assert.match(conf, /^host = vpn\.x$/m);
+assert.match(conf, /^port = 4433$/m);
+assert.match(conf, /^password = p#1 =x$/m);
+assert.match(conf, /^set-dns = 0$/m);
+assert.match(conf, /^trusted-cert = (ab){32}$/m);
+assert.throws(() => buildConfig({ host: 'h', port: 1, username: 'u', password: 'a\nhost = evil' }), /quebra de linha/);
+assert.equal(backoffMs(1), 5000);
+assert.equal(backoffMs(2), 10000);
+assert.equal(backoffMs(30), 15 * 60 * 1000);
+
+// ---- máquina de estados com dependências falsas
+function harness() {
+    const h = { desired: null, reports: [], started: [], ppp: [], t: 0, tunnels: [] };
+    h.agent = new VpnAgent({
+        fetchDesired: async () => h.desired,
+        report: async (p) => { h.reports.push(p); },
+        startTunnel: (d, onLine, onExit) => {
+            const tun = { d, onLine, onExit, killed: null, kill(sig) { this.killed = sig; setImmediate(() => onExit(0)); } };
+            h.started.push(d.networkId);
+            h.tunnels.push(tun);
+            return tun;
+        },
+        listPpp: async () => h.ppp,
+        routesOf: async () => ['192.168.100.0/24'],
+        now: () => h.t,
+        log: () => {},
+    });
+    h.last = () => h.reports[h.reports.length - 1];
+    h.tun = () => h.tunnels[h.tunnels.length - 1];
+    return h;
+}
+const A = { networkId: 'a', label: 'social', host: 'h', port: 1, username: 'u', password: 'p', requestedAt: 't1' };
+const B = { ...A, networkId: 'b', label: 'vpn-nova', requestedAt: 't2' };
+const tick = (h) => h.agent.tick();
+const settle = () => new Promise((r) => setImmediate(r));
+
+{   // conecta, relata up com rotas
+    const h = harness();
+    await tick(h);
+    assert.equal(h.last().state, 'idle');
+    h.desired = A;
+    await tick(h);
+    assert.deepEqual(h.started, ['a']);
+    assert.equal(h.last().state, 'connecting');
+    h.tun().onLine('Using interface ppp0');
+    h.tun().onLine('INFO:   Tunnel is up and running.');
+    await settle(); await settle();
+    assert.equal(h.last().state, 'up');
+    assert.deepEqual(h.last().routes, ['192.168.100.0/24']);
+    assert.equal(h.last().networkId, 'a');
+
+    // Testar outra rede: derruba a anterior ANTES de subir a nova
+    h.desired = B;
+    await tick(h);
+    assert.equal(h.tunnels[0].killed, 'SIGTERM');
+    assert.deepEqual(h.started, ['a', 'b']);
+    assert.equal(h.last().networkId, 'b');
+
+    // Desconectar
+    h.desired = null;
+    await tick(h);
+    assert.equal(h.tunnels[1].killed, 'SIGTERM');
+    assert.equal(h.last().state, 'idle');
+    assert.equal(h.last().networkId, null);
+}
+
+{   // senha errada: para depois de 3 recusas; Testar de novo recomeça
+    const h = harness();
+    h.desired = A;
+    for (let i = 0; i < 3; i++) {
+        await tick(h);
+        h.tun().onLine('ERROR:  Could not authenticate to gateway.');
+        h.tun().onExit(1);
+        h.t += 60 * 60 * 1000;
+    }
+    assert.equal(h.started.length, 3);
+    assert.equal(h.last().state, 'auth_failed');
+    assert.match(h.last().lastError, /Parei de tentar/);
+    await tick(h);
+    assert.equal(h.started.length, 3, 'não tenta mais');
+    h.desired = { ...A, requestedAt: 't9' };
+    await tick(h);
+    assert.equal(h.started.length, 4, 'novo Testar recomeça');
+}
+
+{   // gateway sem resposta: reconecta com backoff
+    const h = harness();
+    h.desired = A;
+    await tick(h);
+    h.tun().onLine('ERROR:  connect: Operation timed out');
+    h.tun().onExit(1);
+    assert.equal(h.last().state, 'unreachable');
+    await tick(h);
+    assert.equal(h.started.length, 1, 'espera o backoff');
+    h.t += 5000;
+    await tick(h);
+    assert.equal(h.started.length, 2);
+}
+
+{   // certificado diferente: não insiste
+    const h = harness();
+    h.desired = A;
+    await tick(h);
+    h.tun().onLine('ERROR:      --trusted-cert ' + 'cd'.repeat(32));
+    h.tun().onExit(1);
+    h.t += 60 * 60 * 1000;
+    await tick(h);
+    assert.equal(h.started.length, 1);
+    assert.equal(h.last().state, 'cert_mismatch');
+    assert.match(h.last().lastError, /cdcd/);
+}
+
+{   // outra VPN manual já conectada: não sobe, avisa
+    const h = harness();
+    h.ppp = ['ppp0'];
+    h.desired = A;
+    await tick(h);
+    assert.equal(h.started.length, 0);
+    assert.equal(h.last().state, 'error');
+    assert.match(h.last().lastError, /fora do portal \(ppp0\)/);
+    h.ppp = [];
+    h.t += 10_000;
+    await tick(h);
+    assert.equal(h.started.length, 1);
+}
+
+{   // túnel cai depois de up: volta a connecting e reconecta
+    const h = harness();
+    h.desired = A;
+    await tick(h);
+    h.tun().onLine('INFO:   Tunnel is up and running.');
+    await settle();
+    h.tun().onExit(0);
+    assert.equal(h.last().state, 'connecting');
+    assert.match(h.last().lastError, /caiu/);
+    h.t += 5000;
+    await tick(h);
+    assert.equal(h.started.length, 2);
+}
+
+console.log('vpn-agent: OK');

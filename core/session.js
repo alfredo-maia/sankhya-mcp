@@ -17,6 +17,7 @@
 import axios from "axios";
 import fs from "fs";
 import { BASE_URL, SANKHYA_USER, SANKHYA_PASS, COOKIES_PATH, HTTP_TIMEOUT_MS, log } from "./config.js";
+import { assertClientVpnActive } from "./vpn-guard.js";
 
 let cachedSession = null; // { jsessionid, obtainedAt }
 let sessionMutex = null; // Promise guard to avoid parallel logins racing
@@ -61,6 +62,8 @@ function writeSessionToCookiesFile(jsessionid) {
 }
 
 async function doLogin() {
+    // Uma VPN por vez: não manda a senha deste cliente se a VPN dele não é a ativa.
+    await assertClientVpnActive();
     const url = `${BASE_URL}/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login`;
     const payload = {
         serviceName: "MobileLoginSP.login",

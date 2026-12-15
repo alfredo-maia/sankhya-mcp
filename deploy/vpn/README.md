@@ -1,71 +1,41 @@
-# Acesso a ERPs em LAN via túnel FortiGate SSL-VPN
+# VPN FortiGate para ERPs em LAN: uma VPN por vez
 
-Alguns clientes só expõem o Sankhya numa rede interna (ex.: SOCIAL em
-`192.168.100.x`). O stack roda em Docker na nuvem, que **não alcança** esses IPs.
-Este diretório sobe um túnel FortiGate SSL-VPN **no host** para que os
-containers `mcp` e `portal-api` cheguem à LAN — **sem mudar o docker-compose**.
+Alguns clientes só expõem o Sankhya na rede interna (ex.: `192.168.100.x`). O
+serviço **`vpn-agent`** (no `docker-compose.yml`) mantém no servidor **uma** VPN
+FortiGate SSL-VPN por vez, a que o admin escolher no portal.
 
-## Por que no host (e não num sidecar)
-Os containers usam o host como gateway. Com o túnel no host +
-`ip_forward` + `MASQUERADE` saindo por `ppp+`, o tráfego dos containers para a
-LAN é encaminhado pelo túnel automaticamente. Um sidecar exigiria injetar rotas
-dentro de cada container e dar-lhes `NET_ADMIN` — mais peça, mais risco, mesmo
-resultado.
+## Como funciona
+1. No portal → **Redes VPN** (só admin), cadastre a rede: nome, gateway
+   (`host:porta`), usuário, senha e, se quiser, o certificado (`trusted-cert`).
+   **Não precisa informar a rede interna**: as rotas vêm do próprio FortiGate.
+   A senha fica cifrada no cofre do portal e nunca volta para a tela.
+2. Clique em **Testar**. O portal marca a rede como ativa; o `vpn-agent` derruba
+   o túnel que estiver de pé e sobe este. Em até ~30 s a tela mostra o resultado:
+   conectada (com as rotas recebidas), senha recusada, certificado diferente ou
+   gateway sem resposta.
+3. No cadastro do cliente, escolha a **Rede VPN** dele. O MCP só faz login no ERP
+   do cliente se a VPN dele for a ativa; se não for, responde que a VPN precisa
+   ser ativada (e não manda a senha para a LAN de outro cliente com a mesma faixa).
+4. **Desconectar** derruba o túnel.
 
-## Pré-requisito
-VPN **sem 2FA/OTP** (confirmado). Com 2FA, o túnel não se mantém sozinho.
-
-## Instalação (uma vez)
-```bash
-sudo bash deploy/vpn/setup-vpn-host.sh
-```
-Instala `openfortivpn`, liga `ip_forward`, põe o `MASQUERADE` e instala a unit
-`sankhya-vpn@.service`. Não guarda nenhuma credencial.
-
-## Por rede (ex.: social)
-1. Credencial da VPN (NÃO é a do ERP/SUP), em arquivo só do host, chmod 600:
-   ```bash
-   sudo install -m 600 deploy/vpn/openfortivpn-social.conf.example \
-        /etc/sankhya-vpn/social.conf
-   sudo nano /etc/sankhya-vpn/social.conf
-   ```
-   Preencha `host`, `port`, `username`, `password` e o `trusted-cert` (rode uma
-   vez `sudo openfortivpn host:port -u USER -p SENHA` para obtê-lo).
-2. Suba o túnel:
-   ```bash
-   sudo systemctl enable --now sankhya-vpn@social
-   systemctl status sankhya-vpn@social
-   ip addr show ppp0
-   ```
-3. Prove o alcance de dentro de um container:
-   ```bash
-   docker exec snkia-mcp-1 sh -lc 'nc -zv 192.168.100.92 8180'
-   ```
-4. No portal → **Redes VPN**, cadastre a rede (mesmo rótulo `social-lan`,
-   `gateway`, `subnets` ex. `192.168.100.0/24`, `probeTarget` ex.
-   `192.168.100.92:8180`) e vincule os clientes LAN (campo "Rede VPN").
-
-## Como o portal "enxerga" o túnel
-O portal **não** sobe o túnel — isto é do host. Ele apenas **afere** o status
-com um `connect` TCP ao `probeTarget` (um host:porta dentro da LAN):
-- túnel up → `probeTarget` abre → status **up**, teste de conexão roda normal;
-- túnel down → status **down**, e o **preflight** do teste de conexão
-  **pula o login** (não tenta `MobileLoginSP.login`), evitando esgotar
-  tentativas e **bloquear a conta** (ex.: SUP) por timeout.
-
-## Segurança
-- A credencial da VPN vive só em `/etc/sankhya-vpn/*.conf` (root, 600). Nunca no
-  repositório, no portal nem no cofre.
-- O `MASQUERADE` cobre apenas os ranges Docker (`172.16.0.0/12`) saindo por
-  `ppp+`; não expõe a LAN para fora.
-- Preferir sempre a **URL externa** do cliente quando existir (ex.: SOCIAL tem
-  `api.socialdistribuidora.com.br`): a VPN só é necessária para endpoints que
-  não têm exposição pública.
+## Detalhes do agente
+- `network_mode: host` + `privileged` + `/dev/ppp`: as rotas do FortiGate valem
+  para o servidor inteiro, e os containers chegam à LAN pelo encaminhamento do host.
+- Fala com o portal por `http://127.0.0.1:3400/internal/vpn/*` com a
+  `PORTAL_INTERNAL_KEY` (em `deploy/vpn-agent.env`, fora do git; modelo em
+  `deploy/vpn-agent.env.example`).
+- A configuração do openfortivpn só existe em `/run/vpn-agent` (tmpfs, 600)
+  enquanto o túnel está de pé. DNS do túnel não é aplicado.
+- Reconecta sozinho com espera crescente (5 s até 15 min). Depois de **3 senhas
+  recusadas seguidas** para de tentar (evita bloqueio do usuário no FortiGate)
+  até alguém clicar em Testar de novo. Certificado diferente também para e
+  mostra o hash a cadastrar.
+- Se já existir outra VPN conectada fora do portal (interface `ppp*`, ex.: um
+  container manual), o agente não sobe a dele e avisa na tela.
 
 ## Diagnóstico
-| Sintoma | Causa provável |
-|---|---|
-| `gateway certificate validation failed` | falta `trusted-cert` no `.conf` |
-| túnel sobe mas container não alcança | `ip_forward` ou `MASQUERADE` ausente → rode o setup |
-| `ip addr show ppp0` vazio | credencial/porta erradas → `journalctl -u sankhya-vpn@social` |
-| LAN não roteia | FortiGate não empurrou a rota → `set-routes = 1` no `.conf` |
+```bash
+docker compose --env-file deploy/compose.env logs --tail 50 vpn-agent
+ip -o link show | grep ppp
+ip route | grep ppp
+```

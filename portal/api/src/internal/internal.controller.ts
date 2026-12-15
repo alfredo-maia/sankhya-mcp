@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -23,11 +24,52 @@ import {
   SankhyaVinculoDto,
 } from './dto';
 import { InternalGuard } from './internal.guard';
+import { VpnService } from '../vpn/vpn.service';
+import { VpnAgentReportDto, VpnClientStatusDto } from '../vpn/vpn.dto';
+import { VpnAgentDesired } from '../vpn/vpn.types';
 
 @Controller('internal')
 @UseGuards(InternalGuard)
 export class InternalController {
-  constructor(private readonly internal: InternalService) {}
+  constructor(
+    private readonly internal: InternalService,
+    private readonly vpn: VpnService,
+  ) {}
+
+  /**
+   * vpn-agent: qual rede deve estar conectada agora (credencial em claro), ou
+   * `{ desired: null }` para desconectar. Exige X-Internal-Key.
+   */
+  @Get('vpn/active')
+  async vpnActive(): Promise<{ desired: VpnAgentDesired | null }> {
+    return { desired: await this.vpn.desiredForAgent() };
+  }
+
+  /**
+   * MCP: status da VPN de um cliente, consultado antes de cada login no ERP
+   * (uma VPN por vez — a do cliente pode ter sido trocada depois da sessão
+   * abrir). `{ vpnNetwork: null }` quando o cliente não usa VPN.
+   */
+  @Post('vpn/client-status')
+  @HttpCode(200)
+  async vpnClientStatus(
+    @Body() dto: VpnClientStatusDto,
+  ): Promise<{ vpnNetwork: string | null; status: string | null }> {
+    return this.internal.vpnStatusForClient(dto.clientId);
+  }
+
+  /** vpn-agent: relata o estado do túnel. Exige X-Internal-Key. */
+  @Post('vpn/status')
+  @HttpCode(204)
+  async vpnStatus(@Body() dto: VpnAgentReportDto): Promise<void> {
+    await this.vpn.reportFromAgent({
+      networkId: dto.networkId ?? null,
+      state: dto.state,
+      lastError: dto.lastError ?? null,
+      routes: dto.routes ?? [],
+      connectedAt: dto.connectedAt ?? null,
+    });
+  }
 
   /**
    * Resolve (agentToken, clientId) -> metadado + segredos em claro.
