@@ -41,12 +41,12 @@ describe('InternalService.resolve', () => {
     store = new StoreService();
     await store.onModuleInit();
     users = new UsersService(store);
-    clients = new ClientsService(store, new VaultService(), new VpnService(store));
+    clients = new ClientsService(store, new VaultService(), new VpnService(store, new VaultService()));
     grants = new GrantsService(store);
     tokens = new TokensService(store);
     audit = new AuditService(store);
     const oauth = new OauthService(store, grants);
-    const vpn = new VpnService(store);
+    const vpn = new VpnService(store, new VaultService());
     internal = new InternalService(tokens, users, grants, clients, vpn, audit, oauth);
 
     const client = await clients.create({
@@ -67,6 +67,36 @@ describe('InternalService.resolve', () => {
     rmSync(dir, { recursive: true, force: true });
     delete process.env.PORTAL_DATA_DIR;
     delete process.env.PORTAL_MASTER_KEY;
+  });
+
+  it('status da VPN do cliente: só pelo vínculo explícito, nunca pela faixa do IP', async () => {
+    const vpn = new VpnService(store, new VaultService());
+    const lan = await clients.create({
+      name: 'Cliente LAN',
+      environment: 'producao',
+      baseUrl: 'http://192.168.100.92:8180/mge',
+      apiType: 'legacy',
+      erpUser: 'SUP',
+      erpPassword: 'x',
+    } as any);
+    // VPN de OUTRO cliente com a mesma faixa: não vale para este
+    const nova = await vpn.create({
+      label: 'vpn-nova',
+      type: 'fortinet-ssl',
+      gateway: '177.10.144.210:4433',
+      subnets: ['192.168.100.0/24'],
+      username: 'u',
+      password: 'p',
+    });
+    expect(await internal.vpnStatusForClient(lan.id)).toEqual({ vpnNetwork: null, status: null });
+
+    const social = await vpn.create({ label: 'social', type: 'fortinet-ssl', gateway: 'vpn.social:10443', username: 'u', password: 'p' });
+    await clients.update(lan.id, { vpnNetworkId: social.id } as any);
+    await vpn.test(nova.id, 0); // a ativa é a de outro cliente
+    expect(await internal.vpnStatusForClient(lan.id)).toEqual({ vpnNetwork: 'social', status: 'inactive' });
+    await vpn.test(social.id, 0);
+    await vpn.reportFromAgent({ networkId: social.id, state: 'up' });
+    expect(await internal.vpnStatusForClient(lan.id)).toEqual({ vpnNetwork: 'social', status: 'up' });
   });
 
   it('admin resolve qualquer cliente (write) e recebe segredos em claro', async () => {
@@ -98,7 +128,7 @@ describe('InternalService.resolve', () => {
       ],
       result: true,
     }));
-    const comVinculo = new InternalService(tokens, users, grants, clients, new VpnService(store), audit,
+    const comVinculo = new InternalService(tokens, users, grants, clients, new VpnService(store, new VaultService()), audit,
       new OauthService(store, grants), undefined, undefined,
       new ErpLinksService(store, clients, grants, audit));
     expect((await comVinculo.resolve(await newToken(ana.id), clientId)).erpCodUsu).toBe(77);
@@ -122,7 +152,7 @@ describe('InternalService.resolve', () => {
     }));
     const pedidos: { sub: string; clientId: string }[] = [];
     const wa = { portalLinkUrl: async (actor: { sub: string }, cid: string) => { pedidos.push({ sub: actor.sub, clientId: cid }); return 'https://portal.exemplo/?entrar=abcdefghijklmnopqrstuvwx'; } };
-    const svc = new InternalService(tokens, users, grants, clients, new VpnService(store), audit,
+    const svc = new InternalService(tokens, users, grants, clients, new VpnService(store, new VaultService()), audit,
       new OauthService(store, grants), undefined, undefined,
       new ErpLinksService(store, clients, grants, audit), wa as any);
     // já confirmado: devolve o código e não gera link
@@ -385,7 +415,7 @@ describe('InternalService — roteamento multi-cliente', () => {
     store = new StoreService();
     await store.onModuleInit();
     users = new UsersService(store);
-    clients = new ClientsService(store, new VaultService(), new VpnService(store));
+    clients = new ClientsService(store, new VaultService(), new VpnService(store, new VaultService()));
     grants = new GrantsService(store);
     tokens = new TokensService(store);
     oauth = new OauthService(store, grants);
@@ -394,7 +424,7 @@ describe('InternalService — roteamento multi-cliente', () => {
       users,
       grants,
       clients,
-      new VpnService(store),
+      new VpnService(store, new VaultService()),
       new AuditService(store),
       oauth,
     );

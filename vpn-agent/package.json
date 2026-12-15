@@ -1,0 +1,7 @@
+{
+  "name": "snkia-vpn-agent",
+  "private": true,
+  "type": "module",
+  "description": "Mantém a VPN FortiGate ativa escolhida no portal (uma por vez).",
+  "main": "src/main.js"
+}

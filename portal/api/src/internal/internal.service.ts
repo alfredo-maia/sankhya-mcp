@@ -80,6 +80,11 @@ export interface ResolveResult {
   secrets: Record<string, string>;
   /** Rótulo da rede VPN exigida pelo baseUrl (metadado; null se não houver). */
   vpnNetwork?: string | null;
+  /**
+   * Status da VPN do cliente (uma VPN por vez): 'inactive' quando a rede do
+   * cliente não é a ativa — o MCP recusa o login em vez de cair em outra LAN.
+   */
+  vpnStatus?: string | null;
   /** Relay de escrita (McpRelayAction): IDBTNACAO; null = sem relay. */
   relayActionId?: string | null;
   /** Estratégia de escrita do MCP; null = default (auto). */
@@ -517,6 +522,21 @@ export class InternalService {
     return { user, client, access, tokenReadOnly };
   }
 
+  /**
+   * Status da VPN do cliente (API interna, consultado pelo MCP antes do login).
+   * Cliente sem VPN → `{ vpnNetwork: null, status: null }`.
+   */
+  async vpnStatusForClient(
+    clientId: string,
+  ): Promise<{ vpnNetwork: string | null; status: string | null }> {
+    const client = await this.clients.findRecord(clientId);
+    if (!client) throw new NotFoundException('cliente não encontrado');
+    // Só o vínculo explícito: faixas iguais podem ser de clientes diferentes.
+    const net = client.vpnNetworkId ? await this.vpn.findRecord(client.vpnNetworkId) : undefined;
+    if (!net) return { vpnNetwork: null, status: null };
+    return { vpnNetwork: net.label, status: await this.vpn.statusOf(net) };
+  }
+
   private async resolveForUser(
     userId: string,
     clientId: string,
@@ -532,15 +552,19 @@ export class InternalService {
 
     const secrets = await this.clients.resolveSecrets(clientId);
 
-    // rótulo da rede VPN (FK explícita, senão por subnet do baseUrl) — metadado
+    // rede VPN do cliente: só o vínculo explícito (uma VPN por vez; faixas iguais
+    // podem ser de clientes diferentes, então não se deduz pelo IP do baseUrl)
     let vpnNetwork: string | null = null;
+    let vpnStatus: string | null = null;
     try {
       const net = client.vpnNetworkId
         ? await this.vpn.findRecord(client.vpnNetworkId)
-        : await this.vpn.requiredForBaseUrl(client.baseUrl);
+        : undefined;
       vpnNetwork = net?.label ?? null;
+      vpnStatus = net ? await this.vpn.statusOf(net) : null;
     } catch {
       vpnNetwork = null;
+      vpnStatus = null;
     }
 
     await this.audit.log({
@@ -563,6 +587,7 @@ export class InternalService {
       tokenReadOnly,
       secrets,
       vpnNetwork,
+      vpnStatus,
       relayActionId: client.relayActionId ?? null,
       writeStrategy: client.writeStrategy ?? null,
       activator: client.activator ?? null,

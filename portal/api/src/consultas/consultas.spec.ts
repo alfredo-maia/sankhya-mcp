@@ -36,7 +36,7 @@ describe('aba Consultas: quem vê as consultas de quem', () => {
     store = new StoreService();
     await store.onModuleInit();
     const vault = new VaultService();
-    const clients = new ClientsService(store, vault, new VpnService(store));
+    const clients = new ClientsService(store, vault, new VpnService(store, new VaultService()));
     const users = new UsersService(store);
     const grants = new GrantsService(store);
     const calls = new ToolCallsService(store, vault);

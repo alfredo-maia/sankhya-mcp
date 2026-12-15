@@ -88,6 +88,32 @@ services:
     depends_on:
       - portal-api
 
+  # VPN FortiGate comandada pelo portal (uma por vez, issue #117). O admin escolhe
+  # a rede em Redes VPN → Testar; o agente derruba o túnel anterior e sobe este.
+  # network_mode host: as rotas que o FortiGate envia valem para o servidor, e os
+  # containers do MCP chegam à LAN do cliente pelo encaminhamento do host. Fala
+  # com o portal pela porta local publicada; a credencial da VPN vem do portal
+  # (cifrada no cofre) e só existe em /run (tmpfs) enquanto o túnel está de pé.
+  vpn-agent:
+    build:
+      context: ./vpn-agent
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    network_mode: host
+    privileged: true            # pppd precisa criar a interface e mexer nas rotas
+    devices:
+      - /dev/ppp:/dev/ppp
+      - /dev/net/tun:/dev/net/tun
+    env_file:
+      - path: ./deploy/vpn-agent.env   # PORTAL_INTERNAL_KEY (fora do git)
+        required: false
+    environment:
+      PORTAL_URL: http://127.0.0.1:${PORTAL_API_PORT:-3400}
+    tmpfs:
+      - /run/vpn-agent:mode=0700
+    depends_on:
+      - portal-api
+
   # Assistente Sankhya no WhatsApp (chat "Você", sempre reativo, só leitura). Opt-in:
   # só sobe com COMPOSE_PROFILES=whatsapp em deploy/compose.env. Sem porta publicada:
   # recebe os eventos pelo WebSocket do Evolution e consulta o ERP pelo mcp com token só leitura.

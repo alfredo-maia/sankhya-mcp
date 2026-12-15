@@ -16,7 +16,7 @@ describe('empresa: WhatsApp, endereço da página e identidade visual', () => {
     process.env.PORTAL_MASTER_KEY = VaultService.generateMasterKey();
     const store = new StoreService();
     await store.onModuleInit();
-    clients = new ClientsService(store, new VaultService(), new VpnService(store));
+    clients = new ClientsService(store, new VaultService(), new VpnService(store, new VaultService()));
   });
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });

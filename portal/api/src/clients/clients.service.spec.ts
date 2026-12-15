@@ -18,7 +18,7 @@ describe('ClientsService', () => {
     process.env.PORTAL_MASTER_KEY = VaultService.generateMasterKey();
     store = new StoreService();
     await store.onModuleInit();
-    clients = new ClientsService(store, new VaultService(), new VpnService(store));
+    clients = new ClientsService(store, new VaultService(), new VpnService(store, new VaultService()));
   });
 
   afterEach(() => {

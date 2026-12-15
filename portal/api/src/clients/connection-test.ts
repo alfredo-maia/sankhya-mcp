@@ -5,7 +5,15 @@ import { ProbeKey, ToolAccess, TOOL_GROUPS } from './tool-catalog';
 /** Dica de VPN resolvida pelo serviço: rótulo da rede + status do túnel. */
 export interface VpnHint {
   label: string;
-  status: string; // 'up' | 'down' | 'unknown'
+  status: string; // TunnelStatus: 'up' | 'connecting' | 'down' | 'inactive' | 'unknown'
+}
+
+/** Mensagem quando o cliente depende de uma VPN que não é a ativa agora. */
+export function vpnInactiveMessage(label: string): string {
+  return (
+    `Este cliente usa a VPN "${label}", que não está ativa agora (uma VPN por vez). ` +
+    'Um admin precisa ativá-la em Redes VPN (botão Testar). Login NÃO tentado.'
+  );
 }
 
 export interface TestStep {
@@ -522,6 +530,24 @@ async function gatewayStep(secrets: Record<string, string>): Promise<TestStep> {
   }
 }
 
+/** Resultado de teste que parou no preflight (nenhuma ferramenta exercida). */
+function preflightFailure(rec: ClientRecord, startedAt: Date, step: TestStep): TestResult {
+  const { tools, summary } = buildToolsSkipped(
+    'não exercida — alvo de rede inalcançável no preflight',
+  );
+  const finishedAt = new Date();
+  return {
+    ok: false,
+    apiType: rec.apiType,
+    startedAt: startedAt.toISOString(),
+    finishedAt: finishedAt.toISOString(),
+    durationMs: finishedAt.getTime() - startedAt.getTime(),
+    steps: [step],
+    tools,
+    summary,
+  };
+}
+
 export async function testClientConnection(
   rec: ClientRecord,
   secrets: Record<string, string>,
@@ -534,6 +560,15 @@ export async function testClientConnection(
   // ERP. Se não abrir o socket, NÃO tentamos MobileLoginSP.login — isto evita
   // esgotar tentativas e BLOQUEAR a conta (ex.: SUP) por timeouts/retry, e dá
   // diagnóstico claro quando o alvo é LAN e o túnel VPN está fora do ar.
+  // VPN do cliente não é a ativa: o IP da LAN pode até responder, mas por
+  // OUTRA VPN (outro cliente com a mesma faixa). Não testa nem tenta login.
+  if (vpn && vpn.status === 'inactive') {
+    return preflightFailure(rec, startedAt, {
+      name: 'VPN do cliente',
+      ok: false,
+      detail: vpnInactiveMessage(vpn.label),
+    });
+  }
   const { host, port } = hostPortOf(rec.baseUrl);
   const reach = await tcpReachable(host, port);
   if (!reach.ok) {
@@ -544,21 +579,7 @@ export async function testClientConnection(
           ? ` Rede VPN "${vpn.label}" reportada up, mas o alvo não respondeu.`
           : '';
     const detail = `${host}:${port} inalcançável (${reach.detail}).${viaVpn} Login NÃO tentado (protege a conta de bloqueio).`;
-    const step: TestStep = { name: 'Alcance de rede (TCP)', ok: false, detail };
-    const { tools, summary } = buildToolsSkipped(
-      'não exercida — alvo de rede inalcançável no preflight',
-    );
-    const finishedAt = new Date();
-    return {
-      ok: false,
-      apiType: rec.apiType,
-      startedAt: startedAt.toISOString(),
-      finishedAt: finishedAt.toISOString(),
-      durationMs: finishedAt.getTime() - startedAt.getTime(),
-      steps: [step],
-      tools,
-      summary,
-    };
+    return preflightFailure(rec, startedAt, { name: 'Alcance de rede (TCP)', ok: false, detail });
   }
 
   // As tools mge_* usam a sessão MGE (login legado), tanto em clientes legados

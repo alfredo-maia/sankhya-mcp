@@ -7,8 +7,10 @@ import axios from 'axios';
 import { SANKHYA_USER, SANKHYA_PASS, HTTP_TIMEOUT_MS } from './config.js';
 import { parseActivatorResponse, validateClasses } from './module-activation.js';
 import { nodeTargets } from './activation-config.js';
+import { assertClientVpnActive } from './vpn-guard.js';
 
 async function loginNode(url) {
+    await assertClientVpnActive();
     if (!SANKHYA_USER || !SANKHYA_PASS) throw new Error('Credenciais do ERP ausentes para login por nó.');
     const r = await axios.post(`${url}/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login`,
         { serviceName: 'MobileLoginSP.login', requestBody: { NOMUSU: { $: SANKHYA_USER }, INTERNO: { $: SANKHYA_PASS } } },

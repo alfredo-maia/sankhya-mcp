@@ -45,13 +45,13 @@ describe('Sessão aberta reconfere o acesso e auditoria por chamada', () => {
     await store.onModuleInit();
     users = new UsersService(store);
     const vault = new VaultService();
-    clients = new ClientsService(store, vault, new VpnService(store));
+    clients = new ClientsService(store, vault, new VpnService(store, new VaultService()));
     grants = new GrantsService(store);
     tokens = new TokensService(store);
     toolCalls = new ToolCallsService(store, vault);
     const audit = new AuditService(store);
     const oauth = new OauthService(store, grants, clients, audit);
-    internal = new InternalService(tokens, users, grants, clients, new VpnService(store), audit, oauth, undefined, toolCalls);
+    internal = new InternalService(tokens, users, grants, clients, new VpnService(store, new VaultService()), audit, oauth, undefined, toolCalls);
     social = await mkClient('Social');
     zapi = await mkClient('Zapi');
     userId = (await users.create({ username: 'operador-zapi', password: 'senha-forte1', role: 'operador' })).id;
