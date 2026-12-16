@@ -29,7 +29,7 @@ assert.equal(backoffMs(30), 15 * 60 * 1000);
 
 // ---- máquina de estados com dependências falsas
 function harness() {
-    const h = { desired: null, reports: [], started: [], ppp: [], t: 0, tunnels: [] };
+    const h = { desired: [], reports: [], started: [], ppp: [], t: 0, tunnels: [], routes: {} };
     h.agent = new VpnAgent({
         fetchDesired: async () => h.desired,
         report: async (p) => { h.reports.push(p); },
@@ -40,7 +40,7 @@ function harness() {
             return tun;
         },
         listPpp: async () => h.ppp,
-        routesOf: async () => ['192.168.100.0/24'],
+        routesOf: async (i) => h.routes[i] ?? ['192.168.100.0/24'],
         now: () => h.t,
         log: () => {},
     });
@@ -56,8 +56,8 @@ const settle = () => new Promise((r) => setImmediate(r));
 {   // conecta, relata up com rotas
     const h = harness();
     await tick(h);
-    assert.equal(h.last().state, 'idle');
-    h.desired = A;
+    assert.equal(h.reports.length, 0, 'sem rede ativa não relata nada');
+    h.desired = [A];
     await tick(h);
     assert.deepEqual(h.started, ['a']);
     assert.equal(h.last().state, 'connecting');
@@ -68,24 +68,94 @@ const settle = () => new Promise((r) => setImmediate(r));
     assert.deepEqual(h.last().routes, ['192.168.100.0/24']);
     assert.equal(h.last().networkId, 'a');
 
-    // Testar outra rede: derruba a anterior ANTES de subir a nova
-    h.desired = B;
+    // Testar outra rede com rotas diferentes: as duas ficam de pé
+    h.routes.ppp1 = ['192.168.254.85/32', '192.168.254.89/32'];
+    h.ppp = ['ppp0'];
+    h.desired = [A, B];
+    await tick(h);
+    assert.equal(h.tunnels[0].killed, null, 'não derruba a que já estava');
+    assert.deepEqual(h.started, ['a', 'b']);
+    h.ppp = ['ppp0', 'ppp1'];
+    h.tun().onLine('Using interface ppp1');
+    h.tun().onLine('INFO:   Tunnel is up and running.');
+    await settle(); await settle();
+    assert.equal(h.last().networkId, 'b');
+    assert.equal(h.last().state, 'up');
+    assert.deepEqual(h.last().routes, ['192.168.254.85/32', '192.168.254.89/32']);
+
+    // Desconectar só a A
+    h.desired = [B];
     await tick(h);
     assert.equal(h.tunnels[0].killed, 'SIGTERM');
-    assert.deepEqual(h.started, ['a', 'b']);
-    assert.equal(h.last().networkId, 'b');
+    assert.equal(h.tunnels[1].killed, null);
 
-    // Desconectar
-    h.desired = null;
+    // Desconectar todas
+    h.desired = [];
     await tick(h);
     assert.equal(h.tunnels[1].killed, 'SIGTERM');
-    assert.equal(h.last().state, 'idle');
-    assert.equal(h.last().networkId, null);
+}
+
+{   // rotas sobrepostas: derruba a nova e não insiste; a antiga segue
+    const h = harness();
+    h.desired = [A];
+    await tick(h);
+    h.tun().onLine('Using interface ppp0');
+    h.tun().onLine('INFO:   Tunnel is up and running.');
+    await settle(); await settle();
+    h.ppp = ['ppp0'];
+    h.routes.ppp1 = ['192.168.100.92/32'];
+    h.desired = [A, B];
+    await tick(h);
+    h.tun().onLine('Using interface ppp1');
+    h.tun().onLine('INFO:   Tunnel is up and running.');
+    for (let i = 0; i < 4; i++) await settle();
+    assert.equal(h.tunnels[1].killed, 'SIGTERM');
+    assert.equal(h.tunnels[0].killed, null);
+    const rb = h.reports.filter((r) => r.networkId === 'b').pop();
+    assert.equal(rb.state, 'route_conflict');
+    assert.match(rb.lastError, /192\.168\.100\.92\/32 se sobrepõe a 192\.168\.100\.0\/24 da VPN "social"/);
+    h.t += 60 * 60 * 1000;
+    await tick(h);
+    assert.equal(h.started.length, 2, 'não tenta de novo');
+}
+
+{   // FortiGate mandou rota idêntica (openfortivpn avisa e segue sem ela)
+    const h = harness();
+    h.desired = [B];
+    await tick(h);
+    h.routes.ppp0 = [];
+    h.tun().onLine('Using interface ppp0');
+    h.tun().onLine('WARN:   Adding route table is incomplete. Please check route table.');
+    h.tun().onLine('INFO:   Tunnel is up and running.');
+    for (let i = 0; i < 4; i++) await settle();
+    assert.equal(h.last().state, 'route_conflict');
+    assert.match(h.last().lastError, /rotas que já existem/);
+}
+
+{   // formato antigo do portal (um objeto) continua aceito
+    const h = harness();
+    h.desired = A;
+    await tick(h);
+    assert.deepEqual(h.started, ['a']);
+}
+
+{   // túnel nosso ainda sem interface conhecida: não confunde com VPN manual
+    const h = harness();
+    h.desired = [A];
+    await tick(h);
+    h.ppp = ['ppp0']; // a nossa, antes do "Using interface"
+    h.desired = [A, B];
+    await tick(h);
+    assert.deepEqual(h.started, ['a'], 'espera');
+    assert.notEqual(h.reports.filter((r) => r.networkId === 'b').pop()?.state, 'error');
+    h.tunnels[0].onLine('Using interface ppp0');
+    await tick(h);
+    assert.deepEqual(h.started, ['a', 'b']);
 }
 
 {   // senha errada: para depois de 3 recusas; Testar de novo recomeça
     const h = harness();
-    h.desired = A;
+    h.desired = [A];
     for (let i = 0; i < 3; i++) {
         await tick(h);
         h.tun().onLine('ERROR:  Could not authenticate to gateway.');
@@ -97,14 +167,14 @@ const settle = () => new Promise((r) => setImmediate(r));
     assert.match(h.last().lastError, /Parei de tentar/);
     await tick(h);
     assert.equal(h.started.length, 3, 'não tenta mais');
-    h.desired = { ...A, requestedAt: 't9' };
+    h.desired = [{ ...A, requestedAt: 't9' }];
     await tick(h);
     assert.equal(h.started.length, 4, 'novo Testar recomeça');
 }
 
 {   // gateway sem resposta: reconecta com backoff
     const h = harness();
-    h.desired = A;
+    h.desired = [A];
     await tick(h);
     h.tun().onLine('ERROR:  connect: Operation timed out');
     h.tun().onExit(1);
@@ -118,7 +188,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 
 {   // certificado diferente: não insiste
     const h = harness();
-    h.desired = A;
+    h.desired = [A];
     await tick(h);
     h.tun().onLine('ERROR:      --trusted-cert ' + 'cd'.repeat(32));
     h.tun().onExit(1);
@@ -132,7 +202,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 {   // log real do openfortivpn 1.19 (VPN NOVA, 15/12): as linhas ERROR do
     // certificado depois do digest não podem apagar o diagnóstico
     const h = harness();
-    h.desired = A;
+    h.desired = [A];
     await tick(h);
     const d = '1f75f1d35cad5231eda5616338d8dc0dc9abed1425eca42d79e6dce46544d097';
     for (const l of [
@@ -157,7 +227,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 {   // outra VPN manual já conectada: não sobe, avisa
     const h = harness();
     h.ppp = ['ppp0'];
-    h.desired = A;
+    h.desired = [A];
     await tick(h);
     assert.equal(h.started.length, 0);
     assert.equal(h.last().state, 'error');
@@ -170,7 +240,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 
 {   // túnel cai depois de up: volta a connecting e reconecta
     const h = harness();
-    h.desired = A;
+    h.desired = [A];
     await tick(h);
     h.tun().onLine('INFO:   Tunnel is up and running.');
     await settle();

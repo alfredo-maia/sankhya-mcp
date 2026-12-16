@@ -1,5 +1,5 @@
-// vpn-agent: mantém no servidor a VPN FortiGate que o portal marcou como ativa
-// (uma por vez). Roda com network_mode host: as rotas que o FortiGate envia
+// vpn-agent: mantém no servidor as VPNs FortiGate que o portal marcou como
+// ativas (um openfortivpn por rede, ppp0, ppp1...). Roda com network_mode host: as rotas que o FortiGate envia
 // valem para o servidor inteiro, e os containers do MCP chegam à LAN do cliente.
 import { spawn, execFile } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -50,7 +50,7 @@ function startTunnel(d, onLine, onExit) {
         while ((i = buf.indexOf('\n')) >= 0) {
             const line = buf.slice(0, i);
             buf = buf.slice(i + 1);
-            if (line.trim()) log(`[openfortivpn] ${line}`);
+            if (line.trim()) log(`[${d.label}] ${line}`);
             onLine(line);
         }
     };
@@ -95,8 +95,8 @@ async function loop() {
 for (const sig of ['SIGTERM', 'SIGINT']) {
     process.on(sig, async () => {
         running = false;
-        log(`${sig}: derrubando o túnel`);
-        await agent.stop();
+        log(`${sig}: derrubando os túneis`);
+        await agent.stopAll();
         process.exit(0);
     });
 }

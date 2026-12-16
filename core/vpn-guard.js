@@ -1,9 +1,9 @@
-// ───────────────────────── VPN do cliente (uma por vez) ─────────────────────────
+// ───────────────────────── VPN do cliente ─────────────────────────
 // O servidor mantém UMA VPN FortiGate por vez (issue #117): o admin escolhe qual
 // no portal (Redes VPN → Testar). Clientes diferentes podem ter a mesma faixa de
 // LAN (ex.: 192.168.100.x), então o IP do ERP de um cliente pode responder pela
 // VPN de OUTRO. Antes de qualquer login no ERP, confirmamos com o portal que a
-// VPN deste cliente é a ativa; se não for, recusamos com mensagem clara (e não
+// VPN deste cliente está conectada; se não estiver, recusamos com mensagem clara (e não
 // mandamos a senha deste cliente para o ERP de outro).
 //
 // Só age quando o cliente está vinculado a uma VPN (SANKHYA_VPN_NETWORK, vindo
@@ -15,11 +15,11 @@ const CACHE_MS = 5000;
 let cache = null; // { at, status, label }
 
 export function vpnInactiveMessage(label) {
-    return `Este cliente usa a VPN "${label}", que não está ativa agora (uma VPN por vez). ` +
+    return `Este cliente usa a VPN "${label}", que não está conectada agora. ` +
         'Um admin precisa ativá-la no portal, em Redes VPN (botão Testar). Login no ERP não tentado.';
 }
 
-/** Lança se o cliente depende de uma VPN que não é a ativa. No-op sem VPN. */
+/** Lança se o cliente depende de uma VPN que não está conectada. No-op sem VPN. */
 export async function assertClientVpnActive({ env = process.env, call = callPortalInternal, now = Date.now } = {}) {
     const label = env.SANKHYA_VPN_NETWORK;
     const clientId = env.SANKHYA_PROFILE;

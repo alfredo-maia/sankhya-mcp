@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 const { assertClientVpnActive, vpnInactiveMessage, _resetVpnGuardCache } = await import('../core/vpn-guard.js');
 
-// Uma VPN por vez (issue #117): o MCP não loga se a VPN do cliente não é a ativa.
+// Issues #117/#121: o MCP não loga se a VPN do cliente não está conectada.
 const env = { SANKHYA_VPN_NETWORK: 'vpn-nova', SANKHYA_PROFILE: 'cli-1', PORTAL_URL: 'http://portal' };
 const reply = (body, ok = true) => async () => ({ ok, status: ok ? 200 : 500, json: async () => body });
 

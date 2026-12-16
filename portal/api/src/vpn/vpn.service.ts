@@ -10,6 +10,7 @@ import {
   AgentTunnelState,
   TunnelStatus,
   VpnAgentDesired,
+  VpnAgentEntry,
   VpnNetworkPublic,
   VpnNetworkRecord,
   VpnStateRecord,
@@ -47,7 +48,7 @@ export type UpdateVpnNetworkInput = Partial<CreateVpnNetworkInput> & {
 };
 
 export interface AgentReport {
-  networkId: string | null;
+  networkId: string;
   state: AgentTunnelState;
   lastError?: string | null;
   routes?: string[];
@@ -78,8 +79,29 @@ const FINAL_STATES: AgentTunnelState[] = [
   'auth_failed',
   'cert_mismatch',
   'unreachable',
+  'route_conflict',
   'error',
 ];
+
+const EMPTY_STATE: VpnStateRecord = { id: 'singleton', active: {}, agents: {} };
+
+/**
+ * Lê o documento de estado aceitando o formato antigo (uma VPN por vez:
+ * activeNetworkId/requestedAt/agent), gravado antes da issue #121.
+ */
+function normalizeState(raw: any): VpnStateRecord {
+  if (!raw) return { ...EMPTY_STATE, active: {}, agents: {} };
+  if (raw.active && typeof raw.active === 'object') {
+    return { id: 'singleton', active: { ...raw.active }, agents: { ...(raw.agents ?? {}) } };
+  }
+  const active: Record<string, string> = {};
+  const agents: Record<string, VpnAgentEntry> = {};
+  if (raw.activeNetworkId) {
+    active[raw.activeNetworkId] = raw.requestedAt ?? new Date(0).toISOString();
+    if (raw.agent?.networkId === raw.activeNetworkId) agents[raw.activeNetworkId] = raw.agent;
+  }
+  return { id: 'singleton', active, agents };
+}
 
 export function parseHostPort(hp: string): { host: string; port: number } | null {
   const s = String(hp || '').trim();
@@ -199,10 +221,7 @@ export class VpnService {
     });
     await this.saveCredential(id, input);
     // Cadastro desabilitado não pode continuar conectado.
-    if (updated.active === false) {
-      const st = await this.readState();
-      if (st.activeNetworkId === id) await this.setActive(null);
-    }
+    if (updated.active === false) await this.setActive(id, false);
     return updated;
   }
 
@@ -216,8 +235,7 @@ export class VpnService {
       rows: rows.filter((r) => r.networkId !== id),
       result: true,
     }));
-    const st = await this.readState();
-    if (st.activeNetworkId === id) await this.setActive(null);
+    await this.setActive(id, false);
   }
 
   // -------------------------------------------------------------- credencial
@@ -258,50 +276,48 @@ export class VpnService {
     return !!(s && s.username && s.password);
   }
 
-  // ------------------------------------------------------- rede ativa/estado
+  // ------------------------------------------------------ redes ativas/estado
 
   async readState(): Promise<VpnStateRecord> {
     const rows = await this.store.readAll<VpnStateRecord>(STATE);
-    return (
-      rows.find((r) => r.id === 'singleton') ?? {
-        id: 'singleton',
-        activeNetworkId: null,
-        requestedAt: null,
-        agent: null,
-      }
-    );
+    return normalizeState(rows.find((r) => r.id === 'singleton'));
   }
 
   private async writeState(fn: (s: VpnStateRecord) => VpnStateRecord): Promise<VpnStateRecord> {
     return this.store.mutate<VpnStateRecord, VpnStateRecord>(STATE, (rows) => {
-      const cur =
-        rows.find((r) => r.id === 'singleton') ?? {
-          id: 'singleton' as const,
-          activeNetworkId: null,
-          requestedAt: null,
-          agent: null,
-        };
-      const next = fn(cur);
+      const next = fn(normalizeState(rows.find((r) => r.id === 'singleton')));
       return { rows: [next], result: next };
     });
   }
 
-  private async setActive(networkId: string | null): Promise<VpnStateRecord> {
-    return this.writeState((s) => ({
-      ...s,
-      activeNetworkId: networkId,
-      requestedAt: new Date().toISOString(),
-    }));
+  /**
+   * Liga (com novo pedido, que faz o agente reiniciar aquele túnel) ou
+   * desliga uma rede. As outras redes ativas não são tocadas.
+   */
+  private async setActive(networkId: string, on: boolean): Promise<VpnStateRecord> {
+    return this.writeState((s) => {
+      const active = { ...s.active };
+      const agents = { ...s.agents };
+      delete agents[networkId];
+      if (on) active[networkId] = new Date().toISOString();
+      else delete active[networkId];
+      return { ...s, active, agents };
+    });
   }
 
-  /** Desconecta a VPN ativa (o agente derruba o túnel no próximo ciclo). */
-  async disconnect(): Promise<void> {
-    await this.setActive(null);
+  /** Desconecta uma rede (ou todas, sem id); o agente derruba no próximo ciclo. */
+  async disconnect(id?: string): Promise<void> {
+    if (id) {
+      if (!(await this.findRecord(id))) throw new NotFoundException('rede VPN não encontrada');
+      await this.setActive(id, false);
+      return;
+    }
+    await this.writeState(() => ({ id: 'singleton', active: {}, agents: {} }));
   }
 
   /**
-   * "Testar": torna esta rede a ativa (o agente derruba qualquer túnel e sobe
-   * este) e espera até ~30 s o agente relatar um estado final.
+   * "Testar": marca esta rede como ativa (o agente sobe ou reinicia o túnel
+   * dela, sem derrubar os outros) e espera até ~30 s um estado final.
    */
   async test(id: string, waitMs = TEST_WAIT_MS): Promise<VpnTestResult> {
     const rec = await this.findRecord(id);
@@ -310,25 +326,18 @@ export class VpnService {
     if (!VpnService.hasCredential(await this.readSecret(id))) {
       throw new BadRequestException('informe usuário e senha da VPN antes de testar');
     }
-    const st = await this.setActive(id);
-    const requestedAt = Date.parse(st.requestedAt!);
+    const st = await this.setActive(id, true);
+    const requestedAt = Date.parse(st.active[id]);
     const started = Date.now();
     let cur = st;
     while (Date.now() - started < waitMs) {
       cur = await this.readState();
-      const a = cur.agent;
-      if (
-        a &&
-        a.networkId === id &&
-        Date.parse(a.reportedAt) >= requestedAt &&
-        FINAL_STATES.includes(a.state)
-      ) {
-        break;
-      }
+      const a = cur.agents[id];
+      if (a && Date.parse(a.reportedAt) >= requestedAt && FINAL_STATES.includes(a.state)) break;
       await sleep(TEST_POLL_MS);
     }
     const status = this.statusFromState(rec, cur);
-    const a = cur.agent && cur.agent.networkId === id ? cur.agent : null;
+    const a = cur.agents[id] ?? null;
     return {
       networkId: id,
       label: rec.label,
@@ -344,9 +353,9 @@ export class VpnService {
   }
 
   private statusFromState(rec: VpnNetworkRecord, st: VpnStateRecord): TunnelStatus {
-    if (st.activeNetworkId !== rec.id) return 'inactive';
-    const a = st.agent;
-    if (!a || a.networkId !== rec.id) return 'unknown';
+    if (!st.active[rec.id]) return 'inactive';
+    const a = st.agents[rec.id];
+    if (!a) return 'unknown';
     if (Date.now() - Date.parse(a.reportedAt) > AGENT_STALE_MS) return 'unknown';
     if (a.state === 'up') return 'up';
     if (a.state === 'connecting') return 'connecting';
@@ -371,8 +380,8 @@ export class VpnService {
     ]);
     const checkedAt = new Date().toISOString();
     return rows.map((r) => {
-      const isActive = st.activeNetworkId === r.id;
-      const a = isActive && st.agent?.networkId === r.id ? st.agent : null;
+      const isActive = !!st.active[r.id];
+      const a = isActive ? st.agents[r.id] ?? null : null;
       return {
         ...r,
         subnets: r.subnets ?? [],
@@ -390,39 +399,53 @@ export class VpnService {
 
   // ------------------------------------------------------------ vpn-agent
 
-  /** O que o agente deve conectar agora (credencial em claro), ou null. */
-  async desiredForAgent(): Promise<VpnAgentDesired | null> {
+  /** Redes que o agente deve manter conectadas (credencial em claro). */
+  async desiredForAgent(): Promise<VpnAgentDesired[]> {
     const st = await this.readState();
-    if (!st.activeNetworkId) return null;
-    const rec = await this.findRecord(st.activeNetworkId);
-    const sec = await this.readSecret(st.activeNetworkId);
-    if (!rec || !rec.active || !VpnService.hasCredential(sec)) return null;
-    const hp = parseHostPort(rec.gateway);
-    if (!hp) return null;
-    return {
-      networkId: rec.id,
-      label: rec.label,
-      host: hp.host,
-      port: hp.port,
-      username: this.vault.decrypt(sec!.username),
-      password: this.vault.decrypt(sec!.password),
-      trustedCert: sec!.trustedCert,
-      requestedAt: st.requestedAt,
-    };
+    const [rows, secrets] = await Promise.all([
+      this.list(),
+      this.store.readAll<VpnSecretRecord>(SECRETS),
+    ]);
+    const out: VpnAgentDesired[] = [];
+    for (const [id, requestedAt] of Object.entries(st.active)) {
+      const rec = rows.find((r) => r.id === id);
+      const sec = secrets.find((x) => x.networkId === id);
+      if (!rec || !rec.active || !VpnService.hasCredential(sec)) continue;
+      const hp = parseHostPort(rec.gateway);
+      if (!hp) continue;
+      out.push({
+        networkId: rec.id,
+        label: rec.label,
+        host: hp.host,
+        port: hp.port,
+        username: this.vault.decrypt(sec!.username),
+        password: this.vault.decrypt(sec!.password),
+        trustedCert: sec!.trustedCert,
+        requestedAt,
+      });
+    }
+    return out;
   }
 
-  /** Grava o estado relatado pelo agente. */
+  /** Grava o estado relatado pelo agente para uma rede (ignora rede inativa). */
   async reportFromAgent(r: AgentReport): Promise<void> {
-    await this.writeState((s) => ({
-      ...s,
-      agent: {
-        networkId: r.networkId ?? null,
-        state: r.state,
-        lastError: r.lastError ? String(r.lastError).slice(0, 500) : null,
-        routes: (r.routes ?? []).map(String).slice(0, 50),
-        connectedAt: r.connectedAt ?? null,
-        reportedAt: new Date().toISOString(),
-      },
-    }));
+    if (!r.networkId) return;
+    await this.writeState((s) => {
+      if (!s.active[r.networkId]) return s;
+      return {
+        ...s,
+        agents: {
+          ...s.agents,
+          [r.networkId]: {
+            networkId: r.networkId,
+            state: r.state,
+            lastError: r.lastError ? String(r.lastError).slice(0, 500) : null,
+            routes: (r.routes ?? []).map(String).slice(0, 50),
+            connectedAt: r.connectedAt ?? null,
+            reportedAt: new Date().toISOString(),
+          },
+        },
+      };
+    });
   }
 }

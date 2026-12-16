@@ -2,7 +2,7 @@ import net from 'node:net';
 import { testClientConnection, vpnInactiveMessage } from './connection-test';
 import { ClientRecord } from './client.types';
 
-// Preflight de VPN do teste de conexão (uma VPN por vez, issue #117).
+// Preflight de VPN do teste de conexão (issues #117 e #121).
 describe('testClientConnection — VPN do cliente', () => {
   let server: net.Server;
   let port: number;

@@ -88,8 +88,9 @@ services:
     depends_on:
       - portal-api
 
-  # VPN FortiGate comandada pelo portal (uma por vez, issue #117). O admin escolhe
-  # a rede em Redes VPN → Testar; o agente derruba o túnel anterior e sobe este.
+  # VPNs FortiGate comandadas pelo portal (issues #117 e #121). O admin escolhe
+  # a rede em Redes VPN → Testar; o agente sobe um túnel por rede (ppp0, ppp1…)
+  # e derruba só o que tiver rotas sobrepostas às de outro já conectado.
   # network_mode host: as rotas que o FortiGate envia valem para o servidor, e os
   # containers do MCP chegam à LAN do cliente pelo encaminhamento do host. Fala
   # com o portal pela porta local publicada; a credencial da VPN vem do portal

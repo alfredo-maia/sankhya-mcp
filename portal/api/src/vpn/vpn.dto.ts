@@ -46,7 +46,7 @@ export class UpdateVpnNetworkDto {
 
 /** Relato do vpn-agent (API interna). */
 export class VpnAgentReportDto {
-  @IsOptional() @IsString() @MaxLength(64) networkId?: string | null;
+  @IsString() @MinLength(1) @MaxLength(64) networkId!: string;
   @IsIn(AGENT_TUNNEL_STATES) state!: AgentTunnelState;
   @IsOptional() @IsString() @MaxLength(500) lastError?: string | null;
   @IsOptional() @IsArray() @IsString({ each: true }) routes?: string[];

@@ -17,8 +17,8 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 
 // Redes VPN — só admin. A credencial fica cifrada no cofre e nunca volta para a
-// tela. "Testar" torna a rede a ativa (uma VPN por vez): o vpn-agent derruba o
-// túnel anterior e sobe este.
+// tela. "Testar" marca a rede como ativa e o vpn-agent sobe um túnel para ela,
+// sem derrubar os outros (recusa só se as rotas conflitarem, issue #121).
 @Controller('vpn-networks')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('admin')
@@ -36,18 +36,25 @@ export class VpnController {
     return { status, checkedAt: new Date().toISOString() };
   }
 
-  /** Conecta esta rede (derruba a que estiver ativa) e espera o resultado. */
+  /** Conecta esta rede (as outras continuam) e espera o resultado. */
   @Post(':id/test')
   @HttpCode(200)
   test(@Param('id') id: string) {
     return this.vpn.test(id);
   }
 
-  /** Desconecta a VPN ativa. */
+  /** Desconecta todas as VPNs. */
   @Post('disconnect')
   @HttpCode(204)
-  async disconnect(): Promise<void> {
+  async disconnectAll(): Promise<void> {
     await this.vpn.disconnect();
+  }
+
+  /** Desconecta só esta VPN. */
+  @Post(':id/disconnect')
+  @HttpCode(204)
+  async disconnect(@Param('id') id: string): Promise<void> {
+    await this.vpn.disconnect(id);
   }
 
   @Post()
