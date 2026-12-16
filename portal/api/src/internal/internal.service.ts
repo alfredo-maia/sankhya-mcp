@@ -81,8 +81,8 @@ export interface ResolveResult {
   /** Rótulo da rede VPN exigida pelo baseUrl (metadado; null se não houver). */
   vpnNetwork?: string | null;
   /**
-   * Status da VPN do cliente (uma VPN por vez): 'inactive' quando a rede do
-   * cliente não é a ativa — o MCP recusa o login em vez de cair em outra LAN.
+   * Status da VPN do cliente: 'inactive' quando a rede do
+   * cliente não está conectada — o MCP recusa o login em vez de cair em outra LAN.
    */
   vpnStatus?: string | null;
   /** Relay de escrita (McpRelayAction): IDBTNACAO; null = sem relay. */
@@ -552,7 +552,7 @@ export class InternalService {
 
     const secrets = await this.clients.resolveSecrets(clientId);
 
-    // rede VPN do cliente: só o vínculo explícito (uma VPN por vez; faixas iguais
+    // rede VPN do cliente: só o vínculo explícito (faixas iguais
     // podem ser de clientes diferentes, então não se deduz pelo IP do baseUrl)
     let vpnNetwork: string | null = null;
     let vpnStatus: string | null = null;

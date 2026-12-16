@@ -13,6 +13,11 @@ export function classifyLine(line) {
     const iface = s.match(/Using interface (ppp\d+)/);
     if (iface) return { iface: iface[1] };
     if (/Tunnel is up and running/i.test(s)) return { state: 'up' };
+    // Rota que o FortiGate mandou e que já existe no servidor (outra VPN):
+    // o openfortivpn segue, mas sem ela. O agente trata como conflito.
+    if (/Adding route table is incomplete|Could not set route to tunnel gateway/i.test(s)) {
+        return { routeWarning: s.replace(/^(WARN|ERROR):\s*/, '') };
+    }
     if (/Could not authenticate|login failed|Permission denied|authentication failed/i.test(s)) {
         return { state: 'auth_failed', error: 'Usuário ou senha da VPN recusados pelo gateway.' };
     }
@@ -78,4 +83,42 @@ export function parseRoutes(stdout) {
         .map((l) => l.split(/\s+/)[0])
         .filter((r) => /^\d+\.\d+\.\d+\.\d+(\/\d+)?$/.test(r))
         .map((r) => (r.includes('/') ? r : `${r}/32`));
+}
+
+function ipToInt(ip) {
+    const p = ip.split('.').map(Number);
+    if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    return ((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) >>> 0;
+}
+
+function cidrRange(cidr) {
+    const [net, b] = String(cidr).split('/');
+    const bits = b === undefined ? 32 : Number(b);
+    const n = ipToInt(net);
+    if (n === null || !Number.isInteger(bits) || bits < 0 || bits > 32) return null;
+    const size = 2 ** (32 - bits);
+    const start = bits === 0 ? 0 : (n & ((0xffffffff << (32 - bits)) >>> 0)) >>> 0;
+    return [start, start + size - 1];
+}
+
+/** True se duas faixas IPv4 (CIDR) compartilham algum endereço. */
+export function cidrsOverlap(a, b) {
+    const ra = cidrRange(a);
+    const rb = cidrRange(b);
+    return !!(ra && rb && ra[0] <= rb[1] && rb[0] <= ra[1]);
+}
+
+/**
+ * Primeira sobreposição entre as rotas de um túnel novo e as dos túneis já
+ * conectados: { route, other, otherRoute } ou null.
+ */
+export function findRouteConflict(routes, others) {
+    for (const o of others) {
+        for (const r of routes) {
+            for (const or of o.routes) {
+                if (cidrsOverlap(r, or)) return { route: r, other: o.label, otherRoute: or };
+            }
+        }
+    }
+    return null;
 }

@@ -37,18 +37,17 @@ export class InternalController {
   ) {}
 
   /**
-   * vpn-agent: qual rede deve estar conectada agora (credencial em claro), ou
-   * `{ desired: null }` para desconectar. Exige X-Internal-Key.
+   * vpn-agent: redes que devem estar conectadas agora (credencial em claro);
+   * lista vazia = desconectar tudo. Exige X-Internal-Key.
    */
   @Get('vpn/active')
-  async vpnActive(): Promise<{ desired: VpnAgentDesired | null }> {
+  async vpnActive(): Promise<{ desired: VpnAgentDesired[] }> {
     return { desired: await this.vpn.desiredForAgent() };
   }
 
   /**
    * MCP: status da VPN de um cliente, consultado antes de cada login no ERP
-   * (uma VPN por vez — a do cliente pode ter sido trocada depois da sessão
-   * abrir). `{ vpnNetwork: null }` quando o cliente não usa VPN.
+   * (a VPN do cliente pode ter sido desconectada depois da sessão abrir). `{ vpnNetwork: null }` quando o cliente não usa VPN.
    */
   @Post('vpn/client-status')
   @HttpCode(200)
@@ -58,12 +57,12 @@ export class InternalController {
     return this.internal.vpnStatusForClient(dto.clientId);
   }
 
-  /** vpn-agent: relata o estado do túnel. Exige X-Internal-Key. */
+  /** vpn-agent: relata o estado do túnel de uma rede. Exige X-Internal-Key. */
   @Post('vpn/status')
   @HttpCode(204)
   async vpnStatus(@Body() dto: VpnAgentReportDto): Promise<void> {
     await this.vpn.reportFromAgent({
-      networkId: dto.networkId ?? null,
+      networkId: dto.networkId,
       state: dto.state,
       lastError: dto.lastError ?? null,
       routes: dto.routes ?? [],

@@ -25,7 +25,7 @@ describe('vpn.types (CIDR/host)', () => {
   });
 });
 
-describe('VpnService (uma VPN por vez)', () => {
+describe('VpnService (várias VPNs conectadas)', () => {
   let dir: string;
   let store: StoreService;
   let vpn: VpnService;
@@ -75,7 +75,7 @@ describe('VpnService (uma VPN por vez)', () => {
     const r = await vpn.create({ ...base, ...cred });
     await vpn.update(r.id, { label: 'novo-nome', password: '' });
     await vpn.test(r.id, 0);
-    const d = await vpn.desiredForAgent();
+    const [d] = await vpn.desiredForAgent();
     expect(d?.password).toBe('senha-secreta');
     expect(d?.label).toBe('novo-nome');
   });
@@ -88,17 +88,51 @@ describe('VpnService (uma VPN por vez)', () => {
     await expect(vpn.test(r.id, 0)).rejects.toThrow(BadRequestException);
   });
 
-  it('Testar troca a rede ativa: só uma por vez', async () => {
+  it('Testar outra rede não derruba a que já está conectada', async () => {
     const a = await vpn.create({ ...base, ...cred });
     const b = await vpn.create({ ...base, label: 'vpn-nova', gateway: '177.10.144.210:4433', ...cred });
     await vpn.test(a.id, 0);
-    expect((await vpn.desiredForAgent())?.networkId).toBe(a.id);
+    await vpn.reportFromAgent({ networkId: a.id, state: 'up', routes: ['192.168.100.0/24'] });
     await vpn.test(b.id, 0);
     const d = await vpn.desiredForAgent();
-    expect(d).toMatchObject({ networkId: b.id, host: '177.10.144.210', port: 4433 });
+    expect(d.map((x) => x.networkId).sort()).toEqual([a.id, b.id].sort());
+    expect(d.find((x) => x.networkId === b.id)).toMatchObject({ host: '177.10.144.210', port: 4433 });
     const pub = await vpn.listPublicWithStatus();
-    expect(pub.filter((p) => p.isActive).map((p) => p.id)).toEqual([b.id]);
-    expect(pub.find((p) => p.id === a.id)?.status).toBe('inactive');
+    expect(pub.filter((p) => p.isActive)).toHaveLength(2);
+    expect(pub.find((p) => p.id === a.id)?.status).toBe('up');
+    expect(pub.find((p) => p.id === b.id)?.status).toBe('unknown');
+  });
+
+  it('Desconectar uma rede mantém as outras', async () => {
+    const a = await vpn.create({ ...base, ...cred });
+    const b = await vpn.create({ ...base, label: 'b', ...cred });
+    await vpn.test(a.id, 0);
+    await vpn.test(b.id, 0);
+    await vpn.disconnect(a.id);
+    expect((await vpn.desiredForAgent()).map((x) => x.networkId)).toEqual([b.id]);
+    expect(await vpn.statusOf(a)).toBe('inactive');
+    await expect(vpn.disconnect('nao-existe')).rejects.toThrow(NotFoundException);
+  });
+
+  it('conflito de rotas relatado pelo agente aparece como falha', async () => {
+    const r = await vpn.create({ ...base, ...cred });
+    const pending = vpn.test(r.id, 5000);
+    await new Promise((res) => setTimeout(res, 50));
+    await vpn.reportFromAgent({ networkId: r.id, state: 'route_conflict', lastError: 'Rotas em conflito com "social"' });
+    const res = await pending;
+    expect(res).toMatchObject({ ok: false, status: 'down', tunnelState: 'route_conflict' });
+  });
+
+  it('lê o estado gravado no formato antigo (uma VPN por vez)', async () => {
+    const r = await vpn.create({ ...base, ...cred });
+    const now = new Date().toISOString();
+    await store.mutate('vpn_state', () => ({
+      rows: [{ id: 'singleton', activeNetworkId: r.id, requestedAt: now,
+        agent: { networkId: r.id, state: 'up', lastError: null, routes: ['10.0.0.0/24'], connectedAt: now, reportedAt: now } }],
+      result: true,
+    }));
+    expect((await vpn.desiredForAgent()).map((x) => x.networkId)).toEqual([r.id]);
+    expect(await vpn.statusOf(r)).toBe('up');
   });
 
   it('Testar espera o relato do agente e devolve as rotas', async () => {
@@ -135,11 +169,12 @@ describe('VpnService (uma VPN por vez)', () => {
     expect(res.lastError).toContain('vpn-agent');
   });
 
-  it('relato de outra rede não conta como status desta', async () => {
+  it('relato de rede inativa é ignorado', async () => {
     const a = await vpn.create({ ...base, ...cred });
     const b = await vpn.create({ ...base, label: 'b', ...cred });
     await vpn.test(b.id, 0);
     await vpn.reportFromAgent({ networkId: a.id, state: 'up' });
+    expect(await vpn.statusOf(a)).toBe('inactive');
     expect(await vpn.statusOf(b)).toBe('unknown');
   });
 
@@ -147,14 +182,14 @@ describe('VpnService (uma VPN por vez)', () => {
     const r = await vpn.create({ ...base, ...cred });
     await vpn.test(r.id, 0);
     await vpn.disconnect();
-    expect(await vpn.desiredForAgent()).toBeNull();
+    expect(await vpn.desiredForAgent()).toEqual([]);
     await vpn.test(r.id, 0);
     await vpn.update(r.id, { active: false });
-    expect(await vpn.desiredForAgent()).toBeNull();
+    expect(await vpn.desiredForAgent()).toEqual([]);
     await vpn.update(r.id, { active: true });
     await vpn.test(r.id, 0);
     await vpn.remove(r.id);
-    expect(await vpn.desiredForAgent()).toBeNull();
+    expect(await vpn.desiredForAgent()).toEqual([]);
     expect(await store.readAll('vpn_secrets')).toHaveLength(0);
   });
 

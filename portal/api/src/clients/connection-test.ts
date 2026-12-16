@@ -8,10 +8,10 @@ export interface VpnHint {
   status: string; // TunnelStatus: 'up' | 'connecting' | 'down' | 'inactive' | 'unknown'
 }
 
-/** Mensagem quando o cliente depende de uma VPN que não é a ativa agora. */
+/** Mensagem quando o cliente depende de uma VPN que não está conectada agora. */
 export function vpnInactiveMessage(label: string): string {
   return (
-    `Este cliente usa a VPN "${label}", que não está ativa agora (uma VPN por vez). ` +
+    `Este cliente usa a VPN "${label}", que não está conectada agora. ` +
     'Um admin precisa ativá-la em Redes VPN (botão Testar). Login NÃO tentado.'
   );
 }
@@ -560,7 +560,7 @@ export async function testClientConnection(
   // ERP. Se não abrir o socket, NÃO tentamos MobileLoginSP.login — isto evita
   // esgotar tentativas e BLOQUEAR a conta (ex.: SUP) por timeouts/retry, e dá
   // diagnóstico claro quando o alvo é LAN e o túnel VPN está fora do ar.
-  // VPN do cliente não é a ativa: o IP da LAN pode até responder, mas por
+  // VPN do cliente não está conectada: o IP da LAN pode até responder, mas por
   // OUTRA VPN (outro cliente com a mesma faixa). Não testa nem tenta login.
   if (vpn && vpn.status === 'inactive') {
     return preflightFailure(rec, startedAt, {

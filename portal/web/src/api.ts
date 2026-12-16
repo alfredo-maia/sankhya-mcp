@@ -295,6 +295,7 @@ export type AgentTunnelState =
   | 'auth_failed'
   | 'cert_mismatch'
   | 'unreachable'
+  | 'route_conflict'
   | 'error';
 
 export interface VpnNetwork {
@@ -308,7 +309,7 @@ export interface VpnNetwork {
   notes?: string | null;
   /** Há usuário e senha salvos (a senha nunca volta da API). */
   hasCredential: boolean;
-  /** É a VPN conectada agora (uma por vez). */
+  /** Está entre as VPNs ativas (conectadas ou conectando). */
   isActive: boolean;
   status?: TunnelStatus;
   tunnelState?: AgentTunnelState | null;
@@ -808,7 +809,7 @@ export const api = {
     req<VpnNetwork>('PATCH', `/vpn-networks/${id}`, dto),
   deleteVpn: (id: string) => req<void>('DELETE', `/vpn-networks/${id}`),
   testVpn: (id: string) => req<VpnTestResult>('POST', `/vpn-networks/${id}/test`),
-  disconnectVpn: () => req<void>('POST', '/vpn-networks/disconnect'),
+  disconnectVpn: (id: string) => req<void>('POST', `/vpn-networks/${id}/disconnect`),
   vpnStatus: (id: string) =>
     req<{ status: TunnelStatus }>('GET', `/vpn-networks/${id}/status`),
 };

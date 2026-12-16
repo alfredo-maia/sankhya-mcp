@@ -850,7 +850,7 @@ export function Clients() {
               <div {...stylex.props(s.full)}>
                 <Field
                   label="Rede VPN"
-                  hint="Se o ERP fica numa rede interna (LAN), escolha a VPN que o alcança. O MCP só entra no ERP quando essa VPN é a ativa (uma por vez, em Redes VPN). Se é acessível direto pela internet, deixe em “Nenhuma”."
+                  hint="Se o ERP fica numa rede interna (LAN), escolha a VPN que o alcança. O MCP só entra no ERP quando essa VPN está conectada (em Redes VPN). Se é acessível direto pela internet, deixe em “Nenhuma”."
                 >
                   <select
                     value={form.vpnNetworkId}

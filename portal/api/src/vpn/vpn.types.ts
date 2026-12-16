@@ -1,8 +1,10 @@
 // Modelo de "rede VPN" — entidade própria (não por cliente), vinculada aos
-// clientes por `vpnNetworkId`. Modelo "uma VPN por vez" (issue #117): o admin
-// clica em Testar numa rede, o portal a marca como ativa e o serviço vpn-agent
-// (openfortivpn no host) derruba o túnel anterior e sobe este. As rotas da LAN
-// vêm do próprio FortiGate, então `subnets` é opcional (só documentação). A
+// clientes por `vpnNetworkId`. Várias VPNs podem ficar conectadas (issue #121):
+// o admin clica em Testar numa rede, o portal a marca como ativa e o serviço
+// vpn-agent (openfortivpn no host) sobe um túnel para ela, sem derrubar os
+// outros. As rotas da LAN vêm do próprio FortiGate (por isso `subnets` é
+// opcional); se as rotas de um túnel novo se sobrepõem às de um que já está de
+// pé, o agente derruba o novo (estado `route_conflict`). A
 // credencial da VPN fica cifrada no cofre (coleção `vpn_secrets`) e só sai
 // decifrada para o vpn-agent, pela API interna.
 
@@ -35,6 +37,7 @@ export type AgentTunnelState =
   | 'auth_failed' // usuário/senha recusados (parou de tentar)
   | 'cert_mismatch' // certificado do gateway diferente do cadastrado
   | 'unreachable' // gateway não responde
+  | 'route_conflict' // rotas sobrepostas às de outra VPN conectada (parou)
   | 'error';
 
 export const AGENT_TUNNEL_STATES: AgentTunnelState[] = [
@@ -44,38 +47,44 @@ export const AGENT_TUNNEL_STATES: AgentTunnelState[] = [
   'auth_failed',
   'cert_mismatch',
   'unreachable',
+  'route_conflict',
   'error',
 ];
 
 /**
  * Status de uma rede na visão do portal:
- * - inactive: não é a rede ativa (outra VPN, ou nenhuma, está conectada);
- * - up/connecting/down: é a rede ativa, conforme o último relato do agente;
- * - unknown: é a ativa, mas o agente não relatou nada recente.
+ * - inactive: a rede não está ativa (ninguém pediu para conectá-la);
+ * - up/connecting/down: está ativa, conforme o último relato do agente;
+ * - unknown: está ativa, mas o agente não relatou nada recente.
  */
 export type TunnelStatus = 'up' | 'connecting' | 'down' | 'inactive' | 'unknown';
 
-/** Documento único (coleção `vpn_state`) com a rede ativa e o relato do agente. */
+/** Relato do agente sobre o túnel de uma rede. */
+export interface VpnAgentEntry {
+  networkId: string;
+  state: AgentTunnelState;
+  lastError: string | null;
+  routes: string[];
+  connectedAt: string | null;
+  reportedAt: string;
+}
+
+/**
+ * Documento único (coleção `vpn_state`): redes ativas (id → quando o admin
+ * pediu, em Testar) e o último relato do agente por rede.
+ */
 export interface VpnStateRecord {
   id: 'singleton';
-  activeNetworkId: string | null;
-  requestedAt: string | null; // quando o admin pediu a troca (Testar/Desconectar)
-  agent: {
-    networkId: string | null;
-    state: AgentTunnelState;
-    lastError: string | null;
-    routes: string[];
-    connectedAt: string | null;
-    reportedAt: string;
-  } | null;
+  active: Record<string, string>;
+  agents: Record<string, VpnAgentEntry>;
 }
 
 /** Visão pública: sem segredo; só diz se há credencial. */
 export interface VpnNetworkPublic extends VpnNetworkRecord {
   hasCredential: boolean;
-  isActive: boolean; // é a rede ativa no túnel
+  isActive: boolean; // está entre as redes ativas
   status?: TunnelStatus;
-  tunnelState?: AgentTunnelState | null; // detalhe do agente (só p/ a ativa)
+  tunnelState?: AgentTunnelState | null; // detalhe do agente (só p/ ativa)
   lastError?: string | null;
   routes?: string[];
   connectedAt?: string | null;
@@ -91,7 +100,7 @@ export interface VpnAgentDesired {
   username: string;
   password: string;
   trustedCert: string | null;
-  requestedAt: string | null;
+  requestedAt: string;
 }
 
 // ---- utilitários de CIDR IPv4 (sem dependência externa) ----

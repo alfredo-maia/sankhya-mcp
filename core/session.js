@@ -62,7 +62,7 @@ function writeSessionToCookiesFile(jsessionid) {
 }
 
 async function doLogin() {
-    // Uma VPN por vez: não manda a senha deste cliente se a VPN dele não é a ativa.
+    // Não manda a senha deste cliente se a VPN dele não está conectada.
     await assertClientVpnActive();
     const url = `${BASE_URL}/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login`;
     const payload = {

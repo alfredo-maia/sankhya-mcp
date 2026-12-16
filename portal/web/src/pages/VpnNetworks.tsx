@@ -51,8 +51,9 @@ const s = stylex.create({
   netErr: { fontSize: 13, color: colors.danger, overflowWrap: 'anywhere' },
 });
 
-// Uma VPN por vez: só a ativa tem estado de túnel; as outras estão desconectadas.
+// Várias VPNs podem estar conectadas; só as ativas têm estado de túnel.
 const FAIL_LABEL: Record<string, string> = {
+  route_conflict: 'Rotas em conflito',
   auth_failed: 'Senha recusada',
   cert_mismatch: 'Certificado diferente',
   unreachable: 'Gateway sem resposta',
@@ -228,15 +229,15 @@ export function VpnNetworks() {
     }
   }
 
-  // Testar: conecta esta rede e derruba a ativa (com confirmação se houver outra)
+  // Testar: conecta esta rede sem mexer nas outras. Se ela já está conectada,
+  // reconecta (cai por alguns segundos), então pede confirmação.
   const [testing, setTesting] = useState<string | null>(null);
   const [confirmTest, setConfirmTest] = useState<VpnNetwork | null>(null);
   const [testResult, setTestResult] = useState<VpnTestResult | null>(null);
-  const [disconnecting, setDisconnecting] = useState(false);
-  const activeNet = nets.find((n) => n.isActive) ?? null;
+  const [disconnecting, setDisconnecting] = useState<string | null>(null);
 
   function askTest(n: VpnNetwork) {
-    if (activeNet && activeNet.id !== n.id) setConfirmTest(n);
+    if (n.isActive && n.status === 'up') setConfirmTest(n);
     else void runTest(n);
   }
 
@@ -255,16 +256,16 @@ export function VpnNetworks() {
     }
   }
 
-  async function disconnect() {
+  async function disconnect(n: VpnNetwork) {
     setErr(null);
     setTestResult(null);
-    setDisconnecting(true);
+    setDisconnecting(n.id);
     try {
-      await api.disconnectVpn();
+      await api.disconnectVpn(n.id);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Falha ao desconectar a VPN');
     } finally {
-      setDisconnecting(false);
+      setDisconnecting(null);
       await load();
     }
   }
@@ -291,14 +292,9 @@ export function VpnNetworks() {
     <div {...stylex.props(s.grid)}>
       <PageHeader
         title="Redes VPN"
-        lede="Uma VPN conectada por vez. Testar conecta a rede escolhida e desconecta a que estiver ativa; as rotas da rede interna vêm do próprio FortiGate. Clientes vinculados a uma VPN só são acessados pelo MCP quando ela é a ativa."
+        lede="Testar conecta a rede escolhida sem derrubar as outras; as rotas da rede interna vêm do próprio FortiGate. Se as rotas de uma VPN se sobrepõem às de outra já conectada, ela não sobe. Clientes vinculados a uma VPN só são acessados pelo MCP quando ela está conectada."
         actions={
           <>
-            {activeNet && (
-              <Button variant="ghost" disabled={disconnecting} aria-busy={disconnecting} onClick={() => void disconnect()}>
-                Desconectar {activeNet.label}
-              </Button>
-            )}
             {nets.length > 0 && (
               <Button variant="ghost" disabled={refreshing} aria-busy={refreshing} onClick={() => void refresh()}>
                 Atualizar
@@ -361,10 +357,22 @@ export function VpnNetworks() {
                           onClick={() => askTest(n)}
                           disabled={testing !== null}
                           aria-busy={testing === n.id}
-                          aria-label={`Testar a VPN ${n.label} (conecta esta e desconecta a ativa)`}
+                          aria-label={`Testar a VPN ${n.label}`}
                           {...stylex.props(ui.textAction, s.textAction)}
                         >
                           {testing === n.id ? 'Testando…' : 'Testar'}
+                        </button>
+                      )}
+                      {n.isActive && (
+                        <button
+                          type="button"
+                          onClick={() => void disconnect(n)}
+                          disabled={disconnecting !== null}
+                          aria-busy={disconnecting === n.id}
+                          aria-label={`Desconectar a VPN ${n.label}`}
+                          {...stylex.props(ui.textAction, s.textAction)}
+                        >
+                          {disconnecting === n.id ? 'Desconectando…' : 'Desconectar'}
                         </button>
                       )}
                       <button
@@ -524,14 +532,15 @@ export function VpnNetworks() {
 
       <ConfirmDialog
         open={confirmTest !== null}
-        title={confirmTest ? `Conectar a VPN ${confirmTest.label}?` : 'Conectar VPN?'}
-        confirmLabel="Desconectar e testar"
+        title={confirmTest ? `Reconectar a VPN ${confirmTest.label}?` : 'Reconectar VPN?'}
+        confirmLabel="Reconectar"
         onConfirm={() => confirmTest && void runTest(confirmTest)}
         onCancel={() => setConfirmTest(null)}
       >
         <span>
-          Só uma VPN fica conectada por vez. A VPN {activeNet?.label} será desconectada, e os
-          clientes que dependem dela ficam sem acesso pelo MCP até ela ser ativada de novo.
+          A VPN {confirmTest?.label} já está conectada. Testar de novo derruba e sobe o túnel
+          dela, e os clientes que dependem dela ficam sem acesso por alguns segundos. As outras
+          VPNs não são afetadas.
         </span>
       </ConfirmDialog>
 
