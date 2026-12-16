@@ -4,7 +4,7 @@
 import { spawn, execFile } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { promisify } from 'node:util';
-import { buildConfig } from './parse.js';
+import { buildConfig, parseRoutes } from './parse.js';
 import { VpnAgent } from './agent.js';
 
 const exec = promisify(execFile);
@@ -71,7 +71,7 @@ async function listPpp() {
 
 async function routesOf(iface) {
     const { stdout } = await exec('ip', ['-4', 'route', 'show', 'dev', iface]);
-    return stdout.split('\n').map((l) => l.trim().split(/\s+/)[0]).filter((r) => /\//.test(r));
+    return parseRoutes(stdout);
 }
 
 const agent = new VpnAgent({

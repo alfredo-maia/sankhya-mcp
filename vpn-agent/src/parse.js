@@ -65,3 +65,17 @@ export function backoffMs(attempt) {
 
 /** Depois de quantas recusas de senha seguidas o agente para de tentar. */
 export const MAX_AUTH_FAILS = 3;
+
+/**
+ * Rotas que o FortiGate mandou, a partir de `ip -4 route show dev pppN`.
+ * Rota de host vem sem máscara (vira /32); a rota do par ponto a ponto
+ * (proto kernel) não é rede do cliente e fica de fora.
+ */
+export function parseRoutes(stdout) {
+    return String(stdout || '').split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l && !/\bproto kernel\b/.test(l))
+        .map((l) => l.split(/\s+/)[0])
+        .filter((r) => /^\d+\.\d+\.\d+\.\d+(\/\d+)?$/.test(r))
+        .map((r) => (r.includes('/') ? r : `${r}/32`));
+}

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-const { classifyLine, buildConfig, backoffMs } = await import('../vpn-agent/src/parse.js');
+const { classifyLine, buildConfig, backoffMs, parseRoutes } = await import('../vpn-agent/src/parse.js');
 const { VpnAgent } = await import('../vpn-agent/src/agent.js');
 
 // ---- parser: linhas reais vistas na VPS (fortivpn-client e fortivpn-client-bmc)
@@ -183,3 +183,10 @@ const settle = () => new Promise((r) => setImmediate(r));
 }
 
 console.log('vpn-agent: OK');
+
+// rotas reais da VPN NOVA (16/12): só rotas de host, sem máscara
+assert.deepEqual(parseRoutes(
+    '169.254.2.1 proto kernel scope link src 10.10.230.10 \n192.168.254.85 scope link \n192.168.254.89 scope link \n',
+), ['192.168.254.85/32', '192.168.254.89/32']);
+assert.deepEqual(parseRoutes('192.168.100.0/24 scope link\n'), ['192.168.100.0/24']);
+console.log('vpn-agent rotas: OK');
