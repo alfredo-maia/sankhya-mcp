@@ -160,6 +160,11 @@ export interface SecurityFeature {
   sessionHours?: number | null;
   /** true = só aceita agentes conectados por login (OAuth); tokens fixos smcp_ são recusados. */
   oauthOnly?: boolean;
+  /**
+   * Trava de permissões do Sankhya no MCP normal (core/perm-guard.js): só `false` desliga;
+   * ausente = ligada. O canal WhatsApp aplica a trava sempre, seja qual for este valor.
+   */
+  erpPermissions?: boolean;
 }
 
 export const DEFAULT_SESSION_HOURS = 8;

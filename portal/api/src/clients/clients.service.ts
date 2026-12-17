@@ -212,6 +212,8 @@ export class ClientsService {
       out.security = { oauthOnly: !!dto.security.oauthOnly };
       if (dto.security.sessionHours !== undefined)
         out.security.sessionHours = dto.security.sessionHours;
+      // trava de permissões do Sankhya: só guarda o desligamento; ausente = ligada
+      if (dto.security.erpPermissions === false) out.security.erpPermissions = false;
     }
     return out;
   }

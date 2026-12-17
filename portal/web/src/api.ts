@@ -144,6 +144,8 @@ export interface SecurityFeature {
   sessionHours?: number | null;
   /** true = recusa token fixo (smcp_); só agentes conectados por login. */
   oauthOnly?: boolean;
+  /** false = desliga a trava de permissões do Sankhya no MCP normal; ausente = ligada. */
+  erpPermissions?: boolean;
 }
 /** Recursos opt-in por cliente. Ausente/null = tudo desligado. */
 export interface FeaturesConfig {

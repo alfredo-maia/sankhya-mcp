@@ -158,6 +158,7 @@ interface FeatureForm {
   /** Horas da sessão por login; vazio = padrão (8). */
   secSessionHours: string;
   secOauthOnly: boolean;
+  secErpPermissions: boolean;
 }
 
 function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
@@ -180,6 +181,7 @@ function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
     waMemoriaDias: num(f?.whatsapp?.memoriaDias),
     secSessionHours: num(f?.security?.sessionHours),
     secOauthOnly: f?.security?.oauthOnly ?? false,
+    secErpPermissions: f?.security?.erpPermissions !== false,
   };
 }
 
@@ -226,6 +228,7 @@ function featuresFrom(form: FeatureForm): FeaturesConfig {
     security: {
       sessionHours: numOrNull(form.secSessionHours),
       oauthOnly: form.secOauthOnly,
+      erpPermissions: form.secErpPermissions,
     },
   };
 }
@@ -695,7 +698,7 @@ export function Integracoes() {
                 <>
                   <Section
                     title="Segurança de acesso"
-                    desc="Quanto tempo um agente conectado por login fica autorizado e se esta empresa ainda aceita tokens fixos."
+                    desc="Quanto tempo um agente conectado por login fica autorizado, se esta empresa ainda aceita tokens fixos e se as consultas seguem as permissões do Sankhya."
                   >
                     <div {...stylex.props(s.formGrid)}>
                       <Field
@@ -723,6 +726,19 @@ export function Integracoes() {
                         >
                           <option value="sim">Aceitar (token fixo e login)</option>
                           <option value="nao">Só login</option>
+                        </select>
+                      </Field>
+                      <Field
+                        label="Permissões do Sankhya nas consultas"
+                        hint="Ligada, cada leitura pelo MCP segue as telas que o usuário do Sankhya da pessoa pode consultar, e tabelas sem tela (como ALL_TRIGGERS) ficam só para o SUP. Desligada, agentes e pessoas leem tudo desta empresa pelo MCP. O assistente do WhatsApp segue a trava sempre."
+                      >
+                        <select
+                          value={form.secErpPermissions ? 'sim' : 'nao'}
+                          onChange={(e) => set('secErpPermissions', e.target.value === 'sim')}
+                          {...stylex.props(ui.input)}
+                        >
+                          <option value="sim">Aplicar (padrão)</option>
+                          <option value="nao">Não aplicar no MCP</option>
                         </select>
                       </Field>
                     </div>
