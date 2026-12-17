@@ -596,7 +596,7 @@ export class InternalService {
       allowedTools: allowedToolsFor(purpose),
       maskPersonalData: maskPersonalDataFor(purpose),
       erpCodUsu: (await this.erpLinks?.codUsuFor(user.id, client.id)) ?? null,
-      erpPermissions: erpPermissionsFor(purpose),
+      erpPermissions: erpPermissionsFor(purpose, client.features ?? null),
     };
   }
 

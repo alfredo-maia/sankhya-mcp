@@ -22,6 +22,17 @@ describe('política do canal WhatsApp', () => {
     expect(erpPermissionsFor('whatsapp')).toBe(true);
   });
 
+  it('trava do Sankhya: a empresa pode desligar no MCP normal, nunca no WhatsApp', () => {
+    const off = { security: { erpPermissions: false } };
+    expect(erpPermissionsFor(null, off)).toBe(false);
+    expect(erpPermissionsFor(undefined, off)).toBe(false);
+    expect(erpPermissionsFor('whatsapp', off)).toBe(true);
+    // ausente ou true = ligada
+    expect(erpPermissionsFor(null, { security: {} })).toBe(true);
+    expect(erpPermissionsFor(null, { security: { erpPermissions: true } })).toBe(true);
+    expect(erpPermissionsFor(null, null)).toBe(true);
+  });
+
   it('a lista devolvida é cópia: alterar a resposta não muda a política', () => {
     const a = allowedToolsFor('whatsapp')!;
     a.push('mge_dbexplorer_query');

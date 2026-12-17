@@ -121,6 +121,7 @@ export class WhatsappFeatureDto {
 export class SecurityFeatureDto {
   @IsOptional() @IsInt() @Min(1) @Max(24) sessionHours?: number | null;
   @IsOptional() @IsBoolean() oauthOnly?: boolean;
+  @IsOptional() @IsBoolean() erpPermissions?: boolean;
 }
 
 export class FeaturesDto {

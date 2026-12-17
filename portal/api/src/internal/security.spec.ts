@@ -97,6 +97,23 @@ describe('Segurança de acesso por empresa (F4)', () => {
     expect(denied?.result).toBe('denied');
   });
 
+  it('trava do Sankhya: ligada por padrão; a empresa desliga só no MCP normal, o WhatsApp segue travado', async () => {
+    const fixed = (await tokens.create({ userId: adminId, name: 'cli' })).plaintext;
+    const wa = (await tokens.create({ userId: adminId, name: 'wa', purpose: 'whatsapp' })).plaintext;
+    expect((await internal.resolve(fixed, clientId)).erpPermissions).toBe(true);
+
+    await setSecurity({ erpPermissions: false });
+    expect((await clients.findRecord(clientId))!.features?.security?.erpPermissions).toBe(false);
+    expect((await internal.resolve(fixed, clientId)).erpPermissions).toBe(false);
+    expect((await internal.resolveByOAuth(await oauthLogin(clientId))).erpPermissions).toBe(false);
+    expect((await internal.resolve(wa, clientId)).erpPermissions).toBe(true);
+
+    // religar: o campo some e a trava volta
+    await setSecurity({ erpPermissions: true });
+    expect((await clients.findRecord(clientId))!.features?.security?.erpPermissions).toBeUndefined();
+    expect((await internal.resolve(fixed, clientId)).erpPermissions).toBe(true);
+  });
+
   it('token amplo (todas as empresas) respeita o prazo menor de cada empresa', async () => {
     await setSecurity({ sessionHours: 2 });
     const t0 = Date.now();
