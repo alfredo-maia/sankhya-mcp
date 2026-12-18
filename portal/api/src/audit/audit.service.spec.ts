@@ -202,7 +202,7 @@ describe('Retenção da auditoria por tempo', () => {
     expect(auditRetentionDays()).toBe(180);
   });
 
-  it('a varredura apaga da auditoria só o que passou de 180 dias, sem regravar (e o log de API segue em 30)', async () => {
+  it('a varredura apaga da auditoria só o que passou de 180 dias, sem regravar (e o log de API segue em 30, também sem regravar)', async () => {
     delete process.env.PORTAL_AUDIT_RETENTION_DAYS;
     delete process.env.PORTAL_LOG_RETENTION_DAYS;
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'audit-ret-'));
@@ -219,11 +219,14 @@ describe('Retenção da auditoria por tempo', () => {
       mutate: (c: string, fn: any) => { mutadas.push(c); return json.mutate(c, fn); },
       deleteBefore: (c: string, f: string, b: string) => json.deleteBefore(c, f, b),
       readAll: (c: string) => json.readAll(c),
+      count: (c: string) => json.count(c),
     } as unknown as StoreService;
-    await new RetentionService(store).sweep();
+    const restantes = await new RetentionService(store).sweep();
+    expect(restantes).toMatchObject({ api_log: 1 });
     expect((await json.readAll<AuditEntry>(AUDIT)).map((r) => r.id)).toEqual(['d60', 'd1']);
     expect((await json.readAll<{ id: string }>('api_log')).map((r) => r.id)).toEqual(['a1']);
-    expect(mutadas).not.toContain(AUDIT);
+    // nenhuma coleção é lida e regravada inteira: tudo sai por DELETE do que venceu
+    expect(mutadas).toEqual([]);
     await fs.rm(dir, { recursive: true, force: true });
   });
 
