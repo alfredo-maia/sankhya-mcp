@@ -216,6 +216,18 @@ export interface GlossarioItem {
   definicao: string;
 }
 
+/** Relatório salvo de uma empresa, como a aba "Relatórios salvos" mostra (sem passos nem observações). */
+export interface ReceitaAdmin {
+  id: string;
+  nome: string;
+  escopo: 'pessoal' | 'empresa';
+  /** Usuário do portal que criou. */
+  dono: string;
+  usos: number;
+  ultimoUso: string | null;
+  atualizadaEm: string;
+}
+
 /** Limites do glossário (os mesmos do portal: clients/glossario.ts). */
 export const GLOSSARIO_LIMITES = { termos: 40, termo: 60, definicao: 500, total: 6000 } as const;
 
@@ -676,6 +688,9 @@ export const api = {
     erpUser?: string;
     erpPassword?: string;
   }) => req<LocateButtonResult>('POST', '/clients/locate-button', body),
+  listReceitas: (clientId: string) => req<ReceitaAdmin[]>('GET', `/clients/${clientId}/receitas`),
+  deleteReceita: (clientId: string, id: string) =>
+    req<{ apagada: true }>('DELETE', `/clients/${clientId}/receitas/${id}`),
   testClient: (id: string) => req<TestResult>('POST', `/clients/${id}/test`),
   clientTests: (id: string) => req<TestHistory>('GET', `/clients/${id}/tests`),
 

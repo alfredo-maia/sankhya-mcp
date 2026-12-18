@@ -52,7 +52,11 @@ const SENSIVEIS: RegExp[] = [
   /\b9\d{4}-\d{4}\b/, // 99123-4567
 ];
 
-const temSensivel = (t: string) => SENSIVEIS.some((r) => r.test(t));
+/** true quando o texto tem senha, token, e-mail, CPF, CNPJ ou telefone (reusado pelos relatórios salvos). */
+export const temSensivel = (t: string) => SENSIVEIS.some((r) => r.test(t));
+
+/** Só os prefixos de token/chave (para JSON de argumentos, onde nomes de campo como TOKEN são comuns). */
+export const temChaveDeAcesso = (t: string) => SENSIVEIS[1].test(t) || /\bBearer\s+\S{8,}/i.test(t);
 
 /** Chave de comparação do termo: sem acento e sem caixa. */
 const chave = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
