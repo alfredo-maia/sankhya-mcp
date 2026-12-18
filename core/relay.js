@@ -39,12 +39,25 @@ function envForTarget(suffix) {
 export function relayConfig() {
     const actionId = envForTarget('RELAY_ACTION_ID');
     if (!actionId || !/^[1-9][0-9]*$/.test(String(actionId))) return null;
+    const masterEntity = envForTarget('RELAY_MASTER_ENTITY') || 'DMEXE';
     return {
         actionId: String(actionId),
-        masterEntity: envForTarget('RELAY_MASTER_ENTITY') || 'DMEXE',
-        resourceId: envForTarget('RELAY_RESOURCE_ID') || null,
+        masterEntity,
+        // O ButtonAuthorization do ERP confere a permissão do botão na TDDPER como
+        // <resourceID da chamada>.<IDBTNACAO>. Sem resourceID na URL ele nem consulta
+        // e só o SUP passa. A tela adicional da instância grava a liberação como
+        // br.com.sankhya.menu.adicional.<INSTANCIA>.<IDBTNACAO>: mandamos o mesmo
+        // resourceID que a tela manda. Não amplia acesso: o ERP ainda exige a
+        // liberação do usuário (ou do grupo dele) naquele botão.
+        resourceId: envForTarget('RELAY_RESOURCE_ID') || relayDefaultResource(masterEntity),
         className: RELAY_CLASS,
     };
+}
+
+// resourceID da tela adicional da instância (ex.: DMEXE → br.com.sankhya.menu.adicional.DMEXE).
+export function relayDefaultResource(instancia) {
+    const nome = String(instancia || '').trim();
+    return /^[A-Za-z][A-Za-z0-9_]{0,59}$/.test(nome) ? `br.com.sankhya.menu.adicional.${nome}` : null;
 }
 
 export function isRelayConfigured() {
