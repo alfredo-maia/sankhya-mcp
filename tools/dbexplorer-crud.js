@@ -2,7 +2,7 @@
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
 import { xmlEscape } from "../core/config.js";
 import { callJson, callXml, errorResult, jsonResult } from "../core/http.js";
-import { cabecalho, ordemValida, lerCampo, listarTudo } from "../core/crud-paging.js";
+import { cabecalho, ordemValida, lerCampo, listarTudo, lerRegistros, normalizarLigacoes } from "../core/crud-paging.js";
 import { chaveDaEntidade } from "./crud-resumo.js";
 import { smartQuery } from "../core/relay.js";
 
@@ -67,7 +67,7 @@ export default [
         properties: {
             rootEntity: { type: "string", description: "Entidade raiz (ex: Custo, RateioRecDesp)" },
             fieldset: { type: "string", description: "Lista de campos separados por vírgula ou * (default: *)" },
-            criteriaExpression: { type: "string", description: "Expressão de critério com placeholders '?' (ex: this.CODPROD = ?)" },
+            criteriaExpression: { type: "string", description: "Expressão de critério com placeholders '?' (ex: this.CODPROD = ?). Campo de ligação SEMPRE com this.: this.Ligacao.CAMPO (ex.: this.Parceiro.TIPPESSOA = 'J'), nunca Parceiro.TIPPESSOA." },
             parameters: {
                 type: "array",
                 items: {
@@ -88,6 +88,8 @@ export default [
     }
 },
     handler: async (args) => {
+    // Ligacao.CAMPO sem "this." vira ORA-00904 no Sankhya: corrige antes de enviar
+    const criteriaExpression = normalizarLigacoes(String(args.criteriaExpression ?? "").trim());
     const paramsXml = (args.parameters || [])
         .map(p => `<parameter type="${xmlEscape(p.type || "S")}">${xmlEscape(p.value)}</parameter>`)
         .join("");
@@ -105,7 +107,7 @@ export default [
         }
         const maxLinhas = Math.min(Math.max(Number.isInteger(args.maxLinhas) ? args.maxLinhas : 1000, 1), 5000);
         try {
-            return jsonResult(await listarTudo({ rootEntity: args.rootEntity, criteriaExpression: String(args.criteriaExpression ?? "").trim() || "1 = 1", parameters: args.parameters ?? [], campos, maxLinhas, prazoMs: 120000 }, {
+            return jsonResult(await listarTudo({ rootEntity: args.rootEntity, criteriaExpression: criteriaExpression || "1 = 1", parameters: args.parameters ?? [], campos, maxLinhas, prazoMs: 120000 }, {
                 chave: (ent) => chaveDaEntidade(ent),
                 loadRecords: async (x) => (await callXml("CRUDServiceProvider.loadRecords", x, { module: "mge" })).data,
             }));
@@ -116,8 +118,10 @@ export default [
     if (args.pagina !== undefined && (!Number.isInteger(args.pagina) || args.pagina < 0 || args.pagina > 100000)) return errorResult("pagina deve ser um inteiro a partir de 0.");
     if (args.ordenarPor !== undefined && !ordemValida(args.ordenarPor)) return errorResult("ordenarPor inválido: use campos da entidade, ex.: this.NUNOTA ou this.DTNEG DESC, this.NUNOTA.");
     const extra = (Number.isInteger(args.pagina) ? ` offsetPage="${args.pagina}"` : "") + (args.ordenarPor ? ` orderByExpression="${xmlEscape(args.ordenarPor)}"` : "");
-    const xml = `<serviceRequest serviceName="CRUDServiceProvider.loadRecords"><requestBody><dataSet rootEntity="${xmlEscape(args.rootEntity)}"${extra}><entity><fieldset list="${xmlEscape(args.fieldset || "*")}"/></entity><criteria>${paramsXml}<expression>${xmlEscape(args.criteriaExpression)}</expression></criteria></dataSet><clientEventList/></requestBody></serviceRequest>`;
+    const xml = `<serviceRequest serviceName="CRUDServiceProvider.loadRecords"><requestBody><dataSet rootEntity="${xmlEscape(args.rootEntity)}"${extra}><entity><fieldset list="${xmlEscape(args.fieldset || "*")}"/></entity><criteria>${paramsXml}<expression>${xmlEscape(criteriaExpression)}</expression></criteria></dataSet><clientEventList/></requestBody></serviceRequest>`;
     const result = await callXml("CRUDServiceProvider.loadRecords", xml, { module: "mge" });
+    // recusa do Sankhya com ORA-00904 "LIGACAO"."CAMPO": a mensagem já traz como escrever
+    try { lerRegistros(result.data); } catch (e) { if (/this\.Ligacao\.CAMPO/.test(e.message)) return errorResult(e.message); }
     const h = cabecalho(result.data);
     const nota = h.hasMore
         ? `HÁ MAIS REGISTROS: esta é a página ${h.offsetPage ?? args.pagina}; chame de novo com pagina=${(h.offsetPage ?? args.pagina) + 1} (mesmo filtro e ordenarPor). Para totais ou rankings use mge_crud_resumir.`
