@@ -67,6 +67,7 @@ import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajud
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
 import { memoryBriefingBlock } from './core/memory-briefing.js';
 import { glossarioBlock } from './core/glossario.js';
+import { receitaToolDefs, isReceitaTool, handleReceitaCall, receitasBlock } from './core/receitas.js';
 import { fireCapture, fireSessionEndAll } from './core/memory-capture.js';
 import { compileBlocked, checkBlocked, entityTableLookup } from './core/table-guard.js';
 import {
@@ -312,7 +313,11 @@ export function countRows(result) {
 async function auditedCall(ctx, request, handle) {
     const t0 = Date.now();
     const name = String(request.params?.name || '');
-    const { cliente: _eco, ...args } = request.params?.arguments || {};
+    const { cliente: _eco, ...rawArgs } = request.params?.arguments || {};
+    // relatórios salvos: a auditoria por chamada leva só o resumo (o conteúdo fica no portal)
+    const args = name.startsWith('sankhya_receita')
+        ? { ...(rawArgs.id ? { id: String(rawArgs.id).slice(0, 60) } : {}), ...(rawArgs.escopo ? { escopo: String(rawArgs.escopo).slice(0, 10) } : {}), ...(Array.isArray(rawArgs.passos) ? { passos: rawArgs.passos.length } : {}) }
+        : rawArgs;
     const send = (outcome, detail, result) => {
         const { kind, token } = ctx.identity || {};
         if (!token) return;
@@ -458,8 +463,10 @@ async function buildMcpServerFor(ctx) {
         ctx.mode === 'multi'
             ? (ctx.router.activeGlossario?.() ?? [])
             : (ctx.agentAccess?.glossario ?? []);
+    // Relatórios salvos (core/receitas.js): lista curta junto do glossário; '' sem receitas.
     if (ctx.mode !== 'multi') {
         instructions = (instructions || '') + glossarioBlock(ctx.currentGlossario())
+            + await receitasBlock(ctx.identity, ctx.currentClientId())
             + await memoryBriefingBlock(ctx, ctx.currentClientId());
     }
 
@@ -507,14 +514,14 @@ async function buildMcpServerFor(ctx) {
         if (ctx.mode !== 'multi') {
             const listed = await ctx._upstream.listTools();
             const memOn = ctx.currentFeatures()?.memory?.enabled;
-            const extra = [...(await ajudaDefs(ctx.currentFeatures()?.knowledgeBase?.enabled)), ...memoriaDefs(memOn)];
+            const extra = [...(await ajudaDefs(ctx.currentFeatures()?.knowledgeBase?.enabled)), ...memoriaDefs(memOn), ...receitaToolDefs()];
             return { ...listed, tools: onlyAllowed([...withUpload(listed.tools), ...extra]) };
         }
         const cat = await ctx.router.catalogChild();
         const base = cat ? withUpload((await cat.listTools()).tools) : [];
         // Ferramentas de escrita ganham o arg `cliente` (eco do alvo); leitura, não.
         const tools = base.map((def) => (READ_TOOLS.has(def.name) ? def : injectClienteArg(def)));
-        const extra = [...(await ajudaDefs(true)), ...memoriaDefs(true)];
+        const extra = [...(await ajudaDefs(true)), ...memoriaDefs(true), ...receitaToolDefs()];
         return { tools: onlyAllowed([...routingToolDefs(), ...tools, ...extra]) };
     });
 
@@ -594,6 +601,21 @@ async function buildMcpServerFor(ctx) {
             }
         }
 
+        // Relatórios salvos: guardados no portal (não no ERP), por empresa e dono. Só o token da
+        // sessão e a empresa ativa vão ao portal; userId/clientId dos argumentos são ignorados.
+        // Os passos são executados pelo modelo com as ferramentas normais (travas valem em cada um).
+        if (isReceitaTool(name)) {
+            const clientId = ctx.currentClientId();
+            if (!clientId) {
+                return refuse('Selecione um cliente antes de usar os relatórios salvos (sankhya_selecionar_cliente).');
+            }
+            try {
+                return await handleReceitaCall(name, args, { kind: ctx.identity.kind, token: ctx.identity.token, clientId, allowed: ctx.currentAllowed() });
+            } catch (e) {
+                return textResult(`Relatórios salvos indisponíveis no momento: ${e?.message || e}`, true);
+            }
+        }
+
         if (ctx.mode === 'multi') {
             const router = ctx.router;
             if (isRoutingTool(name)) {
@@ -602,7 +624,11 @@ async function buildMcpServerFor(ctx) {
                 // P3: ao selecionar o cliente, anexa o briefing da memória do time
                 // da empresa agora ativa (best-effort; '' se desabilitado/vazio).
                 // Glossário da empresa escolhida vem antes do briefing ('' se não houver).
-                const brief = r.ok ? glossarioBlock(ctx.currentGlossario()) + await memoryBriefingBlock(ctx, ctx.currentClientId()) : '';
+                // Relatórios salvos da empresa escolhida, junto do glossário ('' se não houver).
+                const brief = r.ok
+                    ? glossarioBlock(ctx.currentGlossario()) + await receitasBlock(ctx.identity, ctx.currentClientId())
+                        + await memoryBriefingBlock(ctx, ctx.currentClientId())
+                    : '';
                 return r.ok ? textResult(r.text + brief) : refuse(r.text);
             }
             const act = router.requireActive();

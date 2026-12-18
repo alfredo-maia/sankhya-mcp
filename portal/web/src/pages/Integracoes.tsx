@@ -34,6 +34,7 @@ import {
 import { useLeaveGuard } from '../leave-guard';
 import { WaNumberPairing } from './WaNumberPairing';
 import { CompanyBrandingFields, emptyBranding, type BrandingForm } from './CompanyBrandingFields';
+import { ReceitasSalvas } from './ReceitasSalvas';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
@@ -285,10 +286,11 @@ function memorySummary(f: FeaturesConfig | null | undefined): string {
   return on.join(', ');
 }
 
-type CompanyTab = 'recursos' | 'glossario' | 'whatsapp' | 'pagina' | 'seguranca';
+type CompanyTab = 'recursos' | 'glossario' | 'relatorios' | 'whatsapp' | 'pagina' | 'seguranca';
 const TABS: { id: CompanyTab; label: string }[] = [
   { id: 'recursos', label: 'Recursos' },
   { id: 'glossario', label: 'Glossário' },
+  { id: 'relatorios', label: 'Relatórios salvos' },
   { id: 'whatsapp', label: 'WhatsApp' },
   { id: 'pagina', label: 'Página da empresa' },
   { id: 'seguranca', label: 'Segurança' },
@@ -693,6 +695,7 @@ export function Integracoes() {
                   </span>
                 </Section>
               )}
+              {tab === 'relatorios' && <ReceitasSalvas clientId={editing.id} />}
               {tab === 'whatsapp' && (
                 <>
                   <Section

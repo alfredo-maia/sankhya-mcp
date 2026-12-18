@@ -9,6 +9,8 @@ import type { TokenPurpose } from '../tokens/token.types';
  * Só serviços do Sankhya que respeitam o acesso do usuário (crud e segunda via, que o gateway confere
  * pela tela de notas e do financeiro). Sem SQL livre
  * (mge_dbexplorer_query ignora o controle de acesso do Sankhya), sem escrita, sem memória.
+ * Os relatórios salvos (sankhya_receita*) gravam só o procedimento no portal, nunca no ERP; os
+ * passos de uma receita são chamados pelas ferramentas acima e passam pelas mesmas travas.
  */
 export const WHATSAPP_ALLOWED_TOOLS: readonly string[] = Object.freeze([
   'mge_crud_find',
@@ -20,6 +22,10 @@ export const WHATSAPP_ALLOWED_TOOLS: readonly string[] = Object.freeze([
   'mge_session_status',
   'sankhya_listar_clientes',
   'sankhya_selecionar_cliente',
+  'sankhya_receitas_listar',
+  'sankhya_receita_ler',
+  'sankhya_receita_salvar',
+  'sankhya_receita_apagar',
 ]);
 
 /** Lista de ferramentas permitidas pelo uso do token; null = sem lista (regras normais). */

@@ -1,6 +1,7 @@
 // Portal falso para os testes do gateway HTTP (não é um *.test.js).
-// Implementa a API interna que o MCP usa: /internal/my-clients, /internal/resolve
-// e o write-back de nós do ativador. Tokens e clientes são definidos pelo teste.
+// Implementa a API interna que o MCP usa: /internal/my-clients, /internal/resolve,
+// os relatórios salvos (/internal/receitas/*) e o write-back de nós do ativador.
+// Tokens e clientes são definidos pelo teste.
 import http from 'node:http';
 import { once } from 'node:events';
 
@@ -10,9 +11,13 @@ export const INTERNAL_KEY = 'chave-interna-de-teste-123456';
  * @param {{ clients: Record<string, object>, tokens: Record<string, Record<string, 'read'|'write'>> }} state
  *   clients: clientId -> { name, environment, baseUrl, apiType?, databaseType?, activator?, glossario?, secrets? }
  *   tokens:  token -> { clientId: access }
+ *   users?:  token -> userId (dono das receitas; padrão: o próprio token)
+ *   admins?: tokens de admin do portal (podem salvar receita da empresa)
  */
 export async function startFakePortal(state) {
     const calls = [];
+    const receitas = []; // { id, clientId, userId, nome, descricao, escopo, passos, observacoes, usos, ultimoUso }
+    let seq = 0;
     const server = http.createServer((req, res) => {
         let body = '';
         req.on('data', (c) => (body += c));
@@ -50,6 +55,51 @@ export async function startFakePortal(state) {
                     secrets: c.secrets || { erpUser: 'mcp', erpPassword: 'senha-ficticia-de-teste' },
                 });
             }
+            if (req.url.startsWith('/internal/receitas/')) {
+                // A pessoa sai SÓ do token; a empresa precisa estar no alcance dele.
+                if (!grants[dto.clientId]) return send(403, { message: 'sem concessão para este cliente' });
+                const userId = state.users?.[dto.agentToken] ?? dto.agentToken;
+                const admin = (state.admins || []).includes(dto.agentToken);
+                const visivel = (r) => r.clientId === dto.clientId && (r.escopo === 'empresa' || r.userId === userId);
+                const achar = () => receitas.find((r) => r.id === dto.id && visivel(r));
+                const acao = req.url.slice('/internal/receitas/'.length);
+                if (acao === 'listar') {
+                    return send(200, { itens: receitas.filter(visivel).sort((a, b) => b.usos - a.usos)
+                        .map((r) => ({ id: r.id, nome: r.nome, descricao: r.descricao, escopo: r.escopo, usos: r.usos, ultimoUso: r.ultimoUso, minha: r.userId === userId })) });
+                }
+                if (acao === 'ler') {
+                    const r = achar();
+                    if (!r) return send(404, { message: 'relatório não encontrado' });
+                    const { clientId: _c, userId: dono, ...resto } = r;
+                    return send(200, { ...resto, minha: dono === userId });
+                }
+                if (acao === 'usar') {
+                    const r = achar();
+                    if (!r) return send(404, { message: 'relatório não encontrado' });
+                    r.usos += 1; r.ultimoUso = new Date().toISOString();
+                    return send(200, { usos: r.usos });
+                }
+                if (acao === 'apagar') {
+                    const r = achar();
+                    if (!r) return send(404, { message: 'relatório não encontrado' });
+                    receitas.splice(receitas.indexOf(r), 1);
+                    return send(200, { apagada: true });
+                }
+                if (acao === 'salvar') {
+                    const escopo = dto.escopo || 'pessoal';
+                    if (escopo === 'empresa' && !admin) return send(403, { message: 'Só o administrador do portal salva relatório para a empresa toda; salve como pessoal.' });
+                    const campos = { nome: dto.nome, descricao: dto.descricao, escopo, passos: dto.passos, observacoes: dto.observacoes || '' };
+                    if (dto.id) {
+                        const r = achar();
+                        if (!r) return send(404, { message: 'relatório não encontrado' });
+                        Object.assign(r, campos);
+                        return send(200, { id: r.id, criada: false });
+                    }
+                    const r = { id: `rec-${++seq}`, clientId: dto.clientId, userId, ...campos, usos: 0, ultimoUso: null };
+                    receitas.push(r);
+                    return send(200, { id: r.id, criada: true });
+                }
+            }
             return send(404, { message: 'rota desconhecida' });
         });
     });
@@ -59,6 +109,7 @@ export async function startFakePortal(state) {
         url: `http://127.0.0.1:${server.address().port}`,
         env: { PORTAL_URL: `http://127.0.0.1:${server.address().port}`, PORTAL_INTERNAL_KEY: INTERNAL_KEY },
         calls,
+        receitas,
         close: () => new Promise((resolve) => server.close(resolve)),
     };
 }

@@ -10,6 +10,8 @@
 // token do WhatsApp direto no MCP.
 import { isPersonalField } from './lgpd-mask.js';
 
+const RECEITA_TOOLS = new Set(['sankhya_receitas_listar', 'sankhya_receita_ler', 'sankhya_receita_salvar', 'sankhya_receita_apagar']);
+
 // Argumentos que só ESCOLHEM campos a devolver (o valor sai mascarado).
 const SELECTION_ARGS = new Set(['fields', 'fieldset']);
 
@@ -38,6 +40,9 @@ export function checkChannel(name, args, allowed) {
     if (!allowed.has(name)) {
         return `RECUSADO: a ferramenta ${name} não está disponível pelo WhatsApp. Por este canal só é possível consultar cadastros e movimentos pelos serviços do Sankhya.`;
     }
+    // Relatórios salvos: o texto (nome, observações, passos) vai para o portal, não para o ERP.
+    // Cada passo, quando executado, passa de novo por esta trava com a ferramenta de verdade.
+    if (RECEITA_TOOLS.has(name)) return null;
     const filterArgs = Object.entries(args || {}).filter(([k]) => !SELECTION_ARGS.has(k)).map(([, v]) => v);
     for (const t of texts(filterArgs)) {
         if (SQL_ESCAPE.test(t)) {

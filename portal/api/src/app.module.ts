@@ -9,6 +9,7 @@ import { VpnModule } from './vpn/vpn.module';
 import { TokensModule } from './tokens/tokens.module';
 import { InternalModule } from './internal/internal.module';
 import { MemoryModule } from './memory/memory.module';
+import { ReceitasModule } from './receitas/receitas.module';
 import { ErpLinksModule } from './erp-links/erp-links.module';
 import { WaLoginModule } from './wa-login/wa-login.module';
 import { WhatsappModule } from './whatsapp/whatsapp.module';
@@ -36,6 +37,7 @@ import { HealthController } from './health/health.controller';
     ActivatorModule,
     InternalModule,
     MemoryModule,
+    ReceitasModule,
     WhatsappModule,
     ErpLinksModule,
     WaLoginModule,
