@@ -32,7 +32,7 @@ function mock(onServiceName) {
     posts = [];
     axios.post = async (url, body) => {
         const name = /serviceName=([^&]+)/.exec(String(url))?.[1] || '';
-        posts.push({ name, body });
+        posts.push({ name, body, url: String(url) });
         if (name.includes('MobileLoginSP.login')) return { data: { status: '1', responseBody: { jsessionid: { $: 'SESSAOTESTE' } } } };
         return onServiceName(name, body);
     };
@@ -53,6 +53,15 @@ assert.equal(byName.ENTITY, 'Campo');
 assert.match(byName.DATASET, /rootEntity="Campo"/);
 assert.match(byName.DATASET, /QTD_CONSULTA_EXP/);
 assert.ok(!posts.some(p => p.name.includes('CRUDServiceProvider.saveRecord')), 'não pode gravar direto no modo relay');
+// sem SANKHYA_RELAY_RESOURCE_ID, vai o resourceID da tela adicional da instância:
+// é com ele que o ERP confere a liberação do botão na TDDPER (sem ele, só o SUP passa)
+assert.match(relayCall.url, /[?&]resourceID=br\.com\.sankhya\.menu\.adicional\.DMEXE(&|$)/);
+{
+    const { relayDefaultResource } = await import('../core/relay.js');
+    assert.equal(relayDefaultResource('DMEXE'), 'br.com.sankhya.menu.adicional.DMEXE');
+    assert.equal(relayDefaultResource('a.b&x=1'), null);
+    assert.equal(relayDefaultResource(''), null);
+}
 
 // ── 2) relay recusa (saved=false) → erro informativo, sem repetir ──
 mock((name) => name.includes('ActionButtonsSP.executeJava')
