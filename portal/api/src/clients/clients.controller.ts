@@ -17,6 +17,8 @@ import { GrantsService } from '../grants/grants.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { CurrentUser } from '../auth/current-user.decorator';
+import { AuthUser } from '../auth/jwt.types';
 
 @Controller('clients')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -38,8 +40,8 @@ export class ClientsController {
   }
 
   @Post()
-  create(@Body() dto: CreateClientDto): Promise<ClientPublic> {
-    return this.clients.create(dto);
+  create(@Body() dto: CreateClientDto, @CurrentUser() current?: AuthUser): Promise<ClientPublic> {
+    return this.clients.create(dto, current?.sub ?? null);
   }
 
   @Post('locate-button')
@@ -52,8 +54,10 @@ export class ClientsController {
   update(
     @Param('id') id: string,
     @Body() dto: UpdateClientDto,
+    @CurrentUser() current?: AuthUser,
   ): Promise<ClientPublic> {
-    return this.clients.update(id, dto);
+    // o ator vai para a auditoria do glossário (sem o conteúdo)
+    return this.clients.update(id, dto, current?.sub ?? null);
   }
 
   /** Sugestão de identidade visual lida do site da empresa (não salva; o admin confere). */

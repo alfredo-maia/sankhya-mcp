@@ -189,6 +189,19 @@ describe('WhatsApp: número da empresa e login pelo link', () => {
     expect(tudo).not.toContain(token);
   });
 
+  it('sessão ok leva o glossário da empresa atendida; outra empresa, outro glossário', async () => {
+    const glo = [{ termo: 'vendas', definicao: 'TOPs 55, 97, 123' }];
+    await clients.update(ids.zapi, { glossario: glo } as any);
+    await wa.login(await loginLink('maria'), { clientId: ids.zapi, login: 'maria', password: SENHA }, null);
+    expect(await wa.sender({ instance: inst, phone: ph.maria })).toMatchObject({ state: 'ok', clientId: ids.zapi, glossario: glo });
+    // Bia entra na Social (sem glossário): nada da Zapi
+    await wa.login(await loginLink('bia'), { clientId: ids.social, login: 'futuro', password: SENHA }, null);
+    const bia = await wa.sender({ instance: inst, phone: ph.bia });
+    expect(bia).toMatchObject({ state: 'ok', clientId: ids.social, glossario: [] });
+    // link de login não leva glossário (ainda não se sabe a empresa)
+    expect(await wa.sender({ instance: inst, phone: ph.maria, switchCompany: true })).not.toHaveProperty('glossario');
+  });
+
   it('link vale uma vez: depois de usado some (página e POST)', async () => {
     const id = await loginLink('maria');
     await wa.login(id, { clientId: ids.zapi, login: 'maria', password: SENHA }, null);
@@ -355,7 +368,12 @@ describe('WhatsApp: número da empresa e login pelo link', () => {
     expect(r.state).toBe('login');
     await wa.login(idOf((r as any).url), { clientId: ids.zapi, login: 'maria', password: SENHA }, null);
     const ok = await wa.sender({ instance: 'snkia-abc123', phone: ph.maria });
-    expect(ok).toMatchObject({ state: 'ok', token: pessoal.plaintext, nomeUsu: 'MARIA' });
+    expect(ok).toMatchObject({ state: 'ok', token: pessoal.plaintext, nomeUsu: 'MARIA', glossario: [] });
+    // modo pessoal também recebe o glossário da empresa atendida
+    await clients.update(ids.zapi, { glossario: [{ termo: 'PJs', definicao: "parceiros com TIPPESSOA='J'" }] } as any);
+    expect(await wa.sender({ instance: 'snkia-abc123', phone: ph.maria })).toMatchObject({
+      state: 'ok', glossario: [{ termo: 'PJs', definicao: "parceiros com TIPPESSOA='J'" }],
+    });
     expect(await store.readAll(WA_SESSIONS)).toEqual([]);
     // no modo pessoal também vence (7 dias da Zapi)
     avancar(7.1 * DIA);

@@ -1,4 +1,5 @@
 import { IsString, IsUUID, MaxLength, MinLength, IsOptional, IsBoolean, Matches } from 'class-validator';
+import { GlossarioItem } from '../clients/glossario';
 
 export const WA_NUMBERS = 'wa_numbers';
 export const WA_SESSIONS = 'wa_sessions';
@@ -63,6 +64,8 @@ export type SenderAnswer =
       maxPerDay: number | null;
       /** Memória de longo prazo ligada na empresa atendida (features.whatsapp.memoria). */
       memoria: boolean;
+      /** Glossário da empresa atendida (definições de negócio); [] = sem glossário. */
+      glossario: GlossarioItem[];
       expiresAt: string;
     };
 

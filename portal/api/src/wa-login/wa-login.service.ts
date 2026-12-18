@@ -270,6 +270,7 @@ export class WaLoginService {
         nomeUsu: valid.nomeUsu,
         maxPerDay: c.features?.whatsapp?.maxPerDay ?? null,
         memoria: c.features?.whatsapp?.memoria === true,
+        glossario: c.glossario ?? [],
         expiresAt: s.expiresAt,
       };
     }
@@ -286,6 +287,7 @@ export class WaLoginService {
         nomeUsu: valid.nomeUsu,
         maxPerDay: limits.length ? Math.min(...limits) : null,
         memoria: c.features?.whatsapp?.memoria === true,
+        glossario: c.glossario ?? [],
         expiresAt: this.iso(valid.until),
       };
     }

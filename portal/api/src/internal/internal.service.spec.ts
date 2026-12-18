@@ -114,6 +114,16 @@ describe('InternalService.resolve', () => {
     expect(res.secrets.gwToken).toBe('xtok');
   });
 
+  it('resolve devolve o glossário da empresa (lista limpa); sem glossário, lista vazia', async () => {
+    const admin = await users.create({ username: 'admin', password: 'admin-forte1', role: 'admin' });
+    const tok = await newToken(admin.id);
+    expect((await internal.resolve(tok, clientId)).glossario).toEqual([]);
+    await clients.update(clientId, { glossario: [{ termo: 'vendas', definicao: ' TOPs 55 e 97 ' }] } as any);
+    expect((await internal.resolve(tok, clientId)).glossario).toEqual([{ termo: 'vendas', definicao: 'TOPs 55 e 97' }]);
+    // a auditoria do resolve não leva o conteúdo do glossário
+    expect(JSON.stringify(await audit.recent(20))).not.toContain('TOPs 55');
+  });
+
   it('resolve devolve o CODUSU vinculado da própria pessoa naquela empresa (e null sem vínculo)', async () => {
     const ana = await users.create({ username: 'ana', password: 'ana-forte-123', role: 'admin' });
     const bia = await users.create({ username: 'bia', password: 'bia-forte-123', role: 'admin' });
