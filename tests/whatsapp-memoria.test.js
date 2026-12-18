@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { extrairMarcas, ehEsquecer, criarMemoria, MAX_OPERACOES_POR_RESPOSTA } from '../whatsapp/src/memoria.js';
+import { extrairMarcas, ehEsquecer, criarMemoria, MAX_OPERACOES_POR_RESPOSTA, aplicarOperacoes } from '../whatsapp/src/memoria.js';
 import { memoriaPrompt, systemPrompt } from '../whatsapp/src/claude.js';
 import { createCompanyAssistant } from '../whatsapp/src/company.js';
 import { createAssistant } from '../whatsapp/src/assistant.js';
@@ -249,8 +249,8 @@ function montar({ memoriaLigada = true, resposta = () => 'ok', memoriaFora = fal
     assert.match(promptDe(claude.at(-1)), /• \[m1\] Vendas TOPs 55\n• \[m2\] Sem empresa 3/);
     assert.match(promptDe(claude.at(-1)), /usado 27 de 2200 caracteres/);
     assert.deepEqual(ops, [
-        { op: 'substituir', instance: NUM.instance, phone: MARIA, id: 'm1', texto: 'Considera vendas as TOPs 55 e 97, sem a empresa 3' },
         { op: 'esquecerItem', instance: NUM.instance, phone: MARIA, id: 'm2' },
+        { op: 'substituir', instance: NUM.instance, phone: MARIA, id: 'm1', texto: 'Considera vendas as TOPs 55 e 97, sem a empresa 3' },
     ]);
     // lembrar recusado por memória cheia: registrado no log (sem o texto)
     resposta = 'Ok <lembrar>Acompanha a filial 9</lembrar>';
@@ -261,6 +261,19 @@ function montar({ memoriaLigada = true, resposta = () => 'ok', memoriaFora = fal
     assert.ok(logs.some((l) => l.m === 'memoria esquecida' && l.apagada === true));
     const txt = JSON.stringify(logs);
     for (const s of ['filial 9', 'TOPs 55', 'empresa 3']) assert.ok(!txt.includes(s), `o log não leva o texto (${s})`);
+}
+
+// 12) esquecer/substituir rodam antes de lembrar (liberam espaço no orçamento), seja qual for a ordem na resposta
+{
+    const chamadas = [];
+    const deps = { memoria: {
+        lembrar: async () => { chamadas.push('lembrar'); return { gravada: true }; },
+        substituir: async () => { chamadas.push('substituir'); return { substituida: true }; },
+        esquecerItem: async () => { chamadas.push('esquecer'); return { apagada: true }; },
+    } };
+    await aplicarOperacoes(deps, { instance: 'i', phone: 'p' },
+        [{ op: 'lembrar', texto: 'x' }, { op: 'substituir', id: 'a', texto: 'y' }, { op: 'esquecer', id: 'b' }], () => {}, {});
+    assert.deepEqual(chamadas, ['esquecer', 'substituir', 'lembrar']);
 }
 
 console.log('whatsapp-memoria: ok');

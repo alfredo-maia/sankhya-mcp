@@ -183,7 +183,9 @@ export class WaMemoryService {
     const novo = normalizeMemory(texto);
     if (!novo) return { gravada: false };
     const atuais = await this.vigentes(s);
-    if (atuais.some((p) => contem(normalizeMemory(p.texto), novo))) return { gravada: false, motivo: 'repetida' };
+    // Só o texto igual conta como repetido. Uma lembrança que apenas CONTÉM o texto novo não basta:
+    // "Não prefere tabelas" contém "prefere tabelas", e descartar o novo perderia a mudança de opinião.
+    if (atuais.some((p) => normalizeMemory(p.texto) === novo)) return { gravada: false, motivo: 'repetida' };
     const contidas = atuais.filter((p) => contem(novo, normalizeMemory(p.texto)));
     if (tamanho(atuais) - tamanho(contidas) + texto.length > WA_MEMORY_BUDGET_CHARS) {
       this.cheias.add(this.chave(s));
@@ -194,7 +196,7 @@ export class WaMemoryService {
     for (const p of contidas) await this.memory.deleteScoped(s.userId, s.workspace, s.project, p.path).catch(() => false);
     this.cheias.delete(this.chave(s));
     await this.record(s);
-    await this.trail('wa.memoria.gravar', s, 1);
+    await this.trail('wa.memoria.gravar', s, 1 + contidas.length);
     return contidas.length ? { gravada: true, substituiu: contidas.length } : { gravada: true };
   }
 
@@ -222,7 +224,7 @@ export class WaMemoryService {
     for (const p of sai) await this.memory.deleteScoped(s.userId, s.workspace, s.project, p.path).catch(() => false);
     this.cheias.delete(this.chave(s));
     await this.record(s);
-    await this.trail('wa.memoria.substituir', s, 1);
+    await this.trail('wa.memoria.substituir', s, sai.length);
     return { substituida: true };
   }
 

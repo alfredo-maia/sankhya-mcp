@@ -388,9 +388,12 @@ describe('WhatsApp: memória de longo prazo isolada por empresa, número e pesso
         'Acompanha a filial 2', 'Acompanha a filial 25',
         'Sempre analisar faturamento excluindo a empresa 3; considera vendas as TOPs 55 e 97, e devoluções nas TOPs 120',
       ]);
-      // já está contido (maiúsculas, espaços e pontuação não importam)
-      expect(await mem.lembrar({ ...quem('maria'), texto: '  CONSIDERA vendas, as TOPs 55 e 97 ' })).toEqual({ gravada: false, motivo: 'repetida' });
+      // igual (maiúsculas, espaços e pontuação não importam): repetida
+      expect(await mem.lembrar({ ...quem('maria'), texto: '  ACOMPANHA a filial, 25 ' })).toEqual({ gravada: false, motivo: 'repetida' });
       expect((await mem.ler(quem('maria'))).itens).toHaveLength(3);
+      // apenas contido numa existente NÃO é repetido: mudança de opinião não pode se perder
+      await mem.lembrar({ ...quem('maria'), texto: 'Não prefere tabelas' });
+      expect(await mem.lembrar({ ...quem('maria'), texto: 'Prefere tabelas' })).toEqual({ gravada: true });
     });
 
     it('auditoria de substituir e esquecer-item sem o conteúdo', async () => {

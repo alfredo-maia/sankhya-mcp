@@ -86,7 +86,9 @@ export async function lerMemoria(deps, quem, g, log, tag) {
  */
 export async function aplicarOperacoes(deps, quem, operacoes, log, tag) {
     if (!deps.memoria || !operacoes.length) return;
-    for (const o of operacoes) {
+    // esquecer e substituir primeiro: liberam espaço antes de acrescentar (orçamento de caracteres)
+    const ordem = { esquecer: 0, substituir: 1, lembrar: 2 };
+    for (const o of [...operacoes].sort((a, b) => (ordem[a.op] ?? 3) - (ordem[b.op] ?? 3))) {
         try {
             if (o.op === 'lembrar') {
                 const r = await deps.memoria.lembrar({ ...quem, texto: o.texto });
