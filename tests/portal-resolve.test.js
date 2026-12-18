@@ -63,7 +63,8 @@ const server = http.createServer((req, res) => {
             ...(received.body.clientId === 'cli-legacy'
                 ? { relayActionId: '1042', writeStrategy: 'relay',
                     activator: { actionId: '1109', moduleId: '264', masterEntity: 'DMEXE',
-                        cluster: true, enabled: false, attempts: 2, expectedNodes: ['10.0.0.1', '10.0.0.2'] } }
+                        cluster: true, enabled: false, attempts: 2, expectedNodes: ['10.0.0.1', '10.0.0.2'],
+                        clusterInvalidation: 'internal' } }
                 : {}),
             secrets: {
                 erpUser: erpUserNoCadastro,
@@ -134,6 +135,8 @@ try {
     assert.equal(prof.enabled, false);
     assert.equal(prof.baseUrl, 'https://erp.cliente.com.br'); // strip /mge, bate com o ambiente
     assert.deepEqual(prof.expectedNodes, ['10.0.0.1', '10.0.0.2']);
+    // a estratégia do cadastro chega ao MCP (antes era descartada e o upload usava sempre ACTIVATE)
+    assert.equal(prof.clusterInvalidation, 'internal');
 
     // gateway client mapping
     const gw = await resolveViaPortalClient('smcp_tok_2', 'cli-gw');

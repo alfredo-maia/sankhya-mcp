@@ -95,6 +95,11 @@ function activatorInline(r, clientId, baseUrl) {
         activationAttempts: a.attempts === 1 ? 1 : 2,
     };
     if (a.resourceId) profile.resourceId = a.resourceId;
+    // Estratégia de invalidação do upload gerenciado ('internal' = fan-out interno sem VPN).
+    // Sem repassar este campo, o upload caía sempre no ACTIVATE, mesmo com 'internal' no cadastro.
+    if (a.clusterInvalidation === 'internal' || a.clusterInvalidation === 'activate') {
+        profile.clusterInvalidation = a.clusterInvalidation;
+    }
     return JSON.stringify({ profiles: { [clientId]: profile } });
 }
 
