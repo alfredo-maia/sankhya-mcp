@@ -68,6 +68,7 @@ import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-to
 import { memoryBriefingBlock } from './core/memory-briefing.js';
 import { glossarioBlock } from './core/glossario.js';
 import { receitaToolDefs, isReceitaTool, handleReceitaCall, receitasBlock } from './core/receitas.js';
+import { conversaToolDefs, isConversaTool, handleConversaCall } from './core/conversas.js';
 import { fireCapture, fireSessionEndAll } from './core/memory-capture.js';
 import { compileBlocked, checkBlocked, entityTableLookup } from './core/table-guard.js';
 import {
@@ -315,8 +316,10 @@ async function auditedCall(ctx, request, handle) {
     const name = String(request.params?.name || '');
     const { cliente: _eco, ...rawArgs } = request.params?.arguments || {};
     // relatórios salvos: a auditoria por chamada leva só o resumo (o conteúdo fica no portal)
+    // histórico de conversas: só o tamanho da busca (o texto pode citar o que a pessoa conversou)
     const args = name.startsWith('sankhya_receita')
         ? { ...(rawArgs.id ? { id: String(rawArgs.id).slice(0, 60) } : {}), ...(rawArgs.escopo ? { escopo: String(rawArgs.escopo).slice(0, 10) } : {}), ...(Array.isArray(rawArgs.passos) ? { passos: rawArgs.passos.length } : {}) }
+        : isConversaTool(name) ? { q: String(rawArgs.q ?? '').length }
         : rawArgs;
     const send = (outcome, detail, result) => {
         const { kind, token } = ctx.identity || {};
@@ -514,14 +517,16 @@ async function buildMcpServerFor(ctx) {
         if (ctx.mode !== 'multi') {
             const listed = await ctx._upstream.listTools();
             const memOn = ctx.currentFeatures()?.memory?.enabled;
-            const extra = [...(await ajudaDefs(ctx.currentFeatures()?.knowledgeBase?.enabled)), ...memoriaDefs(memOn), ...receitaToolDefs()];
+            // histórico de conversas: só no canal WhatsApp (a lista do canal o inclui)
+            const extra = [...(await ajudaDefs(ctx.currentFeatures()?.knowledgeBase?.enabled)), ...memoriaDefs(memOn), ...receitaToolDefs(),
+                ...conversaToolDefs(ctx.currentAllowed())];
             return { ...listed, tools: onlyAllowed([...withUpload(listed.tools), ...extra]) };
         }
         const cat = await ctx.router.catalogChild();
         const base = cat ? withUpload((await cat.listTools()).tools) : [];
         // Ferramentas de escrita ganham o arg `cliente` (eco do alvo); leitura, não.
         const tools = base.map((def) => (READ_TOOLS.has(def.name) ? def : injectClienteArg(def)));
-        const extra = [...(await ajudaDefs(true)), ...memoriaDefs(true), ...receitaToolDefs()];
+        const extra = [...(await ajudaDefs(true)), ...memoriaDefs(true), ...receitaToolDefs(), ...conversaToolDefs(ctx.currentAllowed())];
         return { tools: onlyAllowed([...routingToolDefs(), ...tools, ...extra]) };
     });
 
@@ -613,6 +618,24 @@ async function buildMcpServerFor(ctx) {
                 return await handleReceitaCall(name, args, { kind: ctx.identity.kind, token: ctx.identity.token, clientId, allowed: ctx.currentAllowed() });
             } catch (e) {
                 return textResult(`Relatórios salvos indisponíveis no momento: ${e?.message || e}`, true);
+            }
+        }
+
+        // Histórico de conversas do WhatsApp: guardado no portal (cifrado), nunca no ERP. Só no canal
+        // WhatsApp; a pessoa sai do token da sessão, e a empresa é a ativa (argumentos não escolhem).
+        if (isConversaTool(name)) {
+            const allowed = ctx.currentAllowed();
+            if (!allowed || !allowed.has(name)) {
+                return refuse('O histórico de conversas só está disponível no assistente do WhatsApp.');
+            }
+            const clientId = ctx.currentClientId();
+            if (!clientId) {
+                return refuse('Selecione um cliente antes de buscar nas conversas anteriores (sankhya_selecionar_cliente).');
+            }
+            try {
+                return await handleConversaCall(name, args, { kind: ctx.identity.kind, token: ctx.identity.token, clientId });
+            } catch (e) {
+                return textResult(`Histórico de conversas indisponível no momento: ${e?.message || e}`, true);
             }
         }
 

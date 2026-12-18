@@ -11,6 +11,8 @@ import type { TokenPurpose } from '../tokens/token.types';
  * (mge_dbexplorer_query ignora o controle de acesso do Sankhya), sem escrita, sem memória.
  * Os relatórios salvos (sankhya_receita*) gravam só o procedimento no portal, nunca no ERP; os
  * passos de uma receita são chamados pelas ferramentas acima e passam pelas mesmas travas.
+ * O histórico de conversas (sankhya_conversas_buscar) lê só as conversas anteriores da própria
+ * pessoa nesta empresa, guardadas (cifradas) no portal; existe só neste canal.
  */
 export const WHATSAPP_ALLOWED_TOOLS: readonly string[] = Object.freeze([
   'mge_crud_find',
@@ -26,6 +28,7 @@ export const WHATSAPP_ALLOWED_TOOLS: readonly string[] = Object.freeze([
   'sankhya_receita_ler',
   'sankhya_receita_salvar',
   'sankhya_receita_apagar',
+  'sankhya_conversas_buscar',
 ]);
 
 /** Lista de ferramentas permitidas pelo uso do token; null = sem lista (regras normais). */

@@ -8,7 +8,8 @@ import { UsersModule } from '../users/users.module';
 import { ClientsModule } from '../clients/clients.module';
 import { WaLoginModule } from '../wa-login/wa-login.module';
 import { WaMemoryService } from './wa-memory.service';
-import { WaMemoryInternalController } from './wa-memory.controller';
+import { WaHistoricoBuscaController, WaHistoricoInternalController, WaMemoryInternalController } from './wa-memory.controller';
+import { WaHistoricoService } from './wa-historico.service';
 
 /**
  * Fachada de memória por usuário+empresa sobre o `ai-memory`. TokensModule é
@@ -18,7 +19,7 @@ import { WaMemoryInternalController } from './wa-memory.controller';
  */
 @Module({
   imports: [OauthModule, GrantsModule, UsersModule, ClientsModule, WaLoginModule],
-  providers: [MemoryService, AiMemoryClient, WaMemoryService],
-  controllers: [MemoryController, WaMemoryInternalController],
+  providers: [MemoryService, AiMemoryClient, WaMemoryService, WaHistoricoService],
+  controllers: [MemoryController, WaMemoryInternalController, WaHistoricoInternalController, WaHistoricoBuscaController],
 })
 export class MemoryModule {}

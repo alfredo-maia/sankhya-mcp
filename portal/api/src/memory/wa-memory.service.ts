@@ -54,16 +54,27 @@ function codigosDeTop(run: string, antes: string): boolean {
   return run.split(/[\s-]+/).every((g) => /^\d{1,5}$/.test(g));
 }
 
-export function sanitizeMemory(raw: string): string | null {
-  let t = String(raw ?? '').replace(/\s+/g, ' ').trim();
-  if (!t) return null;
-  if (/\b(senha|password|passwd|credencia|api[ _-]?key|secret)\b/i.test(t)) return null;
-  t = t
+/**
+ * Mascara token, e-mail e qualquer sequência longa de dígitos (CPF/CNPJ/telefone/linha digitável/PIX),
+ * exceto códigos de TOP. Usado pela memória e pelo histórico de conversas.
+ */
+export function maskSensitive(raw: string): string {
+  return String(raw ?? '')
     .replace(/\b(?:smcp(?:oauth)?|aim|sk|ghp|xox[a-z])[_-][A-Za-z0-9_-]{8,}/g, MASK)
     .replace(/\bBearer\s+\S+/gi, MASK)
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, MASK)
     // CPF/CNPJ/telefone/linha digitável/PIX: qualquer sequência longa de dígitos, com ou sem pontuação
     .replace(/\+?\d[\d .()/-]{7,}\d/g, (m, at: number, all: string) => (m.replace(/\D/g, '').length >= 8 && !codigosDeTop(m, all.slice(Math.max(0, at - 25), at)) ? MASK : m));
+}
+
+/** Palavras que indicam segredo: a memória não guarda; o histórico mascara o resto da frase. */
+export const SECRET_WORDS = /\b(senha|password|passwd|credencia|api[ _-]?key|secret)\b/i;
+
+export function sanitizeMemory(raw: string): string | null {
+  let t = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  if (SECRET_WORDS.test(t)) return null;
+  t = maskSensitive(t);
   t = t.slice(0, WA_MEMORY_MAX_CHARS).trim();
   if (!t.replace(new RegExp(MASK.replace(/[[\]]/g, '\\$&'), 'g'), '').replace(/[\s.,;:!?-]/g, '')) return null;
   return t;
