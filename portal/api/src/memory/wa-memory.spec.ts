@@ -431,6 +431,13 @@ describe('sanitizeMemory', () => {
   it('mascara documento, contato e token; recusa senha; corta o tamanho', () => {
     expect(sanitizeMemory('CNPJ 11222333000181 do parceiro')).toBe('CNPJ [protegido] do parceiro');
     expect(sanitizeMemory('pedido 12345 e nota 222355')).toBe('pedido 12345 e nota 222355');
+    // códigos de TOP são configuração: faixas e listas logo depois de "TOP" ficam
+    expect(sanitizeMemory('VIDYA = TOPs 8000-8003 e 9000-9003')).toBe('VIDYA = TOPs 8000-8003 e 9000-9003');
+    expect(sanitizeMemory('Vendas nas TOPs 55 97 123 153 154')).toBe('Vendas nas TOPs 55 97 123 153 154');
+    // telefone/CPF continuam protegidos, mesmo perto de "TOP"
+    expect(sanitizeMemory('TOP fone 62 99999-1234')).toBe('TOP fone [protegido]');
+    expect(sanitizeMemory('TOP 123.456.789-01')).toBe('TOP [protegido]');
+    expect(sanitizeMemory('ligar 62 99999-1234')).toBe('ligar [protegido]');
     expect(sanitizeMemory('Bearer abc.def.ghi para o MCP')).toBe('[protegido] para o MCP');
     expect(sanitizeMemory('a password é 1')).toBeNull();
     expect(sanitizeMemory('   ')).toBeNull();

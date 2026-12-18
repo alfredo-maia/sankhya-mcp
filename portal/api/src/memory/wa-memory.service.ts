@@ -43,6 +43,17 @@ export function waMemoryScope(clientId: string, instance: string, userId: string
  * Limpa o texto antes de gravar: nada de segredo nem dado pessoal. Devolve null quando não
  * sobra nada útil ou quando o texto fala de senha/credencial (não se guarda nem mascarado).
  */
+/**
+ * Listas e faixas de TOP ("TOPs 8000-8003", "TOPs 55 97 123") são configuração, não dado pessoal:
+ * só passam com a palavra TOP logo antes, sem ponto, barra ou parênteses (CPF, data, telefone com DDD)
+ * e com grupos de até 5 dígitos.
+ */
+function codigosDeTop(run: string, antes: string): boolean {
+  if (!/\btops?\s*[:=]?[\s\d,e-]*$/i.test(antes)) return false;
+  if (/[.()/+]/.test(run)) return false;
+  return run.split(/[\s-]+/).every((g) => /^\d{1,5}$/.test(g));
+}
+
 export function sanitizeMemory(raw: string): string | null {
   let t = String(raw ?? '').replace(/\s+/g, ' ').trim();
   if (!t) return null;
@@ -52,7 +63,7 @@ export function sanitizeMemory(raw: string): string | null {
     .replace(/\bBearer\s+\S+/gi, MASK)
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, MASK)
     // CPF/CNPJ/telefone/linha digitável/PIX: qualquer sequência longa de dígitos, com ou sem pontuação
-    .replace(/\+?\d[\d .()/-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 8 ? MASK : m));
+    .replace(/\+?\d[\d .()/-]{7,}\d/g, (m, at: number, all: string) => (m.replace(/\D/g, '').length >= 8 && !codigosDeTop(m, all.slice(Math.max(0, at - 25), at)) ? MASK : m));
   t = t.slice(0, WA_MEMORY_MAX_CHARS).trim();
   if (!t.replace(new RegExp(MASK.replace(/[[\]]/g, '\\$&'), 'g'), '').replace(/[\s.,;:!?-]/g, '')) return null;
   return t;

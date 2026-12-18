@@ -41,7 +41,7 @@ function limpaDefinicao(v: unknown): string {
  * parênteses ou "+", celular com 5 dígitos antes do hífen ou 10+ dígitos seguidos.
  */
 const SENSIVEIS: RegExp[] = [
-  /\b(senha|password|passwd|credencia\w*|api[ _-]?key|secret|token|bearer)\b/i,
+  /\b(senha|password|passwd|credenciais|credencial|api[ _-]?key|secret|token|bearer)\b/i,
   /\b(?:smcp(?:oauth)?|aim|sk|ghp|xox[a-z])[_-][A-Za-z0-9_-]{8,}/,
   /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/,
   /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/, // CPF

@@ -51,6 +51,9 @@ const erroDe = (fn: () => unknown): string => {
 describe('glossário da empresa: limpeza, limites e saneamento', () => {
   it('aceita as definições da Zapi como vieram (faixas de TOP não são telefone)', () => {
     expect(normalizeGlossario(ZAPI)).toEqual(ZAPI);
+    // palavra comum de negócio não é segredo
+    const cred = [{ termo: 'Credenciados', definicao: 'parceiros credenciados no programa de revenda' }];
+    expect(normalizeGlossario(cred)).toEqual(cred);
   });
 
   it('limpa: trim, espaços repetidos, linhas em branco e caracteres de controle', () => {

@@ -182,11 +182,12 @@ export class CreateClientDto {
   @IsOptional() @ValidateNested() @Type(() => FeaturesDto)
   features?: FeaturesDto | null;
 
-  // segredos (obrigatoriedade validada no serviço conforme apiType)
   // glossário da empresa: ausente mantém; null ou [] limpa
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsArray() @ArrayMaxSize(40)
   @ValidateNested({ each: true }) @Type(() => GlossarioItemDto)
   glossario?: GlossarioItemDto[] | null;
+
+  // segredos (obrigatoriedade validada no serviço conforme apiType)
 
   // site, identidade visual e WhatsApp da empresa (ausente mantém; null limpa)
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(400)
