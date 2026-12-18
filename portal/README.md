@@ -24,6 +24,12 @@ Stack: **NestJS** (API) · **React + StyleX** (web) · login usuário/senha pró
 - `api/src/tokens/` — tokens `smcp_<id>_<secret>` por usuário (só o **hash SHA-256** do segredo é guardado; plaintext mostrado **uma vez**), escopáveis a clientes, com validade opcional e **revogáveis**. Rotas `GET/POST/DELETE /me/tokens`.
 - `api/src/internal/` — `POST /internal/resolve` (guard por `X-Internal-Key` = `PORTAL_INTERNAL_KEY`): valida token de agente + concessão/escopo e devolve `baseUrl`/`apiType`/`access` + **segredos em claro** para o `http-server.js` do MCP (just-in-time). Nega tudo sem a chave configurada.
 - `api/src/audit/` — log append-only `(ator, token, cliente, ação, resultado)`, **sem segredos**.
+  Gravação só por acréscimo (sem regravar a coleção) e retenção por tempo: auditoria 180 dias
+  (`PORTAL_AUDIT_RETENTION_DAYS`), log de API e testes 30 (`PORTAL_LOG_RETENTION_DAYS`), chamadas de
+  ferramenta 90 (`PORTAL_TOOL_CALLS_RETENTION_DAYS`); a varredura roda no boot e a cada 24h.
+  `my-clients` e `resolve` que dão certo (ruído do gateway a cada sessão) viram no máximo 1 linha por
+  (ação, ator, token, cliente) por hora, com `detail` `n=<vezes> último: <detalhe>`; negados e erros
+  seguem linha a linha.
 - Cascata: excluir usuário também remove seus tokens.
 
 **Incremento 5** — front **React + StyleX** (`web/`):

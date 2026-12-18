@@ -5,12 +5,13 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { StoreService } from '../store/store.service';
+import { AUDIT, auditRetentionDays } from './audit.service';
 
 // Coleções podadas por tempo e o campo ISO que carimba cada linha.
 // client_tool_snapshots NÃO entra: guarda o "último" snapshot por cliente.
+// A auditoria ('audit') tem retenção própria, mais longa (ver sweep e audit.service.ts).
 const PRUNABLE: { collection: string; field: string }[] = [
   { collection: 'api_log', field: 'at' },
-  { collection: 'audit', field: 'at' },
   { collection: 'client_tests', field: 'at' },
 ];
 
@@ -23,7 +24,8 @@ function retentionDays(): number {
 
 /**
  * Varredura de retenção: apaga, a cada 24h (e no boot), tudo com mais de
- * N dias (padrão 30) nas coleções de log/auditoria/testes. Timer com unref()
+ * N dias (padrão 30) no log de API e nos testes; a auditoria guarda por mais tempo
+ * (padrão 180 dias) e as chamadas de ferramenta, 90. Timer com unref()
  * para não segurar o processo; limpo no shutdown.
  */
 @Injectable()
@@ -72,6 +74,11 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       removedTotal += removed;
     }
 
+    // Auditoria: retenção própria (padrão 180 dias, PORTAL_AUDIT_RETENTION_DAYS), apagando
+    // só o que venceu, sem regravar a coleção (a gravação é append; ver AuditService).
+    const auditCutoff = new Date(Date.now() - auditRetentionDays() * DAY_MS).toISOString();
+    removedTotal += await this.store.deleteBefore(AUDIT, 'at', auditCutoff);
+
     // Auditoria por chamada de ferramenta: coleção grande, retenção própria (padrão 90 dias).
     const toolDays = Number(process.env.PORTAL_TOOL_CALLS_RETENTION_DAYS) > 0 ? Number(process.env.PORTAL_TOOL_CALLS_RETENTION_DAYS) : 90;
     removedTotal += await this.store.deleteBefore('tool_calls', 'at', new Date(Date.now() - toolDays * DAY_MS).toISOString());
@@ -84,11 +91,12 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     return remaining;
   }
 
-  info(): { days: number; cutoff: string } {
+  info(): { days: number; cutoff: string; auditDays: number } {
     const days = retentionDays();
     return {
       days,
       cutoff: new Date(Date.now() - days * DAY_MS).toISOString(),
+      auditDays: auditRetentionDays(),
     };
   }
 }

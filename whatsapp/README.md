@@ -36,7 +36,14 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
   - A transcrição não vai para o log (só tipo, duração, tempo e tamanho). Sem o whisper na imagem
     (`WA_WHISPER_BIN`/`WA_WHISPER_MODEL`), o assistente responde que só lê texto.
   - O número pessoal (chat consigo mesmo) continua só com texto.
-- **Container travado:** sistema de arquivos só leitura (exceto `/data` e `/tmp`), sem capabilities,
+- **Log que sobrevive ao deploy.** Cada linha de log vai para o stdout e também para
+  `/app/var/logs/whatsapp-AAAA-MM-DD.jsonl` (dia em UTC; volume `snkia_whatsapp_logs`), uma linha
+  `{ at, msg, extra }` por evento. Guarda `WA_LOG_RETENTION_DAYS` dias (padrão 30) e até `WA_LOG_MAX_MB`
+  por dia (padrão 50; ao passar, grava um aviso e para naquele dia). A escrita é assíncrona e uma falha
+  de disco nunca derruba o serviço. Nunca vai texto de mensagem (só ids, tempos, contagens e motivos);
+  por defesa, campos como `text`, `pergunta` e `resposta` são retirados antes de gravar.
+  Para ler: `docker compose exec whatsapp sh -c 'tail -n 50 /app/var/logs/whatsapp-*.jsonl'`.
+- **Container travado:** sistema de arquivos só leitura (exceto `/data`, `/app/var/logs` e `/tmp`), sem capabilities,
   sem escalar privilégio, com teto de memória (2 GB, por causa do whisper) e de processos.
 
 ## Como funciona

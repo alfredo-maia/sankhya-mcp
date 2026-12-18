@@ -19,8 +19,10 @@ import { createCompanyAssistant } from './company.js';
 import { criarMemoria } from './memoria.js';
 import { existsSync } from 'node:fs';
 import { criarProcessadorDeMidia } from './midia.js';
+import { criarLog, configDoLog } from './logarquivo.js';
 
-const log = (msg, extra) => console.log(`${new Date().toISOString()} ${msg}${extra ? ' ' + JSON.stringify(extra) : ''}`);
+// log: stdout + arquivo JSONL diário em volume (sobrevive ao deploy); nunca texto de mensagem
+const log = criarLog(configDoLog());
 const cfg = loadConfig();
 const evolution = evolutionClient({ baseUrl: cfg.evolutionUrl, apiKey: cfg.evolutionKey });
 // arquivos das respostas (DANFE, boleto): baixados do gateway interno e enviados como documento
@@ -122,4 +124,7 @@ http.createServer((req, res) => {
 
 await manager.sync();
 setInterval(() => manager.sync(), cfg.syncMs);
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0));
+// grava o que ainda está na fila do log antes de sair (até 2 s; log nunca segura o desligamento)
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
+    Promise.race([log.drain(), new Promise((r) => setTimeout(r, 2000))]).finally(() => process.exit(0));
+});

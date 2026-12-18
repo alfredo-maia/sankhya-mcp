@@ -1,7 +1,7 @@
 import {
   Injectable,
   OnModuleInit,
-  OnModuleDestroy,
+  OnApplicationShutdown,
   Logger,
 } from '@nestjs/common';
 import { StoreBackend, StoreQuery } from './store-backend';
@@ -17,7 +17,7 @@ import { PgStore } from './pg-store';
  * domínio não mudam ao trocar de backend.
  */
 @Injectable()
-export class StoreService implements OnModuleInit, OnModuleDestroy {
+export class StoreService implements OnModuleInit, OnApplicationShutdown {
   private readonly log = new Logger('StoreService');
   private readonly backend: StoreBackend;
 
@@ -31,7 +31,11 @@ export class StoreService implements OnModuleInit, OnModuleDestroy {
     this.log.log(`store pronto (${this.backend.describe()})`);
   }
 
-  async onModuleDestroy(): Promise<void> {
+  /**
+   * Fecha as conexões só no fim do desligamento (depois de todos os onModuleDestroy), para
+   * quem ainda grava ao desligar — ex.: a auditoria descarrega as contagens da hora em curso.
+   */
+  async onApplicationShutdown(): Promise<void> {
     await this.backend.close();
   }
 

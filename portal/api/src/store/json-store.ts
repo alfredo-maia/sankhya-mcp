@@ -91,7 +91,8 @@ export class JsonStore implements StoreBackend {
   async deleteBefore(collection: string, field: string, before: string): Promise<number> {
     assertField(field);
     return this.mutate<Record<string, unknown>, number>(collection, (rows) => {
-      const next = rows.filter((r) => !(String(r[field] ?? '') < before));
+      // como no Postgres (doc->>'campo' nulo não entra no corte): sem data, a linha fica
+      const next = rows.filter((r) => !(typeof r[field] === 'string' && (r[field] as string) < before));
       return { rows: next, result: rows.length - next.length };
     });
   }
