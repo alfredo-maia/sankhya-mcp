@@ -69,6 +69,11 @@ maybe('PgStore (Postgres real)', () => {
     expect(n).toBe(1);
     expect((await store.readAll<{ id: string }>(col)).map((r) => r.id)).not.toContain('a');
   });
+
+  it('count conta sem ler o conteúdo e só da coleção pedida', async () => {
+    expect(await store.count(col)).toBe((await store.readAll(col)).length);
+    expect(await store.count('colecao_que_nao_existe')).toBe(0);
+  });
 });
 
 /** Unidade (sem banco): o append usa uma ida só e tenta de novo quando a conexão não saiu. */

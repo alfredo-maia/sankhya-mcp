@@ -68,7 +68,6 @@ export class ApiLogService {
   }
 
   async count(): Promise<number> {
-    const rows = await this.store.readAll<ApiLogEntry>(API_LOG);
-    return rows.length;
+    return this.store.count(API_LOG);
   }
 }

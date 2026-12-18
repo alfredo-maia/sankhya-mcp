@@ -104,17 +104,18 @@ export class AuditController {
   @Get('retention')
   async retentionInfo() {
     const info = this.retention.info();
-    const [apiLogCount, auditRows, testRows] = await Promise.all([
+    // count() não lê o conteúdo: com retenção por tempo a auditoria passa de 5.000 linhas
+    const [apiLogCount, auditCount, testCount] = await Promise.all([
       this.apiLog.count(),
-      this.store.readAll<unknown>('audit'),
-      this.store.readAll<unknown>(TESTS),
+      this.store.count('audit'),
+      this.store.count(TESTS),
     ]);
     return {
       ...info,
       counts: {
         apiLog: apiLogCount,
-        audit: auditRows.length,
-        tests: testRows.length,
+        audit: auditCount,
+        tests: testCount,
       },
     };
   }

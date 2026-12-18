@@ -88,6 +88,10 @@ export class JsonStore implements StoreBackend {
     return out;
   }
 
+  async count(collection: string): Promise<number> {
+    return (await this.readAll<unknown>(collection)).length;
+  }
+
   async deleteBefore(collection: string, field: string, before: string): Promise<number> {
     assertField(field);
     return this.mutate<Record<string, unknown>, number>(collection, (rows) => {

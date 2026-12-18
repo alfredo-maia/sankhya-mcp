@@ -19,6 +19,8 @@ export interface StoreBackend {
   query<T>(collection: string, q: StoreQuery): Promise<T[]>;
   /** Apaga os documentos com `field` (texto ISO) anterior a `before`. Devolve quantos. */
   deleteBefore(collection: string, field: string, before: string): Promise<number>;
+  /** Quantos documentos a coleção tem (sem ler o conteúdo, quando o backend permite). */
+  count(collection: string): Promise<number>;
   /** Rótulo para diagnóstico (diretório ou "postgres"). */
   describe(): string;
   /** Encerra conexões (no-op no JSON). */

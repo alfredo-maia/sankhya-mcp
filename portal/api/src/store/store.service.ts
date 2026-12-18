@@ -58,6 +58,10 @@ export class StoreService implements OnModuleInit, OnApplicationShutdown {
     return this.backend.query<T>(collection, q);
   }
 
+  count(collection: string): Promise<number> {
+    return this.backend.count(collection);
+  }
+
   deleteBefore(collection: string, field: string, before: string): Promise<number> {
     return this.backend.deleteBefore(collection, field, before);
   }

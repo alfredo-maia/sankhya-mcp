@@ -234,7 +234,7 @@ function montar({ midia, processar } = {}) {
     assert.match(t.sent[0], /^🤖 _Entendi: "qual o saldo do cliente dez"_\n\nO saldo é R\$ 10,00\.$/);
     const m = t.logs.find((l) => l.m === 'midia');
     assert.equal(m.tipo, 'audio');
-    assert.equal(m.fala, 'qual o saldo do cliente dez'.length);
+    assert.equal(m.falaChars, 'qual o saldo do cliente dez'.length, 'o tamanho da fala (métrica) sobrevive ao filtro de conteúdo');
     assert.ok(!JSON.stringify(t.logs).includes('saldo do cliente'), 'a fala não vai para o log');
     assert.equal(t.contagem(), 1, 'conta como pergunta');
 

@@ -145,7 +145,7 @@ export function createCompanyAssistant(number, deps) {
                 log('midia falhou', { ...mtag, tipo: r.midia.tipo, erro: e.message });
                 return reply(r.phone, `Não consegui ${NOME_MIDIA[r.midia.tipo]}. Tente de novo ou mande sua pergunta por texto.`);
             }
-            log('midia', { ...mtag, tipo: r.midia.tipo, segundos: r.midia.segundos ?? null, ms: now() - t1, fala: m.fala == null ? null : m.fala.length, imagens: m.imagens.length });
+            log('midia', { ...mtag, tipo: r.midia.tipo, segundos: r.midia.segundos ?? null, ms: now() - t1, falaChars: m.fala == null ? null : m.fala.length, imagens: m.imagens.length });
             if (m.fala === '' && !r.midia.legenda && !m.imagens.length) return reply(r.phone, 'Não ouvi fala nesse áudio. Pode repetir ou mandar por texto?');
             prompt = perguntaDaMidia(r.midia, m).slice(0, MAX_PROMPT_MIDIA_CHARS); imagens = m.imagens; eco = ecoDaFala(m.fala);
         }

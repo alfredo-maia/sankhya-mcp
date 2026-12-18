@@ -159,6 +159,12 @@ export class PgStore implements StoreBackend {
     return r.rows.map((row) => row.doc as T);
   }
 
+  async count(collection: string): Promise<number> {
+    assertCollection(collection);
+    const r = await this.pool.query('SELECT count(*)::int AS n FROM store_docs WHERE collection = $1', [collection]);
+    return Number(r.rows[0]?.n ?? 0);
+  }
+
   async deleteBefore(collection: string, field: string, before: string): Promise<number> {
     assertCollection(collection);
     assertField(field);
