@@ -39,7 +39,7 @@ export default [
         type: "object",
         properties: {
             rootEntity: { type: "string", description: "Entidade raiz (ex.: CabecalhoNota, Financeiro, ItemNota)" },
-            criteriaExpression: { type: "string", description: "Filtro com placeholders '?' (ex.: this.DTNEG >= ? AND this.DTNEG < ? AND this.TIPMOV = 'V'). Padrão: todos." },
+            criteriaExpression: { type: "string", description: "Filtro com placeholders '?' (ex.: this.DTNEG >= ? AND this.DTNEG < ? AND this.TIPMOV = 'V'). Campo de ligação SEMPRE com this.: this.Ligacao.CAMPO (ex.: this.Parceiro.TIPPESSOA = 'J'), nunca Parceiro.TIPPESSOA. Padrão: todos." },
             parameters: { type: "array", items: { type: "object", properties: { type: { type: "string" }, value: {} } }, description: "Parâmetros dos '?' (type I, S, F, D)" },
             agruparPor: { type: "array", items: { type: "string" }, description: "Até 4: CAMPO, Ligacao.CAMPO ou CAMPO:dia|mes|ano. Vazio = só totais." },
             somar: { type: "array", items: { type: "string" }, description: "Até 6 campos numéricos para somar (ex.: VLRNOTA)" },
