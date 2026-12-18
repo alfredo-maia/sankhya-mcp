@@ -128,6 +128,9 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     assert.match(await pode(fonte, 51, ...find('CabecalhoNota', ['NUNOTA', 'Parceiro.NOMEPARC'])), /Parceiro/);
     assert.match(await pode(fonte, 51, 'mge_crud_find', { entityName: 'CabecalhoNota', fields: ['NUNOTA'], criterioFields: { 'Parceiro.CODPARC': 1 } }), /Parceiro/);
     assert.match(await pode(fonte, 51, ...find('CabecalhoNota', ['NaoExiste.CAMPO'])), /ligação NaoExiste/);
+    // valores do criterioFields são dado, não SQL: apóstrofo ou "from" no valor não viram recusa
+    assert.equal(await pode(fonte, 51, 'mge_crud_find', { entityName: 'CabecalhoNota', fields: ['NUNOTA'], criterioFields: { OBSERVACAO: "SANT'ANA" } }), null);
+    assert.equal(await pode(fonte, 51, 'mge_crud_find', { entityName: 'CabecalhoNota', fields: ['NUNOTA'], criterioFields: { OBSERVACAO: 'veio from casa' } }), null);
     assert.equal(await pode(fonte, 51, ...lr('CabecalhoNota', { fieldset: 'NUNOTA,Estoque.ESTOQUE' })), null, 'ligação com acesso passa');
     // entidade com aspas/espaço nunca vai para o SQL
     const antes = sent.length;
@@ -192,6 +195,11 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: 'WITH X AS (SELECT * FROM TGFFIN) SELECT * FROM X' }), /TGFFIN/, 'CTE');
     assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM TGFVOA' }), /não aparece em nenhuma tela/);
     assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM TABLE(PKG.F())' }), /não é possível conferir/);
+    // literal com "--"/"/*" não esconde tabela; q'[...]' é dúvida
+    assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: "SELECT * FROM TGFCAB WHERE OBS <> '--' AND CODPARC IN (SELECT CODPARC FROM TGFFIN)" }), /TGFFIN/);
+    assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: "SELECT * FROM TGFCAB WHERE OBS <> '/*' AND NUNOTA IN (SELECT NUNOTA FROM TGFFIN) AND OBS <> '*/'" }), /TGFFIN/);
+    assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: "SELECT * FROM TGFCAB WHERE OBS <> q'[ ' ]' AND NUNOTA IN (SELECT NUNOTA FROM TGFFIN)" }), /não é possível conferir/);
+    assert.equal(await mcp(0, 'mge_dbexplorer_query', { sql: "SELECT * FROM TGFCAB WHERE OBS <> q'[ ' ]'" }), null, 'SUP passa');
     assert.equal(await mcp(51, 'mge_dbexplorer_query', { sql: "SELECT * FROM TGFCAB WHERE OBS = 'FROM TGFFIN'" }), null, 'texto entre aspas não é tabela');
     assert.equal(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT NOMECAMPO FROM TDDCAM' }), null, 'tabela do dicionário: vale a tela Dicionário de Dados');
     assert.equal(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM TDDOPC' }), null, 'tabela do dicionário fora dos domínios também segue o Dicionário');
@@ -239,5 +247,80 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     // o nome de tabela tirado do SQL vai entre aspas para as consultas de permissão
     await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM "TGFCAB\'X"' });
     assert.ok(!sent.some((q) => /TGFCAB'X/.test(q) && !/TGFCAB''X/.test(q)), 'nome estranho não quebra o SQL interno');
+}
+{
+    // subconsultas no critério do crud (brecha vista na Zapi, 18/12/2026): a tabela da subconsulta
+    // segue a mesma regra de tabela; apelido da subconsulta (P.CODPARC) não é ligação
+    const { fonte } = montar();
+    const crit = (c) => lr('CabecalhoNota', { criteriaExpression: c });
+    const semApelido = "this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE TIPPESSOA = 'J')";
+    const comApelido = "this.CODPARC IN (SELECT P.CODPARC FROM TGFPAR P WHERE P.TIPPESSOA = 'J')";
+    // usuário 51 (grupo 10) não tem Consultar em Parceiro: RECUSADO pela tabela, nos dois jeitos
+    assert.match(await pode(fonte, 51, ...crit(semApelido)), /RECUSADO.*TGFPAR/s, 'subconsulta sem apelido');
+    assert.match(await pode(fonte, 51, ...crit(comApelido)), /RECUSADO.*TGFPAR/s, 'subconsulta com apelido');
+    assert.doesNotMatch(String(await pode(fonte, 51, ...crit(comApelido))), /ligação P\b/, 'apelido não é ligação');
+    assert.match(await pode(fonte, 51, 'mge_crud_resumir', { rootEntity: 'CabecalhoNota', criteriaExpression: 'EXISTS (SELECT 1 FROM TGFFIN F WHERE F.NUNOTA = this.NUNOTA)' }), /TGFFIN/);
+    assert.match(await pode(fonte, 51, 'mge_crud_find', { entityName: 'CabecalhoNota', fields: ['NUNOTA'], filtroPersonalizado: 'this.CODPARC IN (SELECT CODPARC FROM TGFPAR)' }), /TGFPAR/);
+    assert.match(await pode(fonte, 51, ...crit('this.CODPARC IN (SELECT CODPARC FROM TGFVOA)')), /não aparece em nenhuma tela/);
+    // subconsulta aninhada e por JOIN também contam
+    assert.match(await pode(fonte, 51, ...crit('this.NUNOTA IN (SELECT I.NUNOTA FROM TGFPRO I WHERE I.CODPROD IN (SELECT CODPROD FROM TGFFIN))')), /TGFFIN/);
+    // com permissão, a subconsulta com apelido passa (controle positivo)
+    assert.equal(await pode(fonte, 51, ...crit('EXISTS (SELECT 1 FROM TGFPRO P WHERE P.CODPROD = this.CODPROD) AND this.CODEMP = ?')), null);
+    assert.equal(await pode(fonte, 51, ...crit("this.OBS = 'SELECT X FROM TGFFIN' AND this.DTNEG > ?")), null, 'texto entre aspas não é tabela');
+    assert.equal(await pode(fonte, 51, ...crit('EXTRACT(YEAR FROM this.DTNEG) = ?')), null, 'FROM do EXTRACT não é tabela');
+    // o que não dá para conferir: recusa (SUP passa)
+    assert.match(await pode(fonte, 51, ...crit('this.X IN (SELECT C FROM TABLE(PKG.F()))')), /não é possível conferir as permissões da subconsulta/);
+    // SUP vê tudo, inclusive pelo WhatsApp
+    for (const c of [semApelido, comApelido, 'this.CODPARC IN (SELECT CODPARC FROM TGFVOA)', 'this.X IN (SELECT C FROM TABLE(PKG.F()))']) assert.equal(await pode(fonte, 0, ...crit(c)), null, c);
+    // a ligação escrita como Parceiro.CAMPO (o MCP traduz para subconsulta) continua conferida como antes
+    assert.match(await pode(fonte, 51, ...crit("Parceiro.TIPPESSOA = 'J'")), /Parceiro \(TGFPAR\)/);
+    assert.match(await pode(fonte, 51, ...crit("this.Parceiro.TIPPESSOA = 'J'")), /Parceiro \(TGFPAR\)/);
+    assert.equal(await pode(fonte, 0, ...crit("Parceiro.TIPPESSOA = 'J'")), null);
+    // ligacoesCitadas: o que está dentro da subconsulta não é ligação; o que está fora, é
+    assert.deepEqual(ligacoesCitadas({ criteriaExpression: `${comApelido} AND this.Parceiro.ATIVO = 'S'` }), ['Parceiro']);
+    assert.deepEqual(ligacoesCitadas({ criteriaExpression: comApelido }), []);
+    // parênteses sem fechar: nada é cortado (o apelido volta a contar como ligação e é recusado)
+    assert.deepEqual(ligacoesCitadas({ criteriaExpression: 'this.CODPARC IN (SELECT P.CODPARC FROM TGFPAR P' }), ['P']);
+    // comentário com "(" não esconde ligação fora da subconsulta
+    assert.deepEqual(ligacoesCitadas({ criteriaExpression: '(SELECT 1 /* ( */ FROM DUAL) = 1 OR this.Parceiro.X = 1' }), ['Parceiro']);
+    // literal com "--" ou "/*" não esconde a subconsulta (revisão do item 5): o Oracle lê o literal
+    // inteiro e roda a subconsulta, então a trava também tem de ler
+    const escondidas = [
+        "this.OBSERVACAO <> '--' AND this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE TIPPESSOA = 'J')",
+        "this.OBSERVACAO <> '/*' AND this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE TIPPESSOA = 'J') AND this.OBSERVACAO <> '*/'",
+        "this.OBSERVACAO <> 'a''--' AND this.CODPARC IN (SELECT P.CODPARC FROM TGFPAR P)",
+    ];
+    for (const c of escondidas) {
+        assert.match(await pode(fonte, 51, ...crit(c)), /RECUSADO.*TGFPAR/s, c);
+        assert.match(await checkPerm('mge_crud_resumir', { rootEntity: 'CabecalhoNota', criteriaExpression: c }, { codUsu: 51, fonte, canal: 'whatsapp' }), /RECUSADO.*TGFPAR/s, `whatsapp: ${c}`);
+        assert.equal(await pode(fonte, 0, ...crit(c)), null, `SUP: ${c}`);
+    }
+    // aspas alternativas do Oracle (q'[...]') e literal/comentário sem fechar: dúvida, recusa (SUP passa)
+    for (const c of [
+        "this.OBSERVACAO <> q'[ ' ]' AND this.CODPARC IN (SELECT CODPARC FROM TGFPAR)",
+        "this.OBSERVACAO <> Q'{x}' AND this.CODEMP = 1",
+        "this.OBSERVACAO <> nq'!x!' AND this.CODEMP = 1",
+        "this.CODEMP = 1 AND this.OBS = 'sem fechar",
+        'this.CODEMP = 1 /* sem fechar',
+    ]) {
+        assert.match(await pode(fonte, 51, ...crit(c)), /RECUSADO/, c);
+        assert.equal(await pode(fonte, 0, ...crit(c)), null, `SUP: ${c}`);
+    }
+    // controle positivo: literal com -- e /* numa subconsulta permitida, e literal N'...' comum
+    assert.equal(await pode(fonte, 51, ...crit("this.OBS <> '--' AND EXISTS (SELECT 1 FROM TGFPRO P WHERE P.DESCRPROD <> '/*' AND P.CODPROD = this.CODPROD)")), null);
+    assert.equal(await pode(fonte, 51, ...crit("this.OBS = N'texto' -- comentário de verdade")), null);
+    // identificador entre aspas duplas com "--", "/*" ou ' não esconde a ligação (revisão do item 5):
+    // a tradução (predicadosDeLigacao) pula o "..." inteiro e transforma a ligação em subconsulta, então
+    // a trava tem de ver a mesma ligação
+    for (const q of ['"--"', '"\'"', '"/*"', '"a""--"']) {
+        const c = `XMLELEMENT(${q}, 1) IS NOT NULL AND Parceiro.TIPPESSOA = 'J'`;
+        assert.deepEqual(ligacoesCitadas({ criteriaExpression: c }), ['Parceiro'], c);
+        assert.match(await pode(fonte, 51, ...crit(c)), /RECUSADO.*Parceiro \(TGFPAR\)/s, c);
+        assert.match(await checkPerm('mge_crud_resumir', { rootEntity: 'CabecalhoNota', criteriaExpression: c }, { codUsu: 51, fonte, canal: 'whatsapp' }), /RECUSADO.*Parceiro \(TGFPAR\)/s, `whatsapp: ${c}`);
+        assert.equal(await pode(fonte, 0, ...crit(c)), null, `SUP: ${c}`);
+    }
+    // "--" entre aspas duplas antes de subconsulta escrita pela pessoa: a tabela dela é conferida
+    assert.match(await pode(fonte, 51, ...crit('XMLELEMENT("--", 1) IS NOT NULL AND this.CODPARC IN (SELECT P.CODPARC FROM TGFPAR P)')), /RECUSADO.*TGFPAR/s);
+    assert.deepEqual(ligacoesCitadas({ criteriaExpression: 'XMLELEMENT("/*", 1) IS NOT NULL AND this.CODPARC IN (SELECT P.CODPARC FROM TGFPAR P)' }), []);
 }
 console.log('perm-guard: ok');
