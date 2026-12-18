@@ -259,7 +259,9 @@ try {
             for (const bad of ['mge_dbexplorer_query', 'mge_dmexe', 'mge_dd_listar_tabelas', 'mge_generic_raw_service']) assert.ok(!names.includes(bad), `${bad} não pode aparecer`);
             assert.ok(names.includes('mge_crud_resumir'), 'resumo listado no canal');
             assert.ok(names.includes('mge_nota_segunda_via') && names.includes('mge_boleto_segunda_via'), 'segunda via listada no canal');
-            assert.ok(names.every((n) => ['mge_crud_find', 'mge_crud_load_records', 'mge_crud_resumir', 'mge_nota_segunda_via', 'mge_boleto_segunda_via', 'mge_guia', 'mge_session_status', 'sankhya_listar_clientes', 'sankhya_selecionar_cliente'].includes(n)), names.join(','));
+            assert.ok(names.every((n) => ['mge_crud_find', 'mge_crud_load_records', 'mge_crud_resumir', 'mge_nota_segunda_via', 'mge_boleto_segunda_via', 'mge_guia', 'mge_session_status', 'sankhya_listar_clientes', 'sankhya_selecionar_cliente',
+                'sankhya_receitas_listar', 'sankhya_receita_ler', 'sankhya_receita_salvar', 'sankhya_receita_apagar'].includes(n)), names.join(','));
+            assert.ok(names.includes('sankhya_receitas_listar'), 'relatórios salvos listados no canal (#129)');
         }
     });
     check('WhatsApp: SQL livre e outras ferramentas chamadas direto são recusadas (sem chegar ao ERP)', async () => {
