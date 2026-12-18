@@ -36,7 +36,9 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly store: StoreService) {}
 
   async onModuleInit(): Promise<void> {
-    await this.sweep().catch((e) =>
+    // Não segura o boot: a primeira poda roda em segundo plano (o health check do
+    // deploy espera a API responder; com o api_log grande a poda passava de 60 s).
+    void this.sweep().catch((e) =>
       this.log.warn(`sweep inicial falhou: ${e?.message ?? e}`),
     );
     this.timer = setInterval(() => {
@@ -60,18 +62,10 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     let removedTotal = 0;
 
     for (const { collection, field } of PRUNABLE) {
-      const removed = await this.store.mutate<Record<string, any>, number>(
-        collection,
-        (rows) => {
-          const kept = rows.filter((r) => {
-            const ts = r?.[field];
-            return typeof ts === 'string' ? ts >= cutoff : true;
-          });
-          remaining[collection] = kept.length;
-          return { rows: kept, result: rows.length - kept.length };
-        },
-      );
-      removedTotal += removed;
+      // DELETE direto do que venceu, sem ler e regravar a coleção inteira (o
+      // api_log passa de 100 mil linhas; a regravação travava as gravações).
+      removedTotal += await this.store.deleteBefore(collection, field, cutoff);
+      remaining[collection] = await this.store.count(collection);
     }
 
     // Auditoria: retenção própria (padrão 180 dias, PORTAL_AUDIT_RETENTION_DAYS), apagando
