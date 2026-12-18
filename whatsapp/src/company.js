@@ -9,7 +9,7 @@ import path from 'node:path';
 import { REPLY_MARK, canonNumber, classifyIncoming, loginText, maskPhone } from './filter.js';
 import { claudeArgs, entradaDoClaude, replyTextOf, errorKindOf } from './claude.js';
 import { recusaDaMidia, perguntaDaMidia, ecoDaFala } from './midia.js';
-import { ehEsquecer, esquecerMemoria, extrairLembrancas, gravarLembrancas, lerMemoria } from './memoria.js';
+import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria } from './memoria.js';
 import { mcpConfigFor, SESSION_TTL_MS, MAX_REPLY_CHARS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
 
 /** Quanto tempo a resposta do portal vale no cache (ignore/ok). Login nunca é guardado. */
@@ -169,11 +169,11 @@ export function createCompanyAssistant(number, deps) {
             state.sessionId = res.session_id || state.sessionId; state.lastAt = now(); save(p);
             log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou: !!resumeId, erro: !!res.is_error });
             if (res.is_error) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
-            const { limpo, lembrancas } = extrairLembrancas(replyTextOf(res));
+            const { limpo, operacoes } = extrairMarcas(replyTextOf(res));
             const texto = res.is_error ? limpo : `${eco}${limpo}`;
             if (deps.anexos && !res.is_error) await deps.anexos.responder(number.instance, r.phone, texto, (t) => reply(r.phone, t));
             else await reply(r.phone, texto);
-            if (memoria !== null && !res.is_error) await gravarLembrancas(deps, quem, lembrancas, log, mtag);
+            if (memoria !== null && !res.is_error) await aplicarOperacoes(deps, quem, operacoes, log, mtag);
             Promise.resolve(onAnswered(number)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });

@@ -13,6 +13,15 @@ export class WaMemoryRememberDto extends WaMemoryWhoDto {
   @IsString() @MinLength(1) @MaxLength(1000) texto!: string;
 }
 
+/** Uma lembrança é apontada só pelo id curto; o caminho é montado no portal, no escopo da pessoa. */
+export class WaMemoryForgetItemDto extends WaMemoryWhoDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) id!: string;
+}
+
+export class WaMemoryReplaceDto extends WaMemoryForgetItemDto {
+  @IsString() @MinLength(1) @MaxLength(1000) texto!: string;
+}
+
 /**
  * Memória do assistente do WhatsApp (X-Internal-Key, só o serviço `whatsapp`). O corpo não aceita
  * workspace, projeto, usuário nem empresa: o portal descobre a pessoa e a empresa pela sessão dela
@@ -39,5 +48,17 @@ export class WaMemoryInternalController {
   @HttpCode(200)
   esquecer(@Body() dto: WaMemoryWhoDto) {
     return this.mem.esquecer(dto);
+  }
+
+  @Post('substituir')
+  @HttpCode(200)
+  substituir(@Body() dto: WaMemoryReplaceDto) {
+    return this.mem.substituir(dto);
+  }
+
+  @Post('esquecer-item')
+  @HttpCode(200)
+  esquecerItem(@Body() dto: WaMemoryForgetItemDto) {
+    return this.mem.esquecerItem(dto);
   }
 }

@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { REPLY_MARK, classify, digitsOf, loginText } from './filter.js';
 import { claudeArgs, replyTextOf, errorKindOf } from './claude.js';
-import { ehEsquecer, esquecerMemoria, extrairLembrancas, gravarLembrancas, lerMemoria } from './memoria.js';
+import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria } from './memoria.js';
 
 export const SESSION_TTL_MS = 30 * 60 * 1000;
 export const MAX_REPLY_CHARS = 4000;
@@ -89,10 +89,10 @@ export function createAssistant(link, deps) {
             state.sessionId = r.session_id || state.sessionId; state.lastAt = now(); save();
             log('resposta', { ...tag, ms: now() - t0, turnos: r.num_turns, retomou: !!resumeId, erro: !!r.is_error });
             if (r.is_error) log('erro do claude', { ...tag, motivo: errorKindOf(r) });
-            const { limpo: texto, lembrancas } = extrairLembrancas(replyTextOf(r));
+            const { limpo: texto, operacoes } = extrairMarcas(replyTextOf(r));
             if (deps.anexos && !r.is_error) await deps.anexos.responder(link.instance, replyTo(), texto, reply);
             else await reply(texto);
-            if (memoria !== null && !r.is_error) await gravarLembrancas(deps, quem, lembrancas, log, tag);
+            if (memoria !== null && !r.is_error) await aplicarOperacoes(deps, quem, operacoes, log, tag);
             Promise.resolve(onAnswered(link)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });

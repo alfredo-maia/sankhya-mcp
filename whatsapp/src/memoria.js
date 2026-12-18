@@ -1,22 +1,42 @@
 // Memória de longo prazo do assistente (issue #106). Quem é a pessoa e qual empresa ela está usando
 // o PORTAL decide (pela sessão dela); este serviço só informa instância + telefone. O modelo não
-// recebe ferramenta de memória: as lembranças entram no prompt como dado e ele marca o que guardar
-// numa linha <lembrar>…</lembrar>, que é tirada da resposta antes de ir para a pessoa.
+// recebe ferramenta de memória: as lembranças entram no prompt como dado, cada uma com um id curto,
+// e ele marca o que mudar com <lembrar>…</lembrar>, <substituir id="…">…</substituir> e
+// <esquecer id="…"/>, que são tiradas da resposta antes de ir para a pessoa. A memória tem orçamento
+// de caracteres (no portal): cheia, o modelo consolida em vez de só acrescentar (modelo do Hermes).
 
-export const MAX_LEMBRANCAS_POR_RESPOSTA = 2;
+export const MAX_OPERACOES_POR_RESPOSTA = 3;
 export const MAX_CHARS_LEMBRANCA = 300;
-const TAG = /<lembrar>([\s\S]*?)<\/lembrar>/gi;
-const TAG_SOLTA = /<\/?lembrar>/gi;
+const ID = /^[A-Za-z0-9_-]{1,40}$/;
+// as três marcas, na ordem em que aparecem; o id pode vir com aspas simples ou duplas
+const MARCA = /<lembrar>([\s\S]*?)<\/lembrar>|<substituir\s+id\s*=\s*(["'])([^"'<>]*)\2\s*>([\s\S]*?)<\/substituir>|<esquecer\s+id\s*=\s*(["'])([^"'<>]*)\5\s*(?:\/>|>\s*<\/esquecer>)/gi;
+// substituir/esquecer malformado mas fechado (sem id, id fora do formato): some com o conteúdo
+const MARCA_MALFORMADA = /<(substituir|esquecer)\b[^>]*>[^<]*<\/\1>/gi;
+// marca solta ou malformada (sem fechar, sem id): some do texto, sem efeito
+const MARCA_SOLTA = /<\/?(?:lembrar|substituir|esquecer)\b[^>]*>/gi;
+const curto = (x) => String(x).replace(/\s+/g, ' ').trim().slice(0, MAX_CHARS_LEMBRANCA);
 
-/** Tira as marcas <lembrar> do texto. Devolve o texto limpo e as lembranças (no máx. 2, curtas). */
-export function extrairLembrancas(texto) {
-    const lembrancas = [];
-    const limpo = String(texto ?? '').replace(TAG, (_, x) => {
-        const t = String(x).replace(/\s+/g, ' ').trim().slice(0, MAX_CHARS_LEMBRANCA);
-        if (t && lembrancas.length < MAX_LEMBRANCAS_POR_RESPOSTA) lembrancas.push(t);
+/**
+ * Tira as marcas de memória do texto. Devolve o texto limpo e as operações, na ordem, no máximo 3
+ * no total: { op: 'lembrar', texto } | { op: 'substituir', id, texto } | { op: 'esquecer', id }.
+ * Id fora do formato ou texto vazio: a marca some e não vira operação.
+ */
+export function extrairMarcas(texto) {
+    const operacoes = [];
+    const push = (o) => { if (operacoes.length < MAX_OPERACOES_POR_RESPOSTA) operacoes.push(o); };
+    const limpo = String(texto ?? '').replace(MARCA, (_, lembrar, _q1, idSub, textoSub, _q2, idEsq) => {
+        if (lembrar !== undefined) {
+            const t = curto(lembrar);
+            if (t) push({ op: 'lembrar', texto: t });
+        } else if (idSub !== undefined) {
+            const t = curto(textoSub);
+            if (ID.test(idSub) && t) push({ op: 'substituir', id: idSub, texto: t });
+        } else if (idEsq !== undefined && ID.test(idEsq)) {
+            push({ op: 'esquecer', id: idEsq });
+        }
         return '';
-    }).replace(TAG_SOLTA, '').replace(/\n{3,}/g, '\n\n').trim();
-    return { limpo, lembrancas };
+    }).replace(MARCA_MALFORMADA, '').replace(MARCA_SOLTA, '').replace(/\n{3,}/g, '\n\n').trim();
+    return { limpo, operacoes };
 }
 
 /** Comando para apagar a memória da pessoa. */
@@ -31,30 +51,59 @@ export function criarMemoria(portal) {
         ler: ({ instance, phone }) => portal('/internal/whatsapp/memoria/ler', { instance, phone }),
         lembrar: ({ instance, phone, texto }) => portal('/internal/whatsapp/memoria/lembrar', { instance, phone, texto }),
         esquecer: ({ instance, phone }) => portal('/internal/whatsapp/memoria/esquecer', { instance, phone }),
+        substituir: ({ instance, phone, id, texto }) => portal('/internal/whatsapp/memoria/substituir', { instance, phone, id, texto }),
+        esquecerItem: ({ instance, phone, id }) => portal('/internal/whatsapp/memoria/esquecer-item', { instance, phone, id }),
     };
 }
 
 /**
  * Lê as lembranças para a pergunta. null = sem memória nesta conversa (desligada ou portal fora):
- * a resposta segue sem ela.
+ * a resposta segue sem ela. Com o portal novo vem { itens: [{id, texto}], usados, limite, cheia };
+ * com o antigo, só a lista de textos.
  */
 export async function lerMemoria(deps, quem, g, log, tag) {
     if (!deps.memoria || g?.memoria !== true) return null;
     try {
         const r = await deps.memoria.ler(quem);
-        return r?.ativa ? (Array.isArray(r.lembrancas) ? r.lembrancas.filter((x) => typeof x === 'string') : []) : null;
+        if (!r?.ativa) return null;
+        if (Array.isArray(r.itens)) {
+            const num = (x) => (Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
+            return {
+                itens: r.itens.filter((x) => typeof x?.texto === 'string').map((x) => ({ id: typeof x.id === 'string' ? x.id : '', texto: x.texto })),
+                usados: num(r.usados), limite: num(r.limite), cheia: r.cheia === true,
+            };
+        }
+        return Array.isArray(r.lembrancas) ? r.lembrancas.filter((x) => typeof x === 'string') : [];
     } catch (e) {
         log('memoria indisponivel', { ...tag, erro: e.message });
         return null;
     }
 }
 
-/** Grava as lembranças marcadas (best-effort; nunca atrasa nem derruba a resposta). */
-export function gravarLembrancas(deps, quem, lembrancas, log, tag) {
-    if (!deps.memoria || !lembrancas.length) return Promise.resolve();
-    return Promise.all(lembrancas.map((texto) => deps.memoria.lembrar({ ...quem, texto })
-        .then((r) => log('memoria gravada', { ...tag, gravada: !!r?.gravada }))
-        .catch((e) => log('memoria nao gravada', { ...tag, erro: e.message })))).then(() => undefined);
+/**
+ * Aplica as operações marcadas, em ordem (esquecer antes de lembrar libera espaço). Best-effort:
+ * nunca derruba a resposta. O log leva só o resultado, nunca o texto.
+ */
+export async function aplicarOperacoes(deps, quem, operacoes, log, tag) {
+    if (!deps.memoria || !operacoes.length) return;
+    for (const o of operacoes) {
+        try {
+            if (o.op === 'lembrar') {
+                const r = await deps.memoria.lembrar({ ...quem, texto: o.texto });
+                log('memoria gravada', { ...tag, gravada: !!r?.gravada, ...(r?.motivo ? { motivo: String(r.motivo) } : {}) });
+            } else if (o.op === 'substituir') {
+                if (typeof deps.memoria.substituir !== 'function') continue;
+                const r = await deps.memoria.substituir({ ...quem, id: o.id, texto: o.texto });
+                log('memoria substituida', { ...tag, substituida: !!r?.substituida, ...(r?.motivo ? { motivo: String(r.motivo) } : {}) });
+            } else if (o.op === 'esquecer') {
+                if (typeof deps.memoria.esquecerItem !== 'function') continue;
+                const r = await deps.memoria.esquecerItem({ ...quem, id: o.id });
+                log('memoria esquecida', { ...tag, apagada: !!r?.apagada });
+            }
+        } catch (e) {
+            log('memoria nao alterada', { ...tag, op: o.op, erro: e.message });
+        }
+    }
 }
 
 /** /esquecer: apaga e devolve o texto para a pessoa. */
