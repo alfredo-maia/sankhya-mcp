@@ -164,7 +164,8 @@ function montar({ memoriaLigada = true, resposta = () => 'ok', memoriaFora = fal
     assert.doesNotMatch(promptDe(t.claude.at(-1)), /<memoria>/);
     await t.a.onEvent(inbound(MARIA, '/esquecer'));
     assert.match(t.sent.at(-1).text, /não está ligada/);
-    assert.deepEqual(t.mem, []);
+    // mesmo desligada, o /esquecer chama o portal: o histórico gravado quando estava ligada também sai
+    assert.deepEqual(t.mem.map((m) => m.op), ['esquecer']);
 }
 
 // 8) portal fora ao ler a memória: responde sem ela e não grava nada

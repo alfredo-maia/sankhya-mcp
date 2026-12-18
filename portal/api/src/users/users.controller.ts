@@ -164,7 +164,9 @@ export class UsersController {
     let hist: WaHistoricoService;
     try {
       hist = this.moduleRef.get(WaHistoricoService, { strict: false });
-    } catch {
+    } catch (e) {
+      // não some em silêncio: o histórico ficaria guardado depois da exclusão
+      await this.audit.log({ actorUserId: userId, tokenId: null, clientId: null, action: 'wa.historico.apagar', result: 'error', detail: `serviço indisponível: ${(e as Error).message}`.slice(0, 200) });
       return;
     }
     await hist.apagarUsuario(userId).catch(async (e: Error) => {

@@ -184,6 +184,8 @@ describe('WhatsApp: histórico de conversas pesquisável (cifrado, por pessoa e 
     jest.setSystemTime(Date.now() + 31 * DIA);
     const tokenS = (await wa.sender(quem('bia'))) as { token: string };
     expect((await hist.buscar({ agentToken: tokenS.token, clientId: ids.social }, 'pedido')).itens).toEqual([]);
+    // a própria busca já tira o vencido do armazenamento (sem esperar nova gravação)
+    expect((await linhas(ids.bia)).map((r) => abrir(r).p)).toEqual(['pedido da Zapi']);
     // a próxima gravação tira o vencido do armazenamento; o da Zapi (90 dias) fica
     await turno('bia', 'pedido novo da Social');
     const vivos = await linhas(ids.bia);

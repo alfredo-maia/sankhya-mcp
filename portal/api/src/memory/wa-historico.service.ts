@@ -210,7 +210,10 @@ export class WaHistoricoService {
     const agora = Date.now();
     const desde = new Date(agora - dias * 86_400_000).toISOString();
     const agoraIso = new Date(agora).toISOString();
-    const rows = (await this.store.readAll<WaTurnoRecord>(waHistoricoCollection(s.userId)))
+    const todas = await this.store.readAll<WaTurnoRecord>(waHistoricoCollection(s.userId));
+    // vencidos saem do disco também na leitura (não só quando a pessoa grava de novo)
+    if (todas.some((r) => r.expiraEm <= agoraIso)) await this.limparVencidos(s.userId).catch(() => 0);
+    const rows = todas
       .filter((r) => r.userId === s.userId && r.clientId === s.clientId && r.expiraEm > agoraIso && r.at >= desde);
     const termos = termosDaBusca(q);
     const achados: { r: WaTurnoRecord; p: string; resp: string; pontos: number }[] = [];
@@ -232,6 +235,15 @@ export class WaHistoricoService {
       .map((x) => ({ data: x.r.at, pergunta: trecho(x.p), resposta: trecho(x.resp) }));
     await this.trail('wa.historico.buscar', s, itens.length);
     return { ativa: true, itens };
+  }
+
+  /** Remove do armazenamento os turnos vencidos da pessoa (todas as empresas). */
+  async limparVencidos(userId: string): Promise<number> {
+    const agoraIso = new Date().toISOString();
+    return this.store.mutate<WaTurnoRecord, number>(waHistoricoCollection(userId), (rows) => {
+      const fica = rows.filter((r) => r.expiraEm > agoraIso);
+      return { rows: fica, result: rows.length - fica.length };
+    });
   }
 
   /** /esquecer: apaga as conversas da pessoa na empresa atendida agora (de todos os números dela). */

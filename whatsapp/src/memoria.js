@@ -135,9 +135,12 @@ export async function aplicarOperacoes(deps, quem, operacoes, log, tag) {
 
 /** /esquecer: apaga e devolve o texto para a pessoa. */
 export async function esquecerMemoria(deps, quem, g, log, tag) {
-    if (!deps.memoria || g?.memoria !== true) return 'A memória do assistente não está ligada para esta empresa; não há nada guardado.';
+    const desligada = 'A memória do assistente não está ligada para esta empresa; não há nada guardado.';
+    if (!deps.memoria) return desligada;
     try {
+        // chama o portal mesmo com a memória desligada: o histórico gravado enquanto ela estava ligada também sai
         const r = await deps.memoria.esquecer(quem);
+        if (g?.memoria !== true && !r?.apagadas && !r?.conversas) return desligada;
         log('memoria apagada', { ...tag, apagadas: r?.apagadas ?? 0, conversas: r?.conversas ?? 0 });
         // o portal apaga junto o histórico de conversas da pessoa nesta empresa
         return r?.apagadas || r?.conversas ? 'Pronto: apaguei tudo o que eu lembrava sobre você nesta empresa, inclusive o histórico das nossas conversas.' : 'Não havia nada guardado sobre você nesta empresa.';
