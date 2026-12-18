@@ -149,7 +149,12 @@ export function ligacoesCitadas(args) {
 export function tabelasNoCriterio(args) {
     const tabelas = new Set(); let duvida = null;
     for (const k of ARGS_CAMPOS) {
-        for (const t of textos(args?.[k])) {
+        // criterioFields é {CAMPO: valor} do crud.find: os valores são dado puro (vão como atributo,
+        // nunca como SQL), então só os nomes dos campos entram. Sem isso, um nome com apóstrofo
+        // (SANT'ANA) ou com "from" no texto era recusado como SQL suspeito.
+        const v = args?.[k];
+        const fonte = k === 'criterioFields' && v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v) : v;
+        for (const t of textos(fonte)) {
             const r = tabelasDoSql(t);
             r.tabelas.forEach((x) => tabelas.add(x));
             duvida ??= r.duvida;

@@ -128,6 +128,9 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     assert.match(await pode(fonte, 51, ...find('CabecalhoNota', ['NUNOTA', 'Parceiro.NOMEPARC'])), /Parceiro/);
     assert.match(await pode(fonte, 51, 'mge_crud_find', { entityName: 'CabecalhoNota', fields: ['NUNOTA'], criterioFields: { 'Parceiro.CODPARC': 1 } }), /Parceiro/);
     assert.match(await pode(fonte, 51, ...find('CabecalhoNota', ['NaoExiste.CAMPO'])), /ligação NaoExiste/);
+    // valores do criterioFields são dado, não SQL: apóstrofo ou "from" no valor não viram recusa
+    assert.equal(await pode(fonte, 51, 'mge_crud_find', { entityName: 'CabecalhoNota', fields: ['NUNOTA'], criterioFields: { OBSERVACAO: "SANT'ANA" } }), null);
+    assert.equal(await pode(fonte, 51, 'mge_crud_find', { entityName: 'CabecalhoNota', fields: ['NUNOTA'], criterioFields: { OBSERVACAO: 'veio from casa' } }), null);
     assert.equal(await pode(fonte, 51, ...lr('CabecalhoNota', { fieldset: 'NUNOTA,Estoque.ESTOQUE' })), null, 'ligação com acesso passa');
     // entidade com aspas/espaço nunca vai para o SQL
     const antes = sent.length;
