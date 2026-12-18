@@ -6,6 +6,8 @@
 // Sankhya que a pessoa provou ser dela (login pelo link com a marca da empresa):
 //   - crud (find, loadRecords, resumo): "Consultar" em pelo menos uma tela que mostra a tabela da
 //     entidade e de cada ligação citada (this.Parceiro.NOMEPARC);
+//     e, para cada tabela de subconsulta no critério (this.CODPARC IN (SELECT ... FROM TGFPAR)),
+//     a mesma regra de tabela (a subconsulta não escapa da trava);
 //   - SQL livre: a tela DbExplorer e, para cada tabela citada no SQL, a mesma regra do crud;
 //   - ferramentas sem tabela (dicionário, telas, log, módulos...): a tela equivalente do Sankhya;
 //   - serviço genérico: só o SUP (pode chamar qualquer serviço).
@@ -14,6 +16,7 @@
 import { decidirLeitura } from './sankhya-perm.js';
 import { READ_TOOLS } from './tool-policy.js';
 import { tabelasDoSql } from './sql-tables.js';
+import { fechaParenteses } from './crud-ligacao.js';
 
 const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity' };
 /** Ferramentas que não leem dados do ERP (guias, estado da sessão). */
@@ -92,12 +95,36 @@ function textos(v, out = []) {
     return out;
 }
 
+/**
+ * Tira do texto as subconsultas (SELECT ...): o que está dentro delas é SQL (apelido P.CODPARC,
+ * tabela.COLUNA), não caminho de ligação; as tabelas delas são conferidas à parte (tabelasNoCriterio).
+ * Literais viram '' e comentários viram espaço. Parênteses sem fechar: devolve o texto sem cortar
+ * (na dúvida, tudo continua sendo lido como ligação e quem não confere, recusa).
+ */
+function semSubconsultas(t) {
+    const s = String(t);
+    let out = ''; let i = 0;
+    while (i < s.length) {
+        const c = s[i];
+        if (c === "'") { let j = i + 1; while (j < s.length && !(s[j] === "'" && s[j + 1] !== "'")) j += s[j] === "'" ? 2 : 1; out += "''"; i = j + 1; continue; }
+        if (c === '-' && s[i + 1] === '-') { const k = s.indexOf('\n', i); out += ' '; i = k < 0 ? s.length : k + 1; continue; }
+        if (c === '/' && s[i + 1] === '*') { const k = s.indexOf('*/', i + 2); if (k < 0) return s; out += ' '; i = k + 2; continue; }
+        if (c === '(' && /^\(\s*select\b/i.test(s.slice(i, i + 30))) {
+            const j = fechaParenteses(s, i);
+            if (j < 0) return s;
+            out += '(1)'; i = j + 1; continue;
+        }
+        out += c; i++;
+    }
+    return out;
+}
+
 /** Nomes de ligação citados (sem "this" e sem o campo final), na ordem em que aparecem. */
 export function ligacoesCitadas(args) {
     const out = new Set();
     for (const k of ARGS_CAMPOS) {
         for (const t of textos(args?.[k])) {
-            const semLiterais = String(t).replace(/'(?:[^']|'')*'/g, "''");
+            const semLiterais = semSubconsultas(t).replace(/'(?:[^']|'')*'/g, "''");
             for (const m of semLiterais.match(CAMINHO) ?? []) {
                 const partes = m.split('.');
                 if (partes[0].toLowerCase() === 'this') partes.shift();
@@ -107,6 +134,22 @@ export function ligacoesCitadas(args) {
         }
     }
     return [...out];
+}
+
+/**
+ * Tabelas lidas por subconsultas nos argumentos do crud (critério, filtro, campos).
+ * @returns {{tabelas:string[], duvida:string|null}}
+ */
+export function tabelasNoCriterio(args) {
+    const tabelas = new Set(); let duvida = null;
+    for (const k of ARGS_CAMPOS) {
+        for (const t of textos(args?.[k])) {
+            const r = tabelasDoSql(t);
+            r.tabelas.forEach((x) => tabelas.add(x));
+            duvida ??= r.duvida;
+        }
+    }
+    return { tabelas: [...tabelas].sort(), duvida };
 }
 
 const TEXTO = {
@@ -187,6 +230,14 @@ export async function checkPerm(name, args, { codUsu, fonte, canal = 'whatsapp' 
                     : `RECUSADO: não foi possível confirmar o acesso à ligação ${ent}. Consulte a entidade ${ent} diretamente, se for o caso.`;
             }
             const r = await podeTabela(fonte, u, tab, `${ent} (${tab})`);
+            if (r) return r;
+        }
+        // subconsultas no critério (this.CODPARC IN (SELECT CODPARC FROM TGFPAR ...)): cada tabela
+        // segue a mesma regra; o que não dá para conferir é recusado, como no SQL livre
+        const sub = tabelasNoCriterio(args);
+        if (sub.duvida && u.codUsu !== 0) return `RECUSADO: ${sub.duvida}; não é possível conferir as permissões da subconsulta do filtro. Reescreva com as tabelas direto no FROM da subconsulta.`;
+        for (const tab of sub.tabelas) {
+            const r = await podeTabela(fonte, u, tab, tab);
             if (r) return r;
         }
     } catch {

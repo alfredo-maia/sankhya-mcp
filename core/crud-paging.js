@@ -37,69 +37,18 @@ export function lerCampo(spec) {
     return { ligacao, campo, periodo: periodo ?? null, coluna: ligacao ? `${ligacao.replace(/\./g, '_')}_${campo}` : campo, spec: String(spec).trim() };
 }
 
-/** Caminho de ligação sem prefixo: 1º segmento em CamelCase (maiúscula + alguma minúscula) seguido de .X. */
-const LIGACAO_SEM_THIS = /^[A-Z][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*/;
-
 /**
- * Acrescenta "this." nos caminhos de ligação escritos sem ele (Parceiro.TIPPESSOA → this.Parceiro.TIPPESSOA).
- * O loadRecords só entende this.Ligacao.CAMPO; sem o prefixo o Oracle recusa com
- * ORA-00904 "PARCEIRO"."TIPPESSOA" (caso real da Zapi, 17/12/2026). Não mexe em literais ('...'),
- * identificadores entre aspas duplas, subconsultas (SELECT ...), chamadas qualificadas (Pkg.Funcao(),
- * caminhos já precedidos de this. ou de outro ponto, nem em nomes todos maiúsculos (alias ou tabela).
- */
-export function normalizarLigacoes(expr) {
-    const s = String(expr ?? '');
-    let out = ''; let i = 0;
-    const ident = /[A-Za-z0-9_$#]/;
-    while (i < s.length) {
-        const c = s[i];
-        if (c === "'" || c === '"') {
-            // literal ('' escapado) ou identificador entre aspas: copia inteiro
-            let j = i + 1;
-            while (j < s.length) { if (s[j] === c) { if (s[j + 1] === c) { j += 2; continue; } break; } j++; }
-            out += s.slice(i, j + 1); i = j + 1; continue;
-        }
-        if (c === '(' && /^\(\s*select\b/i.test(s.slice(i, i + 20))) {
-            // subconsulta SQL: copia até o ")" que fecha, respeitando aspas
-            let j = i; let nivel = 0;
-            for (; j < s.length; j++) {
-                const d = s[j];
-                if (d === "'" || d === '"') { j++; while (j < s.length && !(s[j] === d && s[j + 1] !== d)) j += s[j] === d ? 2 : 1; continue; }
-                if (d === '(') nivel++;
-                else if (d === ')' && --nivel === 0) break;
-            }
-            out += s.slice(i, j + 1); i = j + 1; continue;
-        }
-        const antes = i > 0 ? s[i - 1] : '';
-        if (/[A-Z]/.test(c) && !ident.test(antes) && antes !== '.') {
-            const m = LIGACAO_SEM_THIS.exec(s.slice(i));
-            if (m) {
-                const primeiro = m[0].split('.')[0];
-                const depois = s.slice(i + m[0].length);
-                const ligacao = /[a-z]/.test(primeiro) && primeiro.toLowerCase() !== 'this' && !/^\s*\(/.test(depois);
-                out += (ligacao ? 'this.' : '') + m[0]; i += m[0].length; continue;
-            }
-        }
-        if (ident.test(c)) {
-            // copia o identificador inteiro (o caminho só pode começar no início de um nome)
-            let j = i; while (j < s.length && ident.test(s[j])) j++;
-            out += s.slice(i, j); i = j; continue;
-        }
-        out += c; i++;
-    }
-    return out;
-}
-
-/**
- * ORA-00904 "LIGACAO"."CAMPO": o Sankhya mandou o caminho da ligação sem "this." ao Oracle.
+ * ORA-00904 "LIGACAO"."CAMPO" ou "RAIZ"."LIGACAO"."CAMPO": chegou ao Oracle um caminho de ligação no
+ * critério (o loadRecords não resolve ligação no <expression>, nem com this.; Zapi, 18/12/2026).
  * Devolve a dica de como escrever (ou null se o erro não for esse).
  */
 export function dicaLigacao(msg) {
-    const m = /ORA-00904:\s*"([A-Za-z0-9_$#]+)"\."([A-Za-z0-9_$#]+)"/.exec(String(msg ?? ''));
+    const m = /ORA-00904:\s*((?:"[A-Za-z0-9_$#]+"\.){1,2})"([A-Za-z0-9_$#]+)"/.exec(String(msg ?? ''));
     if (!m) return null;
-    const [, lig, campo] = m;
-    const exemplo = lig.charAt(0) + lig.slice(1).toLowerCase();
-    return `${lig}.${campo} não é coluna da entidade: para campo de ligação use this.Ligacao.CAMPO, com o nome da ligação como no dicionário (ex.: this.${exemplo}.${campo}), nunca ${lig}.${campo} sem this.`;
+    const partes = m[1].split('.').filter(Boolean).map((p) => p.replace(/"/g, ''));
+    const lig = partes[partes.length - 1];
+    const campo = m[2];
+    return `${lig}.${campo}: o critério é SQL sobre a tabela da entidade e não entende campo de ligação (nem com this.). Se ${lig} é uma ligação, escreva só o predicado simples (Ligacao.CAMPO = valor, IN, LIKE, IS NULL), que o MCP traduz, ou use subconsulta pela chave, ex.: this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE ${campo} = ...).`;
 }
 
 /** Atributos do <entities> e situação da resposta do loadRecords/crud.find (XML). */
@@ -360,7 +309,7 @@ export function validarResumo(args) {
     if (ordem !== 'contagem' && !somar.some((c) => c.spec === ordem)) return e('ordenarPor deve ser "contagem" ou um dos campos de somar.');
     const limite = Math.min(Math.max(Number.isInteger(args.limite) ? args.limite : 30, 1), 300);
     const maxRegistros = Math.min(Math.max(Number.isInteger(args.maxRegistros) ? args.maxRegistros : 100000, 1), 300000);
-    const criteriaExpression = normalizarLigacoes(String(args.criteriaExpression ?? '').trim()) || '1 = 1';
+    const criteriaExpression = String(args.criteriaExpression ?? '').trim() || '1 = 1';
     if (criteriaExpression.length > 4000) return e('criteriaExpression longa demais.');
     const parameters = Array.isArray(args.parameters) ? args.parameters : [];
     if (parameters.length > 50) return e('parameters: no máximo 50.');
