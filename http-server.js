@@ -313,7 +313,11 @@ export function countRows(result) {
 async function auditedCall(ctx, request, handle) {
     const t0 = Date.now();
     const name = String(request.params?.name || '');
-    const { cliente: _eco, ...args } = request.params?.arguments || {};
+    const { cliente: _eco, ...rawArgs } = request.params?.arguments || {};
+    // relatórios salvos: a auditoria por chamada leva só o resumo (o conteúdo fica no portal)
+    const args = name.startsWith('sankhya_receita')
+        ? { ...(rawArgs.id ? { id: String(rawArgs.id).slice(0, 60) } : {}), ...(rawArgs.escopo ? { escopo: String(rawArgs.escopo).slice(0, 10) } : {}), ...(Array.isArray(rawArgs.passos) ? { passos: rawArgs.passos.length } : {}) }
+        : rawArgs;
     const send = (outcome, detail, result) => {
         const { kind, token } = ctx.identity || {};
         if (!token) return;
@@ -606,7 +610,7 @@ async function buildMcpServerFor(ctx) {
                 return refuse('Selecione um cliente antes de usar os relatórios salvos (sankhya_selecionar_cliente).');
             }
             try {
-                return await handleReceitaCall(name, args, { kind: ctx.identity.kind, token: ctx.identity.token, clientId });
+                return await handleReceitaCall(name, args, { kind: ctx.identity.kind, token: ctx.identity.token, clientId, allowed: ctx.currentAllowed() });
             } catch (e) {
                 return textResult(`Relatórios salvos indisponíveis no momento: ${e?.message || e}`, true);
             }

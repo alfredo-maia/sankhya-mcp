@@ -12,7 +12,7 @@ export class ReceitaIdentDto {
 }
 
 export class ReceitaIdDto extends ReceitaIdentDto {
-  @IsString() @IsUUID() id!: string;
+  @IsString() @IsUUID('all', { message: 'Relatório: id inválido (use o id de sankhya_receitas_listar).' }) id!: string;
 }
 
 /**
@@ -21,7 +21,7 @@ export class ReceitaIdDto extends ReceitaIdentDto {
  * limpeza (receitas/receitas.ts); aqui só o teto grosso do corpo.
  */
 export class ReceitaSalvarDto extends ReceitaIdentDto {
-  @IsOptional() @IsString() @IsUUID() id?: string;
+  @IsOptional() @IsString() @IsUUID('all', { message: 'Relatório: id inválido (use o id de sankhya_receitas_listar).' }) id?: string;
   @IsString() @MaxLength(200) nome!: string;
   @IsString() @MaxLength(2000) descricao!: string;
   @IsOptional() @IsIn(['pessoal', 'empresa']) escopo?: 'pessoal' | 'empresa';

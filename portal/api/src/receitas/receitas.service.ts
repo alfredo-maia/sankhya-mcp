@@ -159,6 +159,8 @@ export class ReceitasService {
         const podeAlterar = atual.escopo === 'empresa' ? q.isAdmin : atual.userId === q.userId;
         if (!podeAlterar)
           throw new ForbiddenException('Só o administrador do portal altera um relatório da empresa; salve uma cópia pessoal.');
+        if (atual.escopo === 'empresa' && n.escopo === 'pessoal' && atual.userId !== q.userId)
+          throw new ForbiddenException('Este relatório da empresa foi criado por outra pessoa: para torná-lo pessoal, salve uma cópia sem o id.');
       }
       // nome repetido no mesmo conjunto: aponta a existente (o modelo atualiza por id em vez de duplicar)
       const mesmoConjunto = (x: ReceitaRecord) =>

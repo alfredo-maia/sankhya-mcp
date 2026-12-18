@@ -16,7 +16,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { startFakePortal } from './fake-portal.js';
-import { receitaToolDefs, isReceitaTool, receitasDescoberta, RECEITA_STEP_TOOLS } from '../core/receitas.js';
+import { receitaToolDefs, isReceitaTool, receitasDescoberta, RECEITA_STEP_TOOLS, avisoDoCanal } from '../core/receitas.js';
 import { checkChannel, compileAllowed } from '../core/channel-guard.js';
 
 const NOMES = ['sankhya_receitas_listar', 'sankhya_receita_ler', 'sankhya_receita_salvar', 'sankhya_receita_apagar'];
@@ -30,6 +30,14 @@ const NOMES = ['sankhya_receitas_listar', 'sankhya_receita_ler', 'sankhya_receit
     for (const proibido of ['userId', 'clientId', 'cliente']) assert.ok(!(proibido in salvar.inputSchema.properties), proibido);
     for (const t of RECEITA_STEP_TOOLS) assert.doesNotMatch(t, /save|remove|ativ|deploy|faturar|action|raw/);
     assert.ok(RECEITA_STEP_TOOLS.includes('mge_crud_resumir'));
+}
+
+// 1b) canal com lista (WhatsApp): avisa o passo que não roda ali; sem lista, nada
+{
+    const r = { passos: [{ tool: 'mge_crud_resumir', args: {} }, { tool: 'mge_dbexplorer_query', args: {} }] };
+    assert.equal(avisoDoCanal(r, null), '');
+    assert.equal(avisoDoCanal(r, compileAllowed(['mge_crud_resumir', 'mge_dbexplorer_query'])), '');
+    assert.match(avisoDoCanal(r, compileAllowed(['mge_crud_resumir'])), /passo 2 \(mge_dbexplorer_query\) não está disponível/);
 }
 
 // 2) descoberta: ≤10 por usos, sem args; vazio = ''

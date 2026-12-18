@@ -12,7 +12,7 @@ import { ClientsService } from '../clients/clients.service';
 import { AuditService } from '../audit/audit.service';
 import { Role } from '../users/user.types';
 import { ReceitasService } from './receitas.service';
-import { ReceitaIdentDto, ReceitaSalvarDto } from './dto';
+import { ReceitaIdDto, ReceitaIdentDto, ReceitaSalvarDto } from './dto';
 import { RECEITA_TOOLS, RECEITAS_MAX_EMPRESA, RECEITAS_MAX_PESSOAIS, normalizeReceita } from './receitas';
 
 /**
@@ -229,6 +229,11 @@ describe('ReceitasService', () => {
     // o dono apaga a sua
     await expect(svc.apagar(ana.ag(empA), daAna.id)).resolves.toEqual({ apagada: true });
     await expect(svc.ler(ana.ag(empA), daAna.id)).rejects.toThrow(NotFoundException);
+    // admin não rebaixa para pessoal a da empresa criada por outra pessoa (ela sumiria para ele)
+    const daEmpresaAna = await svc.salvar(adm.ag(empA), { ...FATURAMENTO, nome: 'Promovida', escopo: 'empresa' });
+    expect(daEmpresaAna.id).toBeDefined();
+    const outroAdm = await pessoa('admin', []);
+    await expect(svc.salvar(outroAdm.ag(empA), { ...FATURAMENTO, id: daEmpresaAna.id, nome: 'Promovida', escopo: 'pessoal' })).rejects.toThrow(/cópia/);
     // o admin apaga a da empresa
     await expect(svc.apagar(adm.ag(empA), daEmpresa.id)).resolves.toEqual({ apagada: true });
   });
@@ -306,6 +311,9 @@ describe('ReceitaSalvarDto (corpo da rota interna)', () => {
     await expect(pipe.transform({ ...base, userId: randomUUID() }, { type: 'body', metatype: ReceitaSalvarDto })).rejects.toBeDefined();
     await expect(pipe.transform({ agentToken: base.agentToken, clientId: base.clientId, userId: 'u' }, { type: 'body', metatype: ReceitaIdentDto })).rejects.toBeDefined();
     await expect(pipe.transform({ ...base }, { type: 'body', metatype: ReceitaSalvarDto })).resolves.toMatchObject({ nome: 'x' });
+    // id inválido: mensagem em português que diz onde achar o id
+    await expect(pipe.transform({ agentToken: base.agentToken, clientId: base.clientId, id: 'abc' }, { type: 'body', metatype: ReceitaIdDto }))
+      .rejects.toMatchObject({ response: { message: expect.arrayContaining([expect.stringMatching(/sankhya_receitas_listar/)]) } });
     // os passos chegam como vieram (a validação fina é do service)
     const passos = [{ tool: 'mge_crud_find', args: { entity: 'Parceiro' } }];
     const ok = await pipe.transform({ ...base, passos }, { type: 'body', metatype: ReceitaSalvarDto });

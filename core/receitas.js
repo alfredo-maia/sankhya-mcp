@@ -147,6 +147,17 @@ function marcadoresDe(passos) {
     return vistos;
 }
 
+/** No canal com lista de ferramentas (WhatsApp), avisa os passos que ele não executa. */
+export function avisoDoCanal(r, allowed) {
+    if (!allowed || typeof allowed.has !== 'function') return '';
+    const fora = (Array.isArray(r?.passos) ? r.passos : [])
+        .map((p, i) => ({ n: i + 1, tool: String(p?.tool ?? '') }))
+        .filter((p) => !allowed.has(p.tool));
+    if (!fora.length) return '';
+    return `\n\nAtenção: neste canal ${fora.map((p) => `o passo ${p.n} (${p.tool})`).join(', ')} não está disponível. `
+        + 'Refaça esse passo com as consultas liberadas aqui (ex.: mge_crud_resumir) ou avise a pessoa que este relatório só roda pelo portal/agente.';
+}
+
 function textoDaReceita(r) {
     const escopo = r.escopo === 'empresa' ? 'da empresa' : 'pessoal';
     const passos = (Array.isArray(r.passos) ? r.passos : [])
@@ -183,7 +194,7 @@ export async function handleReceitaCall(name, args, ctx) {
         if (!r.ok) return textResult(r.msg, true);
         // conta o uso (best-effort: não atrapalha a leitura)
         await portal('usar', { ...ident, id: String(a.id ?? '') }).catch(() => null);
-        return textResult(textoDaReceita(r.data));
+        return textResult(textoDaReceita(r.data) + avisoDoCanal(r.data, ctx?.allowed));
     }
     if (name === SALVAR) {
         const p = passosDe(a.passos);
