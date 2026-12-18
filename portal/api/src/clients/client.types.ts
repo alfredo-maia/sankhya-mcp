@@ -1,3 +1,5 @@
+import type { GlossarioItem } from './glossario';
+
 export type ApiType = 'legacy' | 'gateway';
 
 export const API_TYPES: ApiType[] = ['legacy', 'gateway'];
@@ -241,6 +243,8 @@ export interface ClientRecord {
   slug?: string | null;
   /** Número de WhatsApp da empresa (responde aos usuários dela), com DDI. */
   whatsappNumber?: string | null;
+  /** Glossário da empresa (definições de negócio para todos os usuários). null = sem glossário. */
+  glossario?: GlossarioItem[] | null;
   createdAt: string;
   updatedAt: string;
 }

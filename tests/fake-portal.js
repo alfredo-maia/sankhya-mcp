@@ -8,7 +8,7 @@ export const INTERNAL_KEY = 'chave-interna-de-teste-123456';
 
 /**
  * @param {{ clients: Record<string, object>, tokens: Record<string, Record<string, 'read'|'write'>> }} state
- *   clients: clientId -> { name, environment, baseUrl, apiType?, databaseType?, activator?, secrets? }
+ *   clients: clientId -> { name, environment, baseUrl, apiType?, databaseType?, activator?, glossario?, secrets? }
  *   tokens:  token -> { clientId: access }
  */
 export async function startFakePortal(state) {
@@ -46,6 +46,7 @@ export async function startFakePortal(state) {
                     clientId: dto.clientId, name: c.name, environment: c.environment, baseUrl: c.baseUrl,
                     apiType: c.apiType || 'legacy', databaseType: c.databaseType ?? null, access,
                     activator: c.activator ?? null,
+                    ...(c.glossario ? { glossario: c.glossario } : {}),
                     secrets: c.secrets || { erpUser: 'mcp', erpPassword: 'senha-ficticia-de-teste' },
                 });
             }

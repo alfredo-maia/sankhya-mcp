@@ -2,11 +2,14 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { StoreService } from '../store/store.service';
 import { VaultService } from '../vault/vault.service';
 import { VpnService } from '../vpn/vpn.service';
+import { AuditService } from '../audit/audit.service';
+import { GlossarioItem, normalizeGlossario } from './glossario';
 import { BrandingDto, CreateClientDto, UpdateClientDto } from './dto';
 import { normalizePhone } from '../users/phone';
 import { suggestBranding } from './branding/branding';
@@ -68,7 +71,29 @@ export class ClientsService {
     private readonly store: StoreService,
     private readonly vault: VaultService,
     private readonly vpn: VpnService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
+
+  /**
+   * Auditoria da alteração do glossário: quem, empresa e quantos termos (antes e depois).
+   * Nunca o conteúdo. Só quando muda de fato.
+   */
+  private async auditGlossario(
+    actorId: string | null,
+    clientId: string,
+    antes: GlossarioItem[] | null | undefined,
+    depois: GlossarioItem[] | null,
+  ): Promise<void> {
+    if (JSON.stringify(antes ?? null) === JSON.stringify(depois ?? null)) return;
+    await this.audit?.log({
+      actorUserId: actorId,
+      tokenId: null,
+      clientId,
+      action: 'cliente.glossario',
+      result: 'ok',
+      detail: `termos=${depois?.length ?? 0} antes=${antes?.length ?? 0}`,
+    });
+  }
 
   /** Normaliza o DTO do ativador para o metadado persistido (com defaults). */
   private normalizeActivator(
@@ -250,7 +275,7 @@ export class ClientsService {
     return rec ? Object.keys(rec.fields) : [];
   }
 
-  async create(dto: CreateClientDto): Promise<ClientPublic> {
+  async create(dto: CreateClientDto, actorId: string | null = null): Promise<ClientPublic> {
     const now = new Date().toISOString();
     const record: ClientRecord = {
       id: randomUUID(),
@@ -269,6 +294,7 @@ export class ClientsService {
       branding: this.normalizeBranding(dto.branding, null),
       slug: null,
       whatsappNumber: null,
+      glossario: normalizeGlossario(dto.glossario),
       createdAt: now,
       updatedAt: now,
     };
@@ -288,6 +314,7 @@ export class ClientsService {
       rows: [...rows, secretRec],
       result: true,
     }));
+    await this.auditGlossario(actorId, record.id, null, record.glossario ?? null);
     return toClientPublic(record, Object.keys(fields));
   }
 
@@ -347,7 +374,7 @@ export class ClientsService {
     return clean;
   }
 
-  async update(id: string, dto: UpdateClientDto): Promise<ClientPublic> {
+  async update(id: string, dto: UpdateClientDto, actorId: string | null = null): Promise<ClientPublic> {
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('cliente não encontrado');
     const apiType = dto.apiType ?? existing.apiType;
@@ -381,6 +408,8 @@ export class ClientsService {
       features: this.normalizeFeatures(dto.features, existing.features),
       website: dto.website === undefined ? existing.website ?? null : dto.website?.trim() || null,
       branding: dto.branding === undefined ? existing.branding ?? null : this.normalizeBranding(dto.branding, existing.branding ?? null),
+      // glossário: ausente mantém; null ou [] limpa; recusa (400) com dado sensível
+      glossario: dto.glossario === undefined ? existing.glossario ?? null : normalizeGlossario(dto.glossario),
       updatedAt: new Date().toISOString(),
     };
 
@@ -423,6 +452,7 @@ export class ClientsService {
       });
     }
 
+    if (dto.glossario !== undefined) await this.auditGlossario(actorId, id, existing.glossario, updated.glossario ?? null);
     return this.findPublic(id);
   }
 

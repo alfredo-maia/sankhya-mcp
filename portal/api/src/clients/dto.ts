@@ -135,6 +135,14 @@ export class FeaturesDto {
   security?: SecurityFeatureDto | null;
 }
 
+// ─── Glossário da empresa (definições de negócio para todos os usuários) ───
+// Aqui só o formato e um teto para o texto bruto; os limites exatos (termo 60, definição 500,
+// total 6000) e o saneamento valem depois da limpeza (clients/glossario.ts).
+export class GlossarioItemDto {
+  @IsString() @MaxLength(120) termo!: string;
+  @IsString() @MaxLength(1000) definicao!: string;
+}
+
 const URL_OPTS = { require_tld: false, require_protocol: true } as const;
 
 export class CreateClientDto {
@@ -174,7 +182,13 @@ export class CreateClientDto {
   @IsOptional() @ValidateNested() @Type(() => FeaturesDto)
   features?: FeaturesDto | null;
 
+  // glossário da empresa: ausente mantém; null ou [] limpa
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsArray() @ArrayMaxSize(40)
+  @ValidateNested({ each: true }) @Type(() => GlossarioItemDto)
+  glossario?: GlossarioItemDto[] | null;
+
   // segredos (obrigatoriedade validada no serviço conforme apiType)
+
   // site, identidade visual e WhatsApp da empresa (ausente mantém; null limpa)
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(400)
   website?: string | null;
@@ -214,6 +228,11 @@ export class UpdateClientDto {
   // features opt-in por empresa; ausente mantém, null limpa (tudo desligado)
   @IsOptional() @ValidateNested() @Type(() => FeaturesDto)
   features?: FeaturesDto | null;
+
+  // glossário da empresa: ausente mantém; null ou [] limpa
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsArray() @ArrayMaxSize(40)
+  @ValidateNested({ each: true }) @Type(() => GlossarioItemDto)
+  glossario?: GlossarioItemDto[] | null;
 
   // site, identidade visual e WhatsApp da empresa (ausente mantém; null limpa)
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(400)

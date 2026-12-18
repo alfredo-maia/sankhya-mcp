@@ -191,6 +191,10 @@ export function createClientRouter({ identity, who, ensureChild }) {
         activeFeatures() {
             return active?.agentAccess?.features || null;
         },
+        // Glossário da empresa do cliente ativo ([] = nenhum cliente ou sem glossário).
+        activeGlossario() {
+            return active?.agentAccess?.glossario || [];
+        },
         // clientId (empresa) do cliente ativo. null = nenhum selecionado. Usado
         // pelas tools de memória (P2) para escopar a memória por empresa.
         activeClientId() {

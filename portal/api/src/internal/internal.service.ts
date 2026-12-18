@@ -31,6 +31,7 @@ import { ErpLinksService } from '../erp-links/erp-links.service';
 import { WaLoginService } from '../wa-login/wa-login.service';
 import { ToolCallsService } from '../audit/tool-calls.service';
 import { allowedToolsFor, erpPermissionsFor, maskPersonalDataFor } from './channel-policy';
+import { GlossarioItem } from '../clients/glossario';
 
 /** Resposta da conferência: a credencial vale; `stepUp` = rede nova esperando o dono confirmar. */
 export interface CheckResult {
@@ -103,6 +104,8 @@ export interface ResolveResult {
   erpCodUsu: number | null;
   /** true = o gateway aplica as permissões de tela do Sankhya desse CODUSU (canal WhatsApp). */
   erpPermissions: boolean;
+  /** Glossário da empresa (definições de negócio para o agente); [] = sem glossário. */
+  glossario: GlossarioItem[];
 }
 
 /**
@@ -597,6 +600,7 @@ export class InternalService {
       maskPersonalData: maskPersonalDataFor(purpose),
       erpCodUsu: (await this.erpLinks?.codUsuFor(user.id, client.id)) ?? null,
       erpPermissions: erpPermissionsFor(purpose, client.features ?? null),
+      glossario: client.glossario ?? [],
     };
   }
 

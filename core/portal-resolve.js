@@ -11,6 +11,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { credentialTag } from './upstream-fingerprint.js';
+import { normalizeGlossario } from './glossario.js';
 
 export function portalConfigured() {
     return Boolean(process.env.PORTAL_URL && process.env.PORTAL_INTERNAL_KEY);
@@ -188,6 +189,9 @@ function buildAgentAccess(r, seed, clientId) {
         // Canal WhatsApp: aplicar as permissões de tela do Sankhya deste CODUSU (core/perm-guard.js).
         erpPermissions: r.erpPermissions === true,
         erpCodUsu: Number.isInteger(r.erpCodUsu) ? r.erpCodUsu : null,
+        // Glossário da empresa (core/glossario.js). Fora da env: não entra na impressão
+        // da conexão, então editar o glossário não troca o processo filho.
+        glossario: normalizeGlossario(r.glossario),
     };
 }
 

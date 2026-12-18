@@ -9,6 +9,8 @@ import {
   type FeaturesConfig,
   type FeatureLimits,
   type MemoryFeature,
+  type GlossarioItem,
+  GLOSSARIO_LIMITES,
   formatPhone,
 } from '../api';
 import {
@@ -133,7 +135,40 @@ const s = stylex.create({
   },
   full: { gridColumn: '1 / -1' },
   fieldNote: { fontSize: 12.5, color: colors.textMuted, lineHeight: 1.4 },
+
+  // glossário da empresa: um cartão por termo
+  gloList: { listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: space.md },
+  gloItem: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: 'minmax(0, 1fr) minmax(0, 2fr) auto',
+      '@media (max-width: 640px)': 'minmax(0, 1fr)',
+    },
+    gap: space.md,
+    alignItems: 'start',
+    paddingBottom: space.md,
+    borderBottom: `1px solid ${colors.border}`,
+    ':last-child': { borderBottom: 'none', paddingBottom: 0 },
+  },
+  gloDef: { minHeight: 64, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.4 },
+  gloRemove: { alignSelf: 'center', color: colors.danger },
+  gloFoot: { display: 'flex', alignItems: 'center', gap: space.md, flexWrap: 'wrap' },
+  gloCount: { fontSize: 12.5, color: colors.textMuted },
+  gloOver: { color: colors.danger, fontWeight: 600 },
 });
+
+/** Tamanho do glossário como o portal conta: termo + definição, sem espaços nas pontas. */
+function glossarioChars(items: GlossarioItem[]): number {
+  return items.reduce((n, x) => n + x.termo.trim().length + x.definicao.trim().length, 0);
+}
+
+/** Lista que vai para o portal: sem itens vazios; vazia = null (sem glossário). */
+function glossarioFrom(items: GlossarioItem[]): GlossarioItem[] | null {
+  const list = items
+    .map((x) => ({ termo: x.termo.trim(), definicao: x.definicao.trim() }))
+    .filter((x) => x.termo || x.definicao);
+  return list.length ? list : null;
+}
 
 
 interface FeatureForm {
@@ -250,9 +285,10 @@ function memorySummary(f: FeaturesConfig | null | undefined): string {
   return on.join(', ');
 }
 
-type CompanyTab = 'recursos' | 'whatsapp' | 'pagina' | 'seguranca';
+type CompanyTab = 'recursos' | 'glossario' | 'whatsapp' | 'pagina' | 'seguranca';
 const TABS: { id: CompanyTab; label: string }[] = [
   { id: 'recursos', label: 'Recursos' },
+  { id: 'glossario', label: 'Glossário' },
   { id: 'whatsapp', label: 'WhatsApp' },
   { id: 'pagina', label: 'Página da empresa' },
   { id: 'seguranca', label: 'Segurança' },
@@ -285,6 +321,8 @@ export function Integracoes() {
   const [tab, setTab] = useState<CompanyTab>(() => companyFromHash().tab);
   // site, identidade visual e WhatsApp da empresa (salvos junto com os recursos)
   const [company, setCompany] = useState<BrandingForm & { whatsappNumber: string }>({ website: '', branding: emptyBranding(), whatsappNumber: '' });
+  // glossário da empresa (definições de negócio para todos os usuários), salvo junto
+  const [glossario, setGlossario] = useState<GlossarioItem[]>([]);
   const snapshot = useRef('');
 
   async function load() {
@@ -318,7 +356,7 @@ export function Integracoes() {
     setForm((f) => ({ ...f, [k]: v }));
   }
 
-  const current = () => JSON.stringify([form, company]);
+  const current = () => JSON.stringify([form, company, glossario]);
   const dirty = formOpen && current() !== snapshot.current;
   const listView = !(formOpen && editing);
 
@@ -378,9 +416,11 @@ export function Integracoes() {
       branding: { ...emptyBranding(), ...(c.branding ?? {}) },
       whatsappNumber: c.whatsappNumber ? formatPhone(c.whatsappNumber) : '',
     };
+    const glo = (c.glossario ?? []).map((x) => ({ termo: x.termo, definicao: x.definicao }));
     setForm(next);
     setCompany(comp);
-    snapshot.current = JSON.stringify([next, comp]);
+    setGlossario(glo);
+    snapshot.current = JSON.stringify([next, comp, glo]);
     setFormOpen(true);
   }
 
@@ -403,8 +443,24 @@ export function Integracoes() {
     else cancelEdit();
   }
 
+  function setTermo(i: number, patch: Partial<GlossarioItem>) {
+    setGlossario((g) => g.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  }
+  const gloChars = glossarioChars(glossario);
+  const gloOver = gloChars > GLOSSARIO_LIMITES.total;
+
   async function save() {
     if (!editing) return;
+    if (gloOver) {
+      setErr(`O glossário passa de ${GLOSSARIO_LIMITES.total} caracteres. Encurte as definições.`);
+      setTab('glossario');
+      return;
+    }
+    if (glossario.some((x) => !x.termo.trim() !== !x.definicao.trim())) {
+      setErr('Glossário: preencha o termo e a definição de cada item (ou remova o item).');
+      setTab('glossario');
+      return;
+    }
     setErr(null);
     setBusy(true);
     try {
@@ -415,6 +471,7 @@ export function Integracoes() {
         features,
         website: company.website.trim() || null,
         whatsappNumber: company.whatsappNumber.trim() || null,
+        glossario: glossarioFrom(glossario),
         branding: hasBranding
           ? { displayName: b.displayName, primaryColor: b.primaryColor, logoDataUrl: b.logoDataUrl, iconDataUrl: b.iconDataUrl, source: b.source }
           : null,
@@ -577,6 +634,64 @@ export function Integracoes() {
                     </div>
                   </Section>
                 </>
+              )}
+              {tab === 'glossario' && (
+                <Section
+                  title="Glossário da empresa"
+                  desc="Definições de negócio que valem para todos os usuários desta empresa, no assistente do WhatsApp e nos agentes do MCP. Ex.: “vendas” = TOPs 55, 97 e 123; “PJs” = parceiros com TIPPESSOA='J'."
+                >
+                  {glossario.length > 0 && (
+                    <ol {...stylex.props(s.gloList)} aria-label="Termos do glossário">
+                      {glossario.map((x, i) => (
+                        <li key={i} {...stylex.props(s.gloItem)}>
+                          <Field label="Termo" hint={`${x.termo.trim().length} de ${GLOSSARIO_LIMITES.termo}`}>
+                            <Input
+                              value={x.termo}
+                              maxLength={GLOSSARIO_LIMITES.termo}
+                              onChange={(e) => setTermo(i, { termo: e.target.value })}
+                              placeholder="vendas"
+                            />
+                          </Field>
+                          <Field label="Definição" hint={`${x.definicao.trim().length} de ${GLOSSARIO_LIMITES.definicao}`}>
+                            <textarea
+                              value={x.definicao}
+                              maxLength={GLOSSARIO_LIMITES.definicao}
+                              rows={2}
+                              onChange={(e) => setTermo(i, { definicao: e.target.value })}
+                              placeholder="TOPs 55, 97 e 123, sem a empresa 3"
+                              {...stylex.props(ui.input, s.gloDef)}
+                            />
+                          </Field>
+                          <button
+                            type="button"
+                            onClick={() => setGlossario((g) => g.filter((_, j) => j !== i))}
+                            aria-label={`Remover o termo ${x.termo.trim() || i + 1}`}
+                            {...stylex.props(ui.textAction, s.gloRemove)}
+                          >
+                            Remover
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {glossario.length === 0 && (
+                    <span {...stylex.props(ui.muted)}>Nenhum termo ainda. O assistente e os agentes seguem só o que cada pessoa explicar.</span>
+                  )}
+                  <div {...stylex.props(s.gloFoot)}>
+                    <Button
+                      onClick={() => setGlossario((g) => [...g, { termo: '', definicao: '' }])}
+                      disabled={glossario.length >= GLOSSARIO_LIMITES.termos}
+                    >
+                      Adicionar termo
+                    </Button>
+                    <span {...stylex.props(s.gloCount, gloOver && s.gloOver)} aria-live="polite">
+                      {glossario.length} de {GLOSSARIO_LIMITES.termos} termos · {gloChars} de {GLOSSARIO_LIMITES.total} caracteres
+                    </span>
+                  </div>
+                  <span {...stylex.props(s.fieldNote)}>
+                    Não coloque senha, token, e-mail, CPF, CNPJ nem telefone: o glossário vale para todos os usuários e é recusado se tiver esses dados. Ele explica termos; não muda o que cada pessoa pode consultar.
+                  </span>
+                </Section>
               )}
               {tab === 'whatsapp' && (
                 <>

@@ -66,6 +66,7 @@ import { baseDoGateway, criarArquivos } from './core/arquivos.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
 import { memoryBriefingBlock } from './core/memory-briefing.js';
+import { glossarioBlock } from './core/glossario.js';
 import { fireCapture, fireSessionEndAll } from './core/memory-capture.js';
 import { compileBlocked, checkBlocked, entityTableLookup } from './core/table-guard.js';
 import {
@@ -452,8 +453,14 @@ async function buildMcpServerFor(ctx) {
     // P3: no single (cliente fixo), anexa o briefing às instructions da sessão.
     // No multi, o cliente ainda não foi escolhido na abertura — o briefing é
     // anexado à resposta do sankhya_selecionar_cliente (ver CallTool).
+    // Glossário da empresa (definições de negócio do admin): mesmo lugar do briefing.
+    ctx.currentGlossario = () =>
+        ctx.mode === 'multi'
+            ? (ctx.router.activeGlossario?.() ?? [])
+            : (ctx.agentAccess?.glossario ?? []);
     if (ctx.mode !== 'multi') {
-        instructions = (instructions || '') + await memoryBriefingBlock(ctx, ctx.currentClientId());
+        instructions = (instructions || '') + glossarioBlock(ctx.currentGlossario())
+            + await memoryBriefingBlock(ctx, ctx.currentClientId());
     }
 
     const label = ctx.mode === 'multi' ? 'multi' : 'single';
@@ -594,7 +601,8 @@ async function buildMcpServerFor(ctx) {
                 const r = await router.selectClient(args.cliente);
                 // P3: ao selecionar o cliente, anexa o briefing da memória do time
                 // da empresa agora ativa (best-effort; '' se desabilitado/vazio).
-                const brief = r.ok ? await memoryBriefingBlock(ctx, ctx.currentClientId()) : '';
+                // Glossário da empresa escolhida vem antes do briefing ('' se não houver).
+                const brief = r.ok ? glossarioBlock(ctx.currentGlossario()) + await memoryBriefingBlock(ctx, ctx.currentClientId()) : '';
                 return r.ok ? textResult(r.text + brief) : refuse(r.text);
             }
             const act = router.requireActive();

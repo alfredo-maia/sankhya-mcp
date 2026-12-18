@@ -210,6 +210,15 @@ export interface WaNumberStatus {
   sharedWith: string[];
 }
 
+/** Termo do glossário da empresa (ex.: "vendas" = TOPs 55, 97...). */
+export interface GlossarioItem {
+  termo: string;
+  definicao: string;
+}
+
+/** Limites do glossário (os mesmos do portal: clients/glossario.ts). */
+export const GLOSSARIO_LIMITES = { termos: 40, termo: 60, definicao: 500, total: 6000 } as const;
+
 export interface ClientPublic {
   id: string;
   name: string;
@@ -242,6 +251,8 @@ export interface ClientPublic {
   slug?: string | null;
   /** WhatsApp da empresa, com DDI. */
   whatsappNumber?: string | null;
+  /** Glossário da empresa: definições de negócio para o assistente e o MCP. null = sem glossário. */
+  glossario?: GlossarioItem[] | null;
   secretFields: string[];
   createdAt: string;
   updatedAt: string;

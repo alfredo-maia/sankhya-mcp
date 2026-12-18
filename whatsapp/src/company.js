@@ -165,6 +165,8 @@ export function createCompanyAssistant(number, deps) {
                 prompt,
                 link: { empresa: g.empresa, ownerName: g.ownerName },
                 mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz, memoria, imagens,
+                // glossário da empresa atendida agora (o portal manda junto da sessão)
+                glossario: g.glossario ?? null,
             }), { cwd: p.dir, input: imagens.length ? entradaDoClaude(prompt, imagens) : null }));
             state.sessionId = res.session_id || state.sessionId; state.lastAt = now(); save(p);
             log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou: !!resumeId, erro: !!res.is_error });
