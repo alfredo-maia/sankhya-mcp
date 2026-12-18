@@ -67,7 +67,7 @@ export default [
         properties: {
             rootEntity: { type: "string", description: "Entidade raiz (ex: Custo, RateioRecDesp)" },
             fieldset: { type: "string", description: "Lista de campos separados por vírgula ou * (default: *)" },
-            criteriaExpression: { type: "string", description: "Expressão de critério com placeholders '?' (ex: this.CODPROD = ?). É SQL sobre a tabela da entidade: Ligacao.CAMPO não existe nele, mas o MCP traduz predicado simples sobre ligação (Parceiro.TIPPESSOA = 'J', IN, LIKE, BETWEEN, IS NULL, também Parceiro.Cidade.NOMECID) para subconsulta pela chave (this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE TIPPESSOA = 'J')); o que for mais complexo é recusado com a subconsulta pronta para completar." },
+            criteriaExpression: { type: "string", description: "Expressão de critério com placeholders '?' (ex: this.CODPROD = ?). É SQL sobre a tabela da entidade: Ligacao.CAMPO não existe nele, mas o MCP traduz predicado simples sobre ligação (Parceiro.TIPPESSOA = 'J', IN, LIKE, BETWEEN, IS NULL, também Parceiro.Cidade.NOMECID) para subconsulta pela chave (this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE TIPPESSOA = 'J')); só entram linhas que têm a ligação (com IS NULL, NOT IN, <> a linha com a chave vazia fica de fora; se quiser ela, some OR this.CODPARC IS NULL); o que for mais complexo é recusado com a subconsulta pronta para completar." },
             parameters: {
                 type: "array",
                 items: {

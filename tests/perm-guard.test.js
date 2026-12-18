@@ -306,5 +306,18 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     // controle positivo: literal com -- e /* numa subconsulta permitida, e literal N'...' comum
     assert.equal(await pode(fonte, 51, ...crit("this.OBS <> '--' AND EXISTS (SELECT 1 FROM TGFPRO P WHERE P.DESCRPROD <> '/*' AND P.CODPROD = this.CODPROD)")), null);
     assert.equal(await pode(fonte, 51, ...crit("this.OBS = N'texto' -- comentário de verdade")), null);
+    // identificador entre aspas duplas com "--", "/*" ou ' não esconde a ligação (revisão do item 5):
+    // a tradução (predicadosDeLigacao) pula o "..." inteiro e transforma a ligação em subconsulta, então
+    // a trava tem de ver a mesma ligação
+    for (const q of ['"--"', '"\'"', '"/*"', '"a""--"']) {
+        const c = `XMLELEMENT(${q}, 1) IS NOT NULL AND Parceiro.TIPPESSOA = 'J'`;
+        assert.deepEqual(ligacoesCitadas({ criteriaExpression: c }), ['Parceiro'], c);
+        assert.match(await pode(fonte, 51, ...crit(c)), /RECUSADO.*Parceiro \(TGFPAR\)/s, c);
+        assert.match(await checkPerm('mge_crud_resumir', { rootEntity: 'CabecalhoNota', criteriaExpression: c }, { codUsu: 51, fonte, canal: 'whatsapp' }), /RECUSADO.*Parceiro \(TGFPAR\)/s, `whatsapp: ${c}`);
+        assert.equal(await pode(fonte, 0, ...crit(c)), null, `SUP: ${c}`);
+    }
+    // "--" entre aspas duplas antes de subconsulta escrita pela pessoa: a tabela dela é conferida
+    assert.match(await pode(fonte, 51, ...crit('XMLELEMENT("--", 1) IS NOT NULL AND this.CODPARC IN (SELECT P.CODPARC FROM TGFPAR P)')), /RECUSADO.*TGFPAR/s);
+    assert.deepEqual(ligacoesCitadas({ criteriaExpression: 'XMLELEMENT("/*", 1) IS NOT NULL AND this.CODPARC IN (SELECT P.CODPARC FROM TGFPAR P)' }), []);
 }
 console.log('perm-guard: ok');

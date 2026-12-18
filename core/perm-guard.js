@@ -16,7 +16,7 @@
 import { decidirLeitura } from './sankhya-perm.js';
 import { READ_TOOLS } from './tool-policy.js';
 import { tabelasDoSql } from './sql-tables.js';
-import { fechaParenteses } from './crud-ligacao.js';
+import { fechaParenteses, fimAspas, predicadosDeLigacao } from './crud-ligacao.js';
 
 const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity' };
 /** Ferramentas que não leem dados do ERP (guias, estado da sessão). */
@@ -107,6 +107,9 @@ function semSubconsultas(t) {
     while (i < s.length) {
         const c = s[i];
         if (c === "'") { let j = i + 1; while (j < s.length && !(s[j] === "'" && s[j + 1] !== "'")) j += s[j] === "'" ? 2 : 1; out += "''"; i = j + 1; continue; }
+        // identificador entre aspas duplas ("--", "/*", "'"): é nome, não comentário nem literal
+        // (o mesmo que fimAspas/fechaParenteses fazem na tradução); sem fechar, devolve o texto sem cortar
+        if (c === '"') { const j = fimAspas(s, i); if (s[j] !== '"' || j === i) return s; out += '""'; i = j + 1; continue; }
         if (c === '-' && s[i + 1] === '-') { const k = s.indexOf('\n', i); out += ' '; i = k < 0 ? s.length : k + 1; continue; }
         if (c === '/' && s[i + 1] === '*') { const k = s.indexOf('*/', i + 2); if (k < 0) return s; out += ' '; i = k + 2; continue; }
         if (c === '(' && /^\(\s*select\b/i.test(s.slice(i, i + 30))) {
@@ -131,6 +134,9 @@ export function ligacoesCitadas(args) {
                 partes.pop();
                 for (const p of partes) out.add(p);
             }
+            // e as ligações que a tradução do critério (core/crud-ligacao.js) vai transformar em
+            // subconsulta: a trava confere exatamente o que vai ser traduzido, com o mesmo leitor
+            for (const p of predicadosDeLigacao(t)) for (const l of p.ligacoes) out.add(l);
         }
     }
     return [...out];

@@ -7,8 +7,12 @@
 // WHERE TIPPESSOA = 'J')" funcionou. Aqui o MCP traduz o predicado simples sobre a ligação para essa
 // subconsulta, pela chave da ligação no dicionário (TDDLIG/TDDLGC):
 //   Parceiro.TIPPESSOA = 'J'        → this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE TIPPESSOA = 'J')
-//   chave composta                  → EXISTS (SELECT 1 FROM TAB WHERE K1 = this.K1 AND K2 = this.K2 AND ...)
+//   chave composta                  → (this.K1, this.K2) IN (SELECT D1, D2 FROM TAB WHERE ...)
 //   Parceiro.Cidade.NOMECID = ?     → this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE CODCID IN (SELECT CODCID FROM TSICID WHERE NOMECID = ?))
+// Atenção: a subconsulta só acha as linhas que TÊM a ligação. "Parceiro.EMAIL IS NULL" vira
+// this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE EMAIL IS NULL) e deixa de fora a nota com CODPARC
+// vazio ou sem parceiro no cadastro (num LEFT JOIN ela entraria); o mesmo vale para NOT IN, <>, NOT LIKE.
+// A descrição do criteriaExpression avisa; quem quer essas linhas soma "OR this.CODPARC IS NULL".
 // O que não for predicado simples (função, expressão, comparação com outro campo, NOT antes...) é
 // recusado ANTES de chamar o Sankhya, com a subconsulta pronta para a pessoa completar.
 // A trava de permissões (core/perm-guard.js) lê os argumentos originais: a ligação citada continua
@@ -20,7 +24,7 @@ const TABELA = /^[A-Z][A-Z0-9_$#]{0,29}$/;
 const COLUNA = /^[A-Z][A-Z0-9_$#]{0,29}$/;
 
 /** Fim do literal/identificador entre aspas que começa em i (com '' ou "" escapado). */
-function fimAspas(s, i) {
+export function fimAspas(s, i) {
     const c = s[i];
     let j = i + 1;
     while (j < s.length) { if (s[j] === c) { if (s[j + 1] === c) { j += 2; continue; } return j; } j++; }
@@ -121,19 +125,17 @@ export function predicadosDeLigacao(expr) {
  * Monta a subconsulta de uma cadeia de ligações já resolvida.
  * @param {Array<{tabela:string, pares:Array<{orig:string, dest:string}>}>} niveis do 1º (raiz) ao último
  * @param {string} condicao condição sobre a tabela do último nível
- * @returns {string|null} null = não dá (chave composta numa ligação aninhada)
+ * @returns {string}
  */
 function montar(niveis, condicao) {
     let cond = condicao;
     for (let k = niveis.length - 1; k >= 0; k--) {
         const { tabela, pares } = niveis[k];
-        if (pares.length === 1) {
-            cond = `${k === 0 ? 'this.' : ''}${pares[0].orig} IN (SELECT ${pares[0].dest} FROM ${tabela} WHERE ${cond})`;
-        } else {
-            // chave composta: EXISTS correlacionado com a raiz; num nível aninhado o "this" não serve
-            if (k !== 0) return null;
-            cond = `EXISTS (SELECT 1 FROM ${tabela} WHERE ${pares.map((p) => `${p.dest} = this.${p.orig}`).join(' AND ')} AND ${cond})`;
-        }
+        const pre = k === 0 ? 'this.' : '';
+        // chave composta: IN de várias colunas, com o "this" fora da subconsulta (o formato comprovado
+        // na Zapi); EXISTS correlacionado dependeria do Sankhya trocar o "this" dentro da subconsulta
+        const orig = pares.length === 1 ? `${pre}${pares[0].orig}` : `(${pares.map((p) => `${pre}${p.orig}`).join(', ')})`;
+        cond = `${orig} IN (SELECT ${pares.map((p) => p.dest).join(', ')} FROM ${tabela} WHERE ${cond})`;
     }
     return cond;
 }
@@ -173,15 +175,15 @@ export async function traduzirLigacoes(expr, raiz, resolver) {
         const comCondicao = a.ligacoes.findIndex((_, k) => niveis[k].condicao);
         if (comCondicao >= 0) {
             const modelo = montar(niveis, `<condição com ${a.campo}>`);
-            return { erro: `A ligação ${a.ligacoes[comCondicao]} tem condição própria no dicionário do Sankhya (${String(niveis[comCondicao].condicao).slice(0, 200)}); o MCP não traduz "${a.trecho}" para não ampliar o filtro. Escreva como subconsulta, com essa condição sobre ${niveis[comCondicao].tabela}${modelo ? `: ${modelo}` : ' (EXISTS sobre as tabelas das ligações).'}` };
+            return { erro: `A ligação ${a.ligacoes[comCondicao]} tem condição própria no dicionário do Sankhya (${String(niveis[comCondicao].condicao).slice(0, 200)}); o MCP não traduz "${a.trecho}" para não ampliar o filtro. Escreva como subconsulta, com essa condição sobre ${niveis[comCondicao].tabela}: ${modelo}` };
         }
         const ultimo = niveis[niveis.length - 1];
         const modelo = montar(niveis, `<condição com ${a.campo}>`);
         if (!(ultimo.campos ?? []).map((c) => String(c).toUpperCase()).includes(a.campo)) {
             return { erro: `${a.campo} não é campo de ${a.ligacoes[a.ligacoes.length - 1]} (${ultimo.tabela}) no dicionário do Sankhya; confira o nome com mge_dd_listar_campos.` };
         }
-        if (a.resto === null || !modelo) {
-            return { erro: `O filtro "${a.trecho}" usa a ligação ${a.ligacoes.join('.')} de um jeito que o MCP não traduz com segurança. O critério do loadRecords é SQL sobre a tabela da entidade e não entende Ligacao.CAMPO; o MCP só traduz predicado simples (${FORMAS}), ligado aos outros por AND/OR.${modelo ? ` Escreva como subconsulta: ${modelo}` : ' Escreva como subconsulta com EXISTS sobre as tabelas das ligações.'}` };
+        if (a.resto === null) {
+            return { erro: `O filtro "${a.trecho}" usa a ligação ${a.ligacoes.join('.')} de um jeito que o MCP não traduz com segurança. O critério do loadRecords é SQL sobre a tabela da entidade e não entende Ligacao.CAMPO; o MCP só traduz predicado simples (${FORMAS}), ligado aos outros por AND/OR. Escreva como subconsulta: ${modelo}` };
         }
         const para = montar(niveis, `${a.campo} ${a.resto}`);
         out += s.slice(pos, a.ini) + para;

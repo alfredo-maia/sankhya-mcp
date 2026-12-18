@@ -54,12 +54,15 @@ assert.equal((await tr("(Parceiro.TIPPESSOA = 'J' OR Vendedor.APELIDO = ?)")).ex
 // ─── ligação aninhada e chave composta ───
 assert.equal((await tr("Parceiro.Cidade.NOMECID = 'GOIANIA'")).expressao,
     "this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE CODCID IN (SELECT CODCID FROM TSICID WHERE NOMECID = 'GOIANIA'))");
+// chave composta: IN de várias colunas, com o this FORA da subconsulta (o mesmo formato comprovado na
+// Zapi com this.CODPARC IN (SELECT ...)); EXISTS correlacionado dependeria do Sankhya trocar o this
+// dentro da subconsulta, o que ainda não foi comprovado (revisão do item 5)
 assert.equal((await tr("TipoOperacao.TIPMOV = 'V'")).expressao,
-    "EXISTS (SELECT 1 FROM TGFTOP WHERE CODTIPOPER = this.CODTIPOPER AND DHALTER = this.DHTIPOPER AND TIPMOV = 'V')");
-// chave composta num nível aninhado: o this não serve ali → recusa com orientação
-let r = await tr("Parceiro.TipoNegociacao.DESCRTIPVENDA = 'A VISTA'");
-assert.match(r.erro, /não traduz com segurança/);
-assert.match(r.erro, /EXISTS/);
+    "(this.CODTIPOPER, this.DHTIPOPER) IN (SELECT CODTIPOPER, DHALTER FROM TGFTOP WHERE TIPMOV = 'V')");
+// chave composta num nível aninhado: sem this, também vira IN de várias colunas
+assert.equal((await tr("Parceiro.TipoNegociacao.DESCRTIPVENDA = 'A VISTA'")).expressao,
+    "this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE (CODTIPVENDA, DHTIPVENDA) IN (SELECT CODTIPVENDA, DHALTER FROM TGFTPV WHERE DESCRTIPVENDA = 'A VISTA'))");
+let r;
 
 // ─── predicado complexo: recusado ANTES do Sankhya, com a subconsulta pronta ───
 for (const e of ["UPPER(Parceiro.NOMEPARC) LIKE 'A%'", "NVL(Parceiro.EMAIL, 'x') = 'x'", 'Parceiro.CODCID = this.CODEMP', 'NOT Parceiro.ATIVO = ?', "Parceiro.NOMEPARC || 'x' = ?", 'Parceiro.CODCID = ? + 1', "this.CODEMP = Parceiro.CODCID"]) {
@@ -223,7 +226,7 @@ assert.ok(top, 'depois da falha passageira, lê de novo');
 assert.deepEqual(top.pares, [{ orig: 'DHTIPOPER', dest: 'DHALTER' }, { orig: 'CODTIPOPER', dest: 'CODTIPOPER' }]);
 assert.equal(top.condicao, null, '@ref-param não é condição');
 assert.equal((await traduzirLigacoes("TipoOperacao.TIPMOV = 'V'", 'NotaTeste', (o, l) => ligacaoDaEntidade(o, l, qLig))).expressao,
-    "EXISTS (SELECT 1 FROM TGFTOP WHERE DHALTER = this.DHTIPOPER AND CODTIPOPER = this.CODTIPOPER AND TIPMOV = 'V')");
+    "(this.DHTIPOPER, this.CODTIPOPER) IN (SELECT DHALTER, CODTIPOPER FROM TGFTOP WHERE TIPMOV = 'V')");
 // condição SQL na EXPRESSAO da ligação é devolvida (e a tradução recusa)
 const qCond = async (sql) => (/TDDLGC/.test(sql)
     ? { responseBody: { rows: [['TGFPAR', 'CODPARC', 'CODPARC', "@ref-param[show-on-ui=true]this.ATIVO = 'S'"]] } }
