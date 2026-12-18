@@ -31,4 +31,17 @@ for (const sql of ['SELECT * FROM TABLE(PKG.F())', 'SELECT * FROM TGFCAB C CROSS
     assert.ok(t(sql).duvida, sql);
 }
 assert.equal(t('SELECT * FROM TGFCAB C JOIN TGFPAR P ON 1=1').duvida, null);
+// literal com "--" ou "/*" não é comentário (o Oracle lê o literal inteiro): a tabela depois dele conta
+assert.deepEqual(tab("SELECT * FROM TGFCAB WHERE OBS <> '--' AND CODPARC IN (SELECT CODPARC FROM TGFPAR)"), ['TGFCAB', 'TGFPAR']);
+assert.deepEqual(tab("SELECT * FROM TGFCAB WHERE OBS <> '/*' AND CODPARC IN (SELECT CODPARC FROM TGFPAR) AND OBS <> '*/'"), ['TGFCAB', 'TGFPAR']);
+assert.deepEqual(tab("SELECT * FROM TGFCAB WHERE OBS <> 'a''--' AND CODPARC IN (SELECT CODPARC FROM TGFPAR)"), ['TGFCAB', 'TGFPAR'], 'aspas escapadas');
+assert.deepEqual(tab('SELECT "A--B", "C/*" FROM TGFCAB, TGFPAR'), ['TGFCAB', 'TGFPAR'], '-- e /* entre aspas duplas');
+assert.deepEqual(tab("SELECT * FROM TGFCAB /* 'x */ , TGFPAR -- 'y\n"), ['TGFCAB', 'TGFPAR'], 'aspas dentro de comentário');
+assert.equal(t("SELECT * FROM TGFCAB WHERE OBS = N'x'").duvida, null, "N'...' é literal comum");
+assert.equal(t("SELECT * FROM TGFCAB WHERE Q = 'x'").duvida, null, 'coluna Q não é aspas alternativas');
+// aspas alternativas (q'[...]'), literal ou comentário sem fechar: dúvida
+for (const sql of ["SELECT * FROM TGFCAB WHERE OBS <> q'[ ' ]' AND CODPARC IN (SELECT CODPARC FROM TGFPAR)", "SELECT * FROM TGFCAB WHERE OBS = Q'{x}'",
+    "SELECT * FROM TGFCAB WHERE OBS = nq'!x!'", "SELECT * FROM TGFCAB WHERE OBS = 'x", 'SELECT * FROM TGFCAB /* x', 'SELECT "X FROM TGFCAB']) {
+    assert.ok(t(sql).duvida, sql);
+}
 console.log('sql-tables: ok');

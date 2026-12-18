@@ -77,6 +77,16 @@ assert.match((await traduzirLigacoes('Parceiro.ATIVO = ?', 'CabecalhoNota', asyn
 // nome de tabela/coluna estranho vindo do dicionário não entra no SQL
 assert.match((await traduzirLigacoes('Parceiro.ATIVO = ?', 'CabecalhoNota', async () => ({ tabela: "TGFPAR' --", pares: [{ orig: 'CODPARC', dest: 'CODPARC' }], campos: ['ATIVO'] }))).erro, /não tem a ligação/);
 
+// comentário depois do predicado simples não o torna complexo
+assert.equal((await tr("Parceiro.ATIVO = 'S' -- x")).expressao, "this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE ATIVO = 'S') -- x");
+assert.equal((await tr("Parceiro.ATIVO = 'S' /* ativo */ AND this.CODEMP = 1")).expressao, "this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE ATIVO = 'S') /* ativo */ AND this.CODEMP = 1");
+assert.match((await tr("Parceiro.CODCID = 1 /* x */ + 1")).erro, /não traduz com segurança/, 'depois do comentário ainda vale a regra');
+// ligação com condição extra no dicionário (TDDLIG.EXPRESSAO): traduzir ampliaria o filtro → recusa
+r = await traduzirLigacoes("Parceiro.ATIVO = 'S'", 'CabecalhoNota', async () => ({ tabela: 'TGFPAR', pares: [{ orig: 'CODPARC', dest: 'CODPARC' }], campos: ['ATIVO'], condicao: "this.TIPPESSOA = 'F'" }));
+assert.match(r.erro, /condição/);
+assert.match(r.erro, /TIPPESSOA = 'F'/);
+assert.match(r.erro, /this\.CODPARC IN \(SELECT CODPARC FROM TGFPAR WHERE <condição com ATIVO>\)/);
+
 // ─── o que NÃO é ligação fica intocado (e nem consulta o dicionário) ───
 chamadas.length = 0;
 for (const e of [
@@ -107,6 +117,12 @@ assert.match(dicaLigacao(ora3), /^PARCEIRO\.TIPPESSOA:/);
 assert.match(dicaLigacao(ora3), /subconsulta/);
 assert.doesNotMatch(dicaLigacao(ora3), /use this\.Ligacao\.CAMPO/, 'this.Ligacao.CAMPO também falha: não pode ser a dica');
 assert.match(dicaLigacao('ORA-00904: "PARCEIRO"."TIPPESSOA": invalid identifier'), /^PARCEIRO\.TIPPESSOA:/);
+// 2 partes com o apelido da raiz: é erro de nome de campo, não de ligação
+const raizErrada = dicaLigacao('ORA-00904: "CABECALHONOTA"."CAMPOX": identificador inválido', 'CabecalhoNota');
+assert.match(raizErrada, /CAMPOX não é campo de CabecalhoNota/);
+assert.doesNotMatch(raizErrada, /Se CABECALHONOTA é uma ligação/);
+// o exemplo segue a ligação (não é sempre TGFPAR/CODPARC)
+assert.doesNotMatch(dicaLigacao('ORA-00904: "CABECALHONOTA"."VENDEDOR"."APELIDO": x', 'CabecalhoNota'), /TGFPAR/);
 assert.equal(dicaLigacao('ORA-00904: "TIPPESSOA": identificador inválido'), null, 'campo simples inexistente não é erro de ligação');
 assert.equal(dicaLigacao('outro erro'), null);
 
@@ -178,11 +194,40 @@ resposta = `<serviceResponse status="0"><statusMessage><![CDATA[${ora3}]]></stat
 out = await load.handler({ rootEntity: 'CabecalhoNota', criteriaExpression: '1 = 1' });
 assert.equal(out.isError, true);
 assert.match(out.content[0].text, /PARCEIRO\.TIPPESSOA: o critério é SQL/);
+// nome de campo errado na raiz: a dica manda conferir o campo, também no handler
+resposta = '<serviceResponse status="0"><statusMessage><![CDATA[ORA-00904: "CABECALHONOTA"."CAMPOX": identificador inválido]]></statusMessage></serviceResponse>';
+out = await load.handler({ rootEntity: 'CabecalhoNota', criteriaExpression: 'this.CAMPOX = 1' });
+assert.equal(out.isError, true);
+assert.match(out.content[0].text, /CAMPOX não é campo de CabecalhoNota/);
+await assert.rejects(resumir(validarResumo({ rootEntity: 'CabecalhoNota', criteriaExpression: 'this.CAMPOX = 1' }), {
+    chave: async () => ({ campos: ['NUNOTA'], numerica: true }),
+    loadRecords: async () => resposta,
+}), /CAMPOX não é campo de CabecalhoNota/);
+resposta = `<serviceResponse status="0"><statusMessage><![CDATA[${ora3}]]></statusMessage></serviceResponse>`;
 await assert.rejects(resumir(validarResumo({ rootEntity: 'CabecalhoNota', criteriaExpression: '1 = 1' }), {
     chave: async () => ({ campos: ['NUNOTA'], numerica: true }),
     loadRecords: async () => resposta,
 }), /PARCEIRO\.TIPPESSOA: o critério é SQL/);
 // resolvedor do dicionário: nome inválido nunca vai para o SQL
 assert.equal(await ligacaoDaEntidade("CabecalhoNota' OR '1'='1", 'Parceiro', async () => { throw new Error('não devia consultar'); }), null);
+// resposta vazia (falha passageira) não fica em cache como "ligação não existe"
+let vazio = true;
+const qLig = async (sql) => (/TDDLGC/.test(sql)
+    ? { responseBody: { rows: vazio ? [] : [['TGFTOP', 'DHTIPOPER', 'DHALTER', null], ['TGFTOP', 'CODTIPOPER', 'CODTIPOPER', '@ref-param[show-on-ui=true]']] } }
+    : { responseBody: { rows: COLS.TGFTOP.map((c) => [c]) } });
+assert.equal(await ligacaoDaEntidade('NotaTeste', 'TipoOperacao', qLig), null);
+vazio = false;
+const top = await ligacaoDaEntidade('NotaTeste', 'TipoOperacao', qLig);
+assert.ok(top, 'depois da falha passageira, lê de novo');
+// chave composta: cada par sai da mesma linha do dicionário (a ordem das linhas não importa)
+assert.deepEqual(top.pares, [{ orig: 'DHTIPOPER', dest: 'DHALTER' }, { orig: 'CODTIPOPER', dest: 'CODTIPOPER' }]);
+assert.equal(top.condicao, null, '@ref-param não é condição');
+assert.equal((await traduzirLigacoes("TipoOperacao.TIPMOV = 'V'", 'NotaTeste', (o, l) => ligacaoDaEntidade(o, l, qLig))).expressao,
+    "EXISTS (SELECT 1 FROM TGFTOP WHERE DHALTER = this.DHTIPOPER AND CODTIPOPER = this.CODTIPOPER AND TIPMOV = 'V')");
+// condição SQL na EXPRESSAO da ligação é devolvida (e a tradução recusa)
+const qCond = async (sql) => (/TDDLGC/.test(sql)
+    ? { responseBody: { rows: [['TGFPAR', 'CODPARC', 'CODPARC', "@ref-param[show-on-ui=true]this.ATIVO = 'S'"]] } }
+    : { responseBody: { rows: COLS.TGFPAR.map((c) => [c]) } });
+assert.equal((await ligacaoDaEntidade('NotaCond', 'Parceiro', qCond)).condicao, "this.ATIVO = 'S'");
 
 console.log('crud-ligacao-subconsulta: ok');

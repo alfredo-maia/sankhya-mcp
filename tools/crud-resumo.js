@@ -39,23 +39,35 @@ const TTL_LIGACAO = 10 * 60 * 1000;
  * Ligação `ligacao` a partir da entidade `origem` no dicionário (TDDLIG + TDDLGC): tabela destino,
  * pares de campos da chave (origem → destino) e colunas da tabela destino (TDDCAM).
  * O nome da ligação no caminho (Parceiro.NOMEPARC) é o NOMEINSTANCIA da instância destino.
- * @returns {Promise<null|{tabela:string, pares:Array<{orig:string,dest:string}>, campos:string[]}>} null = não existe
+ * @returns {Promise<null|{tabela:string, pares:Array<{orig:string,dest:string}>, campos:string[], condicao:string|null}>}
+ *   null = não existe (não fica em cache); condicao = condição SQL da EXPRESSAO da ligação
  */
 export async function ligacaoDaEntidade(origem, ligacao, query = smartQuery) {
     if (!NOME.test(String(origem ?? '')) || !NOME.test(String(ligacao ?? ''))) return null;
     const k = `${origem}>${ligacao}`;
     const c = cacheLigacoes.get(k);
     if (c && Date.now() - c.em < TTL_LIGACAO) return c.v;
-    const rs = rowsOf(await query(`SELECT D.NOMETAB, CO.NOMECAMPO ORIG, CD.NOMECAMPO DEST FROM TDDINS O INNER JOIN TDDLIG L ON (L.NUINSTORIG = O.NUINSTANCIA) INNER JOIN TDDINS D ON (D.NUINSTANCIA = L.NUINSTDEST) INNER JOIN TDDLGC G ON (G.NUINSTORIG = L.NUINSTORIG AND G.NUINSTDEST = L.NUINSTDEST) INNER JOIN TDDCAM CO ON (CO.NUCAMPO = G.NUCAMPOORIG) INNER JOIN TDDCAM CD ON (CD.NUCAMPO = G.NUCAMPODEST) WHERE O.NOMEINSTANCIA = '${origem}' AND D.NOMEINSTANCIA = '${ligacao}' ORDER BY CD.NOMECAMPO`));
-    let v = null;
+    const rs = rowsOf(await query(`SELECT D.NOMETAB, CO.NOMECAMPO ORIG, CD.NOMECAMPO DEST, L.EXPRESSAO FROM TDDINS O INNER JOIN TDDLIG L ON (L.NUINSTORIG = O.NUINSTANCIA) INNER JOIN TDDINS D ON (D.NUINSTANCIA = L.NUINSTDEST) INNER JOIN TDDLGC G ON (G.NUINSTORIG = L.NUINSTORIG AND G.NUINSTDEST = L.NUINSTDEST) INNER JOIN TDDCAM CO ON (CO.NUCAMPO = G.NUCAMPOORIG) INNER JOIN TDDCAM CD ON (CD.NUCAMPO = G.NUCAMPODEST) WHERE O.NOMEINSTANCIA = '${origem}' AND D.NOMEINSTANCIA = '${ligacao}' ORDER BY CD.NOMECAMPO`));
     const tabela = rs[0]?.[0] ? String(rs[0][0]).toUpperCase() : null;
-    if (tabela && TAB.test(tabela) && rs.every((r) => String(r[0]).toUpperCase() === tabela)) {
-        const pares = rs.map((r) => ({ orig: String(r[1]).toUpperCase(), dest: String(r[2]).toUpperCase() }));
-        const campos = rowsOf(await query(`SELECT NOMECAMPO FROM TDDCAM WHERE NOMETAB = '${tabela}'`)).map((r) => String(r[0]).toUpperCase());
-        v = { tabela, pares, campos };
-    }
+    // sem linha (ligação inexistente ou falha passageira que voltou vazia): não fica em cache
+    if (!tabela || !TAB.test(tabela) || !rs.every((r) => String(r[0]).toUpperCase() === tabela)) return null;
+    // cada par sai da mesma linha (campo da origem → campo do destino): a ordem das linhas não importa
+    const pares = rs.map((r) => ({ orig: String(r[1]).toUpperCase(), dest: String(r[2]).toUpperCase() }));
+    const campos = rowsOf(await query(`SELECT NOMECAMPO FROM TDDCAM WHERE NOMETAB = '${tabela}'`)).map((r) => String(r[0]).toUpperCase());
+    const v = { tabela, pares, campos, condicao: condicaoDaLigacao(rs.map((r) => r[3]).find((x) => x)) };
     cacheLigacoes.set(k, { em: Date.now(), v });
     return v;
+}
+
+/**
+ * Condição SQL da EXPRESSAO da ligação (TDDLIG), sem os parâmetros @ref-param[...]/@form-filter[...]
+ * (que não filtram a ligação). null = sem condição.
+ */
+export function condicaoDaLigacao(expr) {
+    let t = String(expr ?? '');
+    for (let antes; antes !== t;) { antes = t; t = t.replace(/@[A-Za-z-]+\[[^\]]*\]/g, ' '); }
+    t = t.trim();
+    return t || null;
 }
 
 /**

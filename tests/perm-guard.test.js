@@ -192,6 +192,11 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: 'WITH X AS (SELECT * FROM TGFFIN) SELECT * FROM X' }), /TGFFIN/, 'CTE');
     assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM TGFVOA' }), /não aparece em nenhuma tela/);
     assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM TABLE(PKG.F())' }), /não é possível conferir/);
+    // literal com "--"/"/*" não esconde tabela; q'[...]' é dúvida
+    assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: "SELECT * FROM TGFCAB WHERE OBS <> '--' AND CODPARC IN (SELECT CODPARC FROM TGFFIN)" }), /TGFFIN/);
+    assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: "SELECT * FROM TGFCAB WHERE OBS <> '/*' AND NUNOTA IN (SELECT NUNOTA FROM TGFFIN) AND OBS <> '*/'" }), /TGFFIN/);
+    assert.match(await mcp(51, 'mge_dbexplorer_query', { sql: "SELECT * FROM TGFCAB WHERE OBS <> q'[ ' ]' AND NUNOTA IN (SELECT NUNOTA FROM TGFFIN)" }), /não é possível conferir/);
+    assert.equal(await mcp(0, 'mge_dbexplorer_query', { sql: "SELECT * FROM TGFCAB WHERE OBS <> q'[ ' ]'" }), null, 'SUP passa');
     assert.equal(await mcp(51, 'mge_dbexplorer_query', { sql: "SELECT * FROM TGFCAB WHERE OBS = 'FROM TGFFIN'" }), null, 'texto entre aspas não é tabela');
     assert.equal(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT NOMECAMPO FROM TDDCAM' }), null, 'tabela do dicionário: vale a tela Dicionário de Dados');
     assert.equal(await mcp(51, 'mge_dbexplorer_query', { sql: 'SELECT * FROM TDDOPC' }), null, 'tabela do dicionário fora dos domínios também segue o Dicionário');
@@ -275,5 +280,31 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     assert.deepEqual(ligacoesCitadas({ criteriaExpression: 'this.CODPARC IN (SELECT P.CODPARC FROM TGFPAR P' }), ['P']);
     // comentário com "(" não esconde ligação fora da subconsulta
     assert.deepEqual(ligacoesCitadas({ criteriaExpression: '(SELECT 1 /* ( */ FROM DUAL) = 1 OR this.Parceiro.X = 1' }), ['Parceiro']);
+    // literal com "--" ou "/*" não esconde a subconsulta (revisão do item 5): o Oracle lê o literal
+    // inteiro e roda a subconsulta, então a trava também tem de ler
+    const escondidas = [
+        "this.OBSERVACAO <> '--' AND this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE TIPPESSOA = 'J')",
+        "this.OBSERVACAO <> '/*' AND this.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE TIPPESSOA = 'J') AND this.OBSERVACAO <> '*/'",
+        "this.OBSERVACAO <> 'a''--' AND this.CODPARC IN (SELECT P.CODPARC FROM TGFPAR P)",
+    ];
+    for (const c of escondidas) {
+        assert.match(await pode(fonte, 51, ...crit(c)), /RECUSADO.*TGFPAR/s, c);
+        assert.match(await checkPerm('mge_crud_resumir', { rootEntity: 'CabecalhoNota', criteriaExpression: c }, { codUsu: 51, fonte, canal: 'whatsapp' }), /RECUSADO.*TGFPAR/s, `whatsapp: ${c}`);
+        assert.equal(await pode(fonte, 0, ...crit(c)), null, `SUP: ${c}`);
+    }
+    // aspas alternativas do Oracle (q'[...]') e literal/comentário sem fechar: dúvida, recusa (SUP passa)
+    for (const c of [
+        "this.OBSERVACAO <> q'[ ' ]' AND this.CODPARC IN (SELECT CODPARC FROM TGFPAR)",
+        "this.OBSERVACAO <> Q'{x}' AND this.CODEMP = 1",
+        "this.OBSERVACAO <> nq'!x!' AND this.CODEMP = 1",
+        "this.CODEMP = 1 AND this.OBS = 'sem fechar",
+        'this.CODEMP = 1 /* sem fechar',
+    ]) {
+        assert.match(await pode(fonte, 51, ...crit(c)), /RECUSADO/, c);
+        assert.equal(await pode(fonte, 0, ...crit(c)), null, `SUP: ${c}`);
+    }
+    // controle positivo: literal com -- e /* numa subconsulta permitida, e literal N'...' comum
+    assert.equal(await pode(fonte, 51, ...crit("this.OBS <> '--' AND EXISTS (SELECT 1 FROM TGFPRO P WHERE P.DESCRPROD <> '/*' AND P.CODPROD = this.CODPROD)")), null);
+    assert.equal(await pode(fonte, 51, ...crit("this.OBS = N'texto' -- comentário de verdade")), null);
 }
 console.log('perm-guard: ok');

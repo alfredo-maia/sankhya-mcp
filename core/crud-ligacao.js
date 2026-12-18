@@ -50,8 +50,17 @@ const PREDICADO = new RegExp(String.raw`^\s*(?:` + [
     String.raw`(?:NOT\s+)?BETWEEN\s+${V}\s+AND\s+${V}`,
     String.raw`IS\s+(?:NOT\s+)?NULL`,
 ].join('|') + ')', 'i');
-/** Depois do predicado: fim, ")" ou AND/OR. */
+/** Depois do predicado: fim, ")" ou AND/OR (comentários no meio são pulados por semComentarios). */
 const FIM = /^\s*(?:$|\)|(?:AND|OR)\b)/i;
+/** Tira os comentários do começo do texto (o que vem depois deles é que decide o FIM). */
+function semComentarios(t) {
+    let r = t;
+    for (;;) {
+        const m = /^\s*(?:--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)/.exec(r);
+        if (!m || !m[0].length) return r;
+        r = r.slice(m[0].length);
+    }
+}
 /** Antes do caminho: início, "(" ou AND/OR. */
 const INICIO = /(?:^|\(|\b(?:AND|OR))\s*$/i;
 
@@ -91,7 +100,7 @@ export function predicadosDeLigacao(expr) {
                     const campo = caminho.pop();
                     const p = PREDICADO.exec(depois);
                     const okAntes = INICIO.test(s.slice(0, i));
-                    const okDepois = p && FIM.test(depois.slice(p[0].length));
+                    const okDepois = p && FIM.test(semComentarios(depois.slice(p[0].length)));
                     const fim = i + m[0].length + (okDepois ? p[0].length : 0);
                     out.push({
                         ini: i, fim, ligacoes: caminho, campo: campo.toUpperCase(),
@@ -158,6 +167,13 @@ export async function traduzirLigacoes(expr, raiz, resolver) {
             }
             niveis.push(r);
             origem = lig;
+        }
+        // ligação com condição extra no dicionário (TDDLIG.EXPRESSAO): a subconsulta só pela chave
+        // ampliaria o filtro; a pessoa escreve a subconsulta com a condição
+        const comCondicao = a.ligacoes.findIndex((_, k) => niveis[k].condicao);
+        if (comCondicao >= 0) {
+            const modelo = montar(niveis, `<condição com ${a.campo}>`);
+            return { erro: `A ligação ${a.ligacoes[comCondicao]} tem condição própria no dicionário do Sankhya (${String(niveis[comCondicao].condicao).slice(0, 200)}); o MCP não traduz "${a.trecho}" para não ampliar o filtro. Escreva como subconsulta, com essa condição sobre ${niveis[comCondicao].tabela}${modelo ? `: ${modelo}` : ' (EXISTS sobre as tabelas das ligações).'}` };
         }
         const ultimo = niveis[niveis.length - 1];
         const modelo = montar(niveis, `<condição com ${a.campo}>`);

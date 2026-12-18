@@ -15,14 +15,52 @@ const PALAVRAS = new Set([
 ]);
 const SUSPEITOS = new Set(['TABLE', 'LATERAL', 'OPENQUERY', 'OPENROWSET', 'OPENDATASOURCE', 'XMLTABLE', 'JSON_TABLE']);
 
-/** Tira comentários e literais (o conteúdo de '...' não é tabela). */
+const IDENT = /[A-Za-z0-9_$#]/;
+
+/**
+ * Tira comentários e literais (o conteúdo de '...' não é tabela), numa passada só da esquerda para a
+ * direita, como o Oracle lê: dentro de um literal, "--" e "/*" são texto; dentro de um comentário,
+ * aspas são texto. Ler comentários antes dos literais deixava um literal '--' esconder o resto do SQL.
+ * Aspas alternativas do Oracle (q'[...]', nq'{...}') e literal, identificador ou comentário sem
+ * fechar viram `duvida` (quem chama recusa).
+ * @returns {{texto:string, duvida:string|null}}
+ */
 function limpar(sql) {
-    return String(sql ?? '')
-        .replace(/\/\*[\s\S]*?\*\//g, ' ')
-        .replace(/--[^\n]*/g, ' ')
-        .replace(/'(?:[^']|'')*'/g, "''")
-        // identificador entre aspas ou colchetes vira nome comum ("SANKHYA"."TSIUSU", [dbo].[TSIUSU])
-        .replace(/"([^"]*)"|\[([^\]]*)\]/g, (_, a, b) => { const v = a ?? b; return /^[A-Za-z_][A-Za-z0-9_$#]*$/.test(v) ? v : ' ?? '; });
+    const s = String(sql ?? '');
+    let out = ''; let i = 0;
+    while (i < s.length) {
+        const c = s[i];
+        if (c === "'") {
+            // q'x...x' / nq'x...x': o delimitador muda e um ' no meio não fecha o literal
+            const a = s[i - 1]; const b = s[i - 2];
+            if ((a === 'q' || a === 'Q') && (!b || !IDENT.test(b) || ((b === 'n' || b === 'N') && !IDENT.test(s[i - 3] ?? '')))) {
+                return { texto: out, duvida: "aspas alternativas (q'...') no SQL" };
+            }
+            let j = i + 1;
+            for (;;) {
+                if (j >= s.length) return { texto: out, duvida: 'texto entre aspas sem fechar' };
+                if (s[j] === "'") { if (s[j + 1] === "'") { j += 2; continue; } break; }
+                j++;
+            }
+            out += "''"; i = j + 1; continue;
+        }
+        if (c === '"' || c === '[') {
+            // identificador entre aspas ou colchetes vira nome comum ("SANKHYA"."TSIUSU", [dbo].[TSIUSU])
+            const fim = s.indexOf(c === '"' ? '"' : ']', i + 1);
+            if (fim < 0) return { texto: out, duvida: 'identificador entre aspas sem fechar' };
+            const v = s.slice(i + 1, fim);
+            out += /^[A-Za-z_][A-Za-z0-9_$#]*$/.test(v) ? v : ' ?? ';
+            i = fim + 1; continue;
+        }
+        if (c === '-' && s[i + 1] === '-') { const k = s.indexOf('\n', i); out += ' '; i = k < 0 ? s.length : k + 1; continue; }
+        if (c === '/' && s[i + 1] === '*') {
+            const k = s.indexOf('*/', i + 2);
+            if (k < 0) return { texto: out, duvida: 'comentário sem fechar' };
+            out += ' '; i = k + 2; continue;
+        }
+        out += c; i++;
+    }
+    return { texto: out, duvida: null };
 }
 
 function tokens(sql) {
@@ -57,10 +95,11 @@ function nomesCte(tk) {
  * @returns {{tabelas:string[], duvida:string|null}} tabelas em MAIÚSCULAS (sem esquema), sem DUAL e sem CTE.
  */
 export function tabelasDoSql(sql) {
-    const tk = tokens(limpar(sql));
+    const limpo = limpar(sql);
+    const tk = tokens(limpo.texto);
     const ctes = nomesCte(tk);
     const tabelas = new Set();
-    let duvida = null;
+    let duvida = limpo.duvida;
 
     // lê um item da lista do FROM a partir de i (até hi); devolve o índice depois dele (e do apelido)
     const item = (i, hi) => {

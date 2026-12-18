@@ -122,8 +122,8 @@ export default [
     const extra = (Number.isInteger(args.pagina) ? ` offsetPage="${args.pagina}"` : "") + (args.ordenarPor ? ` orderByExpression="${xmlEscape(args.ordenarPor)}"` : "");
     const xml = `<serviceRequest serviceName="CRUDServiceProvider.loadRecords"><requestBody><dataSet rootEntity="${xmlEscape(args.rootEntity)}"${extra}><entity><fieldset list="${xmlEscape(args.fieldset || "*")}"/></entity><criteria>${paramsXml}<expression>${xmlEscape(criteriaExpression)}</expression></criteria></dataSet><clientEventList/></requestBody></serviceRequest>`;
     const result = await callXml("CRUDServiceProvider.loadRecords", xml, { module: "mge" });
-    // recusa do Sankhya com ORA-00904 "LIGACAO"."CAMPO": a mensagem já traz como escrever
-    try { lerRegistros(result.data); } catch (e) { if (/subconsulta/.test(e.message)) return errorResult(e.message); }
+    // recusa do Sankhya com ORA-00904 "LIGACAO"."CAMPO" ou "RAIZ"."CAMPO": a mensagem já traz como escrever
+    try { lerRegistros(result.data, args.rootEntity); } catch (e) { if (e.dica) return errorResult(e.message); }
     const h = cabecalho(result.data);
     const nota = h.hasMore
         ? `HÁ MAIS REGISTROS: esta é a página ${h.offsetPage ?? args.pagina}; chame de novo com pagina=${(h.offsetPage ?? args.pagina) + 1} (mesmo filtro e ordenarPor). Para totais ou rankings use mge_crud_resumir.`
