@@ -193,10 +193,13 @@ const DAY_MS = 86400_000;
 function eventDetail(e: AuditEvent): { access?: 'read' | 'write'; tags: string[]; text: string } {
   const d = e.detail ?? '';
   if (e.result !== 'ok') return { tags: [], text: d || '—' };
+  // resolve/my-clients que deram certo chegam agregados por hora: "n=<vezes> último: <detalhe>"
+  const vezes = Number(d.match(/^n=(\d+)/)?.[1] ?? 1);
+  const naHora = vezes > 1 ? [`${vezes}× na hora`] : [];
   if (e.action === 'resolve') {
     const access = /access=write/.test(d) ? 'write' : /access=read/.test(d) ? 'read' : undefined;
     // etiquetas curtas ao lado do nível: por onde entrou e o teto do token
-    const tags: string[] = [];
+    const tags: string[] = [...naHora];
     if (/via=oauth/.test(d)) tags.push('OAuth');
     if (/teto=leitura/.test(d)) tags.push('teto: leitura');
     const vpn = d.match(/vpn=(\S+)/)?.[1];
@@ -204,7 +207,7 @@ function eventDetail(e: AuditEvent): { access?: 'read' | 'write'; tags: string[]
   }
   if (e.action === 'my-clients') {
     const n = Number(d.match(/itens=(\d+)/)?.[1] ?? NaN);
-    return { tags: [], text: Number.isFinite(n) ? `${n} ${n === 1 ? 'cliente liberado' : 'clientes liberados'}` : d };
+    return { tags: naHora, text: Number.isFinite(n) ? `${n} ${n === 1 ? 'cliente liberado' : 'clientes liberados'}` : d };
   }
   if (e.action === 'activator-nodes') {
     const n = d.match(/nós=(\d+)/)?.[1];
@@ -485,7 +488,8 @@ export function Security() {
         lede={
           retention ? (
             <>
-              Registros guardados por {plural(retention.days, 'dia', 'dias')}:{' '}
+              Chamadas e testes guardados por {plural(retention.days, 'dia', 'dias')}
+              {retention.auditDays ? <>, eventos por {plural(retention.auditDays, 'dia', 'dias')}</> : null}:{' '}
               {plural(retention.counts.apiLog, 'chamada', 'chamadas')},{' '}
               {plural(retention.counts.audit, 'evento', 'eventos')} e{' '}
               {plural(retention.counts.tests, 'teste', 'testes')}.

@@ -463,6 +463,8 @@ export interface AllTests {
 export interface RetentionInfo {
   days: number;
   cutoff: string;
+  /** Dias de retenção da auditoria (eventos), maior que a do log de API. */
+  auditDays?: number;
   counts: { apiLog: number; audit: number; tests: number };
 }
 

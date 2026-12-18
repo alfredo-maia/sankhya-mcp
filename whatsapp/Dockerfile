@@ -38,6 +38,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 COPY src ./src
 # /data: estado da conversa e config do MCP por vínculo (volume nomeado); HOME do Claude.
-RUN mkdir -p /data && chown node:node /data
+# /app/var/logs: log em JSONL por dia (volume nomeado; sobrevive ao deploy). Criada aqui com dono
+# node para o volume novo herdar a permissão.
+RUN mkdir -p /data /app/var/logs && chown node:node /data /app/var /app/var/logs
 USER node
 CMD ["node", "src/index.js"]

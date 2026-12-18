@@ -135,11 +135,14 @@ services:
       EVOLUTION_URL: http://evolution:8080   # Evolution próprio, só na rede interna
     volumes:
       - snkia_whatsapp_data:/data
+      # log do serviço em JSONL por dia (whatsapp-AAAA-MM-DD.jsonl): o stdout some quando o
+      # container é recriado no deploy; aqui fica WA_LOG_RETENTION_DAYS (30) dias, até WA_LOG_MAX_MB (50) por dia
+      - snkia_whatsapp_logs:/app/var/logs
     depends_on:
       - mcp
       - portal-api
       - evolution
-    # travas do container: sistema de arquivos só leitura (exceto /data e /tmp), sem
+    # travas do container: sistema de arquivos só leitura (exceto /data, /app/var/logs e /tmp), sem
     # capabilities, sem escalar privilégio, com teto de memória e processos
     read_only: true
     tmpfs:
@@ -212,4 +215,5 @@ services:
 volumes:
   snkia_pg_data:
   snkia_whatsapp_data:
+  snkia_whatsapp_logs:
   snkia_evolution_pg:

@@ -69,4 +69,76 @@ maybe('PgStore (Postgres real)', () => {
     expect(n).toBe(1);
     expect((await store.readAll<{ id: string }>(col)).map((r) => r.id)).not.toContain('a');
   });
+
+  it('count conta sem ler o conteúdo e só da coleção pedida', async () => {
+    expect(await store.count(col)).toBe((await store.readAll(col)).length);
+    expect(await store.count('colecao_que_nao_existe')).toBe(0);
+  });
+});
+
+/** Unidade (sem banco): o append usa uma ida só e tenta de novo quando a conexão não saiu. */
+describe('PgStore.append sem banco', () => {
+  function comPoolFalso(falhas: string[]) {
+    const store = new PgStore('postgres://ninguem@127.0.0.1:1/x');
+    const chamadas: string[] = [];
+    (store as any).pool = {
+      query: async (sql: string) => {
+        chamadas.push(sql);
+        const erro = falhas.shift();
+        if (erro) throw new Error(erro);
+        return { rows: [], rowCount: 1 };
+      },
+      connect: async () => { throw new Error('append não deveria segurar conexão própria'); },
+      end: async () => undefined,
+    };
+    return { store, chamadas };
+  }
+
+  it('grava com um único comando (lock compartilhado + INSERT), sem BEGIN/COMMIT', async () => {
+    const { store, chamadas } = comPoolFalso([]);
+    await store.append('audit', { id: 'x' });
+    expect(chamadas).toHaveLength(1);
+    expect(chamadas[0]).toMatch(/pg_advisory_xact_lock_shared/);
+    expect(chamadas[0]).toMatch(/INSERT INTO store_docs/);
+  });
+
+  it('espera estourada por conexão: tenta de novo e não perde a linha', async () => {
+    const t = 'timeout exceeded when trying to connect';
+    const { store, chamadas } = comPoolFalso([t, t]);
+    await expect(store.append('audit', { id: 'x' })).resolves.toBeUndefined();
+    expect(chamadas).toHaveLength(3);
+  });
+
+  it('outros erros sobem na hora (sem repetir uma gravação que pode ter ido)', async () => {
+    const { store, chamadas } = comPoolFalso(['deadlock detected']);
+    await expect(store.append('audit', { id: 'x' })).rejects.toThrow(/deadlock/);
+    expect(chamadas).toHaveLength(1);
+  });
+});
+
+/**
+ * Banco zerado (como o Postgres do CI): vários processos iniciando juntos não podem falhar
+ * no CREATE TABLE IF NOT EXISTS (causa de falha intermitente quando dois arquivos de teste
+ * sobem o store ao mesmo tempo).
+ */
+maybe('PgStore.init concorrente num banco novo (Postgres real)', () => {
+  const nome = `init_${Date.now()}`;
+  const admin = () => new PgStore(url!);
+
+  afterAll(async () => {
+    const a = admin();
+    await (a as any).pool.query(`DROP DATABASE IF EXISTS ${nome}`);
+    await a.close();
+  });
+
+  it('três init simultâneos: todos ok', async () => {
+    const a = admin();
+    await (a as any).pool.query(`CREATE DATABASE ${nome}`);
+    await a.close();
+    const alvo = url!.replace(/\/[^/?]*(\?.*)?$/, `/${nome}$1`);
+    const stores = [new PgStore(alvo), new PgStore(alvo), new PgStore(alvo)];
+    const r = await Promise.allSettled(stores.map((s) => s.init()));
+    await Promise.all(stores.map((s) => s.close()));
+    expect(r.map((x) => (x.status === 'rejected' ? String(x.reason?.message) : 'ok'))).toEqual(['ok', 'ok', 'ok']);
+  });
 });
