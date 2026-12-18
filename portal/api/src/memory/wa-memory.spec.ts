@@ -17,8 +17,8 @@ import { SENHA, SENHA_SVC, sankhyaFalso } from '../erp-links/sankhya-falso.spec-
 import { WaLoginService } from '../wa-login/wa-login.service';
 import { MemoryService } from './memory.service';
 import { AiMemoryClient } from './aimemory.client';
-import { WA_MEMORY_SCOPES, WaMemoryService, sanitizeMemory, waMemoryScope } from './wa-memory.service';
-import { WaMemoryRememberDto, WaMemoryWhoDto } from './wa-memory.controller';
+import { WA_MEMORY_BUDGET_CHARS, WA_MEMORY_SCOPES, WaMemoryService, sanitizeMemory, waMemoryScope } from './wa-memory.service';
+import { WaMemoryForgetItemDto, WaMemoryRememberDto, WaMemoryReplaceDto, WaMemoryWhoDto } from './wa-memory.controller';
 
 /**
  * ai-memory falso com a regra que importa: projeto `restricted` só abre para quem o criou (ou tem
@@ -147,8 +147,8 @@ describe('WhatsApp: memória de longo prazo isolada por empresa, número e pesso
     await entrar('maria', ids.zapi);
     await entrar('bia', ids.zapi);
     expect(await mem.lembrar({ ...quem('maria'), texto: 'Prefere ver valores sem centavos' })).toEqual({ gravada: true });
-    expect(await mem.ler(quem('maria'))).toEqual({ ativa: true, lembrancas: ['Prefere ver valores sem centavos'] });
-    expect(await mem.ler(quem('bia'))).toEqual({ ativa: true, lembrancas: [] });
+    expect(await mem.ler(quem('maria'))).toMatchObject({ ativa: true, lembrancas: ['Prefere ver valores sem centavos'] });
+    expect(await mem.ler(quem('bia'))).toMatchObject({ ativa: true, lembrancas: [] });
     // e nem o esquecer de B apaga a de A
     await mem.esquecer(quem('bia'));
     expect((await mem.ler(quem('maria'))).lembrancas).toHaveLength(1);
@@ -158,7 +158,7 @@ describe('WhatsApp: memória de longo prazo isolada por empresa, número e pesso
     await entrar('bia', ids.zapi);
     await mem.lembrar({ ...quem('bia'), texto: 'Na Zapi acompanha o parceiro Mercado Bom' });
     await entrar('bia', ids.social, { switchCompany: true });
-    expect(await mem.ler(quem('bia'))).toEqual({ ativa: true, lembrancas: [] });
+    expect(await mem.ler(quem('bia'))).toMatchObject({ ativa: true, lembrancas: [] });
     await mem.lembrar({ ...quem('bia'), texto: 'Na Social quer o resumo por vendedor' });
     expect((await mem.ler(quem('bia'))).lembrancas).toEqual(['Na Social quer o resumo por vendedor']);
     await entrar('bia', ids.zapi, { switchCompany: true });
@@ -272,7 +272,7 @@ describe('WhatsApp: memória de longo prazo isolada por empresa, número e pesso
   it('/esquecer apaga tudo da pessoa; a validade da empresa apaga as vencidas; repetida não duplica', async () => {
     await entrar('bia', ids.social);
     await mem.lembrar({ ...quem('bia'), texto: 'Quer o resumo por vendedor' });
-    expect(await mem.lembrar({ ...quem('bia'), texto: 'quer o resumo por vendedor' })).toEqual({ gravada: false });
+    expect(await mem.lembrar({ ...quem('bia'), texto: 'quer o resumo por vendedor' })).toMatchObject({ gravada: false });
     expect(await mem.esquecer(quem('bia'))).toEqual({ apagadas: 1, ativa: true });
     expect((await mem.ler(quem('bia'))).lembrancas).toEqual([]);
 
@@ -283,6 +283,135 @@ describe('WhatsApp: memória de longo prazo isolada por empresa, número e pesso
     await entrar('bia', ids.social);
     expect((await mem.ler(quem('bia'))).lembrancas).toEqual([]);
     expect(aim.todas()).toEqual([]);
+  });
+
+  describe('consolidação (modelo do Hermes): ids, substituir, esquecer um item, orçamento e dedup', () => {
+    const itensDe = async (who: 'maria' | 'bia') => (await mem.ler(quem(who))).itens!;
+
+    it('cada lembrança tem um id curto tirado do caminho; ler mostra o uso do orçamento', async () => {
+      await entrar('maria', ids.zapi);
+      await mem.lembrar({ ...quem('maria'), texto: 'Prefere respostas curtas' });
+      const r = await mem.ler(quem('maria'));
+      expect(r.itens).toHaveLength(1);
+      expect(r.itens![0].texto).toBe('Prefere respostas curtas');
+      expect(r.itens![0].id).toMatch(/^[A-Za-z0-9_-]{1,40}$/);
+      const path = [...aim.pages.get(Object.values(waMemoryScope(ids.zapi, inst, ids.maria)).join('/'))!.keys()][0];
+      expect(path).toBe(`notes/${path.slice(6, -3)}.md`);
+      expect(path.endsWith(`-${r.itens![0].id}.md`)).toBe(true);
+      expect(r).toMatchObject({ usados: 'Prefere respostas curtas'.length, limite: WA_MEMORY_BUDGET_CHARS, cheia: false });
+      expect(WA_MEMORY_BUDGET_CHARS).toBe(2200);
+    });
+
+    it('substitui e esquece UMA lembrança pelo id, no escopo da própria pessoa', async () => {
+      await entrar('maria', ids.zapi);
+      await mem.lembrar({ ...quem('maria'), texto: 'Considera vendas as TOPs 55 e 97' });
+      await mem.lembrar({ ...quem('maria'), texto: 'Exclui a empresa 3 do faturamento' });
+      const [exclui, vendas] = await itensDe('maria');
+      expect(await mem.substituir({ ...quem('maria'), id: vendas.id, texto: 'Considera vendas as TOPs 55, 97 e 120' })).toEqual({ substituida: true });
+      expect((await mem.ler(quem('maria'))).lembrancas.sort()).toEqual(['Considera vendas as TOPs 55, 97 e 120', 'Exclui a empresa 3 do faturamento']);
+      expect(await mem.esquecerItem({ ...quem('maria'), id: exclui.id })).toEqual({ apagada: true });
+      expect((await mem.ler(quem('maria'))).lembrancas).toEqual(['Considera vendas as TOPs 55, 97 e 120']);
+      // id que já não existe: nada acontece
+      expect(await mem.esquecerItem({ ...quem('maria'), id: exclui.id })).toEqual({ apagada: false });
+      // o texto novo também passa pela limpeza (senha não se guarda; documento é mascarado)
+      const [atual] = await itensDe('maria');
+      expect(await mem.substituir({ ...quem('maria'), id: atual.id, texto: 'a senha é 123' })).toMatchObject({ substituida: false });
+      expect(await mem.substituir({ ...quem('maria'), id: atual.id, texto: 'Acompanha o CNPJ 11222333000181' })).toEqual({ substituida: true });
+      expect((await mem.ler(quem('maria'))).lembrancas).toEqual(['Acompanha o CNPJ [protegido]']);
+      expect(aim.todas().join('\n')).not.toContain('11222333000181');
+    });
+
+    it('id de outra pessoa ou fora do formato é recusado sem tocar em nada', async () => {
+      await entrar('maria', ids.zapi);
+      await entrar('bia', ids.zapi);
+      await mem.lembrar({ ...quem('bia'), texto: 'Bia acompanha a filial 2' });
+      await mem.lembrar({ ...quem('maria'), texto: 'Maria acompanha a filial 7' });
+      const [daBia] = await itensDe('bia');
+      expect(await mem.substituir({ ...quem('maria'), id: daBia.id, texto: 'trocado' })).toEqual({ substituida: false, motivo: 'inexistente' });
+      expect(await mem.esquecerItem({ ...quem('maria'), id: daBia.id })).toEqual({ apagada: false });
+      expect((await mem.ler(quem('bia'))).lembrancas).toEqual(['Bia acompanha a filial 2']);
+      const bia = waMemoryScope(ids.zapi, inst, ids.bia);
+      const caminhoBia = [...aim.pages.get(`${bia.workspace}/${bia.project}`)!.keys()][0];
+      const antes = aim.calls.length;
+      for (const id of ['', '../x', 'a/b', 'a b', 'a'.repeat(41), caminhoBia, `${bia.workspace}/${bia.project}/${caminhoBia}`, 'mem-1-x.md']) {
+        expect(await mem.substituir({ ...quem('maria'), id, texto: 'x' })).toEqual({ substituida: false, motivo: 'id' });
+        expect(await mem.esquecerItem({ ...quem('maria'), id })).toEqual({ apagada: false });
+      }
+      expect(aim.calls.length).toBe(antes); // nem chegou ao ai-memory
+      // toda escrita/apagamento feita como Maria ficou no projeto dela
+      const daMaria = waMemoryScope(ids.zapi, inst, ids.maria);
+      for (const c of aim.calls.filter((x) => x.user.endsWith(ids.maria))) expect(c.args).toMatchObject({ workspace: daMaria.workspace, project: daMaria.project });
+      // a rota valida o id e não aceita caminho, escopo nem usuário
+      const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
+      const meta = (t: unknown): ArgumentMetadata => ({ type: 'body', metatype: t as never });
+      await expect(pipe.transform({ ...quem('maria'), id: 'ab12', texto: 'x' }, meta(WaMemoryReplaceDto))).resolves.toBeTruthy();
+      await expect(pipe.transform({ ...quem('maria'), id: 'ab12' }, meta(WaMemoryForgetItemDto))).resolves.toBeTruthy();
+      for (const bad of [{ id: '../x' }, { id: 'a'.repeat(41) }, { id: 'ab12', path: caminhoBia }, { id: 'ab12', project: bia.project }, { id: 'ab12', userId: ids.bia }]) {
+        await expect(pipe.transform({ ...quem('maria'), texto: 'x', ...bad }, meta(WaMemoryReplaceDto))).rejects.toBeInstanceOf(BadRequestException);
+        await expect(pipe.transform({ ...quem('maria'), ...bad }, meta(WaMemoryForgetItemDto))).rejects.toBeInstanceOf(BadRequestException);
+      }
+    });
+
+    it('orçamento: lembrar que estouraria não grava (cheia) e a leitura avisa; esquecer libera', async () => {
+      await entrar('maria', ids.zapi);
+      const letras = 'abcdefghij';
+      let i = 0;
+      for (; i < 7; i++) expect(await mem.lembrar({ ...quem('maria'), texto: `Assunto ${letras[i]} ${letras[i].repeat(280)}` })).toEqual({ gravada: true });
+      const curto = `Curto ${'k'.repeat(144)}`; // 7 x 290 + 150 = 2180
+      expect(await mem.lembrar({ ...quem('maria'), texto: curto })).toEqual({ gravada: true });
+      const antes = await mem.ler(quem('maria'));
+      expect(antes.usados).toBe(2180);
+      expect(antes.cheia).toBe(false);
+      expect(await mem.lembrar({ ...quem('maria'), texto: `Assunto ${letras[i]} ${letras[i].repeat(280)}` })).toEqual({ gravada: false, motivo: 'cheia' });
+      const depois = await mem.ler(quem('maria'));
+      expect(depois.itens).toHaveLength(8);
+      expect(depois.itens![0].texto).toBe(curto);
+      expect(depois.cheia).toBe(true);
+      // substituir por um texto maior que estoura também é recusado (2180 - 150 + 299)
+      expect(await mem.substituir({ ...quem('maria'), id: depois.itens![0].id, texto: `Assunto z ${'z'.repeat(289)}` })).toEqual({ substituida: false, motivo: 'cheia' });
+      expect((await mem.ler(quem('maria'))).itens![0].texto).toBe(curto);
+      // consolidar libera espaço e a leitura deixa de avisar
+      await mem.esquecerItem({ ...quem('maria'), id: depois.itens![0].id });
+      expect((await mem.ler(quem('maria'))).cheia).toBe(false);
+      expect(await mem.lembrar({ ...quem('maria'), texto: 'Curta' })).toEqual({ gravada: true });
+    });
+
+    it('dedup por contenção: o novo que contém uma existente a substitui; o contido numa existente não grava', async () => {
+      await entrar('maria', ids.zapi);
+      await mem.lembrar({ ...quem('maria'), texto: 'Considera vendas as TOPs 55 e 97.' });
+      await mem.lembrar({ ...quem('maria'), texto: 'Acompanha a filial 2' });
+      // palavra inteira: "filial 25" não contém "filial 2"
+      expect(await mem.lembrar({ ...quem('maria'), texto: 'Acompanha a filial 25' })).toEqual({ gravada: true });
+      expect(await mem.lembrar({ ...quem('maria'), texto: 'Sempre analisar faturamento excluindo a empresa 3; considera vendas as TOPs 55 e 97, e devoluções nas TOPs 120' }))
+        .toEqual({ gravada: true, substituiu: 1 });
+      expect((await mem.ler(quem('maria'))).lembrancas.sort()).toEqual([
+        'Acompanha a filial 2', 'Acompanha a filial 25',
+        'Sempre analisar faturamento excluindo a empresa 3; considera vendas as TOPs 55 e 97, e devoluções nas TOPs 120',
+      ]);
+      // igual (maiúsculas, espaços e pontuação não importam): repetida
+      expect(await mem.lembrar({ ...quem('maria'), texto: '  ACOMPANHA a filial, 25 ' })).toEqual({ gravada: false, motivo: 'repetida' });
+      expect((await mem.ler(quem('maria'))).itens).toHaveLength(3);
+      // apenas contido numa existente NÃO é repetido: mudança de opinião não pode se perder
+      await mem.lembrar({ ...quem('maria'), texto: 'Não prefere tabelas' });
+      expect(await mem.lembrar({ ...quem('maria'), texto: 'Prefere tabelas' })).toEqual({ gravada: true });
+    });
+
+    it('auditoria de substituir e esquecer-item sem o conteúdo', async () => {
+      await entrar('maria', ids.zapi);
+      await mem.lembrar({ ...quem('maria'), texto: 'Texto secreto de trabalho alfa' });
+      const [it1] = await itensDe('maria');
+      await mem.substituir({ ...quem('maria'), id: it1.id, texto: 'Texto secreto de trabalho beta' });
+      const [it2] = await itensDe('maria');
+      await mem.esquecerItem({ ...quem('maria'), id: it2.id });
+      const log = await audit.recent(50);
+      const sub = log.find((e) => e.action === 'wa.memoria.substituir');
+      const esq = log.find((e) => e.action === 'wa.memoria.esquecer-item');
+      expect(sub).toMatchObject({ actorUserId: ids.maria, clientId: ids.zapi, result: 'ok', detail: 'itens=1' });
+      expect(esq).toMatchObject({ actorUserId: ids.maria, clientId: ids.zapi, result: 'ok', detail: 'itens=1' });
+      const disco = readdirSync(dir).map((f) => { try { return readFileSync(join(dir, f), 'utf8'); } catch { return ''; } }).join('\n');
+      expect(JSON.stringify(log)).not.toMatch(/secreto|alfa|beta/);
+      expect(disco).not.toMatch(/secreto/);
+    });
   });
 
   it('usuário excluído: a memória dele é apagada em todas as empresas', async () => {
