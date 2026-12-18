@@ -260,9 +260,34 @@ try {
             assert.ok(names.includes('mge_crud_resumir'), 'resumo listado no canal');
             assert.ok(names.includes('mge_nota_segunda_via') && names.includes('mge_boleto_segunda_via'), 'segunda via listada no canal');
             assert.ok(names.every((n) => ['mge_crud_find', 'mge_crud_load_records', 'mge_crud_resumir', 'mge_nota_segunda_via', 'mge_boleto_segunda_via', 'mge_guia', 'mge_session_status', 'sankhya_listar_clientes', 'sankhya_selecionar_cliente',
-                'sankhya_receitas_listar', 'sankhya_receita_ler', 'sankhya_receita_salvar', 'sankhya_receita_apagar'].includes(n)), names.join(','));
+                'sankhya_receitas_listar', 'sankhya_receita_ler', 'sankhya_receita_salvar', 'sankhya_receita_apagar',
+                'sankhya_conversas_buscar'].includes(n)), names.join(','));
             assert.ok(names.includes('sankhya_receitas_listar'), 'relatórios salvos listados no canal (#129)');
+            assert.ok(names.includes('sankhya_conversas_buscar'), 'histórico de conversas listado no canal');
         }
+    });
+    check('WhatsApp: histórico de conversas só no canal; a pessoa sai do token (sem a memória avisa; com ela, acha)', async () => {
+        const r = await wa.callTool({ name: 'sankhya_conversas_buscar', arguments: { q: 'select faturamento', userId: uSocial.id, clientId: cSocial.id } });
+        assert.ok(!r.isError, text(r));
+        assert.match(text(r), /não está ligado/);
+        // com a memória ligada: o serviço do WhatsApp registra o turno e o assistente acha (só o da pessoa)
+        await api('PATCH', `/clients/${cZapi.id}`, { features: { whatsapp: { enabled: true, memoria: true } } }, adm);
+        try {
+            const reg = await (await fetch(`${P}/internal/whatsapp/historico/registrar`, { method: 'POST', headers: { 'x-internal-key': INTERNAL_KEY, 'content-type': 'application/json' },
+                body: JSON.stringify({ instance: waLink.instance, phone: '5562991230001', pergunta: 'Relatório de faturamento por TOP de novembro, CPF 123.456.789-09', resposta: 'Total R$ 10' }) })).json();
+            assert.deepEqual(reg, { gravado: true });
+            const achou = text(await wa.callTool({ name: 'sankhya_conversas_buscar', arguments: { q: 'aquele relatório de faturamento' } }));
+            assert.match(achou, /Relatório de faturamento por TOP de novembro/);
+            assert.doesNotMatch(achou, /123\.456\.789-09/);
+        } finally {
+            await api('PATCH', `/clients/${cZapi.id}`, { features: { whatsapp: { enabled: true, memoria: false } } }, adm);
+        }
+        // MCP normal: não lista e, chamada direto, recusa
+        const normal = await connect(TZ, cZapi.id);
+        assert.ok(!(await normal.listTools()).tools.some((t) => t.name === 'sankhya_conversas_buscar'), 'fora do WhatsApp não lista');
+        const fora = await normal.callTool({ name: 'sankhya_conversas_buscar', arguments: { q: 'x' } });
+        assert.equal(fora.isError, true);
+        assert.match(text(fora), /só está disponível no assistente do WhatsApp/);
     });
     check('WhatsApp: SQL livre e outras ferramentas chamadas direto são recusadas (sem chegar ao ERP)', async () => {
         for (const [c, name, args] of [[wa, 'mge_dbexplorer_query', { sql: 'SELECT 1 FROM DUAL' }], [waMulti, 'mge_dbexplorer_query', { sql: 'SELECT 1 FROM DUAL' }],

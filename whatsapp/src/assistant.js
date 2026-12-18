@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { REPLY_MARK, classify, digitsOf, loginText } from './filter.js';
 import { claudeArgs, replyTextOf, errorKindOf } from './claude.js';
-import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria } from './memoria.js';
+import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria, registrarTurno } from './memoria.js';
 
 export const SESSION_TTL_MS = 30 * 60 * 1000;
 export const MAX_REPLY_CHARS = 4000;
@@ -85,7 +85,7 @@ export function createAssistant(link, deps) {
         evolution.presence(link.instance, replyTo()).catch(() => {});
         const t0 = now();
         try {
-            const r = await runClaude(claudeArgs({ prompt: text, link, mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz, memoria, glossario: g.glossario ?? null }), { cwd: dir });
+            const r = await runClaude(claudeArgs({ prompt: text, link, mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz, memoria, glossario: g.glossario ?? null, historico: g.memoria === true }), { cwd: dir });
             state.sessionId = r.session_id || state.sessionId; state.lastAt = now(); save();
             log('resposta', { ...tag, ms: now() - t0, turnos: r.num_turns, retomou: !!resumeId, erro: !!r.is_error });
             if (r.is_error) log('erro do claude', { ...tag, motivo: errorKindOf(r) });
@@ -93,6 +93,8 @@ export function createAssistant(link, deps) {
             if (deps.anexos && !r.is_error) await deps.anexos.responder(link.instance, replyTo(), texto, reply);
             else await reply(texto);
             if (memoria !== null && !r.is_error) await aplicarOperacoes(deps, quem, operacoes, log, tag);
+            // histórico de conversas: depois da resposta enviada, sem esperar o portal
+            if (!r.is_error) registrarTurno(deps, quem, g, text, texto, log, tag);
             Promise.resolve(onAnswered(link)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });

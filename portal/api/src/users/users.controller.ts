@@ -23,6 +23,7 @@ import { GrantsService } from '../grants/grants.service';
 import { TokensService } from '../tokens/tokens.service';
 import { AuditService } from '../audit/audit.service';
 import { WaMemoryService } from '../memory/wa-memory.service';
+import { WaHistoricoService } from '../memory/wa-historico.service';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -145,7 +146,7 @@ export class UsersController {
   }
 
   /**
-   * Cascata: apaga a memória do assistente do WhatsApp da pessoa. Busca sem importar o módulo de
+   * Cascata: apaga a memória e o histórico de conversas do assistente do WhatsApp da pessoa. Busca sem importar o módulo de
    * memória (ele já importa o de usuários). Falha não desfaz a exclusão: sem usuário a memória já
    * fica inacessível; o erro vai para a auditoria.
    */
@@ -158,6 +159,16 @@ export class UsersController {
     }
     await svc.esquecerUsuario(userId).catch(async (e: Error) => {
       await this.audit.log({ actorUserId: userId, tokenId: null, clientId: null, action: 'wa.memoria.usuario-excluido', result: 'error', detail: e.message.slice(0, 200) });
+    });
+    // histórico de conversas do WhatsApp (guardado no portal, cifrado): sai junto
+    let hist: WaHistoricoService;
+    try {
+      hist = this.moduleRef.get(WaHistoricoService, { strict: false });
+    } catch {
+      return;
+    }
+    await hist.apagarUsuario(userId).catch(async (e: Error) => {
+      await this.audit.log({ actorUserId: userId, tokenId: null, clientId: null, action: 'wa.historico.apagar', result: 'error', detail: e.message.slice(0, 200) });
     });
   }
 }

@@ -13,6 +13,8 @@ export const INTERNAL_KEY = 'chave-interna-de-teste-123456';
  *   tokens:  token -> { clientId: access }
  *   users?:  token -> userId (dono das receitas; padrão: o próprio token)
  *   admins?: tokens de admin do portal (podem salvar receita da empresa)
+ *   allowedTools?: token -> lista de ferramentas do canal (token do WhatsApp)
+ *   conversas?: userId -> clientId -> [{ data, pergunta, resposta }] (histórico do WhatsApp)
  */
 export async function startFakePortal(state) {
     const calls = [];
@@ -36,6 +38,7 @@ export async function startFakePortal(state) {
             if (req.url === '/internal/my-clients') {
                 return send(200, {
                     mode: 'multi', pinnedClientId: null,
+                    ...(state.allowedTools?.[dto.agentToken] ? { allowedTools: state.allowedTools[dto.agentToken], maskPersonalData: true } : {}),
                     clients: Object.entries(grants).map(([clientId, access]) => {
                         const c = state.clients[clientId];
                         return { clientId, name: c.name, environment: c.environment, apiType: c.apiType || 'legacy',
@@ -52,8 +55,21 @@ export async function startFakePortal(state) {
                     apiType: c.apiType || 'legacy', databaseType: c.databaseType ?? null, access,
                     activator: c.activator ?? null,
                     ...(c.glossario ? { glossario: c.glossario } : {}),
+                    ...(state.allowedTools?.[dto.agentToken] ? { allowedTools: state.allowedTools[dto.agentToken], maskPersonalData: true } : {}),
                     secrets: c.secrets || { erpUser: 'mcp', erpPassword: 'senha-ficticia-de-teste' },
                 });
+            }
+            if (req.url === '/internal/conversas/buscar') {
+                // como o portal: só o token do WhatsApp; a pessoa sai do token, a empresa precisa estar no alcance
+                if (!state.allowedTools?.[dto.agentToken]) return send(403, { message: 'O histórico de conversas só está disponível no assistente do WhatsApp.' });
+                if (!grants[dto.clientId]) return send(403, { message: 'sem concessão para este cliente' });
+                const userId = state.users?.[dto.agentToken] ?? dto.agentToken;
+                const termos = String(dto.q || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\W+/).filter((w) => w.length >= 4);
+                const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                const itens = (state.conversas?.[userId]?.[dto.clientId] ?? [])
+                    .filter((x) => !termos.length || termos.some((w) => norm(`${x.pergunta} ${x.resposta}`).includes(w)))
+                    .slice(0, 5);
+                return send(200, { ativa: true, itens });
             }
             if (req.url.startsWith('/internal/receitas/')) {
                 // A pessoa sai SÓ do token; a empresa precisa estar no alcance dele.

@@ -53,7 +53,32 @@ export function criarMemoria(portal) {
         esquecer: ({ instance, phone }) => portal('/internal/whatsapp/memoria/esquecer', { instance, phone }),
         substituir: ({ instance, phone, id, texto }) => portal('/internal/whatsapp/memoria/substituir', { instance, phone, id, texto }),
         esquecerItem: ({ instance, phone, id }) => portal('/internal/whatsapp/memoria/esquecer-item', { instance, phone, id }),
+        // histórico de conversas: o portal descobre a pessoa e a empresa pela sessão, mascara e cifra
+        registrarTurno: ({ instance, phone, pergunta, resposta }) => portal('/internal/whatsapp/historico/registrar', { instance, phone, pergunta, resposta }),
     };
+}
+
+/** Tamanho do turno guardado (o portal corta de novo depois de mascarar). */
+export const MAX_TURNO_PERGUNTA = 1000;
+export const MAX_TURNO_RESPOSTA = 2000;
+
+/**
+ * Registra o turno (pergunta da pessoa + resposta final, já sem as marcas de memória) no histórico
+ * de conversas do portal, que o assistente pesquisa com sankhya_conversas_buscar. Só com a memória
+ * ligada na empresa (mesmo opt-in). Best-effort: nunca lança; o log leva só o resultado.
+ */
+export async function registrarTurno(deps, quem, g, pergunta, resposta, log, tag) {
+    if (g?.memoria !== true || typeof deps.memoria?.registrarTurno !== 'function') return;
+    try {
+        const r = await deps.memoria.registrarTurno({
+            ...quem,
+            pergunta: String(pergunta ?? '').slice(0, MAX_TURNO_PERGUNTA),
+            resposta: String(resposta ?? '').slice(0, MAX_TURNO_RESPOSTA),
+        });
+        log('historico gravado', { ...tag, gravado: !!r?.gravado });
+    } catch (e) {
+        log('historico nao gravado', { ...tag, erro: String(e?.message ?? e).slice(0, 120) });
+    }
 }
 
 /**
@@ -113,8 +138,9 @@ export async function esquecerMemoria(deps, quem, g, log, tag) {
     if (!deps.memoria || g?.memoria !== true) return 'A memória do assistente não está ligada para esta empresa; não há nada guardado.';
     try {
         const r = await deps.memoria.esquecer(quem);
-        log('memoria apagada', { ...tag, apagadas: r?.apagadas ?? 0 });
-        return r?.apagadas ? 'Pronto: apaguei tudo o que eu lembrava sobre você nesta empresa.' : 'Não havia nada guardado sobre você nesta empresa.';
+        log('memoria apagada', { ...tag, apagadas: r?.apagadas ?? 0, conversas: r?.conversas ?? 0 });
+        // o portal apaga junto o histórico de conversas da pessoa nesta empresa
+        return r?.apagadas || r?.conversas ? 'Pronto: apaguei tudo o que eu lembrava sobre você nesta empresa, inclusive o histórico das nossas conversas.' : 'Não havia nada guardado sobre você nesta empresa.';
     } catch (e) {
         log('memoria nao apagada', { ...tag, erro: e.message });
         return 'Não consegui apagar agora. Tente de novo em instantes.';

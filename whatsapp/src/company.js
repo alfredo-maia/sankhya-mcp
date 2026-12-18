@@ -9,7 +9,7 @@ import path from 'node:path';
 import { REPLY_MARK, canonNumber, classifyIncoming, loginText, maskPhone } from './filter.js';
 import { claudeArgs, entradaDoClaude, replyTextOf, errorKindOf } from './claude.js';
 import { recusaDaMidia, perguntaDaMidia, ecoDaFala } from './midia.js';
-import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria } from './memoria.js';
+import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria, registrarTurno } from './memoria.js';
 import { mcpConfigFor, SESSION_TTL_MS, MAX_REPLY_CHARS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
 
 /** Quanto tempo a resposta do portal vale no cache (ignore/ok). Login nunca é guardado. */
@@ -167,6 +167,8 @@ export function createCompanyAssistant(number, deps) {
                 mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz, memoria, imagens,
                 // glossário da empresa atendida agora (o portal manda junto da sessão)
                 glossario: g.glossario ?? null,
+                // histórico de conversas pesquisável: mesmo opt-in da memória
+                historico: g.memoria === true,
             }), { cwd: p.dir, input: imagens.length ? entradaDoClaude(prompt, imagens) : null }));
             state.sessionId = res.session_id || state.sessionId; state.lastAt = now(); save(p);
             log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou: !!resumeId, erro: !!res.is_error });
@@ -176,6 +178,8 @@ export function createCompanyAssistant(number, deps) {
             if (deps.anexos && !res.is_error) await deps.anexos.responder(number.instance, r.phone, texto, (t) => reply(r.phone, t));
             else await reply(r.phone, texto);
             if (memoria !== null && !res.is_error) await aplicarOperacoes(deps, quem, operacoes, log, mtag);
+            // histórico de conversas: depois da resposta enviada, sem esperar o portal
+            if (!res.is_error) registrarTurno(deps, quem, g, prompt, limpo, log, mtag);
             Promise.resolve(onAnswered(number)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });
