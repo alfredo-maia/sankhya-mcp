@@ -24,7 +24,8 @@ export function precisaPaginar(serviceName, xmlBody) {
 function teto(xmlBody) {
     const s = String(xmlBody);
     const limit = Number(/<limit>\s*(\d+)\s*<\/limit>/.exec(s)?.[1]);
-    if (Number.isInteger(limit) && limit > 0) return limit;
+    // <limit> vindo da ferramenta não passa do teto maior (evita milhares de chamadas)
+    if (Number.isInteger(limit) && limit > 0) return Math.min(limit, TETO_SEM_LIMITE);
     const ds = /<dataSet\b[^>]*>/.exec(s)?.[0] ?? '';
     return /\buseDefaultRowsLimit\s*=\s*"false"/.test(ds) ? TETO_SEM_LIMITE : TETO_PADRAO;
 }
@@ -36,7 +37,9 @@ function comPagina(xmlBody, n) {
         .replace(/<limit>\s*\d+\s*<\/limit>/, '');
 }
 
-const entidades = (s) => [...String(s).matchAll(/<entity>[\s\S]*?<\/entity>/g)].map((m) => m[0]);
+// <entity>...</entity>, sem se perder com "</entity>" dentro de CDATA
+const ENTIDADE = /<entity>(?:<!\[CDATA\[[\s\S]*?\]\]>|[^<]+|<(?!\/entity>))*<\/entity>/g;
+const entidades = (s) => [...String(s).matchAll(ENTIDADE)].map((m) => m[0]);
 
 /**
  * Busca as páginas com fetchPage(xml) → string da resposta e devolve uma resposta só.
@@ -47,22 +50,26 @@ export async function paginarLoadRecords(xmlBody, fetchPage) {
     let primeira = null;
     const linhas = [];
     let cortado = false;
-    for (let n = 0; ; n++) {
+    // páginas de 50: nunca mais que o teto pede (e uma de folga), mesmo se o Gateway
+    // repetir a página ou mandar página vazia dizendo que há mais
+    const maxPaginas = Math.ceil(max / PAGINA) + 1;
+    for (let n = 0; n < maxPaginas; n++) {
         const resp = String(await fetchPage(comPagina(xmlBody, n)));
         const status = /<serviceResponse\b[^>]*\bstatus="(\d+)"/.exec(resp)?.[1];
         if (status !== undefined && status !== '1') return resp;
         if (primeira === null) primeira = resp;
-        linhas.push(...entidades(resp));
+        const desta = entidades(resp);
+        linhas.push(...desta);
         const head = /<entities\b([^>]*)>/.exec(resp)?.[1] ?? '';
         const mais = /\bhasMoreResult="true"/.test(head);
         if (linhas.length >= max) { cortado = mais || linhas.length > max; break; }
-        if (!mais) break;
+        if (!mais || desta.length === 0) break;
     }
     const finais = linhas.slice(0, max);
     if (!/<entities\b/.test(primeira)) return primeira;
     // cabeçalho como o do legado: total das linhas juntas, sem os atributos de página
     const attrs = ` total="${finais.length}"${cortado ? ` limitedResultSize="${max}"` : ''}`;
-    const semEntidades = primeira.replace(/<entity>[\s\S]*?<\/entity>/g, '');
+    const semEntidades = primeira.replace(ENTIDADE, '');
     if (/<entities\b[^>]*\/>/.test(semEntidades)) {
         return semEntidades.replace(/<entities\b[^>]*\/>/, `<entities${attrs}>${finais.join('')}</entities>`);
     }

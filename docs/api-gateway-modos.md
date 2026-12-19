@@ -16,6 +16,8 @@ No modo `gateway`:
 ## Regras do Gateway que o MCP trata
 
 - **`loadRecords` exige `offsetPage` (GTW2509).** Com ele, o Sankhya devolve páginas de 50 linhas na ordem da chave. Quando a ferramenta não pede página, o MCP busca as páginas e junta tudo numa resposta, com o mesmo teto do legado: 500 linhas, ou 2.000 com `useDefaultRowsLimit="false"`, ou o `<limit>` do pedido. Passando do teto, a resposta leva `limitedResultSize`, como no legado (`core/gateway-paging.js`).
+  - **Limites da junção:** são no máximo 2.000 linhas e 41 páginas por pedido.
+  - **Ordenação com empate:** com `ordenarPor` não único (ex.: só data), linhas empatadas podem trocar de página. Para leituras longas, ordene por um campo único ou use `pagina`.
 - **Recusas da camada do Gateway** (HTTP 4xx com `error.codigo`) chegam como `API Gateway recusou a chamada (GTWxxxx): ...`.
 - **Não existe sessão JSESSIONID.** O que depende dela recusa antes de chamar o ERP:
   - envio e download de arquivo (JAR, DANFE em PDF, exportar e importar tela, ajuda em PDF);

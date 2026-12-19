@@ -84,4 +84,34 @@ assert.equal(precisaPaginar('DbExplorerSP.executeQuery', pedido()), false);
     assert.equal(out, erro);
 }
 
+// 7. página vazia dizendo que há mais: para (sem laço sem fim)
+{
+    let n = 0;
+    const out = await paginarLoadRecords(pedido(), async () => (n++ === 0 ? pagina([1, 2], 0, true) : pagina([], 1, true)));
+    assert.equal(n, 2);
+    assert.equal(linhas(out).length, 2);
+}
+
+// 8. Gateway que repete sempre a mesma página: para no teto de páginas
+{
+    let n = 0;
+    await paginarLoadRecords(pedido(), async () => { n++; return pagina(Array.from({ length: 50 }, (_, i) => i + 1), 0, true); });
+    assert.ok(n <= 11, `parou em ${n} chamadas`);
+}
+
+// 9. <limit> enorme fica no teto de 2.000
+{
+    const f = fonte(5000);
+    const out = await paginarLoadRecords(pedido().replace('</dataSet>', '<limit>100000</limit></dataSet>'), f.fetch);
+    assert.equal(linhas(out).length, 2000);
+    assert.ok(f.pedidos.length <= 41);
+}
+
+// 10. CDATA com "</entity>" dentro do valor não corta a linha
+{
+    const p0 = '<serviceResponse status="1"><responseBody><entities total="2" hasMoreResult="false" offsetPage="0"><metadata/><entity><f0><![CDATA[a</entity>b]]></f0></entity><entity><f0>2</f0></entity></entities></responseBody></serviceResponse>';
+    const out = await paginarLoadRecords(pedido(), async () => p0);
+    assert.match(out, /<entities total="2"><metadata\/><entity><f0><!\[CDATA\[a<\/entity>b\]\]><\/f0><\/entity><entity><f0>2<\/f0><\/entity><\/entities>/);
+}
+
 console.log('gateway-paging: OK');
