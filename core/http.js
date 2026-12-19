@@ -5,6 +5,7 @@ import axios from "axios";
 import FormData from "form-data";
 import { BASE_URL, HTTP_TIMEOUT_MS, MAX_RELOGIN_RETRIES, ALLOW_WRITE, log, xmlEscape } from "./config.js";
 import { getSession, looksLikeSessionExpired, isSuccessStatus, extractErrorMessage } from "./session.js";
+import { precisaPaginar, paginarLoadRecords } from "./gateway-paging.js";
 import { isGatewayConfigured, gatewayAttachMode, gatewayTokenHeader, looksLikeGatewayGate, noteGate, getGatewayToken, isGatewayTransport, gatewayApiBase } from "./gateway.js";
 
 // resourceID (opcional) vai na URL, como os clientes Flex/HTML5 do produto fazem:
@@ -141,8 +142,10 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
 
 async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8", resourceID = null, retrySession = true } = {}) {
     if (isGatewayTransport()) {
-        const r = await postViaGateway(serviceName, xmlBody, { module, resourceID, retrySession, timeoutMs: HTTP_TIMEOUT_MS, json: false, charset });
-        return { ok: true, data: r.data };
+        const post = async (body) => (await postViaGateway(serviceName, body, { module, resourceID, retrySession, timeoutMs: HTTP_TIMEOUT_MS, json: false, charset })).data;
+        // loadRecords sem offsetPage: o Gateway exige página; o MCP junta as páginas (#143)
+        if (precisaPaginar(serviceName, xmlBody)) return { ok: true, data: await paginarLoadRecords(xmlBody, post) };
+        return { ok: true, data: await post(xmlBody) };
     }
     let session = await getSession();
     let attachToken = gatewayAttachMode() === "always" && isGatewayConfigured();
