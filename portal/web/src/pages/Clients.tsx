@@ -320,6 +320,8 @@ export function Clients() {
   // modo só API Gateway: sem URL, usuário e senha do ERP; os dois modos com token pedem as 3 chaves
   const gwOnly = form.apiType === 'gateway';
   const usesGw = form.apiType === 'gateway' || form.apiType === 'legacy_token';
+  // na edição, trocar de modo exige as credenciais completas do modo novo (o servidor recusa sem elas)
+  const needSecrets = !editing || form.apiType !== editing.apiType;
   const missing: Missing[] = [
     !form.name.trim() && { key: 'name', label: 'Nome', msg: 'Informe o nome do cliente.' },
     !form.environment.trim() && {
@@ -334,11 +336,11 @@ export function Clients() {
         ? 'A URL precisa começar com http:// ou https://.'
         : 'Informe a URL base do ERP.',
     },
-    !editing && !gwOnly && !form.erpUser.trim() && { key: 'erpUser', label: 'Usuário do ERP', msg: 'Informe o usuário do ERP.' },
-    !editing && !gwOnly && !form.erpPassword && { key: 'erpPassword', label: 'Senha do ERP', msg: 'Informe a senha do ERP.' },
-    !editing && usesGw && !form.gwClientId.trim() && { key: 'gwClientId', label: 'client_id', msg: 'Informe o client_id.' },
-    !editing && usesGw && !form.gwClientSecret && { key: 'gwClientSecret', label: 'client_secret', msg: 'Informe o client_secret.' },
-    !editing && usesGw && !form.gwToken && { key: 'gwToken', label: 'X-Token', msg: 'Informe o X-Token.' },
+    needSecrets && !gwOnly && !form.erpUser.trim() && { key: 'erpUser', label: 'Usuário do ERP', msg: 'Informe o usuário do ERP.' },
+    needSecrets && !gwOnly && !form.erpPassword && { key: 'erpPassword', label: 'Senha do ERP', msg: 'Informe a senha do ERP.' },
+    needSecrets && usesGw && !form.gwClientId.trim() && { key: 'gwClientId', label: 'client_id', msg: 'Informe o client_id.' },
+    needSecrets && usesGw && !form.gwClientSecret && { key: 'gwClientSecret', label: 'client_secret', msg: 'Informe o client_secret.' },
+    needSecrets && usesGw && !form.gwToken && { key: 'gwToken', label: 'X-Token', msg: 'Informe o X-Token.' },
   ].filter(Boolean) as Missing[];
   // erro de um campo (só depois da primeira tentativa de salvar; some ao corrigir)
   const fieldError = (key: string) =>
@@ -476,7 +478,8 @@ export function Clients() {
       ...EMPTY,
       name: c.name,
       environment: c.environment,
-      baseUrl: c.baseUrl,
+      // cliente API Gateway: a URL gravada é a do Gateway; ao mudar para legado, pede a do ERP
+      baseUrl: c.apiType === 'gateway' ? '' : c.baseUrl,
       apiType: c.apiType,
       databaseType: c.databaseType ?? '',
       vpnNetworkId: c.vpnNetworkId ?? '',

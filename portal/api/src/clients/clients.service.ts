@@ -249,6 +249,10 @@ export class ClientsService {
     if (apiType === 'gateway') return GATEWAY_BASE_URL;
     const url = (baseUrl || '').trim().replace(/\/+$/, '');
     if (!url) throw new BadRequestException(`URL do ERP obrigatória para apiType=${apiType}`);
+    // o endereço do API Gateway não é um ERP: o login legado falharia nele
+    if (/^https?:\/\/api\.sankhya\.com\.br(\/|$)/i.test(url)) {
+      throw new BadRequestException(`informe a URL do próprio ERP para apiType=${apiType}, não a do API Gateway`);
+    }
     return url;
   }
 
@@ -294,7 +298,7 @@ export class ClientsService {
       apiType: dto.apiType,
       databaseType: dto.databaseType ?? null,
       active: true,
-      vpnNetworkId: dto.vpnNetworkId?.trim() || null,
+      vpnNetworkId: dto.apiType === 'gateway' ? null : dto.vpnNetworkId?.trim() || null,
       relayActionId: dto.relayActionId?.trim() || null,
       writeStrategy: dto.writeStrategy ?? null,
       activator: this.normalizeActivator(dto.activator),
@@ -387,25 +391,29 @@ export class ClientsService {
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('cliente não encontrado');
     const apiType = dto.apiType ?? existing.apiType;
+    // Valida tudo antes de gravar: se a troca de modo falhar nos segredos, o
+    // cliente não pode ficar salvo pela metade (modo novo sem as chaves dele).
+    const changedApiType = !!dto.apiType && dto.apiType !== existing.apiType;
+    const completeSecrets = changedApiType ? this.pickSecrets(apiType, dto as any, true) : null;
+    const rotated = changedApiType ? {} : this.pickSecrets(apiType, dto as any, false);
 
     const updated: ClientRecord = {
       ...existing,
       name: dto.name?.trim() ?? existing.name,
       environment: dto.environment?.trim() ?? existing.environment,
-      baseUrl: apiType === 'gateway'
-        ? GATEWAY_BASE_URL
-        : dto.baseUrl
-          ? dto.baseUrl.trim().replace(/\/+$/, '')
-          : existing.apiType === 'gateway'
-            ? this.baseUrlFor(apiType, undefined)
-            : existing.baseUrl,
+      baseUrl: apiType === 'gateway' || dto.baseUrl
+        ? this.baseUrlFor(apiType, dto.baseUrl)
+        : existing.apiType === 'gateway'
+          ? this.baseUrlFor(apiType, undefined)
+          : existing.baseUrl,
       apiType,
       databaseType:
         dto.databaseType === undefined
           ? existing.databaseType ?? null
           : dto.databaseType,
       active: dto.active ?? existing.active,
-      vpnNetworkId:
+      // no modo gateway não há rede do ERP: a VPN não se aplica
+      vpnNetworkId: apiType === 'gateway' ? null :
         dto.vpnNetworkId === undefined
           ? existing.vpnNetworkId ?? null
           : dto.vpnNetworkId.trim() || null,
@@ -438,18 +446,15 @@ export class ClientsService {
       return { rows: next, result: true };
     });
 
-    // rotação parcial de segredos; ao trocar apiType, exige o conjunto novo completo
-    const changedApiType = dto.apiType && dto.apiType !== existing.apiType;
-    const rotated = this.pickSecrets(apiType, dto as any, false);
+    // rotação parcial de segredos; ao trocar apiType, o conjunto novo completo (já validado acima)
     if (changedApiType || Object.keys(rotated).length > 0) {
       await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
         const idx = rows.findIndex((r) => r.clientId === id);
         const prevFields = idx >= 0 ? rows[idx].fields : {};
         let fields: Record<string, string>;
-        if (changedApiType) {
+        if (completeSecrets) {
           // começa do zero: só campos válidos para o novo apiType
-          const complete = this.pickSecrets(apiType, dto as any, true);
-          fields = complete;
+          fields = completeSecrets;
         } else {
           fields = { ...prevFields, ...rotated };
         }

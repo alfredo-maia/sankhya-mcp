@@ -343,6 +343,32 @@ describe('ClientsService', () => {
     expect(await clients.resolveSecrets(c.id)).toEqual({ gwClientId: 'cid', gwClientSecret: 'cs', gwToken: 'xt' });
   });
 
+  it('troca de modo sem as chaves do modo novo não grava nada (nem URL nem modo)', async () => {
+    const c = await clients.create({
+      name: 'N', environment: 'p', baseUrl: 'https://erp.n.com/mge', apiType: 'legacy', erpUser: 'u', erpPassword: 'p',
+      vpnNetworkId: undefined,
+    } as any);
+    await expect(clients.update(c.id, { apiType: 'gateway' } as any)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(clients.update(c.id, { apiType: 'legacy_token' } as any)).rejects.toBeInstanceOf(BadRequestException);
+    const after = await clients.findPublic(c.id);
+    expect(after.apiType).toBe('legacy');
+    expect(after.baseUrl).toBe('https://erp.n.com/mge');
+    expect(await clients.resolveSecrets(c.id)).toEqual({ erpUser: 'u', erpPassword: 'p' });
+  });
+
+  it('modo legado recusa a URL do API Gateway', async () => {
+    await expect(
+      clients.create({ name: 'L', environment: 'p', baseUrl: 'https://api.sankhya.com.br', apiType: 'legacy', erpUser: 'u', erpPassword: 'p' } as any),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    const g = await clients.create({
+      name: 'G2', environment: 'p', apiType: 'gateway', gwClientId: 'c', gwClientSecret: 's', gwToken: 't',
+    } as any);
+    await expect(
+      clients.update(g.id, { apiType: 'legacy', baseUrl: 'https://api.sankhya.com.br/', erpUser: 'u', erpPassword: 'p' } as any),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect((await clients.findPublic(g.id)).apiType).toBe('gateway');
+  });
+
   it('remove apaga metadado e segredos', async () => {
     const c = await clients.create({
       name: 'D',
