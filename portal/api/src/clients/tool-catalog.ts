@@ -154,6 +154,7 @@ export const TOOL_GROUPS: ToolGroup[] = [
     write: [
       'mge_menu_criar_pasta',
       'mge_menu_criar_lancador_tela_adicional',
+      'mge_menu_criar_lancador_dashboard',
       'mge_menu_remover_item',
     ],
   },

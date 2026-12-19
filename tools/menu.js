@@ -1,4 +1,4 @@
-// Tools: mge_menu_criar_pasta, mge_menu_criar_lancador_tela_adicional, mge_menu_remover_item
+// Tools: mge_menu_criar_pasta, mge_menu_criar_lancador_tela_adicional, mge_menu_criar_lancador_dashboard, mge_menu_remover_item
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
 import { xmlEscape } from "../core/config.js";
 import { callXml, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
@@ -52,6 +52,37 @@ export default [
         args, toolName: "mge_menu_criar_lancador_tela_adicional", requestBody,
         execute: async () => {
             const inner = `<item itemTipo="L" descricao="${xmlEscape(args.descricao)}" nuControlePai="${xmlEscape(args.nuControlePai)}"><params atributo="${xmlEscape(args.entityName)}" tipoLancador="TA"/></item>`;
+            const xml = wrapServiceRequest("ConfiguracaoMenuSP.incluirAlterarItemMenu", inner, { withClientEventList: false });
+            const result = await callXml("ConfiguracaoMenuSP.incluirAlterarItemMenu", xml, { module: "mge" });
+            return jsonResult(result.data);
+        }
+    });
+    }
+  },
+  {
+    definition: {
+    name: "mge_menu_criar_lancador_dashboard",
+    description: "Cria um LANÇADOR DE DASHBOARD (item tipo 'L', tipoLancador='DB') no menu, apontando para um dashboard do Construtor de Dashboards pelo NUDSB (equivalente a 'Lançador > Adicionar' no Construtor de Dashboards). O próprio Sankhya (ConfiguracaoMenuSP.incluirAlterarItemMenu, igual na 4.14 e na 4.36) grava o onClick '/mge/Dashboard.html5?...&nuDsb=<NUDSB>', gera o resourceID 'nuDsb.<NUDSB>[.N]' e libera o acesso para o usuário que criou. Para tela adicional use mge_menu_criar_lancador_tela_adicional. ESCRITA NO ERP: dry-run por padrão.",
+    inputSchema: {
+        type: "object",
+        properties: {
+            descricao: { type: "string", description: "Nome/descrição do lançador exibido no menu" },
+            nuDsb: { type: "number", description: "NUDSB do dashboard a abrir (o número do dashboard no Construtor de Dashboards). Vira o atributo do lançador e o resourceID (nuDsb.<NUDSB>[.N])." },
+            nuControlePai: { type: "number", description: "NUCONTROLE da pasta onde o lançador será criado (TRDCON, tipo pasta 'P'/'MN'). Ver mge_menu_listar_pastas ou mge_menu_criar_pasta." },
+            confirm: { type: "boolean", description: "true para executar de fato." }
+        },
+        required: ["descricao", "nuDsb", "nuControlePai"]
+    }
+},
+    handler: async (args) => {
+    if (!Number.isInteger(args.nuDsb) || args.nuDsb <= 0) {
+        return { isError: true, content: [{ type: "text", text: "nuDsb deve ser o número inteiro (positivo) do dashboard." }] };
+    }
+    const requestBody = { item: { itemTipo: "L", descricao: args.descricao, nuControlePai: args.nuControlePai, params: { atributo: String(args.nuDsb), tipoLancador: "DB" } } };
+    return runGuardedWrite({
+        args, toolName: "mge_menu_criar_lancador_dashboard", requestBody,
+        execute: async () => {
+            const inner = `<item itemTipo="L" descricao="${xmlEscape(args.descricao)}" nuControlePai="${xmlEscape(args.nuControlePai)}"><params atributo="${xmlEscape(args.nuDsb)}" tipoLancador="DB"/></item>`;
             const xml = wrapServiceRequest("ConfiguracaoMenuSP.incluirAlterarItemMenu", inner, { withClientEventList: false });
             const result = await callXml("ConfiguracaoMenuSP.incluirAlterarItemMenu", xml, { module: "mge" });
             return jsonResult(result.data);

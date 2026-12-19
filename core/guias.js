@@ -45,6 +45,7 @@ Depois: campos (tema campos), ligações (tema ligacoes), mge_tela_reiniciar_ent
 
 ## Menu
 mge_menu_listar_pastas (escolher a pasta) → mge_menu_criar_lancador_tela_adicional (tipo TA, atributo NOMEINSTANCIA)
+ou mge_menu_criar_lancador_dashboard (tipo DB, atributo NUDSB do dashboard)
 → mge_menu_localizar_lancador, mge_menu_renomear_item, mge_menu_remover_item.
 
 ## Ajuda da tela (PDF)

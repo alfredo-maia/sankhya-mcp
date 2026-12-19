@@ -101,7 +101,7 @@ eventos, triggers e procedures junto.
 | Propriedades do campo | mge_tela_listar_propriedades_campo, mge_tela_salvar_atributos_campo, mge_tela_remover_propriedade_campo | propriedades |
 | Ligações | mge_tela_listar_ligacoes, mge_dd_criar_vinculo, mge_tela_editar_ligacao, mge_tela_remover_ligacao | ligacoes |
 | Botões e eventos | mge_tela_editar_botao, mge_tela_editar_evento, mge_tela_listar_classes_modulo, mge_tela_criar_procedure_padrao, mge_tela_procedure_existe, mge_tela_apagar_procedure | botoes-eventos |
-| Lançador no menu | mge_menu_listar_pastas, mge_menu_criar_lancador_tela_adicional, mge_menu_localizar_lancador, mge_menu_renomear_item, mge_menu_remover_item | telas |
+| Lançador no menu | mge_menu_listar_pastas, mge_menu_criar_lancador_tela_adicional, mge_menu_criar_lancador_dashboard, mge_menu_localizar_lancador, mge_menu_renomear_item, mge_menu_remover_item | telas |
 
 Detalhes, regras e erros de cada assunto: ferramenta mge_guia com o tema, ou o resource
 sankhya://guides/construtor-telas/<tema>.
