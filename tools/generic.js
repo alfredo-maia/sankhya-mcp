@@ -7,6 +7,7 @@ import axios from "axios";
 import { extractSaveRecordResult, isSaveRecord, saveRecordGuideUri } from "../core/save-record.js";
 import { recusaDdl } from "../core/ddl-guard.js";
 import { assertClientVpnActive } from "../core/vpn-guard.js";
+import { isGatewayTransport, gatewayApiBase, gatewayStatus } from "../core/gateway.js";
 
 export default [
   {
@@ -55,7 +56,18 @@ export default [
     handler: async (args) => {
     try {
         const result = await callJson("DbExplorerSP.executeQuery", { sql: "SELECT COUNT(*) FROM TGFCAB" });
+        if (isGatewayTransport()) {
+            // modo API Gateway: sem sessão nem usuário próprio; age o usuário de integração do token
+            return jsonResult({
+                transport: "gateway",
+                apiBase: gatewayApiBase(),
+                user: null,
+                gateway: gatewayStatus(),
+                ping: result
+            });
+        }
         return jsonResult({
+            transport: "legacy",
             baseUrl: BASE_URL,
             user: SANKHYA_USER,
             sessionCached: !!getCachedSession(),

@@ -212,32 +212,18 @@ try {
         assert.equal(aa.env.SANKHYA_READONLY_REASON, '', 'read por concessão, não por token');
     }
 
-    // cliente só API Gateway (#140): sem transporte até a #141, não pode derrubar a sessão
+    // cliente só API Gateway (#141): com transporte, é um cliente como os outros
     {
         const saved = clientsState;
         const sv = { clientId: 'sv', name: 'SV', environment: 'producao', apiType: 'gateway', access: 'read', isProduction: true };
         clientsState = [sv, ...saved];
         const { router, spawned } = await newRouter();
         await router.init();
-        // o catálogo (tools/list, instructions) sai do primeiro cliente legado, não do gateway
         assert.ok(await router.catalogChild(), 'catálogo montado');
-        assert.equal(spawned[0], 'social', 'catálogo pulou o cliente gateway');
-        // selecionar o gateway recusa com motivo, sem ativar nada
-        const r = await router.selectClient('SV').catch((e) => ({ ok: false, text: e.message }));
-        assert.equal(r.ok, false);
-        assert.match(r.text, /API Gateway/);
-
-        // só o gateway na lista (ou pin nele): init não auto-seleciona nem falha
-        clientsState = [sv];
-        const one = await newRouter();
-        await one.router.init();
-        assert.equal(one.router.activeUpstream(), null);
-        assert.equal(await one.router.catalogChild(), null);
-        mode = 'single'; pinnedClientId = 'sv';
-        const pin = await newRouter({ oauthToken: 'smcpoauth_y' });
-        await pin.router.init();
-        assert.equal(pin.router.activeUpstream(), null);
-        mode = 'multi'; pinnedClientId = null;
+        const r = await router.selectClient('SV');
+        assert.equal(r.ok, true);
+        assert.equal(router.activeName(), 'SV');
+        assert.ok(spawned.includes('sv'));
         clientsState = saved;
     }
 

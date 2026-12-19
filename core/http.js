@@ -5,7 +5,7 @@ import axios from "axios";
 import FormData from "form-data";
 import { BASE_URL, HTTP_TIMEOUT_MS, MAX_RELOGIN_RETRIES, ALLOW_WRITE, log, xmlEscape } from "./config.js";
 import { getSession, looksLikeSessionExpired, isSuccessStatus, extractErrorMessage } from "./session.js";
-import { isGatewayConfigured, gatewayAttachMode, gatewayTokenHeader, looksLikeGatewayGate, noteGate, getGatewayToken } from "./gateway.js";
+import { isGatewayConfigured, gatewayAttachMode, gatewayTokenHeader, looksLikeGatewayGate, noteGate, getGatewayToken, isGatewayTransport, gatewayApiBase } from "./gateway.js";
 
 // resourceID (opcional) vai na URL, como os clientes Flex/HTML5 do produto fazem:
 // em versões com a camada de autorização, gravar entidades do dicionário
@@ -22,9 +22,76 @@ function sessionRejected(data, retrySession) {
 
 const resParam = (resourceID) => resourceID ? `&resourceID=${encodeURIComponent(resourceID)}` : "";
 
+// Status 3 do Sankhya (JSON ou XML): a chamada foi recusada antes de o serviço rodar.
+function isStatus3(data) {
+    if (typeof data === "string") return /<serviceResponse[^>]*\sstatus="3"/i.test(data);
+    return String(data?.status) === "3";
+}
+
+// Recusa da própria camada do Gateway (HTTP 4xx com {error:{codigo,descricao}} ou o
+// mesmo em XML), ex.: GTW2509 "O atributo offsetPage é obrigatório...". A chamada não
+// chegou ao serviço do ERP; a mensagem segue com o código para quem chamou.
+class GatewayRejection extends Error {
+    constructor(httpStatus, codigo, descricao, data) {
+        super(`API Gateway recusou a chamada (${codigo || `HTTP ${httpStatus}`}): ${descricao || 'sem descrição'}`);
+        this.name = "GatewayRejection";
+        this.httpStatus = httpStatus; this.codigo = codigo || null; this.data = data;
+    }
+}
+
+function gatewayRejectionOf(e) {
+    const status = e.response?.status;
+    const data = e.response?.data;
+    if (!status || status < 400 || status >= 500 || data == null) return null;
+    let codigo = data?.error?.codigo, descricao = data?.error?.descricao;
+    if (!codigo && typeof data === "string") {
+        codigo = /<codigo>([^<]*)<\/codigo>/i.exec(data)?.[1];
+        descricao = /<descricao>([^<]*)<\/descricao>/i.exec(data)?.[1];
+    }
+    if (!codigo && !descricao) return null;
+    return new GatewayRejection(status, codigo, descricao, data);
+}
+
+// Transporte API Gateway (#141). Mesmo contrato de service.sbr, com Bearer no lugar
+// de mgeSession/cookie. Repete UMA vez, com token novo, só quando a chamada não
+// chegou a rodar: HTTP 401 do Gateway (token recusado) ou status 3 do ERP. Nunca
+// repete depois de a ação responder (mesma regra do retrySession 'status3', #137).
+async function postViaGateway(serviceName, body, { module, resourceID, retrySession, timeoutMs, json, charset = "UTF-8" }) {
+    let force = false;
+    for (let attempt = 0; ; attempt++) {
+        const token = await getGatewayToken({ force });
+        const url = `${gatewayApiBase()}/${module}/service.sbr?serviceName=${serviceName}${json ? "&outputType=json" : ""}${resParam(resourceID)}`;
+        const headers = json
+            ? { "Authorization": `Bearer ${token}`, "Content-Type": "application/json;charset=UTF-8", "Accept": "application/json" }
+            : { "Authorization": `Bearer ${token}`, "Content-Type": `text/xml;charset=${charset}` };
+        const start = Date.now();
+        try {
+            const r = await axios.post(url, json ? { serviceName, requestBody: body } : body, { headers, timeout: timeoutMs });
+            log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: json ? r.data?.status : undefined, via: "gateway" });
+            if (attempt === 0 && retrySession && isStatus3(r.data)) { force = true; continue; }
+            return r;
+        } catch (e) {
+            const status = e.response?.status;
+            log({ level: "error", tool: serviceName, error: e.message, httpStatus: status, via: "gateway" });
+            if (attempt === 0 && status === 401) { force = true; continue; }
+            throw gatewayRejectionOf(e) || e;
+        }
+    }
+}
+
 // timeoutMs: limite desta chamada; o padrão é SANKHYA_HTTP_TIMEOUT_MS. Serviços que montam
 // arquivos no servidor (ex.: AdministracaoServidorSP.getLog) passam um limite maior.
 async function callJson(serviceName, requestBody, { module = "mge", resourceID = null, retrySession = true, timeoutMs = HTTP_TIMEOUT_MS } = {}) {
+    if (isGatewayTransport()) {
+        try {
+            const r = await postViaGateway(serviceName, requestBody, { module, resourceID, retrySession, timeoutMs, json: true });
+            return { ok: isSuccessStatus(r.data), data: r.data, error: extractErrorMessage(r.data) };
+        } catch (e) {
+            // recusa do Gateway vira resultado com erro, como o status 0 do ERP
+            if (e instanceof GatewayRejection) return { ok: false, data: e.data, error: e.message };
+            throw e;
+        }
+    }
     let session = await getSession();
     let lastResult = null;
     let attachToken = gatewayAttachMode() === "always" && isGatewayConfigured();
@@ -73,6 +140,10 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
 }
 
 async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8", resourceID = null, retrySession = true } = {}) {
+    if (isGatewayTransport()) {
+        const r = await postViaGateway(serviceName, xmlBody, { module, resourceID, retrySession, timeoutMs: HTTP_TIMEOUT_MS, json: false, charset });
+        return { ok: true, data: r.data };
+    }
     let session = await getSession();
     let attachToken = gatewayAttachMode() === "always" && isGatewayConfigured();
     let gwRetried = false;

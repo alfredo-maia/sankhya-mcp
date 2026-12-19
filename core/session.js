@@ -18,6 +18,13 @@ import axios from "axios";
 import fs from "fs";
 import { BASE_URL, SANKHYA_USER, SANKHYA_PASS, COOKIES_PATH, HTTP_TIMEOUT_MS, log } from "./config.js";
 import { assertClientVpnActive } from "./vpn-guard.js";
+import { isGatewayTransport } from "./gateway.js";
+
+// No modo API Gateway não existe sessão JSESSIONID: só as chamadas de serviço
+// (callJson/callXml) passam pelo Gateway. Upload, download de arquivo e log do
+// servidor dependem da sessão do login legado e recusam com motivo claro.
+const GATEWAY_SEM_SESSAO = 'Esta operação precisa da sessão do login legado (JSESSIONID), que não existe no modo API Gateway. '
+    + 'Use as ferramentas de consulta e cadastro; esta ainda não funciona pelo Gateway (issue #143).';
 
 let cachedSession = null; // { jsessionid, obtainedAt }
 let sessionMutex = null; // Promise guard to avoid parallel logins racing
@@ -91,6 +98,7 @@ async function doLogin() {
 // Serializes concurrent login attempts so parallel tool calls don't race
 // and burn multiple sessions when the current one just expired.
 async function getSession(forceNew = false) {
+    if (isGatewayTransport()) throw new Error(GATEWAY_SEM_SESSAO);
     if (!forceNew && cachedSession) return cachedSession.jsessionid;
     if (!forceNew) {
         const fromFile = readSessionFromCookiesFile();

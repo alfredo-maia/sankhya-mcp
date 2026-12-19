@@ -67,13 +67,16 @@ const server = http.createServer((req, res) => {
                         cluster: true, enabled: false, attempts: 2, expectedNodes: ['10.0.0.1', '10.0.0.2'],
                         clusterInvalidation: 'internal' } }
                 : {}),
-            secrets: {
-                erpUser: erpUserNoCadastro,
-                erpPassword: 's3nha',
-                ...(received.body.clientId === 'cli-gw'
-                    ? { gwClientId: 'cid', gwClientSecret: 'csec', gwToken: 'xtok' }
-                    : {}),
-            },
+            // modo gateway: só as 3 chaves (sem usuário e senha do ERP)
+            secrets: received.body.clientId === 'cli-gwpuro'
+                ? { gwClientId: 'gcid', gwClientSecret: 'gcsec', gwToken: 'gxtok' }
+                : {
+                    erpUser: erpUserNoCadastro,
+                    erpPassword: 's3nha',
+                    ...(received.body.clientId === 'cli-gw'
+                        ? { gwClientId: 'cid', gwClientSecret: 'csec', gwToken: 'xtok' }
+                        : {}),
+                },
         }));
     });
 });
@@ -154,11 +157,19 @@ try {
     assert.equal(gw.env.SANKHYA_WRITE_STRATEGY, '');
     assert.equal(gw.env.SANKHYA_MODULE_ACTIVATION_INLINE, '');
 
-    // modo só API Gateway: recusa com motivo claro até o transporte da #141 (nunca cai no login legado)
-    await assert.rejects(
-        () => resolveViaPortalClient('smcp_tok_4', 'cli-gwpuro'),
-        (e) => /RESULTADO=BLOQUEADO; origem=portal; .*modo API Gateway.*#141/.test(e.message),
-    );
+    // modo só API Gateway (#141): transporte Bearer, sem login legado nem anexo reativo
+    const gp = await resolveViaPortalClient('smcp_tok_4', 'cli-gwpuro');
+    assert.equal(gp.env.SANKHYA_TRANSPORT, 'gateway');
+    assert.equal(gp.env.SANKHYA_GATEWAY_CLIENT_ID, 'gcid');
+    assert.equal(gp.env.SANKHYA_GATEWAY_CLIENT_SECRET, 'gcsec');
+    assert.equal(gp.env.SANKHYA_GATEWAY_X_TOKEN, 'gxtok');
+    assert.equal(gp.env.SANKHYA_GATEWAY_ATTACH, '');
+    assert.equal(gp.env.SANKHYA_MGE_USER, '');
+    assert.equal(gp.env.SANKHYA_MGE_PASS, '');
+    assert.ok(gp.key.includes(':gateway:'));
+    // os outros modos zeram o transporte (não herdam 'gateway' de outro cliente)
+    assert.equal(gw.env.SANKHYA_TRANSPORT, '');
+    assert.equal(legacy.env.SANKHYA_TRANSPORT, '');
 
     // erro do portal (403) vira erro bloqueado, sem vazar nada
     await assert.rejects(

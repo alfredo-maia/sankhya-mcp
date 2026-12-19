@@ -115,14 +115,11 @@ function buildAgentAccess(r, seed, clientId) {
     const dir = path.join(os.homedir(), '.cache', 'sankhya-agent-env', hash);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
-    // Modo só API Gateway: o transporte OAuth Bearer chega na issue #141. Até lá
-    // recusa com motivo claro, sem cair no login legado (não há usuário nem senha).
-    if (r.apiType === 'gateway') {
-        throw new Error('RESULTADO=BLOQUEADO; origem=portal; o cliente está no modo API Gateway, '
-            + 'cujo transporte ainda não está disponível no MCP (issue #141).');
-    }
     // legacy_token = login legado + token do Gateway anexado (a antiga "Opção C").
     const isGateway = r.apiType === 'legacy_token';
+    // gateway = só API Gateway (#141): sem login legado; chamadas com Bearer.
+    const isGwTransport = r.apiType === 'gateway';
+    const usesGwKeys = isGateway || isGwTransport;
     // Dialeto das escritas DMEXE (oracle/sqlserver). Vazio sobrescreve o herdado
     // para nunca usar o banco de outro cliente; sem ele a escrita DMEXE recusa.
     const dbType = r.databaseType === 'oracle' || r.databaseType === 'sqlserver' ? r.databaseType : '';
@@ -147,10 +144,13 @@ function buildAgentAccess(r, seed, clientId) {
         SANKHYA_READONLY_REASON: !writeAllowed && r.tokenReadOnly ? 'token' : '',
         // Gateway por env (o child o lê automaticamente). Zera sempre para não
         // herdar credencial de Gateway de outro cliente/processo.
-        SANKHYA_GATEWAY_CLIENT_ID: isGateway ? (s.gwClientId || '') : '',
-        SANKHYA_GATEWAY_CLIENT_SECRET: isGateway ? (s.gwClientSecret || '') : '',
-        SANKHYA_GATEWAY_X_TOKEN: isGateway ? (s.gwToken || '') : '',
+        SANKHYA_GATEWAY_CLIENT_ID: usesGwKeys ? (s.gwClientId || '') : '',
+        SANKHYA_GATEWAY_CLIENT_SECRET: usesGwKeys ? (s.gwClientSecret || '') : '',
+        SANKHYA_GATEWAY_X_TOKEN: usesGwKeys ? (s.gwToken || '') : '',
         SANKHYA_GATEWAY_ATTACH: isGateway ? (process.env.SANKHYA_GATEWAY_ATTACH || 'reactive') : '',
+        // Transporte: 'gateway' manda tudo pelo api.sankhya.com.br com Bearer. Vazio
+        // = legado. Sempre definido, para não herdar o modo de outro cliente.
+        SANKHYA_TRANSPORT: isGwTransport ? 'gateway' : '',
         // Rótulo da rede VPN exigida pelo baseUrl (metadado; a rota do túnel é
         // de infra/host, não muda a credencial). Útil para diagnóstico/log.
         SANKHYA_VPN_NETWORK: r.vpnNetwork || '',
@@ -175,7 +175,7 @@ function buildAgentAccess(r, seed, clientId) {
     };
 
     return {
-        key: `portal:${clientId}:${writeAllowed ? 'write' : 'read'}:${isGateway ? 'legacy_token' : 'legacy'}:${dbType || 'nodb'}`,
+        key: `portal:${clientId}:${writeAllowed ? 'write' : 'read'}:${r.apiType === 'gateway' || r.apiType === 'legacy_token' ? r.apiType : 'legacy'}:${dbType || 'nodb'}`,
         // Acesso com que a sessão abriu; o check periódico derruba a sessão se a concessão cair.
         access: writeAllowed ? 'write' : 'read',
         name: `portal:${r.name}/${r.environment}`,
