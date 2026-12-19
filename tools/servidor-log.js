@@ -28,7 +28,8 @@ import os from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { BASE_URL, log } from "../core/config.js";
-import { getSession } from "../core/session.js";
+import { getSession, GATEWAY_SEM_SESSAO } from "../core/session.js";
+import { isGatewayTransport } from "../core/gateway.js";
 import { callJson, errorResult, jsonResult } from "../core/http.js";
 import {
     mascarar, ehZipArquivo, entradasDoZip, etapasDaEntrada, decifrarEntradaParaArquivo,
@@ -128,6 +129,9 @@ async function limparTempsAntigos() {
 
 /** Gera o pacote no ERP, baixa para o disco, extrai os erros do server.log e apaga tudo. */
 async function lerPacote(estado) {
+    // o download do pacote exige JSESSIONID: no modo API Gateway recusa antes de o
+    // ERP montar o pacote (que pode levar minutos)
+    if (isGatewayTransport()) throw new Error(GATEWAY_SEM_SESSAO);
     await limparTempsAntigos();
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), PREFIXO_TEMP));
     try {

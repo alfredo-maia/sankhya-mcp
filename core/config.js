@@ -107,7 +107,10 @@ if (infisicalCreds) {
     console.error(`[infisical] usando fallback .env para target=${envTarget} (Infisical indisponível ou não configurado)`);
 }
 
-if (!SANKHYA_PASS) {
+// Modo API Gateway (#141): não há login legado, logo não há senha; as chaves do
+// Gateway vêm de SANKHYA_GATEWAY_* e são conferidas na primeira chamada.
+const GATEWAY_TRANSPORT = String(process.env.SANKHYA_TRANSPORT || "").trim().toLowerCase() === "gateway";
+if (!SANKHYA_PASS && !GATEWAY_TRANSPORT) {
     console.error("[FATAL] Nenhuma credencial disponível (Infisical falhou e variável de ambiente de senha não definida).");
     process.exit(1);
 }

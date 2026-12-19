@@ -89,7 +89,19 @@ export function gatewayConfig() {
 
 // Para testes/recarga: limpa os caches de config e token.
 export function resetGatewayConfigCache() {
-    _docLoaded = false; _doc = null; _cfg = null; _cfgDone = false; cached = null;
+    _docLoaded = false; _doc = null; _cfg = null; _cfgDone = false; cached = null; inflight = null;
+}
+
+// Transporte API Gateway (modo `gateway` do portal, issue #141): toda chamada vai
+// para api.sankhya.com.br/gateway/v1/<módulo>/service.sbr com Authorization: Bearer.
+// Não há MobileLoginSP.login, JSESSIONID, usuário nem senha: quem age no ERP é o
+// usuário de integração ligado ao X-Token.
+export function isGatewayTransport() {
+    return String(process.env.SANKHYA_TRANSPORT || '').trim().toLowerCase() === 'gateway';
+}
+
+export function gatewayApiBase() {
+    return String(process.env.SANKHYA_GATEWAY_API_URL || 'https://api.sankhya.com.br/gateway/v1').replace(/\/+$/, '');
 }
 
 export function isGatewayConfigured() {
@@ -103,14 +115,22 @@ export function gatewayAttachMode() {
 }
 
 let cached = null;            // { token, expMs }
+let inflight = null;          // autenticação em andamento (chamadas paralelas esperam a mesma)
 let lastGate = null;          // { reason, service, at }
 let lastAuth = null;          // { at, ok, error, expiresIn }
 
 export async function getGatewayToken({ force = false } = {}) {
     const cfg = gatewayConfig();
     if (!cfg) throw new Error('Gateway não configurado (perfil em gateway.config.json ou SANKHYA_GATEWAY_CLIENT_ID/SECRET/X_TOKEN).');
+    // O token dura 300 s e não tem refresh: renova antes de vencer (skewMs).
+    if (!force && cached && (cached.expMs - cfg.skewMs) > Date.now()) return cached.token;
+    if (inflight) return inflight;
+    inflight = authenticate(cfg).finally(() => { inflight = null; });
+    return inflight;
+}
+
+async function authenticate(cfg) {
     const now = Date.now();
-    if (!force && cached && (cached.expMs - cfg.skewMs) > now) return cached.token;
     const body = new URLSearchParams({
         client_id: cfg.clientId,
         client_secret: cfg.clientSecret,
@@ -192,6 +212,8 @@ export function gatewayStatus() {
     const now = Date.now();
     return {
         configured: cfg !== null,
+        transport: isGatewayTransport() ? 'gateway' : 'legacy',
+        apiBase: isGatewayTransport() ? gatewayApiBase() : null,
         source: cfg?.source || null,
         profile: cfg?.profile ?? (process.env.SANKHYA_PROFILE || null),
         target: envTarget,
