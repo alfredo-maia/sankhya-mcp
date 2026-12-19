@@ -888,6 +888,8 @@ export function Clients() {
                   <Input
                     value={form.erpUser}
                     data-field="erpUser"
+                    autoComplete="off"
+                    placeholder={editing ? 'deixe em branco para manter' : undefined}
                     {...invalidProps('erpUser')}
                     onChange={(e) => set('erpUser', e.target.value)}
                   />
@@ -900,6 +902,8 @@ export function Clients() {
                     type="password"
                     value={form.erpPassword}
                     data-field="erpPassword"
+                    autoComplete="new-password"
+                    placeholder={editing ? 'deixe em branco para manter' : undefined}
                     {...invalidProps('erpPassword')}
                     onChange={(e) => set('erpPassword', e.target.value)}
                   />
@@ -907,6 +911,7 @@ export function Clients() {
                 {errorText('erpPassword')}
                 <span {...stylex.props(s.fieldNote)}>
                   Guardada cifrada no cofre; a tela nunca mostra o valor de volta.
+                  {editing && ' Em branco, o usuário e a senha atuais continuam valendo.'}
                 </span>
               </div>
               {form.apiType === 'gateway' && (
@@ -919,6 +924,8 @@ export function Clients() {
                       <Input
                         value={form.gwClientId}
                         data-field="gwClientId"
+                        autoComplete="off"
+                        placeholder={editing ? 'deixe em branco para manter' : undefined}
                         {...invalidProps('gwClientId')}
                         onChange={(e) => set('gwClientId', e.target.value)}
                       />
@@ -934,6 +941,8 @@ export function Clients() {
                         type="password"
                         value={form.gwClientSecret}
                         data-field="gwClientSecret"
+                        autoComplete="new-password"
+                        placeholder={editing ? 'deixe em branco para manter' : undefined}
                         {...invalidProps('gwClientSecret')}
                         onChange={(e) => set('gwClientSecret', e.target.value)}
                       />
@@ -949,6 +958,8 @@ export function Clients() {
                         type="password"
                         value={form.gwToken}
                         data-field="gwToken"
+                        autoComplete="new-password"
+                        placeholder={editing ? 'deixe em branco para manter' : undefined}
                         {...invalidProps('gwToken')}
                         onChange={(e) => set('gwToken', e.target.value)}
                       />
