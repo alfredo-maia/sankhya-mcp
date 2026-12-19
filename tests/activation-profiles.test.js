@@ -38,7 +38,8 @@ try {
         const call = payload.requestBody.javaCall;
         assert.equal(call.actionID, String(current.actionId));
         assert.equal(call.masterEntityName, current.masterEntity);
-        assert.equal(new URL(url).searchParams.get('resourceID'), current.resourceId || null);
+        // cadastro sem resourceId → resourceID da tela adicional da instância (TDDPER: <resourceID>.<IDBTNACAO>)
+        assert.equal(new URL(url).searchParams.get('resourceID'), current.resourceId || `br.com.sankhya.menu.adicional.${current.masterEntity}`);
         const params = Object.fromEntries(call.params.param.map(p => [p.paramName, p.$]));
         if (params.OPERACAO === 'REGISTER') {
             assert.equal(params.EXPECTED_NODES, '');

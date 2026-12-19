@@ -122,7 +122,7 @@ export async function relayQuery(sql) {
             rows: { row: [] },
             params: { param: params },
         },
-    }, { retrySession: false, resourceID: cfg.resourceId });
+    }, { retrySession: 'status3', resourceID: cfg.resourceId });
 
     const out = parseRelayResponse(result.data, 'QUERY');
     const columns = Array.isArray(out.columns) ? out.columns : [];
@@ -193,7 +193,7 @@ export async function relaySaveRecord(entity, innerXml) {
             rows: { row: [] },
             params: { param: params },
         },
-    }, { retrySession: false, resourceID: cfg.resourceId });
+    }, { retrySession: 'status3', resourceID: cfg.resourceId });
 
     const out = parseRelayResponse(result.data, 'SAVE_RECORD');
     if (out.saved === false) {

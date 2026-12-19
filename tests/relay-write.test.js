@@ -70,6 +70,23 @@ mock((name) => name.includes('ActionButtonsSP.executeJava')
 r = await tool('mge_dd_criar_campo').handler({ nomeTabela: 'AD_TGSPIXLOG', nomeCampo: 'QTD_CONSULTA_EXP', descricao: 'x', tipoCampo: 'I', confirm: true });
 assert.ok(r.isError, 'recusa do serviço deve virar isError');
 assert.match(r.content[0].text, /autorizad/i);
+// a ação respondeu (status 1): mesmo com "Não autorizado" no texto, nada de repetir a gravação
+assert.equal(posts.filter(p => p.name.includes('ActionButtonsSP.executeJava')).length, 1, 'erro da ação não pode repetir o SAVE_RECORD');
+
+// ── 2b) sessão recusada (status 3 "Não autorizado.") → renova a sessão e repete uma vez ──
+// Caso real (NOVA/Social, 18/12): a primeira chamada depois de horas parada voltava status 3,
+// o relay não renovava a sessão e a consulta caía no caminho direto.
+{
+    let n = 0;
+    mock((name) => {
+        if (!name.includes('ActionButtonsSP.executeJava')) throw new Error('inesperado ' + name);
+        return ++n === 1 ? { data: { status: '3', statusMessage: 'Não autorizado.' } } : relayOk;
+    });
+    r = await tool('mge_dd_criar_campo').handler({ nomeTabela: 'AD_TGSPIXLOG', nomeCampo: 'QTD_CONSULTA_EXP', descricao: 'x', tipoCampo: 'I', confirm: true });
+    assert.ok(!r.isError, 'depois de renovar a sessão o relay deveria gravar: ' + r.content[0].text);
+    assert.equal(n, 2, 'status 3 repete uma única vez');
+    assert.ok(posts.some(p => p.name.includes('MobileLoginSP.login')), 'esperava novo login antes de repetir');
+}
 
 // ── 3) strategy=direct → ignora relay e grava direto ──
 process.env.SANKHYA_WRITE_STRATEGY = 'direct';

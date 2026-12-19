@@ -7,6 +7,7 @@ import axios from 'axios';
 import { SANKHYA_USER, SANKHYA_PASS, HTTP_TIMEOUT_MS } from './config.js';
 import { parseActivatorResponse, validateClasses } from './module-activation.js';
 import { nodeTargets } from './activation-config.js';
+import { relayDefaultResource } from './relay.js';
 import { assertClientVpnActive } from './vpn-guard.js';
 
 async function loginNode(url) {
@@ -31,7 +32,8 @@ async function logoutNode(url, session) {
 async function invalidateOnNode(url, config, args) {
     const session = await loginNode(url);
     try {
-        const resParam = config.resourceId ? `&resourceID=${encodeURIComponent(config.resourceId)}` : '';
+        const resourceId = config.resourceId || relayDefaultResource(config.masterEntity);
+        const resParam = resourceId ? `&resourceID=${encodeURIComponent(resourceId)}` : '';
         const r = await axios.post(
             `${url}/mge/service.sbr?serviceName=ActionButtonsSP.executeJava&outputType=json&mgeSession=${encodeURIComponent(session)}${resParam}`,
             { serviceName: 'ActionButtonsSP.executeJava', requestBody: { javaCall: {
