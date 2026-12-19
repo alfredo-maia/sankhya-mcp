@@ -45,7 +45,7 @@ describe('Segurança de acesso por empresa (F4)', () => {
     oauth = new OauthService(store, grants, clients, audit);
     internal = new InternalService(tokens, users, grants, clients, new VpnService(store, new VaultService()), audit, oauth);
     const c = await clients.create({
-      name: 'Perfumista', environment: 'producao', baseUrl: 'https://erp.com/mge', apiType: 'gateway',
+      name: 'Perfumista', environment: 'producao', baseUrl: 'https://erp.com/mge', apiType: 'legacy_token',
       erpUser: 'mcp', erpPassword: 's3nha', gwClientId: 'cid', gwClientSecret: 'csec', gwToken: 'xtok',
     } as any);
     clientId = c.id;

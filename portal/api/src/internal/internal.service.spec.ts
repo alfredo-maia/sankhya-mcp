@@ -53,7 +53,7 @@ describe('InternalService.resolve', () => {
       name: 'Perfumista',
       environment: 'producao',
       baseUrl: 'https://erp.com/mge',
-      apiType: 'gateway',
+      apiType: 'legacy_token',
       erpUser: 'mcp',
       erpPassword: 's3nha',
       gwClientId: 'cid',
@@ -108,7 +108,7 @@ describe('InternalService.resolve', () => {
     const tok = await newToken(admin.id);
     const res = await internal.resolve(tok, clientId);
     expect(res.access).toBe('write');
-    expect(res.apiType).toBe('gateway');
+    expect(res.apiType).toBe('legacy_token');
     expect(res.baseUrl).toBe('https://erp.com/mge');
     expect(res.secrets.erpPassword).toBe('s3nha');
     expect(res.secrets.gwToken).toBe('xtok');

@@ -4,7 +4,14 @@ const BASE = (import.meta.env.VITE_API_BASE as string) || '/api';
 const TOKEN_KEY = 'smcp_jwt';
 
 export type Role = 'admin' | 'operador' | 'leitor';
-export type ApiType = 'legacy' | 'gateway';
+export type ApiType = 'legacy' | 'legacy_token' | 'gateway';
+
+/** Nome do modo de acesso para a tela. */
+export function apiTypeLabel(t: string): string {
+  if (t === 'gateway') return 'API Gateway';
+  if (t === 'legacy_token') return 'Legada + token do Gateway';
+  return 'Legada';
+}
 export type Access = 'read' | 'write';
 
 export interface UserPublic {

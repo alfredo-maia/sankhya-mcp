@@ -6,6 +6,7 @@ import {
   api,
   ApiError,
   ACTIVATOR_CLASSES,
+  apiTypeLabel,
   type ApiType,
   type ClientPublic,
   type GrantRecord,
@@ -316,6 +317,9 @@ export function Clients() {
   // Obrigatórios: identificação sempre; credenciais só no cadastro (na edição,
   // em branco = manter as atuais, que não voltam da API).
   type Missing = { key: string; label: string; msg: string };
+  // modo só API Gateway: sem URL, usuário e senha do ERP; os dois modos com token pedem as 3 chaves
+  const gwOnly = form.apiType === 'gateway';
+  const usesGw = form.apiType === 'gateway' || form.apiType === 'legacy_token';
   const missing: Missing[] = [
     !form.name.trim() && { key: 'name', label: 'Nome', msg: 'Informe o nome do cliente.' },
     !form.environment.trim() && {
@@ -323,18 +327,18 @@ export function Clients() {
       label: 'Ambiente',
       msg: envCustom ? 'Escreva o rótulo do ambiente.' : 'Escolha o ambiente antes de salvar.',
     },
-    !/^https?:\/\/\S+/i.test(form.baseUrl.trim()) && {
+    !gwOnly && !/^https?:\/\/\S+/i.test(form.baseUrl.trim()) && {
       key: 'baseUrl',
       label: 'URL base',
       msg: form.baseUrl.trim()
         ? 'A URL precisa começar com http:// ou https://.'
         : 'Informe a URL base do ERP.',
     },
-    !editing && !form.erpUser.trim() && { key: 'erpUser', label: 'Usuário do ERP', msg: 'Informe o usuário do ERP.' },
-    !editing && !form.erpPassword && { key: 'erpPassword', label: 'Senha do ERP', msg: 'Informe a senha do ERP.' },
-    !editing && form.apiType === 'gateway' && !form.gwClientId.trim() && { key: 'gwClientId', label: 'client_id', msg: 'Informe o client_id.' },
-    !editing && form.apiType === 'gateway' && !form.gwClientSecret && { key: 'gwClientSecret', label: 'client_secret', msg: 'Informe o client_secret.' },
-    !editing && form.apiType === 'gateway' && !form.gwToken && { key: 'gwToken', label: 'X-Token', msg: 'Informe o X-Token.' },
+    !editing && !gwOnly && !form.erpUser.trim() && { key: 'erpUser', label: 'Usuário do ERP', msg: 'Informe o usuário do ERP.' },
+    !editing && !gwOnly && !form.erpPassword && { key: 'erpPassword', label: 'Senha do ERP', msg: 'Informe a senha do ERP.' },
+    !editing && usesGw && !form.gwClientId.trim() && { key: 'gwClientId', label: 'client_id', msg: 'Informe o client_id.' },
+    !editing && usesGw && !form.gwClientSecret && { key: 'gwClientSecret', label: 'client_secret', msg: 'Informe o client_secret.' },
+    !editing && usesGw && !form.gwToken && { key: 'gwToken', label: 'X-Token', msg: 'Informe o X-Token.' },
   ].filter(Boolean) as Missing[];
   // erro de um campo (só depois da primeira tentativa de salvar; some ao corrigir)
   const fieldError = (key: string) =>
@@ -551,17 +555,18 @@ export function Clients() {
       const dto: Record<string, unknown> = {
         name: form.name.trim(),
         environment: form.environment.trim(),
-        baseUrl: form.baseUrl.trim(),
         apiType: form.apiType,
       };
+      // no modo API Gateway o ERP não tem URL própria, nem usuário e senha
+      if (!gwOnly) dto.baseUrl = form.baseUrl.trim();
       // banco: no cadastro só se escolhido; na edição '' limpa (null)
       if (form.databaseType) dto.databaseType = form.databaseType;
       else if (editing) dto.databaseType = null;
       // Segredos: no cadastro são obrigatórios; na edição só se preenchidos
       // (em branco = manter os atuais, que não voltam da API).
-      if (!editing || form.erpUser) dto.erpUser = form.erpUser;
-      if (!editing || form.erpPassword) dto.erpPassword = form.erpPassword;
-      dto.vpnNetworkId = form.vpnNetworkId; // '' = sem rede / desvincula
+      if (!gwOnly && (!editing || form.erpUser)) dto.erpUser = form.erpUser;
+      if (!gwOnly && (!editing || form.erpPassword)) dto.erpPassword = form.erpPassword;
+      dto.vpnNetworkId = gwOnly ? '' : form.vpnNetworkId; // '' = sem rede / desvincula
       dto.relayActionId = form.relayActionId.trim(); // '' = sem relay
       if (form.writeStrategy) dto.writeStrategy = form.writeStrategy;
       if (form.actActionId.trim() && form.actModuleId.trim()) {
@@ -579,7 +584,7 @@ export function Clients() {
       } else if (editing) {
         dto.activator = null; // na edição, limpar o ativador
       }
-      if (form.apiType === 'gateway') {
+      if (usesGw) {
         if (!editing || form.gwClientId) dto.gwClientId = form.gwClientId;
         if (!editing || form.gwClientSecret) dto.gwClientSecret = form.gwClientSecret;
         if (!editing || form.gwToken) dto.gwToken = form.gwToken;
@@ -799,6 +804,7 @@ export function Clients() {
             divider
           >
             <div {...stylex.props(s.formGrid)}>
+              {!gwOnly && (
               <div {...stylex.props(s.full, s.fieldWrap)}>
                 <Field
                   label="URL base do ERP *"
@@ -820,9 +826,10 @@ export function Clients() {
                 </Field>
                 {errorText('baseUrl')}
               </div>
+              )}
               <Field
                 label="Tipo de API"
-                hint="Legada: o MCP entra com usuário e senha. Gateway: entra com o token do Autenticador Sankhya (pede client_id, client_secret e X-Token)."
+                hint="Legada: o MCP entra no ERP com usuário e senha. Legada + token: o mesmo login, com o token do Gateway anexado quando o ERP exige. API Gateway: só pelo api.sankhya.com.br, com client_id, client_secret e X-Token, sem URL, usuário e senha do ERP; quem age é o usuário de integração do token."
               >
                 <select
                   value={form.apiType}
@@ -830,7 +837,8 @@ export function Clients() {
                   {...stylex.props(ui.input)}
                 >
                   <option value="legacy">Legada (usuário e senha)</option>
-                  <option value="gateway">Gateway (token)</option>
+                  <option value="legacy_token">Legada + token do Gateway</option>
+                  <option value="gateway">API Gateway (sem usuário e senha)</option>
                 </select>
               </Field>
               <Field
@@ -847,6 +855,7 @@ export function Clients() {
                   <option value="sqlserver">SQL Server</option>
                 </select>
               </Field>
+              {!gwOnly && (
               <div {...stylex.props(s.full)}>
                 <Field
                   label="Rede VPN"
@@ -871,6 +880,7 @@ export function Clients() {
                   </select>
                 </Field>
               </div>
+              )}
             </div>
           </Section>
 
@@ -880,6 +890,13 @@ export function Clients() {
             divider
           >
             <div {...stylex.props(s.formGrid)}>
+              {gwOnly && (
+                <span {...stylex.props(s.full, s.fieldNote)}>
+                  No modo API Gateway o MCP não entra com usuário e senha: quem age no ERP é o usuário de integração
+                  definido no token (tela Configurações Gateway do Sankhya).
+                </span>
+              )}
+              {!gwOnly && (<>
               <div {...stylex.props(s.fieldWrap)}>
                 <Field
                   label={editing ? 'Usuário do ERP' : 'Usuário do ERP *'}
@@ -914,7 +931,8 @@ export function Clients() {
                   {editing && ' Em branco, o usuário e a senha atuais continuam valendo.'}
                 </span>
               </div>
-              {form.apiType === 'gateway' && (
+              </>)}
+              {usesGw && (
                 <>
                   <div {...stylex.props(s.fieldWrap)}>
                     <Field
@@ -1596,7 +1614,7 @@ function ClientRow({
               </span>
             )}
           </span>
-          <span {...stylex.props(s.cell)}>{client.apiType === 'gateway' ? 'Gateway' : 'Legado'}</span>
+          <span {...stylex.props(s.cell)}>{apiTypeLabel(client.apiType)}</span>
           <span {...stylex.props(s.cell)}>
             {client.databaseType === 'oracle' ? (
               'Oracle'
@@ -1833,7 +1851,7 @@ function ClientRow({
           <dl {...stylex.props(s.techList)}>
             <dt {...stylex.props(s.dt)}>API</dt>
             <dd {...stylex.props(s.dd)}>
-              {client.apiType === 'gateway' ? 'Gateway (token do Autenticador)' : 'Legada (usuário e senha)'}
+              {apiTypeLabel(client.apiType)}
             </dd>
             <dt {...stylex.props(s.dt)}>Banco do ERP</dt>
             <dd {...stylex.props(s.dd)}>

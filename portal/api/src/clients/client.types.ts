@@ -1,8 +1,24 @@
 import type { GlossarioItem } from './glossario';
 
-export type ApiType = 'legacy' | 'gateway';
+/**
+ * Modo de acesso ao ERP.
+ * - legacy: login MobileLoginSP (usuário e senha), sessão JSESSIONID.
+ * - legacy_token: o mesmo login legado, com o token do API Gateway anexado
+ *   quando o ERP exige (a antiga "Opção C"; era o apiType 'gateway' até a #140).
+ * - gateway: só o API Gateway da Sankhya (OAuth client_credentials + X-Token),
+ *   sem URL do ERP, usuário ou senha; quem age é o usuário de integração.
+ */
+export type ApiType = 'legacy' | 'legacy_token' | 'gateway';
 
-export const API_TYPES: ApiType[] = ['legacy', 'gateway'];
+export const API_TYPES: ApiType[] = ['legacy', 'legacy_token', 'gateway'];
+
+/** Endereço fixo do API Gateway: no modo gateway o ERP não tem URL própria. */
+export const GATEWAY_BASE_URL = 'https://api.sankhya.com.br';
+
+/** Modos que fazem login legado (precisam de URL do ERP, usuário e senha). */
+export function usesLegacyLogin(t: ApiType | string | null | undefined): boolean {
+  return t !== 'gateway';
+}
 
 export function isApiType(v: unknown): v is ApiType {
   return typeof v === 'string' && (API_TYPES as string[]).includes(v);
@@ -209,7 +225,8 @@ export interface FeaturesConfig {
  */
 export const SECRET_FIELDS: Record<ApiType, string[]> = {
   legacy: ['erpUser', 'erpPassword'],
-  gateway: ['erpUser', 'erpPassword', 'gwClientId', 'gwClientSecret', 'gwToken'],
+  legacy_token: ['erpUser', 'erpPassword', 'gwClientId', 'gwClientSecret', 'gwToken'],
+  gateway: ['gwClientId', 'gwClientSecret', 'gwToken'],
 };
 
 /** Metadado persistido do cliente/ambiente (sem segredos). */

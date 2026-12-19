@@ -24,6 +24,7 @@ import {
   FeaturesConfig,
   MemoryFeature,
   SECRET_FIELDS,
+  GATEWAY_BASE_URL,
   toClientPublic,
   ClientBranding,
   slugify,
@@ -243,6 +244,14 @@ export class ClientsService {
     return out;
   }
 
+  /** URL gravada: no gateway é sempre a do API Gateway; nos legados é obrigatória. */
+  private baseUrlFor(apiType: ApiType, baseUrl: string | undefined): string {
+    if (apiType === 'gateway') return GATEWAY_BASE_URL;
+    const url = (baseUrl || '').trim().replace(/\/+$/, '');
+    if (!url) throw new BadRequestException(`URL do ERP obrigatória para apiType=${apiType}`);
+    return url;
+  }
+
   private pickSecrets(
     apiType: ApiType,
     src: Record<string, string | undefined>,
@@ -281,7 +290,7 @@ export class ClientsService {
       id: randomUUID(),
       name: dto.name.trim(),
       environment: dto.environment.trim(),
-      baseUrl: dto.baseUrl.trim().replace(/\/+$/, ''),
+      baseUrl: this.baseUrlFor(dto.apiType, dto.baseUrl),
       apiType: dto.apiType,
       databaseType: dto.databaseType ?? null,
       active: true,
@@ -383,9 +392,13 @@ export class ClientsService {
       ...existing,
       name: dto.name?.trim() ?? existing.name,
       environment: dto.environment?.trim() ?? existing.environment,
-      baseUrl: dto.baseUrl
-        ? dto.baseUrl.trim().replace(/\/+$/, '')
-        : existing.baseUrl,
+      baseUrl: apiType === 'gateway'
+        ? GATEWAY_BASE_URL
+        : dto.baseUrl
+          ? dto.baseUrl.trim().replace(/\/+$/, '')
+          : existing.apiType === 'gateway'
+            ? this.baseUrlFor(apiType, undefined)
+            : existing.baseUrl,
       apiType,
       databaseType:
         dto.databaseType === undefined

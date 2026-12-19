@@ -55,7 +55,8 @@ const server = http.createServer((req, res) => {
             name: 'Perfumista',
             environment: 'producao',
             baseUrl: 'https://erp.cliente.com.br/mge/',
-            apiType: received.body.clientId === 'cli-gw' ? 'gateway' : 'legacy',
+            apiType: received.body.clientId === 'cli-gw' ? 'legacy_token'
+                : received.body.clientId === 'cli-gwpuro' ? 'gateway' : 'legacy',
             ...(received.body.clientId === 'cli-legacy' ? { databaseType: 'oracle' } : {}),
             access: 'read',
             ...(received.body.clientId === 'cli-legacy' ? { blockedTables: ['TSIUSU', 'TFP*'] } : {}),
@@ -138,20 +139,26 @@ try {
     // a estratégia do cadastro chega ao MCP (antes era descartada e o upload usava sempre ACTIVATE)
     assert.equal(prof.clusterInvalidation, 'internal');
 
-    // gateway client mapping
+    // legacy_token (a antiga "Opção C"): login legado + token do Gateway anexado
     const gw = await resolveViaPortalClient('smcp_tok_2', 'cli-gw');
     assert.equal(gw.blockedTables, null, 'sem lista = sem restrição');
     assert.equal(gw.env.SANKHYA_GATEWAY_CLIENT_ID, 'cid');
     assert.equal(gw.env.SANKHYA_GATEWAY_CLIENT_SECRET, 'csec');
     assert.equal(gw.env.SANKHYA_GATEWAY_X_TOKEN, 'xtok');
     assert.equal(gw.env.SANKHYA_GATEWAY_ATTACH, 'reactive');
-    assert.ok(gw.key.includes(':gw:'));
+    assert.ok(gw.key.includes(':legacy_token:'));
     // sem banco no cadastro -> vazio (não herda o do processo)
     assert.equal(gw.env.SANKHYA_DB_TYPE, '');
     // sem relay/ativador no cadastro -> env vazia
     assert.equal(gw.env.SANKHYA_RELAY_ACTION_ID, '');
     assert.equal(gw.env.SANKHYA_WRITE_STRATEGY, '');
     assert.equal(gw.env.SANKHYA_MODULE_ACTIVATION_INLINE, '');
+
+    // modo só API Gateway: recusa com motivo claro até o transporte da #141 (nunca cai no login legado)
+    await assert.rejects(
+        () => resolveViaPortalClient('smcp_tok_4', 'cli-gwpuro'),
+        (e) => /RESULTADO=BLOQUEADO; origem=portal; .*modo API Gateway.*#141/.test(e.message),
+    );
 
     // erro do portal (403) vira erro bloqueado, sem vazar nada
     await assert.rejects(

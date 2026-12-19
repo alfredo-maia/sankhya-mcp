@@ -205,25 +205,25 @@ describe('ClientsService', () => {
     await expect(clients.setActivatorNodes(c.id, ['10.0.0.1'])).rejects.toThrow();
   });
 
-  it('exige chaves do gateway quando apiType=gateway', async () => {
+  it('exige chaves do gateway quando apiType=legacy_token', async () => {
     await expect(
       clients.create({
         name: 'X',
         environment: 'prod',
         baseUrl: 'https://x.com',
-        apiType: 'gateway',
+        apiType: 'legacy_token',
         erpUser: 'u',
         erpPassword: 'p',
       } as any),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('cria gateway e resolve segredos em claro (uso interno)', async () => {
+  it('cria legacy_token e resolve segredos em claro (uso interno)', async () => {
     const c = await clients.create({
       name: 'Y',
       environment: 'prod',
       baseUrl: 'https://y.com',
-      apiType: 'gateway',
+      apiType: 'legacy_token',
       erpUser: 'u',
       erpPassword: 'p',
       gwClientId: 'cid',
@@ -241,6 +241,47 @@ describe('ClientsService', () => {
     });
   });
 
+  it('gateway puro: sem URL, usuário e senha; grava o endereço do API Gateway', async () => {
+    const c = await clients.create({
+      name: 'SV',
+      environment: 'producao',
+      apiType: 'gateway',
+      gwClientId: 'cid',
+      gwClientSecret: 'csecret',
+      gwToken: 'xtoken',
+    } as any);
+    expect(c.apiType).toBe('gateway');
+    expect(c.baseUrl).toBe('https://api.sankhya.com.br');
+    const secrets = await clients.resolveSecrets(c.id);
+    // usuário e senha não são pedidos nem guardados: quem age é o usuário de integração
+    expect(secrets).toEqual({ gwClientId: 'cid', gwClientSecret: 'csecret', gwToken: 'xtoken' });
+  });
+
+  it('gateway puro ignora URL e usuário enviados e exige as 3 chaves', async () => {
+    const c = await clients.create({
+      name: 'SV2',
+      environment: 'producao',
+      baseUrl: 'https://erp.interno/mge',
+      apiType: 'gateway',
+      erpUser: 'u',
+      erpPassword: 'p',
+      gwClientId: 'cid',
+      gwClientSecret: 'cs',
+      gwToken: 'xt',
+    } as any);
+    expect(c.baseUrl).toBe('https://api.sankhya.com.br');
+    expect(await clients.resolveSecrets(c.id)).toEqual({ gwClientId: 'cid', gwClientSecret: 'cs', gwToken: 'xt' });
+    await expect(
+      clients.create({ name: 'SV3', environment: 'p', apiType: 'gateway', gwClientId: 'cid' } as any),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('modos legados continuam exigindo URL do ERP', async () => {
+    await expect(
+      clients.create({ name: 'L', environment: 'p', apiType: 'legacy', erpUser: 'u', erpPassword: 'p' } as any),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('update rotaciona só os segredos enviados', async () => {
     const c = await clients.create({
       name: 'Z',
@@ -256,7 +297,7 @@ describe('ClientsService', () => {
     expect(s.erpPassword).toBe('nova');
   });
 
-  it('trocar apiType legacy->gateway exige o novo conjunto completo', async () => {
+  it('trocar apiType legacy->legacy_token exige o novo conjunto completo', async () => {
     const c = await clients.create({
       name: 'W',
       environment: 'prod',
@@ -266,19 +307,40 @@ describe('ClientsService', () => {
       erpPassword: 'p',
     } as any);
     await expect(
-      clients.update(c.id, { apiType: 'gateway' } as any),
+      clients.update(c.id, { apiType: 'legacy_token' } as any),
     ).rejects.toBeInstanceOf(BadRequestException);
 
     const ok = await clients.update(c.id, {
-      apiType: 'gateway',
+      apiType: 'legacy_token',
       erpUser: 'u',
       erpPassword: 'p',
       gwClientId: 'cid',
       gwClientSecret: 'cs',
       gwToken: 'xt',
     } as any);
-    expect(ok.apiType).toBe('gateway');
+    expect(ok.apiType).toBe('legacy_token');
+    expect(ok.baseUrl).toBe('https://w.com');
     expect(ok.secretFields).toContain('gwToken');
+  });
+
+  it('trocar gateway->legacy exige URL do ERP e usuário/senha; legacy->gateway descarta os dois', async () => {
+    const c = await clients.create({
+      name: 'G', environment: 'p', apiType: 'gateway', gwClientId: 'cid', gwClientSecret: 'cs', gwToken: 'xt',
+    } as any);
+    await expect(
+      clients.update(c.id, { apiType: 'legacy', erpUser: 'u', erpPassword: 'p' } as any),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    const l = await clients.update(c.id, {
+      apiType: 'legacy', baseUrl: 'https://erp.g.com/mge/', erpUser: 'u', erpPassword: 'p',
+    } as any);
+    expect(l.baseUrl).toBe('https://erp.g.com/mge');
+    expect(await clients.resolveSecrets(c.id)).toEqual({ erpUser: 'u', erpPassword: 'p' });
+
+    const g = await clients.update(c.id, {
+      apiType: 'gateway', gwClientId: 'cid', gwClientSecret: 'cs', gwToken: 'xt',
+    } as any);
+    expect(g.baseUrl).toBe('https://api.sankhya.com.br');
+    expect(await clients.resolveSecrets(c.id)).toEqual({ gwClientId: 'cid', gwClientSecret: 'cs', gwToken: 'xt' });
   });
 
   it('remove apaga metadado e segredos', async () => {
