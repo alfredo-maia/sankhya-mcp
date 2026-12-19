@@ -11,6 +11,15 @@ import { isGatewayConfigured, gatewayAttachMode, gatewayTokenHeader, looksLikeGa
 // em versões com a camada de autorização, gravar entidades do dicionário
 // (BotaoAcao, EventoProgramavel, Instancia...) sem a tela de origem volta
 // "Erro interno. Não autorizado." mesmo para o SUP.
+// retrySession 'status3': só renova a sessão e repete quando o Sankhya devolve status 3
+// (sessão recusada antes de executar o serviço). Usado no executeJava, onde a ação pode
+// gravar: um erro da própria ação com "autorizado" no texto não pode disparar uma
+// segunda execução. true = detecção ampla (looksLikeSessionExpired); false = nunca.
+function sessionRejected(data, retrySession) {
+    if (retrySession === 'status3') return String(data?.status) === '3';
+    return !!retrySession && looksLikeSessionExpired(data);
+}
+
 const resParam = (resourceID) => resourceID ? `&resourceID=${encodeURIComponent(resourceID)}` : "";
 
 // timeoutMs: limite desta chamada; o padrão é SANKHYA_HTTP_TIMEOUT_MS. Serviços que montam
@@ -34,7 +43,7 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
         try {
             const r = await axios.post(url, payload, { headers, timeout: timeoutMs });
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: r.data?.status });
-            if (retrySession && looksLikeSessionExpired(r.data) && attempt < MAX_RELOGIN_RETRIES) {
+            if (sessionRejected(r.data, retrySession) && attempt < MAX_RELOGIN_RETRIES) {
                 session = await getSession(true);
                 continue;
             }
@@ -78,7 +87,7 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
         try {
             const r = await axios.post(url, xmlBody, { headers, timeout: HTTP_TIMEOUT_MS });
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start });
-            if (retrySession && looksLikeSessionExpired(r.data) && attempt < MAX_RELOGIN_RETRIES) {
+            if (sessionRejected(r.data, retrySession) && attempt < MAX_RELOGIN_RETRIES) {
                 session = await getSession(true);
                 continue;
             }

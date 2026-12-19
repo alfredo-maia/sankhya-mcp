@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { BASE_URL, envTarget, SANKHYA_USER, SANKHYA_PASS } from './config.js';
 import { callJson } from './http.js';
+import { relayDefaultResource } from './relay.js';
 import { buildJarWrite, executeDmexe, safeDmexeError } from './dmexe.js';
 import { restartModuleEntities } from './entity-restart.js';
 import { resolveActivationConfig, resolveRegistrationConfig, resolveInvalidationConfig, activationStatus } from './activation-config.js';
@@ -134,7 +135,7 @@ export async function invokeActivator(config, operation, args = {}) {
     const result = await callJson('ActionButtonsSP.executeJava', { javaCall: {
         actionID: String(config.actionId), masterEntityName: config.masterEntity, rows: { row: [] },
         params: { param: Object.entries(params).map(([paramName, value]) => ({ paramName, type: 'S', $: String(value) })) }
-    } }, { retrySession: false, resourceID: config.resourceId || null });
+    } }, { retrySession: 'status3', resourceID: config.resourceId || relayDefaultResource(config.masterEntity) });
     const out = parseActivatorResponse(result.data, operation);
     if (operation === 'REGISTER') {
         const nodes = out.nodes;

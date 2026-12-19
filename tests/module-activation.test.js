@@ -46,6 +46,9 @@ try {
         if (String(url).includes('ActionButtonsSP.executeJava')) {
             const java = payload.requestBody.javaCall;
             assert.equal(java.actionID, '11');
+            // sem resourceId no cadastro, vai o da tela adicional da instância: é com ele que o
+            // ButtonAuthorization confere a liberação do botão na TDDPER (sem ele, só o SUP passa)
+            assert.match(String(url), /[?&]resourceID=br\.com\.sankhya\.menu\.adicional\.ModuloAdicional(&|$)/);
             const params = Object.fromEntries(java.params.param.map(p => [p.paramName, p.$]));
             calls.push({ operation: params.OPERACAO });
             const out = { protocol: 1, operation: params.OPERACAO, node: 'A', cluster: clustered,
