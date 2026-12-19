@@ -1,7 +1,7 @@
 // Tools: mge_mobile_login, mge_session_status, mge_generic_raw_service
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
 import { BASE_URL, HTTP_TIMEOUT_MS, SANKHYA_PASS, SANKHYA_USER } from "../core/config.js";
-import { getCachedSession, getSession, setCachedSession, writeSessionToCookiesFile } from "../core/session.js";
+import { getCachedSession, getSession, setCachedSession, writeSessionToCookiesFile, GATEWAY_SEM_SESSAO } from "../core/session.js";
 import { callJson, callXml, errorResult, jsonResult } from "../core/http.js";
 import axios from "axios";
 import { extractSaveRecordResult, isSaveRecord, saveRecordGuideUri } from "../core/save-record.js";
@@ -23,6 +23,8 @@ export default [
     }
 },
     handler: async (args) => {
+    // modo API Gateway: não há login legado; nunca mandar usuário e senha ao host do Gateway
+    if (isGatewayTransport()) return errorResult(GATEWAY_SEM_SESSAO);
     if (args.nomusu || args.interno) {
         // Login explícito com credenciais informadas pelo chamador
         await assertClientVpnActive();

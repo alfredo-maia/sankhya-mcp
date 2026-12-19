@@ -23,7 +23,7 @@ import { isGatewayTransport } from "./gateway.js";
 // No modo API Gateway não existe sessão JSESSIONID: só as chamadas de serviço
 // (callJson/callXml) passam pelo Gateway. Upload, download de arquivo e log do
 // servidor dependem da sessão do login legado e recusam com motivo claro.
-const GATEWAY_SEM_SESSAO = 'Esta operação precisa da sessão do login legado (JSESSIONID), que não existe no modo API Gateway. '
+export const GATEWAY_SEM_SESSAO = 'Esta operação precisa da sessão do login legado (JSESSIONID), que não existe no modo API Gateway. '
     + 'Use as ferramentas de consulta e cadastro; esta ainda não funciona pelo Gateway (issue #143).';
 
 let cachedSession = null; // { jsessionid, obtainedAt }

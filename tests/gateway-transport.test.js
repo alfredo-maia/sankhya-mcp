@@ -162,4 +162,15 @@ function reset() { posts = []; auths = 0; tokenSeq = 0; expiresIn = 300; resetGa
 // 10. operações que dependem de JSESSIONID recusam com motivo claro
 await assert.rejects(() => getSession(), /modo API Gateway/);
 
+// 11. login legado manual e log do servidor recusam antes de qualquer chamada
+{
+    reset();
+    const { default: generic } = await import('../tools/generic.js');
+    const login = generic.find((t) => t.definition.name === 'mge_mobile_login');
+    const r = await login.handler({ nomusu: 'SUP', interno: 'segredo' });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /modo API Gateway/);
+    assert.equal(posts.length, 0, 'usuário e senha não saem do processo');
+}
+
 console.log('gateway-transport: OK');
