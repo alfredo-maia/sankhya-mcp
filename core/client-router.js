@@ -153,8 +153,10 @@ export function createClientRouter({ identity, who, ensureChild }) {
         async init() {
             if (pinnedClientId) {
                 const it = clients.find((c) => c.clientId === pinnedClientId);
-                if (it) await doSelect(it);
-            } else if (clients.length === 1) {
+                if (it && it.apiType !== 'gateway') await doSelect(it);
+            } else if (clients.length === 1 && clients[0].apiType !== 'gateway') {
+                // modo só API Gateway ainda sem transporte (#141): não auto-seleciona,
+                // senão o initialize falha; a seleção explícita recusa com o motivo
                 await doSelect(clients[0]);
             }
         },
@@ -163,8 +165,11 @@ export function createClientRouter({ identity, who, ensureChild }) {
         async catalogChild() {
             if (active) return active.upstream;
             if (catalogUpstream) return catalogUpstream;
-            if (clients.length === 0) return null;
-            const agentAccess = await resolveAccess(clients[0].clientId);
+            // catálogo a partir de um cliente que o MCP já atende (o modo só API
+            // Gateway é recusado até a #141 e derrubaria o initialize)
+            const base = clients.find((c) => c.apiType !== 'gateway');
+            if (!base) return null;
+            const agentAccess = await resolveAccess(base.clientId);
             catalogUpstream = await ensureChild(agentAccess);
             return catalogUpstream;
         },

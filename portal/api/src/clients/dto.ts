@@ -156,9 +156,11 @@ export class CreateClientDto {
   @MaxLength(60)
   environment!: string;
 
+  // no modo gateway o ERP não tem URL própria (o serviço grava o endereço do Gateway)
+  @ValidateIf((o) => o.apiType !== 'gateway' || o.baseUrl !== undefined)
   @IsUrl(URL_OPTS)
   @MaxLength(400)
-  baseUrl!: string;
+  baseUrl?: string;
 
   @IsIn(API_TYPES)
   apiType!: ApiType;
@@ -197,8 +199,9 @@ export class CreateClientDto {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(30)
   whatsappNumber?: string | null;
 
-  @IsString() @MaxLength(200) erpUser!: string;
-  @IsString() @MaxLength(400) erpPassword!: string;
+  // usuário e senha do ERP: só nos modos com login legado (no gateway age o usuário de integração)
+  @ValidateIf((o) => o.apiType !== 'gateway' || o.erpUser !== undefined) @IsString() @MaxLength(200) erpUser?: string;
+  @ValidateIf((o) => o.apiType !== 'gateway' || o.erpPassword !== undefined) @IsString() @MaxLength(400) erpPassword?: string;
 
   @IsOptional() @IsString() @MaxLength(400) gwClientId?: string;
   @IsOptional() @IsString() @MaxLength(400) gwClientSecret?: string;

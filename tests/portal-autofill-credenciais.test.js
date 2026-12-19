@@ -76,7 +76,7 @@ assert.equal(autoComplete(vpn.find(({ attrs }) => attrs.includes('value={form.pa
 
 // 3. na edição, segredo em branco não vai no pedido (mantém o salvo)
 const clients = readFileSync(path.join(web, 'pages/Clients.tsx'), 'utf8');
-assert.match(clients, /if \(!editing \|\| form\.erpUser\) dto\.erpUser = form\.erpUser;/);
-assert.match(clients, /if \(!editing \|\| form\.erpPassword\) dto\.erpPassword = form\.erpPassword;/);
+assert.match(clients, /if \(!gwOnly && \(!editing \|\| form\.erpUser\)\) dto\.erpUser = form\.erpUser;/);
+assert.match(clients, /if \(!gwOnly && \(!editing \|\| form\.erpPassword\)\) dto\.erpPassword = form\.erpPassword;/);
 
 console.log(`portal-autofill-credenciais: ok (${senhas} campos de senha conferidos)`);

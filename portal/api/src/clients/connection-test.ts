@@ -582,9 +582,33 @@ export async function testClientConnection(
     return preflightFailure(rec, startedAt, { name: 'Alcance de rede (TCP)', ok: false, detail });
   }
 
-  // As tools mge_* usam a sessão MGE (login legado), tanto em clientes legados
-  // quanto gateway — por isso as sondas de leitura rodam sempre que houver
-  // usuário/senha. O passo OAuth é adicional para clientes gateway.
+  // Modo gateway (só API Gateway): não há login legado. Por ora o teste prova
+  // a autenticação OAuth; as sondas das ferramentas pelo Gateway entram com o
+  // transporte novo (issues #141 e #145).
+  if (rec.apiType === 'gateway') {
+    const gw = await gatewayStep(secrets);
+    const { tools, summary } = buildToolsSkipped(
+      'não exercida — sondas pelo API Gateway ainda não disponíveis (issue #145)',
+    );
+    const finishedAt = new Date();
+    const steps: TestStep[] = [
+      { name: 'Alcance de rede (TCP)', ok: true, detail: `${host}:${port} acessível` },
+      gw,
+    ];
+    return {
+      ok: steps.every((s) => s.ok),
+      apiType: rec.apiType,
+      startedAt: startedAt.toISOString(),
+      finishedAt: finishedAt.toISOString(),
+      durationMs: finishedAt.getTime() - startedAt.getTime(),
+      steps,
+      tools,
+      summary,
+    };
+  }
+
+  // As tools mge_* usam a sessão MGE (login legado), tanto no modo legacy
+  // quanto no legacy_token. O passo OAuth é adicional no legacy_token.
   const { steps, probes } = await runMgeProbes(
     base,
     secrets.erpUser,
@@ -597,7 +621,7 @@ export async function testClientConnection(
     detail: `${host}:${port} acessível${vpn ? ` (via VPN "${vpn.label}", túnel ${vpn.status})` : ''}`,
   });
 
-  if (rec.apiType === 'gateway') {
+  if (rec.apiType === 'legacy_token') {
     steps.push(await gatewayStep(secrets));
   }
 

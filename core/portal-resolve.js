@@ -115,7 +115,14 @@ function buildAgentAccess(r, seed, clientId) {
     const dir = path.join(os.homedir(), '.cache', 'sankhya-agent-env', hash);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
-    const isGateway = r.apiType === 'gateway';
+    // Modo só API Gateway: o transporte OAuth Bearer chega na issue #141. Até lá
+    // recusa com motivo claro, sem cair no login legado (não há usuário nem senha).
+    if (r.apiType === 'gateway') {
+        throw new Error('RESULTADO=BLOQUEADO; origem=portal; o cliente está no modo API Gateway, '
+            + 'cujo transporte ainda não está disponível no MCP (issue #141).');
+    }
+    // legacy_token = login legado + token do Gateway anexado (a antiga "Opção C").
+    const isGateway = r.apiType === 'legacy_token';
     // Dialeto das escritas DMEXE (oracle/sqlserver). Vazio sobrescreve o herdado
     // para nunca usar o banco de outro cliente; sem ele a escrita DMEXE recusa.
     const dbType = r.databaseType === 'oracle' || r.databaseType === 'sqlserver' ? r.databaseType : '';
@@ -168,7 +175,7 @@ function buildAgentAccess(r, seed, clientId) {
     };
 
     return {
-        key: `portal:${clientId}:${writeAllowed ? 'write' : 'read'}:${isGateway ? 'gw' : 'legacy'}:${dbType || 'nodb'}`,
+        key: `portal:${clientId}:${writeAllowed ? 'write' : 'read'}:${isGateway ? 'legacy_token' : 'legacy'}:${dbType || 'nodb'}`,
         // Acesso com que a sessão abriu; o check periódico derruba a sessão se a concessão cair.
         access: writeAllowed ? 'write' : 'read',
         name: `portal:${r.name}/${r.environment}`,
