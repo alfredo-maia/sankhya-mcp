@@ -5,6 +5,8 @@
 // O envio de cada JAR continua sendo mge_modulo_upload_jar.
 import { buildRemoveRecordInner, callJson, callXml, errorResult, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
 import { saveRecordXml } from "./construtor-telas-crud.js";
+import { baixarJar } from "../core/jar-download.js";
+import { ARQUIVO_URI } from "../core/arquivos.js";
 
 const RES = "br.com.sankhya.core.cfg.modulo.java";
 const CONFIRM = { type: "boolean", description: "true para executar de fato. Sem ele, só mostra o que seria enviado (dry-run)." };
@@ -25,6 +27,25 @@ export default [
             const where = [args.codModulo ? `M.CODMODULO = ${args.codModulo}` : null, f ? `(UPPER(M.DESCRMODULO) LIKE '%${f}%' OR UPPER(M.RESOURCEID) LIKE '%${f}%')` : null].filter(Boolean).join(" AND ");
             const sql = `SELECT M.CODMODULO, M.DESCRMODULO, M.RESOURCEID, J.CODJAR, J.DESCRICAO, DBMS_LOB.GETLENGTH(J.ARQUIVO) AS BYTES, (SELECT NVL(MAX(X.CODJAR), 0) + 1 FROM TSIJAR X WHERE X.CODMODULO = M.CODMODULO) AS PROXIMO_CODJAR FROM TSIMOD M LEFT JOIN TSIJAR J ON J.CODMODULO = M.CODMODULO${where ? " WHERE " + where : ""} ORDER BY M.CODMODULO, J.CODJAR`;
             return jsonResult((await callJson("DbExplorerSP.executeQuery", { sql })).data);
+        }
+    },
+    {
+        definition: {
+            name: "mge_modulo_baixar_jar",
+            description: `Baixa o JAR que está gravado no ERP (TSIJAR.ARQUIVO), para guardar uma cópia ou descompilar no seu computador. Informe codModulo e codJar (veja em mge_modulo_listar). Confere o tamanho com o do banco e a integridade do ZIP, e devolve nome, bytes, SHA-256 e, no gateway, um link temporário para baixar: use curl -o no terminal, sem trazer o conteúdo para a conversa. Limite de 25 MiB. Não funciona no modo API Gateway. Somente leitura; o ERP registra o download no log de LGPD. ${G}`,
+            inputSchema: { type: "object", properties: { codModulo: { type: "number", description: "CODMODULO (TSIMOD)." }, codJar: { type: "number", description: "CODJAR (TSIJAR)." } }, required: ["codModulo", "codJar"] }
+        },
+        handler: async (args = {}) => {
+            if (!int(args.codModulo) || !int(args.codJar)) return errorResult("codModulo e codJar devem ser inteiros positivos.");
+            try {
+                const { nome, dados, ...info } = await baixarJar(args.codModulo, args.codJar);
+                // a descrição do registro é livre: sem .jar, o arquivo baixado abriria errado
+                const arquivo = /\.jar$/i.test(nome) ? nome : `${nome || `modulo-${args.codModulo}-${args.codJar}`}.jar`;
+                return { content: [
+                    ...jsonResult({ codModulo: args.codModulo, codJar: args.codJar, nomeArquivo: arquivo, ...info, conferido: "tamanho igual ao de TSIJAR e CRC do ZIP" }).content,
+                    { type: "resource", resource: { uri: `${ARQUIVO_URI}${arquivo}`, mimeType: "application/java-archive", blob: dados.toString("base64") } }
+                ] };
+            } catch (e) { return errorResult(`JAR não baixado: ${e.message}. Nada foi alterado no ERP.`); }
         }
     },
     {

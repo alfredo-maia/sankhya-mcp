@@ -258,7 +258,7 @@ Tela Módulos Adicionais (resource br.com.sankhya.core.cfg.modulo.java). Um mód
 mais JARs (ArquivoModulo). Todos os JARs do módulo entram no MESMO class loader: dá para separar código e
 bibliotecas em JARs diferentes. O Sankhya recarrega o módulo a cada JAR incluído/trocado/removido, sem reiniciar.
 
-1. Ver: mge_modulo_listar (módulos, JARs com tamanho, próximo CODJAR).
+1. Ver: mge_modulo_listar (módulos, JARs com tamanho, próximo CODJAR). Baixar um JAR do ERP: mge_modulo_baixar_jar devolve um link temporário (curl -o), com tamanho e SHA-256 conferidos.
 2. Criar módulo: mge_modulo_salvar descricao + resourceId (domínio invertido, único).
 3. Enviar JAR: mge_modulo_upload_jar com codModulo, codJar, SHA-256 revisado e classesEsperadas. JAR no disco do agente (Multica/gateway): mge_modulo_preparar_upload_jar → curl --data-binary no link de uso único → mge_modulo_upload_jar com uploadId; nunca transcreva base64 na conversa. Grava BLOB via DMEXE (Oracle/SQL Server) numa chamada, com tamanho validado na transação; não usa DatasetSP.save. Requer DMEXE instalada com PLSQL CLOB e permissão. Os IDs informados são preservados.
 Após gravar, descobre as entidades vinculadas por botões (TSIBTA.CODMODULO ou javaCall/CONFIG) e eventos (TSIEVP.javaCall/CONFIG) e chama TelasAdicionais.restartEntity uma vez por NOMEINSTANCIA distinta. Sem vínculos não há chamadas de reinício. Dry-run não consulta/reinicia e DMEXE com falha não dispara recarga.

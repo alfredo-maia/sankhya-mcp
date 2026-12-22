@@ -164,6 +164,7 @@ export const TOOL_GROUPS: ToolGroup[] = [
     probe: 'sql',
     read: [
       'mge_modulo_listar',
+      'mge_modulo_baixar_jar',
       'mge_modulo_status_deploy',
       'mge_modulo_status_ativador',
       'mge_modulo_listar_deploys',

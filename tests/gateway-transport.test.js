@@ -198,6 +198,9 @@ await assert.rejects(() => getSession(), /modo API Gateway/);
     const log = logs.find((t) => t.definition.name === 'mge_servidor_log');
     const r = await log.handler({ contem: 'Exception' });
     assert.match(JSON.stringify(r), /modo API Gateway/);
+    const { default: modulos } = await import('../tools/modulos.js');
+    const jar = await modulos.find((t) => t.definition.name === 'mge_modulo_baixar_jar').handler({ codModulo: 1, codJar: 1 });
+    assert.match(JSON.stringify(jar), /modo API Gateway/);
     assert.equal(posts.length, 0, 'nada foi enviado ao ERP');
 }
 

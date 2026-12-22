@@ -1,0 +1,109 @@
+// Download de um JAR gravado no ERP (TSIJAR.ARQUIVO), só de leitura (#150).
+//
+// Usa o download nativo de campo BLOB do Sankhya, o mesmo endereço que o produto monta em
+// FileRepoUtils.buildDownloadURLFromFileInTable:
+//   /mge/download.mge?fileName=sab://ARQUIVO&tableName=TSIJAR&pkValues={"CODMODULO":n,"CODJAR":n}
+// O DownloadServlet faz SELECT do campo pela chave e devolve os bytes crus. Conferido no fonte
+// 4.14 (br.com.sankhya.mge.servlet) e na 4.36b145 (br.com.sankhya.dwf.controller.servlet, que
+// além disso exige usuário autenticado: HTTP 401). O ERP registra o download no log de LGPD.
+//
+// O servlet responde 200 também para página de login, então nada é entregue sem conferir:
+// tamanho igual ao do banco e ZIP íntegro (CRC de cada entrada).
+import axios from 'axios';
+import zlib from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { BASE_URL } from './config.js';
+import { databaseType } from './database.js';
+import { isGatewayTransport } from './gateway.js';
+import { GATEWAY_SEM_SESSAO } from './session.js';
+import { callJson, comSessaoFixa } from './http.js';
+import { MAX_JAR_BYTES, JAR_LIMIT_LABEL } from './upload-limits.js';
+
+// Abaixo dos 300 s do gateway (core/tool-timeouts.js).
+export const DOWNLOAD_TIMEOUT_MS = 120000;
+
+function bancoSqlServer() {
+    try { return databaseType() === 'sqlserver'; } catch { return false; } // sem banco definido: Oracle, como mge_modulo_listar
+}
+
+/** Registro do JAR: { nome, bytes } ou null quando a chave não existe. */
+export async function registroDoJar(codModulo, codJar) {
+    const tamanho = bancoSqlServer() ? 'DATALENGTH(ARQUIVO)' : 'DBMS_LOB.GETLENGTH(ARQUIVO)';
+    const r = await callJson('DbExplorerSP.executeQuery', { sql: `SELECT DESCRICAO, ${tamanho} AS BYTES FROM TSIJAR WHERE CODMODULO = ${codModulo} AND CODJAR = ${codJar}` });
+    if (!r?.ok) throw new Error(`não foi possível ler o registro em TSIJAR: ${r?.error || 'sem mensagem do ERP'}`);
+    const rows = r.data?.responseBody?.rows;
+    if (!Array.isArray(rows)) throw new Error('resposta inesperada do ERP ao ler o registro em TSIJAR');
+    if (!rows.length) return null;
+    return { nome: String(rows[0][0] ?? ''), bytes: Number(rows[0][1] ?? 0) };
+}
+
+async function baixarBytes(codModulo, codJar) {
+    const pk = JSON.stringify({ CODMODULO: codModulo, CODJAR: codJar });
+    const url = `${BASE_URL}/mge/download.mge?fileName=${encodeURIComponent('sab://ARQUIVO')}&tableName=TSIJAR&pkValues=${encodeURIComponent(pk)}`;
+    const r = await comSessaoFixa(async (session) => {
+        const resp = await axios.get(url, {
+            headers: { Cookie: `JSESSIONID=${session}` }, responseType: 'arraybuffer',
+            timeout: DOWNLOAD_TIMEOUT_MS, maxRedirects: 0, maxContentLength: MAX_JAR_BYTES, validateStatus: () => true
+        });
+        const dados = Buffer.from(resp.data ?? []);
+        const inicio = dados.subarray(0, 2000).toString('latin1');
+        // Login pedido de novo (redirecionamento, 401 ou página HTML): comSessaoFixa refaz uma vez.
+        if ([301, 302, 303, 307, 401, 403].includes(resp.status) || (resp.status === 200 && /^\s*<(!doctype|html)/i.test(inicio))) {
+            throw new Error(`o ERP não aceitou a sessão no download (HTTP ${resp.status})`);
+        }
+        if (resp.status !== 200) {
+            const texto = inicio.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+            throw new Error(`o ERP recusou o download (HTTP ${resp.status})${texto ? `: ${texto}` : ''}`);
+        }
+        return { data: null, dados };
+    });
+    return r.dados;
+}
+
+/** Confere o CRC de cada entrada do ZIP. Devolve a contagem de entradas e de classes. */
+export function conferirZip(buf) {
+    try {
+        let eocd = -1;
+        for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+            if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+        }
+        if (eocd < 0) throw new Error('sem o diretório do ZIP');
+        const entradas = buf.readUInt16LE(eocd + 10);
+        let p = buf.readUInt32LE(eocd + 16);
+        let classes = 0;
+        for (let n = 0; n < entradas; n++) {
+            if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('diretório central inválido');
+            const metodo = buf.readUInt16LE(p + 10);
+            const crc = buf.readUInt32LE(p + 16);
+            const comprimido = buf.readUInt32LE(p + 20);
+            const original = buf.readUInt32LE(p + 24);
+            const tamNome = buf.readUInt16LE(p + 28);
+            const local = buf.readUInt32LE(p + 42);
+            const nome = buf.toString('utf8', p + 46, p + 46 + tamNome);
+            const inicio = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+            const bruto = buf.subarray(inicio, inicio + comprimido);
+            if (metodo !== 0 && metodo !== 8) throw new Error(`compressão ${metodo} não suportada em ${nome}`);
+            // teto = tamanho declarado: uma entrada adulterada não expande sem limite na memória
+            const dados = metodo === 0 ? bruto : zlib.inflateRawSync(bruto, { maxOutputLength: Math.max(1, original) });
+            if (dados.length !== original || zlib.crc32(dados) !== crc) throw new Error(`CRC ou tamanho divergente em ${nome}`);
+            if (nome.endsWith('.class')) classes++;
+            p += 46 + tamNome + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+        }
+        return { entradas, classes };
+    } catch (e) {
+        throw new Error(`o conteúdo não é um JAR íntegro (${e.message})`);
+    }
+}
+
+/** Baixa e confere. Lança erro com texto claro; nunca devolve bytes não conferidos. */
+export async function baixarJar(codModulo, codJar) {
+    if (isGatewayTransport()) throw new Error(GATEWAY_SEM_SESSAO);
+    const registro = await registroDoJar(codModulo, codJar);
+    if (!registro) throw new Error(`não existe o JAR ${codJar} no módulo ${codModulo}. Confira com mge_modulo_listar`);
+    if (!registro.bytes) throw new Error(`o JAR ${codJar} do módulo ${codModulo} está sem conteúdo no ERP`);
+    if (registro.bytes > MAX_JAR_BYTES) throw new Error(`o JAR tem ${registro.bytes} bytes e o limite é ${JAR_LIMIT_LABEL}. Baixe pela tela Módulo Java`);
+    const dados = await baixarBytes(codModulo, codJar);
+    if (dados.length !== registro.bytes) throw new Error(`vieram ${dados.length} bytes, mas TSIJAR registra ${registro.bytes}; arquivo descartado`);
+    const zip = conferirZip(dados);
+    return { nome: registro.nome, dados, bytes: dados.length, sha256: createHash('sha256').update(dados).digest('hex'), ...zip };
+}
