@@ -14,8 +14,11 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
 - **Só leitura, em duas camadas.** O portal cria para o vínculo um token de agente **só leitura**,
   restrito às empresas escolhidas e guardado cifrado no cofre (o usuário nunca o vê); o Claude só
   recebe as ferramentas de consulta de `src/claude.js` (`READ_TOOLS`).
-- **Claude isolado.** `claude -p` roda com `--tools ""` (não lê arquivos, não roda comandos),
-  `--strict-mcp-config` (só o MCP do snkia) e hooks desligados.
+- **Claude e Antigravity isolados.** `claude -p` roda com `--tools ""` (não lê arquivos, não roda comandos),
+  `--strict-mcp-config` (só o MCP do snkia) e hooks desligados. Quando a conta do Claude bate no
+  limite ou falha, o serviço recorre automaticamente ao **Antigravity CLI** (`agy --no-server -p`,
+  modelo padrão `gemini-4-carbon-medium`), também isolado (`command(*)`, `write_file(*)`,
+  `read_url(*)` e leitura fora de anexos temporários negados; só `enabledTools` de `READ_TOOLS`).
 - **Sem loop.** As respostas começam com 🤖 e o serviço ignora as próprias mensagens (pelo id e pela marca).
 - Limite diário por vínculo (`WA_MAX_PER_DAY`, padrão 60). A conversa continua por 30 min; `/novo` reinicia.
 - **Não guarda o WhatsApp do usuário.** O vínculo dá ao Evolution acesso a todas as conversas do
@@ -44,7 +47,7 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
   por defesa, campos como `text`, `pergunta` e `resposta` são retirados antes de gravar.
   Para ler: `docker compose exec whatsapp sh -c 'tail -n 50 /app/var/logs/whatsapp-*.jsonl'`.
 - **Container travado:** sistema de arquivos só leitura (exceto `/data`, `/app/var/logs` e `/tmp`), sem capabilities,
-  sem escalar privilégio, com teto de memória (2 GB, por causa do whisper) e de processos.
+  sem escalar privilégio, com teto de memória (3 GB, por causa do whisper e do fallback) e de processos.
 
 ## Como funciona
 
@@ -75,7 +78,11 @@ serviço tenta de novo a cada 5 s.
    (`openssl rand -hex 32` para a chave, `openssl rand -hex 24` para a senha do banco).
 3. Em `deploy/compose.env`: `COMPOSE_PROFILES=whatsapp`.
 4. Deploy normal (`deploy/deploy.sh`).
-5. Em Integrações, ligue "Assistente no WhatsApp" na empresa. Cada usuário vincula o número na aba Conectar.
+5. (Opcional, recomendado) Autentique a conta do Antigravity como fallback no volume persistente:
+   `docker compose --env-file deploy/compose.env exec -it whatsapp agy login --no-browser`
+   (ou defina `GEMINI_API_KEY` em `whatsapp/.env`). O fallback ativa automaticamente assim que a
+   credencial estiver presente — sem precisar reiniciar o container.
+6. Em Integrações, ligue "Assistente no WhatsApp" na empresa. Cada usuário vincula o número na aba Conectar.
 
 ## Riscos conhecidos
 

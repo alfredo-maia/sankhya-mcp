@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Assistente Sankhya no WhatsApp: Node + Claude Code CLI (claude -p), sem porta exposta.
+# Assistente Sankhya no WhatsApp: Node + Claude Code CLI (claude -p) + fallback Antigravity CLI (agy -p), sem porta exposta.
 # Debian slim (glibc): o binário nativo do Claude Code não roda em musl/alpine.
 ARG NODE_VERSION=24-bookworm-slim
 
@@ -19,17 +19,25 @@ RUN git clone --depth 1 --branch ${WHISPER_VERSION} https://github.com/ggml-org/
 RUN curl -fsSL -o /out/modelo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${WHISPER_MODEL} \
  && echo "${WHISPER_MODEL_SHA256}  /out/modelo.bin" | sha256sum -c -
 
+# Antigravity CLI (agy): fallback automático quando a conta do Claude bate no limite ou falha.
+FROM debian:bookworm-slim AS agy
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl tar \
+ && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /out
+
 FROM node:${NODE_VERSION}
 ENV NODE_ENV=production \
     DISABLE_AUTOUPDATER=1 \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
     WA_WHISPER_BIN=/opt/whisper/whisper-cli \
     WA_WHISPER_MODEL=/opt/whisper/modelo.bin
+# ca-certificates: raízes TLS do SO usadas pelo binário Go do Antigravity (agy);
 # ffmpeg: converte o áudio do WhatsApp (ogg/opus) e tira o áudio e um quadro do vídeo;
 # webp (webpmux): primeiro quadro de figurinha animada, que o ffmpeg do Debian não lê
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg webp \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg webp \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=whisper /out/ /opt/whisper/
+COPY --from=agy /out/agy /usr/local/bin/agy
 ARG CLAUDE_CODE_VERSION=2.1.333
 RUN npm install -g --no-audit --no-fund @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
  && npm cache clean --force

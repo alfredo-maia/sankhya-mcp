@@ -1,5 +1,6 @@
 // Configuração por variável de ambiente (segredos em whatsapp/.env, fora do git).
 // Os vínculos vêm do portal (aba Conectar): o usuário informa o número e as empresas lá.
+import { antigravityAvailable, DEFAULT_AGY_MODEL, DEFAULT_CLAUDE_COOLDOWN_MS } from './antigravity.js';
 
 /** Valida os vínculos que o portal entrega; descarta (com motivo) os inválidos. */
 export function validLinks(list, log = () => {}) {
@@ -45,6 +46,13 @@ export function loadConfig(env = process.env) {
         port: Number(env.WA_PORT || 3500),
         syncMs: Number(env.WA_SYNC_MS || 30000),
         model: env.WA_CLAUDE_MODEL || 'sonnet',
+        hasClaude: Boolean(env.CLAUDE_CODE_OAUTH_TOKEN || env.ANTHROPIC_API_KEY),
+        antigravityFallback: env.WA_ANTIGRAVITY_FALLBACK !== 'false',
+        antigravityModel: env.WA_ANTIGRAVITY_MODEL || DEFAULT_AGY_MODEL,
+        hasAntigravity: antigravityAvailable(env),
+        claudeCooldownMs: env.WA_CLAUDE_COOLDOWN_MS != null && env.WA_CLAUDE_COOLDOWN_MS !== ''
+            ? Number(env.WA_CLAUDE_COOLDOWN_MS)
+            : DEFAULT_CLAUDE_COOLDOWN_MS,
         maxPerDay: Number(env.WA_MAX_PER_DAY || 60),
         dataDir: env.WA_DATA_DIR || '/data',
         debug: env.WA_DEBUG === 'true',
@@ -56,6 +64,8 @@ export function loadConfig(env = process.env) {
     };
     if (!cfg.evolutionKey) throw new Error('EVOLUTION_API_KEY não definido.');
     if (!cfg.internalKey || cfg.internalKey.length < 16) throw new Error('PORTAL_INTERNAL_KEY não definido (mesma chave do portal).');
-    if (!env.CLAUDE_CODE_OAUTH_TOKEN && !env.ANTHROPIC_API_KEY) throw new Error('Defina CLAUDE_CODE_OAUTH_TOKEN (assinatura, experimento) ou ANTHROPIC_API_KEY.');
+    if (!cfg.hasClaude && !(cfg.antigravityFallback && cfg.hasAntigravity)) {
+        throw new Error('Defina CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, GEMINI_API_KEY ou faça login no Antigravity (agy login --no-browser).');
+    }
     return cfg;
 }

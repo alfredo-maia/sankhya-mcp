@@ -13,6 +13,7 @@ import { loadConfig } from './config.js';
 import { evolutionClient } from './evolution.js';
 import { criarAnexos, origemDoGateway } from './anexos.js';
 import { runClaude } from './claude.js';
+import { antigravityAvailable, criarFallbackState, runAntigravity } from './antigravity.js';
 import { createAssistant } from './assistant.js';
 import { createLinkManager } from './links.js';
 import { createCompanyAssistant } from './company.js';
@@ -32,6 +33,14 @@ const midia = cfg.whisperBin && cfg.whisperModel && existsSync(cfg.whisperBin) &
     ? criarProcessadorDeMidia({ evolution, whisperBin: cfg.whisperBin, whisperModel: cfg.whisperModel, threads: cfg.midiaThreads })
     : null;
 log(midia ? 'midia: audio, video e imagem ligados' : 'midia: desligada (sem whisper); responde que só lê texto');
+const fallbackState = criarFallbackState({ claudeCooldownMs: cfg.claudeCooldownMs });
+const runFallback = cfg.antigravityFallback ? runAntigravity : null;
+const canRunFallback = () => cfg.antigravityFallback && (process.env.WA_ANTIGRAVITY_FALLBACK === 'true' || antigravityAvailable());
+log('provedores', {
+    claude: cfg.hasClaude ? cfg.model : false,
+    antigravity: !cfg.antigravityFallback ? false : canRunFallback() ? cfg.antigravityModel : 'aguardando-login',
+    pausaClaudeMs: cfg.claudeCooldownMs,
+});
 
 async function portal(path, body) {
     const r = await fetch(`${cfg.portalUrl}${path}`, { method: 'POST', signal: AbortSignal.timeout(15000),
@@ -71,10 +80,12 @@ const manager = createLinkManager({
     fetchLinks: () => portal('/internal/whatsapp/links'),
     fetchNumbers: () => portal('/internal/whatsapp/numbers'),
     connect,
-    makeAssistant: (link) => createAssistant(link, { evolution, runClaude, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
+    makeAssistant: (link) => createAssistant(link, { evolution, runClaude: cfg.hasClaude ? runClaude : null, runFallback, canRunFallback,
+        antigravityModel: cfg.antigravityModel, fallbackState, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
         model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, ownerJid: (i) => evolution.ownerJid(i), sender, anexos, memoria,
         onAnswered: (l) => reportStatus(l.instance, { messageAt: true }) }),
-    makeCompany: (n) => createCompanyAssistant(n, { evolution, runClaude, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
+    makeCompany: (n) => createCompanyAssistant(n, { evolution, runClaude: cfg.hasClaude ? runClaude : null, runFallback, canRunFallback,
+        antigravityModel: cfg.antigravityModel, fallbackState, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
         model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos, memoria, midia,
         onAnswered: (x) => reportStatus(x.instance, { messageAt: true }) }),
     log,

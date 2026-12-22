@@ -188,9 +188,13 @@ export function replyTextOf(res) {
 
 /** Motivo resumido do erro do Claude, para o log (sem o texto inteiro). */
 export function errorKindOf(res) {
+    const status = Number(res?.api_error_status);
+    const apiErr = `${res?.api_error_type ?? ''} ${res?.api_error ?? ''}`.toLowerCase();
     const t = String(res?.result ?? '').toLowerCase();
-    if (/oauth|authenticat|api key|401|revoked|invalid x-api-key/.test(t)) return 'credencial-do-claude';
-    if (/rate limit|429|overloaded|529/.test(t)) return 'limite-do-claude';
+    if (status === 401 || status === 403 || /authentication|permission_error/.test(apiErr)
+        || /oauth|authenticat|api key|401|revoked|invalid x-api-key|not logged in/.test(t)) return 'credencial-do-claude';
+    if (status === 429 || status === 529 || /rate_limit|usage_limit|overloaded|billing|quota/.test(apiErr)
+        || /rate limit|usage limit|hit your .*limit|credit balance|extra usage|quota|429|overloaded|529/.test(t)) return 'limite-do-claude';
     return 'erro-do-claude';
 }
 
