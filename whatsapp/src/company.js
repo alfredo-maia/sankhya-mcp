@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { REPLY_MARK, canonNumber, classifyIncoming, loginText, maskPhone } from './filter.js';
 import { claudeArgs, entradaDoClaude, replyTextOf, errorKindOf } from './claude.js';
+import { DEFAULT_AGY_MODEL, criarFallbackState, executarComFallback } from './antigravity.js';
 import { recusaDaMidia, perguntaDaMidia, ecoDaFala } from './midia.js';
 import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria, registrarTurno } from './memoria.js';
 import { mcpConfigFor, SESSION_TTL_MS, MAX_REPLY_CHARS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
@@ -28,8 +29,10 @@ const NOME_MIDIA = { audio: 'ouvir o áudio', video: 'abrir o vídeo', imagem: '
  *         now, onAnswered, maxConcurrent, debug, midia? (criarProcessadorDeMidia) }
  */
 export function createCompanyAssistant(number, deps) {
-    const { evolution, runClaude, log, dataDir, mcpUrl, model = 'sonnet', now = () => Date.now(), onAnswered = () => {} } = deps;
+    const { evolution, runClaude, runFallback = null, canRunFallback, antigravityModel = DEFAULT_AGY_MODEL,
+        log, dataDir, mcpUrl, model = 'sonnet', now = () => Date.now(), onAnswered = () => {} } = deps;
     if (typeof deps.sender !== 'function') throw new Error('número da empresa sem consulta ao portal (sender)');
+    const fallbackState = deps.fallbackState ?? (runFallback ? criarFallbackState({ claudeCooldownMs: deps.claudeCooldownMs, now }) : null);
     const maxConcurrent = deps.maxConcurrent ?? 3;
     const base = path.join(dataDir, number.instance);
     mkdirSync(base, { recursive: true, mode: 0o700 });
@@ -53,7 +56,7 @@ export function createCompanyAssistant(number, deps) {
         const dir = path.join(base, canon);
         mkdirSync(dir, { recursive: true, mode: 0o700 });
         const statePath = path.join(dir, 'state.json');
-        let state = { sessionId: null, lastAt: 0, day: '', count: 0 };
+        let state = { sessionId: null, fallbackSessionId: null, lastAt: 0, day: '', count: 0 };
         try { state = { ...state, ...JSON.parse(readFileSync(statePath, 'utf8')) }; } catch { /* primeiro uso */ }
         p = { canon, dir, statePath, state, recent: [], pausedUntil: 0, lastLink: null, lastLinkAt: 0, token: null };
         people.set(canon, p);
@@ -123,7 +126,7 @@ export function createCompanyAssistant(number, deps) {
         const { state } = p;
         const today = new Date(now()).toISOString().slice(0, 10);
         if (state.day !== today) { state.day = today; state.count = 0; }
-        if (/^\/(novo|reset)\b/i.test(r.text)) { state.sessionId = null; save(p); return reply(r.phone, 'Conversa reiniciada.'); }
+        if (/^\/(novo|reset)\b/i.test(r.text)) { state.sessionId = null; state.fallbackSessionId = null; save(p); return reply(r.phone, 'Conversa reiniciada.'); }
         // memória: o portal identifica a pessoa e a empresa pela sessão; aqui só vão instância e telefone
         const quem = { instance: number.instance, phone: r.phone };
         const mtag = { ...tag, fone: maskPhone(r.phone) };
@@ -153,26 +156,44 @@ export function createCompanyAssistant(number, deps) {
         const mcpConfigPath = path.join(p.dir, 'mcp.json');
         if (p.token !== g.token) {
             writeFileSync(mcpConfigPath, JSON.stringify(mcpConfigFor({ clientId: g.clientId, token: g.token }, mcpUrl)), { mode: 0o600 });
-            if (p.token) state.sessionId = null;
+            if (p.token) { state.sessionId = null; state.fallbackSessionId = null; }
             p.token = g.token;
         }
-        const resumeId = state.sessionId && now() - state.lastAt < SESSION_TTL_MS ? state.sessionId : null;
+        const dentroDaSessao = now() - state.lastAt < SESSION_TTL_MS;
+        const primaryResumeId = state.sessionId && dentroDaSessao ? state.sessionId : null;
+        const fallbackResumeId = state.fallbackSessionId && dentroDaSessao ? state.fallbackSessionId : null;
         const memoria = await lerMemoria(deps, quem, g, log, mtag);
         evolution.presence(number.instance, r.phone).catch(() => {});
         const t0 = now();
         try {
-            const res = await slot(() => runClaude(claudeArgs({
+            const baseParams = {
                 prompt,
                 link: { empresa: g.empresa, ownerName: g.ownerName },
-                mcpConfigPath, model, resumeId, now: new Date(now()), tz: deps.tz, memoria, imagens,
+                mcpConfigPath, now: new Date(now()), tz: deps.tz, memoria, imagens,
                 // glossário da empresa atendida agora (o portal manda junto da sessão)
                 glossario: g.glossario ?? null,
                 // histórico de conversas pesquisável: mesmo opt-in da memória
                 historico: g.memoria === true,
-            }), { cwd: p.dir, input: imagens.length ? entradaDoClaude(prompt, imagens) : null }));
-            state.sessionId = res.session_id || state.sessionId; state.lastAt = now(); save(p);
-            log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou: !!resumeId, erro: !!res.is_error });
-            if (res.is_error) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
+            };
+            const { res, provider, retomou, jaLogouErro } = await slot(() => executarComFallback({
+                runPrimary: runClaude ? (resumeId) => runClaude(claudeArgs({ ...baseParams, model, resumeId }),
+                    { cwd: p.dir, input: imagens.length ? entradaDoClaude(prompt, imagens) : null }) : null,
+                runFallback: runFallback ? (resumeId) => runFallback({ ...baseParams, model: antigravityModel, resumeId }, { cwd: p.dir }) : null,
+                canRunFallback,
+                primaryResumeId,
+                fallbackResumeId,
+                fallbackState,
+                log,
+                tag,
+            }));
+            if (provider === 'antigravity') {
+                if (!res.is_error) state.fallbackSessionId = res.session_id || state.fallbackSessionId;
+            } else {
+                state.sessionId = res.session_id || state.sessionId;
+            }
+            state.lastAt = now(); save(p);
+            log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou, erro: !!res.is_error, provedor: provider });
+            if (res.is_error && !jaLogouErro) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
             const { limpo, operacoes } = extrairMarcas(replyTextOf(res));
             const texto = res.is_error ? limpo : `${eco}${limpo}`;
             if (deps.anexos && !res.is_error) await deps.anexos.responder(number.instance, r.phone, texto, (t) => reply(r.phone, t));

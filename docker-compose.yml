@@ -131,7 +131,7 @@ services:
       WA_MCP_URL: http://mcp:3107/mcp
       PORTAL_URL: http://portal-api:3400   # vínculos (aba Conectar) e status, pela API interna
       WA_DATA_DIR: /data
-      HOME: /data/home             # estado do Claude Code (sessões para continuar a conversa)
+      HOME: /data/home             # estado do Claude Code e do Antigravity (sessões e login OAuth)
       EVOLUTION_URL: http://evolution:8080   # Evolution próprio, só na rede interna
     volumes:
       - snkia_whatsapp_data:/data
@@ -149,8 +149,8 @@ services:
       - /tmp
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
-    mem_limit: 2g   # whisper (transcrição de áudio) usa ~500 MB por vez
-    pids_limit: 256
+    mem_limit: 3g   # whisper (~500 MB) + chamadas simultâneas do Claude/Antigravity (~620 MB cada)
+    pids_limit: 512
 
   # Evolution PRÓPRIO do snkia (conexão com o WhatsApp). Só na rede interna do compose:
   # sem porta publicada e sem domínio. NÃO grava mensagens, contatos nem conversas (a
