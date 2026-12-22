@@ -64,6 +64,7 @@ export const TELAS_DA_FERRAMENTA = Object.freeze({
     mge_pref_ler: [[T.preferencias], 'Preferências'],
     mge_servidor_log: [[T.servidor], 'Administração do Servidor'],
     mge_modulo_listar: [[T.moduloJava], 'Módulo Java'],
+    mge_modulo_baixar_jar: [[T.moduloJava], 'Módulo Java'],
     mge_modulo_status_deploy: [[T.moduloJava], 'Módulo Java'],
     mge_modulo_status_ativador: [[T.moduloJava], 'Módulo Java'],
     mge_modulo_listar_deploys: [[T.moduloJava], 'Módulo Java'],

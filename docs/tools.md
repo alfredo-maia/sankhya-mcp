@@ -25,6 +25,7 @@
 | Ferramenta | Finalidade |
 |---|---|
 | `mge_modulo_upload_jar` | Preparar/gravar um JAR; pode usar ativação gerenciada quando configurada. |
+| `mge_modulo_baixar_jar` | Baixar o JAR gravado no ERP por link temporário (somente leitura). |
 | `mge_modulo_listar_deploys` | Recuperar IDs de registros locais recentes. |
 | `mge_modulo_status_deploy` | Ler o estado local de um deployment. |
 | `mge_modulo_status_ativador` | Conferir o cadastro local selecionado por perfil/URL, sem chamar o ERP. |

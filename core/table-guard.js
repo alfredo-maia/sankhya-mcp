@@ -49,6 +49,7 @@ const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEn
 const TABELAS_DA_FERRAMENTA = Object.freeze({
     mge_nota_segunda_via: ['TGFCAB', 'TGFNFE'],
     mge_boleto_segunda_via: ['TGFFIN'],
+    mge_modulo_baixar_jar: ['TSIJAR'],
 });
 
 /**

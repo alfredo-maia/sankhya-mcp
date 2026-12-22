@@ -97,3 +97,12 @@ Sem ativação gerenciada, `sha256` é o hash dos bytes de entrada, não uma lei
 Mesmo no fluxo gerenciado, verificar a origem de classes selecionadas não executa nem aprova o comportamento de negócio. Objetos já em execução não são substituídos.
 
 Configure o [banco por ambiente](configuration.md#banco-de-dados-por-ambiente) antes de usar a DMEXE. Oracle usa BLOB; SQL Server usa `varbinary(max)`. Ativação gerenciada no SQL Server requer o ativador 1.1.1; esse caminho ainda precisa de homologação em banco real.
+
+## Baixar um JAR do ERP
+
+`mge_modulo_baixar_jar` (`codModulo`, `codJar`) lê o JAR gravado em `TSIJAR` e devolve nome, tamanho, SHA-256 e um link temporário (30 minutos). Baixe pelo terminal com `curl -o modulo.jar "<link>"`; o conteúdo não passa pela conversa.
+
+- Usa o download nativo do Sankhya (`/mge/download.mge`, protocolo `sab://`), conferido no fonte 4.14 e na 4.36b145.
+- Só entrega o arquivo se o tamanho for igual ao do banco e o CRC de cada entrada do ZIP conferir.
+- Limite de 25 MiB. Não funciona no modo API Gateway, que não tem sessão JSESSIONID.
+- Exige acesso à tela Módulo Java quando a trava de permissões está ligada. O ERP registra o download no log de LGPD.

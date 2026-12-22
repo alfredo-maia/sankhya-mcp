@@ -10,10 +10,13 @@
 // mexe nele.
 
 import { randomInt } from 'node:crypto';
+import { MAX_JAR_BYTES } from './upload-limits.js';
 
 export const ARQUIVO_URI = 'snkia-arquivo:';
 export const TTL_MS = 30 * 60 * 1000;
 export const MAX_BYTES = 15 * 1024 * 1024; // limite de documento do WhatsApp com folga
+// JAR (mge_modulo_baixar_jar) não vai para o WhatsApp: segue o limite do upload de JAR
+const LIMITE_POR_TIPO = { 'application/java-archive': MAX_JAR_BYTES };
 const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
 const LETRAS = 'abcdefghijklmnopqrstuvwxyz';
 export const ID_RE = /^[a-z]{32}$/;
@@ -38,7 +41,8 @@ export function criarArquivos({ agora = () => Date.now(), ttlMs = TTL_MS, maxByt
     function guardar({ nome, tipo, dados }) {
         limpar();
         if (!Buffer.isBuffer(dados) || dados.length === 0) throw new Error('arquivo vazio');
-        if (dados.length > maxBytes) throw new Error(`arquivo de ${dados.length} bytes passa do limite de ${maxBytes}`);
+        const limite = Math.max(maxBytes, LIMITE_POR_TIPO[tipo] ?? 0);
+        if (dados.length > limite) throw new Error(`arquivo de ${dados.length} bytes passa do limite de ${limite}`);
         // sem espaço: descarta os mais antigos (o Map mantém a ordem de inserção)
         for (const [id, a] of itens) {
             if (total + dados.length <= maxTotal) break;
