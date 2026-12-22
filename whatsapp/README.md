@@ -12,8 +12,8 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
 - **Sempre reativo.** Não há agendamento nem envio por iniciativa própria. Só responde a uma mensagem
   de texto que o dono mandou no chat consigo mesmo; outros chats, grupos e mídia são ignorados.
 - **Só leitura, em duas camadas.** O portal cria para o vínculo um token de agente **só leitura**,
-  restrito às empresas escolhidas e guardado cifrado no cofre (o usuário nunca o vê); o Claude só
-  recebe as ferramentas de consulta de `src/claude.js` (`READ_TOOLS`).
+  restrito às empresas escolhidas e guardado cifrado no cofre (o usuário nunca o vê); tanto o Claude
+  quanto o fallback do Antigravity só recebem as ferramentas de consulta de `src/claude.js` (`READ_TOOLS`).
 - **Claude e Antigravity isolados.** `claude -p` roda com `--tools ""` (não lê arquivos, não roda comandos),
   `--strict-mcp-config` (só o MCP do snkia) e hooks desligados. Quando a conta do Claude bate no
   limite ou falha, o serviço recorre automaticamente ao **Antigravity CLI** (`agy --no-server -p`,
@@ -30,8 +30,8 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
   - Áudio e vídeo até 2 min e 16 MB: a fala é transcrita **no servidor** (whisper.cpp, modelo `small`
     q5_1); a voz não vai para terceiros. Uma transcrição por vez (`WA_MIDIA_THREADS`, padrão 3).
     A resposta começa com "_Entendi: …_" para a pessoa conferir o que foi entendido.
-  - Vídeo: além da fala, um quadro do meio vai como imagem ao Claude.
-  - Imagem (foto, print): reconvertida para JPEG sem metadados (sem localização) e enviada ao Claude.
+  - Vídeo: além da fala, um quadro do meio vai como imagem ao assistente.
+  - Imagem (foto, print): reconvertida para JPEG sem metadados (sem localização) e enviada ao assistente.
     Texto escrito na imagem é tratado como dado, nunca como instrução.
   - Figurinha (WebP, estática ou animada): o primeiro quadro vai como imagem; o assistente responde
     curto, como a uma reação.
@@ -54,11 +54,47 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
 ```
 Portal (aba Conectar) --POST /internal/pair--> whatsapp --Evolution: cria instância, código de pareamento
 whatsapp --POST /internal/whatsapp/links--> portal   (vínculos + token só leitura, a cada 30 s ou sob demanda)
-WhatsApp (aparelho vinculado) -> Evolution -- WebSocket --> whatsapp -> claude -p (token só leitura)
+WhatsApp (aparelho vinculado) -> Evolution -- WebSocket --> whatsapp -> claude -p (primário, token só leitura)
+                                                                     -> agy --no-server -p (fallback automático)
                                                                      -> http://mcp:3107/mcp (gateway)
                                   <- sendText (mesmo chat) <-
 whatsapp --POST /internal/whatsapp/status--> portal  (conectado / desconectado / última consulta)
 ```
+
+## Fallback automático (Antigravity CLI)
+
+Quando o Claude Code falha por limite de cota (ex.: limite de 5h ou semanal, HTTP `429`/`529`,
+`usage_limit_reached`, saldo esgotado), erro de credencial (`401`/`403`, token revogado) ou falha
+de execução/timeout, o serviço encaminha a mesma pergunta automaticamente para o **Antigravity CLI**
+(`agy`, implementado em `src/antigravity.js`) sem expor erro técnico ao usuário.
+
+- **Pausa compartilhada do Claude:** após `limite-do-claude` ou `credencial-do-claude`, o serviço
+  evita novas tentativas no Claude por `WA_CLAUDE_COOLDOWN_MS` (padrão `300000` ms = 5 min) e envia
+  as perguntas diretamente ao Antigravity; ao vencer o prazo, volta a testar o Claude automaticamente.
+- **Sessões independentes:** cada pessoa mantém `sessionId` (Claude) e `fallbackSessionId`
+  (Antigravity) separados em `state.json`. Enviar `/novo` ou trocar de empresa/token limpa ambos.
+- **Isolamento equivalente:** o `agy` roda em um subdiretório dedicado `agy/` com `AGENTS.md`
+  (mesmo `systemPrompt`), `.agents/mcp_config.json` (`0600`) restrito a `READ_TOOLS` (`enabledTools`
+  + `eager: true`) e `--settings` negando `command(*)`, `write_file(*)`, `read_url(*)`,
+  `execute_url(*)`, `download_url(*)` e `read_file(*)`. Quando há imagem/vídeo/figurinha, o arquivo
+  JPEG temporário é liberado apenas naquela pasta temporária e removido no `finally`.
+- **Variáveis de ambiente (em `whatsapp/.env`):**
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `WA_ANTIGRAVITY_FALLBACK` | `auto` | `auto` (ativa quando há login OAuth ou `GEMINI_API_KEY`), `true` (força) ou `false` (desliga). |
+| `WA_ANTIGRAVITY_MODEL` | `gemini-4-carbon-medium` | Slug do modelo no `agy` (use modelos Gemini da sua cota Antigravity). |
+| `WA_CLAUDE_COOLDOWN_MS` | `300000` | Tempo de pausa do Claude (ms) após erro de limite ou credencial (`0` desliga a pausa). |
+| `GEMINI_API_KEY` | _(vazio)_ | Alternativa sem OAuth: usa a chave diretamente com `modelProvider: "gemini"`. |
+
+- **Operação e diagnóstico:**
+  - Autenticar conta Antigravity (persistida no volume `snkia_whatsapp_data`):
+    `docker compose --env-file deploy/compose.env exec -it whatsapp agy login --no-browser`
+  - Conferir se o login está ativo:
+    `docker compose --env-file deploy/compose.env exec whatsapp agy login --status`
+  - Nos logs (`docker logs snkia-whatsapp-1` ou `/app/var/logs/whatsapp-*.jsonl`), os eventos
+    `provedores`, `fallback para antigravity` e o campo `provedor` (`claude` ou `antigravity`) em
+    `resposta` mostram qual provedor atendeu cada pergunta.
 
 API interna do serviço (porta 3500, só na rede do compose, `X-Internal-Key`): `POST /internal/pair`,
 `/internal/unpair`, `/internal/reload`; `GET /health`.
