@@ -25,6 +25,7 @@ flowchart LR
 | [tools/](../tools/) | Schemas e operações de cada família de ferramentas. |
 | [transports/](../transports/) | Autenticação e respostas do transporte. |
 | [erp-activator/](../erp-activator/) | Componente Java executado dentro do ERP, separado do MCP. |
+| [whatsapp/](../whatsapp/) | Assistente somente consulta no WhatsApp (Evolution WebSocket + Claude Code CLI com fallback automático para Antigravity CLI). |
 | [tests/](../tests/) | Testes locais com dados e HTTP simulados. |
 
 ## Serviços nativos e ponte DMEXE

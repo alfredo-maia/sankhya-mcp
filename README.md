@@ -18,6 +18,7 @@ Para consultas, você pode usar o MCP sem instalar o ativador. Se ainda precisa 
 |---|---|---|
 | Servidor MCP | Servidor Node.js | Recebe os pedidos do agente e chama os serviços do Sankhya, incluindo a ponte DMEXE. |
 | JAR do ativador | Módulo separado no ERP; cópia de validação no servidor MCP | Confere o carregamento do novo JAR e limpa o cache de eventos, com confirmação dos nós. |
+| Assistente no WhatsApp | Serviço Docker opcional (`whatsapp/`) | Atende consultas somente leitura pelo WhatsApp via Claude Code CLI com fallback automático para Antigravity CLI (`agy`). |
 
 O JAR do ativador fica em um módulo próprio. Os JARs das regras de negócio continuam nos respectivos módulos.
 
@@ -52,6 +53,7 @@ Se a resposta tiver `gravadoNoBanco=true`, a gravação ocorreu. Não repita o u
 | Lista de ferramentas | [Ferramentas](docs/tools.md) |
 | Falha parcial, retomada ou rollback | [Operação e recuperação](docs/operations.md) |
 | Funcionamento interno do ativador ou build | [Referência do ativador](docs/activator-reference.md) |
+| Assistente no WhatsApp (Claude + fallback Antigravity) | [Assistente no WhatsApp](whatsapp/README.md) |
 | Estrutura do projeto | [Arquitetura](docs/architecture.md) |
 | Evidências e pendências | [Estado da entrega](docs/status.md), [testes](docs/testing.md) |
 | Alterar o projeto | [Contribuição](CONTRIBUTING.md) |
