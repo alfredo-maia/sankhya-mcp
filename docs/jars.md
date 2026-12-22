@@ -106,3 +106,13 @@ Configure o [banco por ambiente](configuration.md#banco-de-dados-por-ambiente) a
 - Só entrega o arquivo se o tamanho for igual ao do banco e o CRC de cada entrada do ZIP conferir.
 - Limite de 25 MiB. Não funciona no modo API Gateway, que não tem sessão JSESSIONID.
 - Exige acesso à tela Módulo Java quando a trava de permissões está ligada. O ERP registra o download no log de LGPD.
+
+## Descompilar um JAR
+
+`mge_modulo_descompilar_jar` baixa o JAR com as mesmas conferências, descompila com o [JADX](https://github.com/skylot/jadx) e devolve o resumo do módulo, o `sha256` e um link temporário para o ZIP do fonte. Com o `sha256`, `mge_modulo_ler_classe` e `mge_modulo_buscar_codigo` consultam o código sem voltar ao ERP. O passo a passo para agentes está em `mge_guia tema="descompilar"`.
+
+- O JADX roda em outro processo, um por vez no servidor, com 768 MB de memória, 110 s de limite e sem as variáveis de ambiente do MCP. O JAR é lido, nunca executado.
+- O resultado fica em pasta temporária do processo daquele cliente: até 5 JARs, por 2 horas sem uso. Se a conexão reiniciar, descompile de novo.
+- Exige acesso à tela Módulo Java quando a trava de permissões está ligada, e respeita o bloqueio da tabela TSIJAR. Não funciona no modo API Gateway.
+- A imagem Docker traz o JADX e um Java só para ele em `/opt/jadx`. O Java 8 do validador do ativador não muda. Fora do Docker, defina `SANKHYA_JADX_JAR` (o `jadx-<versão>-all.jar`) e `SANKHYA_JADX_JAVA` (Java 11 ou mais novo).
+- A REA não roda no servidor, porque também depura processos e controla aparelhos. O guia mostra como usá-la localmente.

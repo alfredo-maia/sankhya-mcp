@@ -60,35 +60,40 @@ async function baixarBytes(codModulo, codJar) {
     return r.dados;
 }
 
-/** Confere o CRC de cada entrada do ZIP. Devolve a contagem de entradas e de classes. */
+/** Percorre o ZIP conferindo tamanho e CRC. Entrega { nome, dados } de cada entrada. */
+export function* entradasZip(buf) {
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+        if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('sem o diretório do ZIP');
+    const entradas = buf.readUInt16LE(eocd + 10);
+    let p = buf.readUInt32LE(eocd + 16);
+    for (let n = 0; n < entradas; n++) {
+        if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('diretório central inválido');
+        const metodo = buf.readUInt16LE(p + 10);
+        const crc = buf.readUInt32LE(p + 16);
+        const comprimido = buf.readUInt32LE(p + 20);
+        const original = buf.readUInt32LE(p + 24);
+        const tamNome = buf.readUInt16LE(p + 28);
+        const local = buf.readUInt32LE(p + 42);
+        const nome = buf.toString('utf8', p + 46, p + 46 + tamNome);
+        const inicio = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+        const bruto = buf.subarray(inicio, inicio + comprimido);
+        if (metodo !== 0 && metodo !== 8) throw new Error(`compressão ${metodo} não suportada em ${nome}`);
+        // teto = tamanho declarado: uma entrada adulterada não expande sem limite na memória
+        const dados = metodo === 0 ? bruto : zlib.inflateRawSync(bruto, { maxOutputLength: Math.max(1, original) });
+        if (dados.length !== original || zlib.crc32(dados) !== crc) throw new Error(`CRC ou tamanho divergente em ${nome}`);
+        yield { nome, dados };
+        p += 46 + tamNome + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+    }
+}
+
+/** Confere o ZIP inteiro. Devolve a contagem de entradas e de classes. */
 export function conferirZip(buf) {
     try {
-        let eocd = -1;
-        for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
-            if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
-        }
-        if (eocd < 0) throw new Error('sem o diretório do ZIP');
-        const entradas = buf.readUInt16LE(eocd + 10);
-        let p = buf.readUInt32LE(eocd + 16);
-        let classes = 0;
-        for (let n = 0; n < entradas; n++) {
-            if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('diretório central inválido');
-            const metodo = buf.readUInt16LE(p + 10);
-            const crc = buf.readUInt32LE(p + 16);
-            const comprimido = buf.readUInt32LE(p + 20);
-            const original = buf.readUInt32LE(p + 24);
-            const tamNome = buf.readUInt16LE(p + 28);
-            const local = buf.readUInt32LE(p + 42);
-            const nome = buf.toString('utf8', p + 46, p + 46 + tamNome);
-            const inicio = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
-            const bruto = buf.subarray(inicio, inicio + comprimido);
-            if (metodo !== 0 && metodo !== 8) throw new Error(`compressão ${metodo} não suportada em ${nome}`);
-            // teto = tamanho declarado: uma entrada adulterada não expande sem limite na memória
-            const dados = metodo === 0 ? bruto : zlib.inflateRawSync(bruto, { maxOutputLength: Math.max(1, original) });
-            if (dados.length !== original || zlib.crc32(dados) !== crc) throw new Error(`CRC ou tamanho divergente em ${nome}`);
-            if (nome.endsWith('.class')) classes++;
-            p += 46 + tamNome + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
-        }
+        let entradas = 0, classes = 0;
+        for (const { nome } of entradasZip(buf)) { entradas++; if (nome.endsWith('.class')) classes++; }
         return { entradas, classes };
     } catch (e) {
         throw new Error(`o conteúdo não é um JAR íntegro (${e.message})`);

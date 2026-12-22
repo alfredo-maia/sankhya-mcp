@@ -6,11 +6,14 @@
 import { buildRemoveRecordInner, callJson, callXml, errorResult, jsonResult, runGuardedWrite, wrapServiceRequest } from "../core/http.js";
 import { saveRecordXml } from "./construtor-telas-crud.js";
 import { baixarJar } from "../core/jar-download.js";
-import { ARQUIVO_URI } from "../core/arquivos.js";
+import { ARQUIVO_URI, MAX_BYTES } from "../core/arquivos.js";
+import { buscarCodigo, descompilar, lerClasse, resumoCurto, zipDoFonte } from "../core/jar-decompile.js";
 
 const RES = "br.com.sankhya.core.cfg.modulo.java";
 const CONFIRM = { type: "boolean", description: "true para executar de fato. Sem ele, só mostra o que seria enviado (dry-run)." };
 const G = 'Guia: mge_guia tema="modulos".';
+const GD = 'Guia: mge_guia tema="descompilar".';
+const SHA = { type: "string", description: "sha256 devolvido por mge_modulo_descompilar_jar." };
 const int = (v) => Number.isSafeInteger(v) && v > 0;
 const xml = async (service, inner, events = true) => jsonResult((await callXml(service, wrapServiceRequest(service, inner, { withClientEventList: events }), { module: "mge", resourceID: RES })).data);
 
@@ -46,6 +49,56 @@ export default [
                     { type: "resource", resource: { uri: `${ARQUIVO_URI}${arquivo}`, mimeType: "application/java-archive", blob: dados.toString("base64") } }
                 ] };
             } catch (e) { return errorResult(`JAR não baixado: ${e.message}. Nada foi alterado no ERP.`); }
+        }
+    },
+    {
+        definition: {
+            name: "mge_modulo_descompilar_jar",
+            description: `Descompila com o JADX um JAR gravado no ERP e mostra o que há nele: pacotes, botões de ação, eventos, regras, ações agendadas, recursos (SQL, XML) e classes em que o JADX avisou problema. Devolve o sha256, usado em mge_modulo_ler_classe e mge_modulo_buscar_codigo, e um link temporário para o ZIP do fonte. Informe codModulo e codJar (veja em mge_modulo_listar). Pode levar até alguns minutos. O JAR é só lido, nunca executado. Não funciona no modo API Gateway. Somente leitura; o ERP registra o download no log de LGPD. ${GD}`,
+            inputSchema: { type: "object", properties: { codModulo: { type: "number", description: "CODMODULO (TSIMOD)." }, codJar: { type: "number", description: "CODJAR (TSIJAR)." } }, required: ["codModulo", "codJar"] }
+        },
+        handler: async (args = {}) => {
+            if (!int(args.codModulo) || !int(args.codJar)) return errorResult("codModulo e codJar devem ser inteiros positivos.");
+            try {
+                const { nome, dados } = await baixarJar(args.codModulo, args.codJar);
+                const { sha256, resumo, doCache } = await descompilar(dados);
+                const zip = zipDoFonte(sha256, MAX_BYTES);
+                const info = { codModulo: args.codModulo, codJar: args.codJar, jar: nome, sha256, reaproveitado: doCache, ...resumoCurto(resumo),
+                    fonte: !zip ? "ZIP grande demais para o link; use mge_modulo_ler_classe" : zip.semBibliotecas ? "ZIP sem as bibliotecas embutidas" : "ZIP completo" };
+                const base = String(nome || `modulo-${args.codModulo}-${args.codJar}`).replace(/\.jar$/i, "");
+                return { content: [
+                    ...jsonResult(info).content,
+                    ...(zip ? [{ type: "resource", resource: { uri: `${ARQUIVO_URI}${base.slice(0, 65)}-fonte.zip`, mimeType: "application/zip", blob: zip.dados.toString("base64") } }] : [])
+                ] };
+            } catch (e) { return errorResult(`JAR não descompilado: ${e.message}. Nada foi alterado no ERP.`); }
+        }
+    },
+    {
+        definition: {
+            name: "mge_modulo_ler_classe",
+            description: `Mostra o código Java de uma classe (ou um recurso de texto, como um .sql) de um JAR já descompilado por mge_modulo_descompilar_jar, com número de linha. Aceita o nome completo ou só o simples. Classe grande vem em partes. Não consulta o ERP. Somente leitura. ${GD}`,
+            inputSchema: { type: "object", properties: { sha256: SHA, classe: { type: "string", description: "Ex.: br.com.empresa.MinhaClasse, MinhaClasse ou recursos/sql/criar.sql." }, parte: { type: "number", description: "Parte a ler, a partir de 1 (padrão 1)." } }, required: ["sha256", "classe"] }
+        },
+        handler: async (args = {}) => {
+            if (args.parte !== undefined && !int(args.parte)) return errorResult("parte deve ser inteiro positivo.");
+            try {
+                const { codigo, ...info } = lerClasse(args.sha256, args.classe, args.parte ?? 1);
+                return { content: [{ type: "text", text: `${info.arquivo} — ${info.linhas} linhas, parte ${info.parte} de ${info.partes}\n\n${codigo}` }] };
+            } catch (e) { return errorResult(`Classe não lida: ${e.message}.`); }
+        }
+    },
+    {
+        definition: {
+            name: "mge_modulo_buscar_codigo",
+            description: `Procura um texto (sem diferenciar maiúsculas) no fonte de um JAR já descompilado por mge_modulo_descompilar_jar: nome de tabela, campo, mensagem de erro, URL ou método. Devolve arquivo, linha e trecho. Bibliotecas embutidas ficam de fora por padrão. Não consulta o ERP. Somente leitura. ${GD}`,
+            inputSchema: { type: "object", properties: { sha256: SHA, texto: { type: "string", description: "Texto literal, com 2 caracteres ou mais. Ex.: TGFFIN." }, incluirBibliotecas: { type: "boolean", description: "true para procurar também nas bibliotecas embutidas." }, limite: { type: "number", description: "Máximo de linhas (padrão 60, até 200)." } }, required: ["sha256", "texto"] }
+        },
+        handler: async (args = {}) => {
+            if (typeof args.texto !== "string" || args.texto.trim().length < 2) return errorResult("texto deve ter 2 caracteres ou mais.");
+            if (args.limite !== undefined && !int(args.limite)) return errorResult("limite deve ser inteiro positivo.");
+            try {
+                return jsonResult(buscarCodigo(args.sha256, args.texto.trim(), { incluirBibliotecas: args.incluirBibliotecas === true, limite: Math.min(args.limite ?? 60, 200) }));
+            } catch (e) { return errorResult(`Busca não feita: ${e.message}.`); }
         }
     },
     {

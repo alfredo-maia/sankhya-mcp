@@ -165,6 +165,9 @@ export const TOOL_GROUPS: ToolGroup[] = [
     read: [
       'mge_modulo_listar',
       'mge_modulo_baixar_jar',
+      'mge_modulo_descompilar_jar',
+      'mge_modulo_ler_classe',
+      'mge_modulo_buscar_codigo',
       'mge_modulo_status_deploy',
       'mge_modulo_status_ativador',
       'mge_modulo_listar_deploys',
