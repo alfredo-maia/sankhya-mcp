@@ -50,6 +50,9 @@ const TABELAS_DA_FERRAMENTA = Object.freeze({
     mge_nota_segunda_via: ['TGFCAB', 'TGFNFE'],
     mge_boleto_segunda_via: ['TGFFIN'],
     mge_modulo_baixar_jar: ['TSIJAR'],
+    mge_modulo_descompilar_jar: ['TSIJAR'],
+    mge_modulo_ler_classe: ['TSIJAR'],
+    mge_modulo_buscar_codigo: ['TSIJAR'],
 });
 
 /**

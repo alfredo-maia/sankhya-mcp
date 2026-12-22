@@ -78,6 +78,9 @@ Legenda:
 | mge_guia | ✅ | ✅ |
 | mge_modulo_listar | ✅ | ✅ |
 | mge_modulo_baixar_jar | ⚪ | ⛔ precisa de download na sessão |
+| mge_modulo_descompilar_jar | ⚪ | ⛔ precisa de download na sessão |
+| mge_modulo_ler_classe | ⚪ | ⛔ depende de mge_modulo_descompilar_jar |
+| mge_modulo_buscar_codigo | ⚪ | ⛔ depende de mge_modulo_descompilar_jar |
 | mge_modulo_status_ativador | ✅ | ✅ |
 | mge_modulo_status_deploy | ✅ | ⚪ sem ativador cadastrado (#144) |
 | mge_modulo_listar_deploys | ✅ | ⚪ sem ativador cadastrado (#144) |
