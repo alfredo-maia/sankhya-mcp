@@ -200,7 +200,9 @@ await assert.rejects(() => getSession(), /modo API Gateway/);
     assert.match(JSON.stringify(r), /modo API Gateway/);
     const { default: modulos } = await import('../tools/modulos.js');
     const jar = await modulos.find((t) => t.definition.name === 'mge_modulo_baixar_jar').handler({ codModulo: 1, codJar: 1 });
-    assert.match(JSON.stringify(jar), /modo API Gateway/);
+    // desde o #159 lê por SQL em vez de recusar; sem registro válido em TSIJAR, não entrega nada (jar-download-gateway.test.js)
+    assert.equal(jar.isError, true);
+    assert.match(JSON.stringify(jar), /registro em TSIJAR/);
     assert.equal(posts.length, 0, 'nada foi enviado ao ERP');
 }
 

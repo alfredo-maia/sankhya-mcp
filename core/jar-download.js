@@ -9,13 +9,15 @@
 //
 // O servlet responde 200 também para página de login, então nada é entregue sem conferir:
 // tamanho igual ao do banco e ZIP íntegro (CRC de cada entrada).
+//
+// No modo API Gateway não há sessão para o servlet: o BLOB é lido em partes por SELECT (#159),
+// com as mesmas conferências. Esse caminho não passa pelo DownloadServlet.
 import axios from 'axios';
 import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { BASE_URL } from './config.js';
 import { databaseType } from './database.js';
 import { isGatewayTransport } from './gateway.js';
-import { GATEWAY_SEM_SESSAO } from './session.js';
 import { callJson, comSessaoFixa } from './http.js';
 import { MAX_JAR_BYTES, JAR_LIMIT_LABEL } from './upload-limits.js';
 
@@ -60,6 +62,39 @@ async function baixarBytes(codModulo, codJar) {
     return r.dados;
 }
 
+// Modo API Gateway: DBMS_LOB.SUBSTR em SQL devolve no máximo 2.000 bytes (RAW), 4.000 em hexadecimal.
+// 500 partes = 1 MB por chamada: abaixo das 5.001 linhas do DbExplorer e dos 2 minutos do Gateway;
+// 25 MiB são 27 chamadas, uma de cada vez.
+const PARTE_BYTES = 2000;
+const PARTES_POR_CHAMADA = 500;
+
+async function lerBytesPorSql(codModulo, codJar, total) {
+    const fim = Date.now() + DOWNLOAD_TIMEOUT_MS;
+    const partes = Math.ceil(total / PARTE_BYTES);
+    const dados = Buffer.alloc(total);
+    for (let ini = 1; ini <= partes; ini += PARTES_POR_CHAMADA) {
+        const n = Math.min(PARTES_POR_CHAMADA, partes - ini + 1);
+        const resta = fim - Date.now();
+        if (resta <= 0) throw new Error(`a leitura passou de ${DOWNLOAD_TIMEOUT_MS / 1000} s; tente de novo ou baixe pela tela Módulo Java`);
+        const sql = `SELECT N.PARTE, RAWTOHEX(DBMS_LOB.SUBSTR(J.ARQUIVO, ${PARTE_BYTES}, (N.PARTE - 1) * ${PARTE_BYTES} + 1)) AS HEX `
+            + `FROM TSIJAR J, (SELECT LEVEL + ${ini - 1} AS PARTE FROM DUAL CONNECT BY LEVEL <= ${n}) N `
+            + `WHERE J.CODMODULO = ${codModulo} AND J.CODJAR = ${codJar} ORDER BY N.PARTE`;
+        const r = await callJson('DbExplorerSP.executeQuery', { sql }, { timeoutMs: resta });
+        if (!r?.ok) throw new Error(`o ERP recusou a leitura do arquivo: ${r?.error || 'sem mensagem do ERP'}`);
+        const rows = r.data?.responseBody?.rows;
+        if (!Array.isArray(rows) || rows.length !== n) throw new Error('a leitura do arquivo veio incompleta; arquivo descartado');
+        rows.forEach(([parte, hex], i) => {
+            const pos = (ini + i - 1) * PARTE_BYTES;
+            const bytes = Math.min(PARTE_BYTES, total - pos);
+            if (Number(parte) !== ini + i || typeof hex !== 'string' || hex.length !== bytes * 2 || !/^[0-9A-Fa-f]+$/.test(hex)) {
+                throw new Error(`a parte ${ini + i} de ${partes} veio incompleta; arquivo descartado`);
+            }
+            dados.write(hex, pos, 'hex');
+        });
+    }
+    return dados;
+}
+
 /** Percorre o ZIP conferindo tamanho e CRC. Entrega { nome, dados } de cada entrada. */
 export function* entradasZip(buf) {
     let eocd = -1;
@@ -102,12 +137,13 @@ export function conferirZip(buf) {
 
 /** Baixa e confere. Lança erro com texto claro; nunca devolve bytes não conferidos. */
 export async function baixarJar(codModulo, codJar) {
-    if (isGatewayTransport()) throw new Error(GATEWAY_SEM_SESSAO);
+    const porSql = isGatewayTransport();
+    if (porSql && bancoSqlServer()) throw new Error('no modo API Gateway esta leitura só está disponível para banco Oracle. Baixe pela tela Módulo Java');
     const registro = await registroDoJar(codModulo, codJar);
     if (!registro) throw new Error(`não existe o JAR ${codJar} no módulo ${codModulo}. Confira com mge_modulo_listar`);
     if (!registro.bytes) throw new Error(`o JAR ${codJar} do módulo ${codModulo} está sem conteúdo no ERP`);
     if (registro.bytes > MAX_JAR_BYTES) throw new Error(`o JAR tem ${registro.bytes} bytes e o limite é ${JAR_LIMIT_LABEL}. Baixe pela tela Módulo Java`);
-    const dados = await baixarBytes(codModulo, codJar);
+    const dados = porSql ? await lerBytesPorSql(codModulo, codJar, registro.bytes) : await baixarBytes(codModulo, codJar);
     if (dados.length !== registro.bytes) throw new Error(`vieram ${dados.length} bytes, mas TSIJAR registra ${registro.bytes}; arquivo descartado`);
     const zip = conferirZip(dados);
     return { nome: registro.nome, dados, bytes: dados.length, sha256: createHash('sha256').update(dados).digest('hex'), ...zip };

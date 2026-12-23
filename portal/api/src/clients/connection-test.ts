@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { ClientRecord } from './client.types';
 import { ProbeKey, ToolAccess, TOOL_GROUPS } from './tool-catalog';
-import { FORA_DO_GATEWAY, runGatewayProbes } from './gateway-probes';
+import { foraDoGateway, runGatewayProbes } from './gateway-probes';
 
 /** Dica de VPN resolvida pelo serviço: rótulo da rede + status do túnel. */
 export interface VpnHint {
@@ -587,8 +587,9 @@ export async function testClientConnection(
   if (rec.apiType === 'gateway') {
     const gw = await runGatewayProbes(secrets, rec.databaseType);
     const built = buildTools(gw.probes);
+    const fora = foraDoGateway(rec.databaseType);
     const tools = built.tools.map((t) =>
-      FORA_DO_GATEWAY[t.name] ? { ...t, status: 'skip' as const, detail: FORA_DO_GATEWAY[t.name] } : t,
+      fora[t.name] ? { ...t, status: 'skip' as const, detail: fora[t.name] } : t,
     );
     const contar = (st: ToolStatus) => tools.filter((t) => t.status === st).length;
     const summary = { ...built.summary, ok: contar('ok'), fail: contar('fail'), skip: contar('skip') };

@@ -11,17 +11,17 @@ const TIMEOUT_MS = 20000;
 const IPS = '144.22.228.211 e 144.22.217.141';
 
 const SEM_SESSAO = 'não disponível pelo API Gateway: precisa da sessão do login legado';
-const SEM_JAR = 'não disponível pelo API Gateway: depende de mge_modulo_descompilar_jar';
+const SO_ORACLE = 'pelo API Gateway, só disponível para banco Oracle';
 /** Leituras que o MCP recusa neste modo (docs/api-gateway-modos.md). */
-export const FORA_DO_GATEWAY: Readonly<Record<string, string>> = {
+const FORA: Readonly<Record<string, string>> = {
   mge_mobile_login: 'não se aplica ao API Gateway: não há login com usuário e senha',
   mge_tela_exportar_entidade: SEM_SESSAO,
-  mge_modulo_baixar_jar: SEM_SESSAO,
-  mge_modulo_descompilar_jar: SEM_SESSAO,
-  mge_modulo_ler_classe: SEM_JAR,
-  mge_modulo_buscar_codigo: SEM_JAR,
   mge_servidor_log: SEM_SESSAO,
 };
+/** O JAR é lido por SQL, e o MCP só tem essa leitura para Oracle (#159). */
+const JAR = ['mge_modulo_baixar_jar', 'mge_modulo_descompilar_jar', 'mge_modulo_ler_classe', 'mge_modulo_buscar_codigo'];
+export const foraDoGateway = (databaseType?: string | null): Record<string, string> =>
+  databaseType === 'sqlserver' ? { ...FORA, ...Object.fromEntries(JAR.map((n) => [n, SO_ORACLE])) } : { ...FORA };
 
 const FIREWALL = `o Gateway não conseguiu chegar ao ERP. Confira se o Sankhya está no ar e se o firewall dele libera os IPs do Gateway (${IPS})`;
 const TOKEN = 'X-Token inválido, revogado ou de outro ambiente. Gere outro na tela Configurações Gateway do Sankhya';

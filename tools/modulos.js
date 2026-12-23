@@ -35,7 +35,7 @@ export default [
     {
         definition: {
             name: "mge_modulo_baixar_jar",
-            description: `Baixa o JAR que está gravado no ERP (TSIJAR.ARQUIVO), para guardar uma cópia ou descompilar no seu computador. Informe codModulo e codJar (veja em mge_modulo_listar). Confere o tamanho com o do banco e a integridade do ZIP, e devolve nome, bytes, SHA-256 e, no gateway, um link temporário para baixar: use curl -o no terminal, sem trazer o conteúdo para a conversa. Limite de 25 MiB. Não funciona no modo API Gateway. Somente leitura; o ERP registra o download no log de LGPD. ${G}`,
+            description: `Baixa o JAR que está gravado no ERP (TSIJAR.ARQUIVO), para guardar uma cópia ou descompilar no seu computador. Informe codModulo e codJar (veja em mge_modulo_listar). Confere o tamanho com o do banco e a integridade do ZIP, e devolve nome, bytes, SHA-256 e, no gateway, um link temporário para baixar: use curl -o no terminal, sem trazer o conteúdo para a conversa. Limite de 25 MiB. No modo API Gateway lê o arquivo por consulta SQL (só Oracle). Somente leitura; no modo legado o ERP registra o download no log de LGPD. ${G}`,
             inputSchema: { type: "object", properties: { codModulo: { type: "number", description: "CODMODULO (TSIMOD)." }, codJar: { type: "number", description: "CODJAR (TSIJAR)." } }, required: ["codModulo", "codJar"] }
         },
         handler: async (args = {}) => {
@@ -54,7 +54,7 @@ export default [
     {
         definition: {
             name: "mge_modulo_descompilar_jar",
-            description: `Descompila com o JADX um JAR gravado no ERP e mostra o que há nele: pacotes, botões de ação, eventos, regras, ações agendadas, recursos (SQL, XML) e classes em que o JADX avisou problema. Devolve o sha256, usado em mge_modulo_ler_classe e mge_modulo_buscar_codigo, e um link temporário para o ZIP do fonte. Informe codModulo e codJar (veja em mge_modulo_listar). Pode levar até alguns minutos. O JAR é só lido, nunca executado. Não funciona no modo API Gateway. Somente leitura; o ERP registra o download no log de LGPD. ${GD}`,
+            description: `Descompila com o JADX um JAR gravado no ERP e mostra o que há nele: pacotes, botões de ação, eventos, regras, ações agendadas, recursos (SQL, XML) e classes em que o JADX avisou problema. Devolve o sha256, usado em mge_modulo_ler_classe e mge_modulo_buscar_codigo, e um link temporário para o ZIP do fonte. Informe codModulo e codJar (veja em mge_modulo_listar). Pode levar até alguns minutos. O JAR é só lido, nunca executado. No modo API Gateway lê o arquivo por consulta SQL (só Oracle). Somente leitura; no modo legado o ERP registra o download no log de LGPD. ${GD}`,
             inputSchema: { type: "object", properties: { codModulo: { type: "number", description: "CODMODULO (TSIMOD)." }, codJar: { type: "number", description: "CODJAR (TSIJAR)." } }, required: ["codModulo", "codJar"] }
         },
         handler: async (args = {}) => {

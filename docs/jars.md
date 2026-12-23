@@ -102,10 +102,11 @@ Configure o [banco por ambiente](configuration.md#banco-de-dados-por-ambiente) a
 
 `mge_modulo_baixar_jar` (`codModulo`, `codJar`) lê o JAR gravado em `TSIJAR` e devolve nome, tamanho, SHA-256 e um link temporário (30 minutos). Baixe pelo terminal com `curl -o modulo.jar "<link>"`; o conteúdo não passa pela conversa.
 
-- Usa o download nativo do Sankhya (`/mge/download.mge`, protocolo `sab://`), conferido no fonte 4.14 e na 4.36b145.
+- Nos modos legados usa o download nativo do Sankhya (`/mge/download.mge`, protocolo `sab://`), conferido no fonte 4.14 e na 4.36b145.
+- No modo API Gateway, que não tem sessão JSESSIONID, lê o BLOB em partes por SELECT (`DBMS_LOB.SUBSTR`, 1 MB por chamada). Só Oracle, e o usuário de integração precisa do DbExplorer. Não instala nada no ERP.
 - Só entrega o arquivo se o tamanho for igual ao do banco e o CRC de cada entrada do ZIP conferir.
-- Limite de 25 MiB. Não funciona no modo API Gateway, que não tem sessão JSESSIONID.
-- Exige acesso à tela Módulo Java quando a trava de permissões está ligada. O ERP registra o download no log de LGPD.
+- Limite de 25 MiB.
+- Exige acesso à tela Módulo Java quando a trava de permissões está ligada. No modo legado o ERP registra o download no log de LGPD; na leitura por SQL isso não foi confirmado. A tela Consultas do portal registra as duas.
 
 ## Descompilar um JAR
 
@@ -113,6 +114,6 @@ Configure o [banco por ambiente](configuration.md#banco-de-dados-por-ambiente) a
 
 - O JADX roda em outro processo, um por vez no servidor, com 768 MB de memória, 110 s de limite e sem as variáveis de ambiente do MCP. O JAR é lido, nunca executado.
 - O resultado fica em pasta temporária do processo daquele cliente: até 5 JARs, por 2 horas sem uso. Se a conexão reiniciar, descompile de novo.
-- Exige acesso à tela Módulo Java quando a trava de permissões está ligada, e respeita o bloqueio da tabela TSIJAR. Não funciona no modo API Gateway.
+- Exige acesso à tela Módulo Java quando a trava de permissões está ligada, e respeita o bloqueio da tabela TSIJAR. No modo API Gateway, só com Oracle.
 - A imagem Docker traz o JADX e um Java só para ele em `/opt/jadx`. O Java 8 do validador do ativador não muda. Fora do Docker, defina `SANKHYA_JADX_JAR` (o `jadx-<versão>-all.jar`) e `SANKHYA_JADX_JAVA` (Java 11 ou mais novo).
 - A REA não roda no servidor, porque também depura processos e controla aparelhos. O guia mostra como usá-la localmente.
