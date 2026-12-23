@@ -81,8 +81,8 @@ describe('testClientConnection por modo de API', () => {
     expect(chamadas[0].headers['X-Token']).toBe('xtok');
     expect(chamadas.slice(1).every((c) => c.headers.Authorization === 'Bearer jwt')).toBe(true);
     expect(chamadas.at(-1)!.body).toContain('offsetPage="0"');
-    for (const n of ['mge_dbexplorer_query', 'mge_crud_load_records', 'mge_modulo_listar', 'mge_session_status']) expect(tool(r, n).status).toBe('ok');
-    for (const n of ['mge_mobile_login', 'mge_servidor_log', 'mge_modulo_baixar_jar', 'mge_modulo_ler_classe']) expect(tool(r, n)).toMatchObject({ status: 'skip', access: 'read' });
+    for (const n of ['mge_dbexplorer_query', 'mge_crud_load_records', 'mge_modulo_listar', 'mge_session_status', 'mge_modulo_baixar_jar', 'mge_modulo_ler_classe']) expect(tool(r, n).status).toBe('ok');
+    for (const n of ['mge_mobile_login', 'mge_servidor_log', 'mge_tela_exportar_entidade']) expect(tool(r, n)).toMatchObject({ status: 'skip', access: 'read' });
     expect(r.summary.fail).toBe(0);
     expect(r.summary.ok + r.summary.skip).toBe(r.summary.total);
     expect(r.tools.filter((t) => t.access === 'write').every((t) => t.status === 'skip')).toBe(true);
@@ -91,7 +91,8 @@ describe('testClientConnection por modo de API', () => {
 
   it('gateway: SQL Server usa a função com o dono', async () => {
     responder = gateway;
-    await testClientConnection(rec('gateway', { databaseType: 'sqlserver' }), gw);
+    const r = await testClientConnection(rec('gateway', { databaseType: 'sqlserver' }), gw);
+    expect(tool(r, 'mge_modulo_baixar_jar')).toMatchObject({ status: 'ok' });
     expect(chamadas.some((c) => c.body.includes('sankhya.STP_GET_CODUSULOGADO()'))).toBe(true);
   });
 

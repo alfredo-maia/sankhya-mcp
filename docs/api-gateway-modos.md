@@ -21,9 +21,10 @@ No modo `gateway`:
   - **Ordenação com empate:** com `ordenarPor` não único (ex.: só data), linhas empatadas podem trocar de página. Para leituras longas, ordene por um campo único ou use `pagina`.
 - **Recusas da camada do Gateway** (HTTP 4xx com `error.codigo`) chegam como `API Gateway recusou a chamada (GTWxxxx): ...`.
 - **Não existe sessão JSESSIONID.** O que depende dela recusa antes de chamar o ERP:
-  - envio e download de arquivo (JAR, DANFE em PDF, exportar e importar tela, ajuda em PDF);
+  - envio de JAR, DANFE em PDF, exportar e importar tela, ajuda em PDF;
   - log do servidor;
   - login manual.
+- **Baixar JAR não usa sessão neste modo:** o MCP lê `TSIJAR.ARQUIVO` em partes por SELECT. Ver [jars.md](jars.md#baixar-um-jar-do-erp).
 
 ## Permissões no modo `gateway`
 
@@ -105,10 +106,10 @@ Legenda:
 | mge_menu_localizar_lancador | ✅ | ✅ |
 | mge_guia | ✅ | ✅ |
 | mge_modulo_listar | ✅ | ✅ |
-| mge_modulo_baixar_jar | ⚪ | ⛔ precisa de download na sessão |
-| mge_modulo_descompilar_jar | ⚪ | ⛔ precisa de download na sessão |
-| mge_modulo_ler_classe | ⚪ | ⛔ depende de mge_modulo_descompilar_jar |
-| mge_modulo_buscar_codigo | ⚪ | ⛔ depende de mge_modulo_descompilar_jar |
+| mge_modulo_baixar_jar | ✅ | ⚪ por SQL (#159) |
+| mge_modulo_descompilar_jar | ✅ | ⚪ por SQL (#159) |
+| mge_modulo_ler_classe | ✅ | ⚪ depois de descompilar |
+| mge_modulo_buscar_codigo | ✅ | ⚪ depois de descompilar |
 | mge_modulo_status_ativador | ✅ | ✅ |
 | mge_modulo_status_deploy | ✅ | ⚪ sem ativador cadastrado (#144) |
 | mge_modulo_listar_deploys | ✅ | ⚪ sem ativador cadastrado (#144) |

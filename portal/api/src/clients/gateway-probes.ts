@@ -11,15 +11,10 @@ const TIMEOUT_MS = 20000;
 const IPS = '144.22.228.211 e 144.22.217.141';
 
 const SEM_SESSAO = 'não disponível pelo API Gateway: precisa da sessão do login legado';
-const SEM_JAR = 'não disponível pelo API Gateway: depende de mge_modulo_descompilar_jar';
 /** Leituras que o MCP recusa neste modo (docs/api-gateway-modos.md). */
 export const FORA_DO_GATEWAY: Readonly<Record<string, string>> = {
   mge_mobile_login: 'não se aplica ao API Gateway: não há login com usuário e senha',
   mge_tela_exportar_entidade: SEM_SESSAO,
-  mge_modulo_baixar_jar: SEM_SESSAO,
-  mge_modulo_descompilar_jar: SEM_SESSAO,
-  mge_modulo_ler_classe: SEM_JAR,
-  mge_modulo_buscar_codigo: SEM_JAR,
   mge_servidor_log: SEM_SESSAO,
 };
 
