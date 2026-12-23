@@ -309,6 +309,7 @@ export function Consultas() {
                                 <>
                                   {r.clientName}
                                   <span {...stylex.props(s.env)}>{envLabel(r.clientEnvironment)}</span>
+                                  {r.integracaoCodUsu != null && <span {...stylex.props(s.env)}>Integração: usuário {r.integracaoCodUsu}</span>}
                                 </>
                               ) : (
                                 <span {...stylex.props(s.muted)}>—</span>
@@ -346,7 +347,7 @@ export function Consultas() {
                       <div {...stylex.props(s.whatMain)}>{d.main}</div>
                       {d.sub && <div {...stylex.props(s.whatSub)}>{d.sub}</div>}
                       <div {...stylex.props(s.whatSub)}>
-                        {[company(r), CHANNEL[r.channel], r.rows != null ? `${r.rows} linha${r.rows === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ')}
+                        {[company(r), CHANNEL[r.channel], r.integracaoCodUsu != null ? `Integração: usuário ${r.integracaoCodUsu}` : null, r.rows != null ? `${r.rows} linha${r.rows === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ')}
                       </div>
                       {r.outcome !== 'ok' && r.detail && <div {...stylex.props(s.reason)}>{r.detail}</div>}
                       <Args args={r.args} />

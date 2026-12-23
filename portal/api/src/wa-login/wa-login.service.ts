@@ -368,6 +368,8 @@ export class WaLoginService {
     const pendentes: { id: string; nome: string }[] = [];
     const confirmadas: { id: string; nome: string; codUsu: number; nomeUsu: string }[] = [];
     for (const c of await this.grantedCompanies(user)) {
+      // só API Gateway: não há login do Sankhya para confirmar; vale o usuário de integração
+      if (c.apiType === 'gateway') continue;
       const nome = c.branding?.displayName || c.name;
       const link = await this.erpLinks.linkOf(user.id, c.id);
       if (link) confirmadas.push({ id: c.id, nome, codUsu: link.codUsu, nomeUsu: link.nomeUsu });
@@ -380,7 +382,7 @@ export class WaLoginService {
   async portalLink(actor: { sub: string; role: string }, clientIds?: string[]): Promise<{ entrar: string }> {
     const user = await this.users.findById(actor.sub);
     if (!user || !user.active) throw new NotFoundException(GONE);
-    const mine = await this.grantedCompanies(user);
+    const mine = (await this.grantedCompanies(user)).filter((c) => c.apiType !== 'gateway');
     const ids = clientIds?.length ? mine.filter((c) => clientIds.includes(c.id)).map((c) => c.id) : mine.map((c) => c.id);
     if (!ids.length) throw new BadRequestException('Nenhuma empresa disponível para confirmar.');
     return { entrar: await this.issueLink(user.id, 'portal', 'portal', ids) };

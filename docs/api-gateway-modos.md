@@ -11,6 +11,7 @@ O cadastro do cliente no portal define o **Tipo de API**:
 No modo `gateway`:
 - quem age no ERP é o **usuário de integração** ligado ao X-Token (tela Configurações Gateway);
 - o token dura 300 s e o MCP o renova sozinho;
+- o MCP pergunta ao ERP quem é esse usuário (`STP_GET_CODUSULOGADO`) e o mostra no `sankhya_selecionar_cliente` e no `mge_session_status`;
 - o Gateway limita a 2.000 chamadas por minuto (cabeçalho `ratelimit-limit`).
 
 ## Regras do Gateway que o MCP trata
@@ -23,6 +24,15 @@ No modo `gateway`:
   - envio e download de arquivo (JAR, DANFE em PDF, exportar e importar tela, ajuda em PDF);
   - log do servidor;
   - login manual.
+
+## Permissões no modo `gateway`
+
+- A trava de telas usa as liberações do **usuário de integração**, iguais para todas as pessoas com acesso ao cliente. Quem precisa de menos acesso deve ter isso resolvido na concessão do portal ou nas telas liberadas a esse usuário no Sankhya.
+- A pessoa não confirma usuário do Sankhya, e um vínculo antigo dela não vale neste modo.
+- Se o ERP não disser quem é o usuário, as leituras são recusadas; o MCP tenta de novo depois de 20 segundos.
+- O WhatsApp é recusado: lá a regra é o acesso da própria pessoa, que este modo não conhece.
+- A auditoria (tela Consultas) registra a pessoa do portal e o CODUSU de integração.
+- Trocar as credenciais no cadastro refaz a identificação. Trocar o usuário de integração no Sankhya vale em até 10 minutos.
 
 ## Matriz das ferramentas de leitura (19/12/2026)
 

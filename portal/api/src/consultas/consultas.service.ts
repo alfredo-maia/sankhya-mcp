@@ -30,6 +30,8 @@ export interface ConsultaRow {
   outcome: ToolCallRecord['outcome'];
   detail: string | null;
   rows: number | null;
+  /** Modo API Gateway: CODUSU de integração que executou a chamada. */
+  integracaoCodUsu: number | null;
   ms: number | null;
   /** O que foi pedido (argumentos da ferramenta). */
   args: unknown;
@@ -174,6 +176,7 @@ export class ConsultasService {
       outcome: r.outcome,
       detail: r.detail,
       rows: r.rows,
+      integracaoCodUsu: r.integracaoCodUsu ?? null,
       ms: r.ms,
       args: this.toolCalls.argsOf(r),
     }));

@@ -105,6 +105,12 @@ export class ToolCallDto extends MyClientsDto {
   @MaxLength(80)
   tool!: string;
 
+  /** Modo API Gateway: CODUSU do usuário de integração que executou a chamada. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  integracaoCodUsu?: number;
+
   @IsIn(['ok', 'erro', 'recusa'])
   outcome!: 'ok' | 'erro' | 'recusa';
 

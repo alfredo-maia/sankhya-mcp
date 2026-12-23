@@ -48,6 +48,7 @@ import { READ_TOOLS } from './core/tool-policy.js';
 import { callOptionsFor } from './core/tool-timeouts.js';
 import { compileAllowed, checkChannel } from './core/channel-guard.js';
 import { checkPerm } from './core/perm-guard.js';
+import { criarIdentidadeGateway, RECUSA_WHATSAPP_GATEWAY, textoIntegracao } from './core/gateway-identity.js';
 import { criarVinculo, textoComLink } from './core/erp-vinculo.js';
 const vinculoErp = criarVinculo();
 import { criarFontePermissoes } from './core/sankhya-perm-source.js';
@@ -97,6 +98,8 @@ if (!portalConfigured()) {
 
 // Pool de clientes MCP "upstream": 1 processo filho index.js por agentAccess.key
 // (cliente + leitura/escrita + tipo de API + banco), reaproveitado entre sessões.
+// Usuário de integração de cada cliente no modo API Gateway (#142).
+const identidadeGateway = criarIdentidadeGateway();
 const upstreamPool = new Map(); // key: agentAccess.key -> { client, transport, fingerprint }
 
 // O cadastro do cliente muda sem trocar a chave do pool: o admin edita usuário,
@@ -321,18 +324,23 @@ async function auditedCall(ctx, request, handle) {
         ? { ...(rawArgs.id ? { id: String(rawArgs.id).slice(0, 60) } : {}), ...(rawArgs.escopo ? { escopo: String(rawArgs.escopo).slice(0, 10) } : {}), ...(Array.isArray(rawArgs.passos) ? { passos: rawArgs.passos.length } : {}) }
         : isConversaTool(name) ? { q: String(rawArgs.q ?? '').length }
         : rawArgs;
-    const send = (outcome, detail, result) => {
+    const send = async (outcome, detail, result) => {
         const { kind, token } = ctx.identity || {};
         if (!token) return;
+        const ms = Date.now() - t0;
+        const clientId = ctx.currentClientId?.() || undefined;
+        const integracao = await Promise.resolve(ctx.integracao?.()).catch(() => null);
         callPortalInternal('/internal/tool-call', {
             ...(kind === 'oauth' ? { oauthToken: token } : { agentToken: token }),
-            clientId: ctx.currentClientId?.() || undefined,
+            clientId,
+            // modo API Gateway: usuário do Sankhya que executou a chamada
+            ...(integracao ? { integracaoCodUsu: integracao.codUsu } : {}),
             tool: name.slice(0, 80),
             outcome,
             detail: detail ? String(detail).slice(0, 400) : undefined,
             args,
             rows: result ? (countRows(result) ?? undefined) : undefined,
-            ms: Date.now() - t0,
+            ms,
             sessionId: ctx.uploadOwner,
         }).then((r) => r.text()).catch(() => { /* auditoria nunca derruba a chamada */ });
     };
@@ -432,6 +440,9 @@ async function buildMcpServerFor(ctx) {
         return on ? { codUsu: Number.isInteger(a?.erpCodUsu) ? a.erpCodUsu : null, canal: whatsapp ? 'whatsapp' : 'mcp' } : null;
     };
     // Recusa a leitura se o usuário do Sankhya da pessoa não tiver "Consultar" numa tela da tabela.
+    // Modo API Gateway: usuário de integração do cliente ativo; null nos outros modos.
+    const acessoAtivo = () => (ctx.mode === 'multi' ? ctx.router.activeAgentAccess?.() : ctx.agentAccess) ?? null;
+    ctx.integracao = () => identidadeGateway(acessoAtivo(), ctx.mode === 'multi' ? ctx.router.activeUpstream() : ctx._upstream);
     ctx.guardPerm = async (name, args, upstream) => {
         const perm = ctx.currentErpPerm();
         if (!perm) return null;
@@ -442,6 +453,13 @@ async function buildMcpServerFor(ctx) {
         }
         const fonte = ctx._permSource.get(key);
         const canal = perm.canal ?? 'whatsapp';
+        if (acessoAtivo()?.profile?.apiType === 'gateway') {
+            // Quem age é o usuário de integração, e valem as telas dele. No WhatsApp, onde a regra é
+            // o acesso da própria pessoa, isso ampliaria o que ela vê: recusa.
+            if (canal === 'whatsapp') return (await checkPerm(name, args, { codUsu: null, canal, fonte })) && RECUSA_WHATSAPP_GATEWAY;
+            const id = await ctx.integracao();
+            return textoIntegracao(await checkPerm(name, args, { codUsu: id?.codUsu ?? null, canal, fonte }), id);
+        }
         const negado = await checkPerm(name, args, { codUsu: perm.codUsu, canal, fonte });
         // MCP normal sem vínculo: o portal diz se a pessoa já confirmou (segue sem reconectar)
         // ou devolve o link de confirmação, que vai na própria recusa.
@@ -741,7 +759,7 @@ async function openRouting(req) {
         if (who.mode === 'single' && who.pinnedClientId) {
             return { mode: 'single', agentAccess: await resolveViaOAuth(token) };
         }
-        const router = createClientRouter({ identity: { oauthToken: token }, who, ensureChild });
+        const router = createClientRouter({ identity: { oauthToken: token }, who, ensureChild, identify: identidadeGateway });
         await router.init();
         return { mode: 'multi', router };
     }
@@ -751,7 +769,7 @@ async function openRouting(req) {
         return { mode: 'single', agentAccess: await resolveViaPortalClient(token, profile) };
     }
     const who = await myClientsVia({ agentToken: token });
-    const router = createClientRouter({ identity: { agentToken: token }, who, ensureChild });
+    const router = createClientRouter({ identity: { agentToken: token }, who, ensureChild, identify: identidadeGateway });
     await router.init();
     return { mode: 'multi', router };
 }

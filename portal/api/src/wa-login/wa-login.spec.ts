@@ -405,6 +405,14 @@ describe('WhatsApp: número da empresa e login pelo link', () => {
       expect(await wa.portalStatus(me('inativo'))).toEqual({ pendentes: [], confirmadas: [] });
     });
 
+    it('empresa só API Gateway não pede confirmação: não há login do Sankhya para a pessoa', async () => {
+      const sv = (await clients.create({ name: 'SV', environment: 'producao', apiType: 'gateway', gwClientId: 'c', gwClientSecret: 's', gwToken: 't' } as any)).id;
+      await grants.upsert(ids.maria, sv, 'read');
+      const st = await wa.portalStatus(me('maria'));
+      expect([...st.pendentes, ...st.confirmadas].map((c) => c.id)).not.toContain(sv);
+      await expect(wa.portalLink(me('maria'), [sv])).rejects.toBeInstanceOf(BadRequestException);
+    });
+
     it('link do portal: página com a marca, login vincula o CODUSU sem criar token nem sessão do WhatsApp', async () => {
       const { entrar } = await wa.portalLink(me('maria'), [ids.zapi]);
       const v = await wa.view(entrar);

@@ -24,6 +24,8 @@ export interface ToolCallRecord {
   rows: number | null;
   ms: number | null;
   sessionId: string | null;
+  /** Modo API Gateway: CODUSU de integração que executou a chamada (ausente em registros antigos). */
+  integracaoCodUsu?: number | null;
 }
 
 export interface ToolCallInput {
@@ -39,6 +41,7 @@ export interface ToolCallInput {
   rows?: number | null;
   ms?: number | null;
   sessionId?: string | null;
+  integracaoCodUsu?: number | null;
 }
 
 const MAX_ARGS = 4000;
@@ -75,6 +78,7 @@ export class ToolCallsService {
       rows: typeof input.rows === 'number' && Number.isFinite(input.rows) ? input.rows : null,
       ms: typeof input.ms === 'number' && Number.isFinite(input.ms) ? Math.round(input.ms) : null,
       sessionId: input.sessionId ? String(input.sessionId).slice(0, 80) : null,
+      integracaoCodUsu: Number.isInteger(input.integracaoCodUsu) ? input.integracaoCodUsu : null,
     };
     await this.store.append(TOOL_CALLS, rec);
     return rec;
