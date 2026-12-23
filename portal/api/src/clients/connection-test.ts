@@ -1,6 +1,7 @@
 import net from 'node:net';
 import { ClientRecord } from './client.types';
 import { ProbeKey, ToolAccess, TOOL_GROUPS } from './tool-catalog';
+import { FORA_DO_GATEWAY, runGatewayProbes } from './gateway-probes';
 
 /** Dica de VPN resolvida pelo serviço: rótulo da rede + status do túnel. */
 export interface VpnHint {
@@ -582,18 +583,19 @@ export async function testClientConnection(
     return preflightFailure(rec, startedAt, { name: 'Alcance de rede (TCP)', ok: false, detail });
   }
 
-  // Modo gateway (só API Gateway): não há login legado. Por ora o teste prova
-  // a autenticação OAuth; as sondas das ferramentas pelo Gateway entram com o
-  // transporte novo (issues #141 e #145).
+  // Modo gateway (só API Gateway): não há login legado; as sondas vão pelo Gateway (#145).
   if (rec.apiType === 'gateway') {
-    const gw = await gatewayStep(secrets);
-    const { tools, summary } = buildToolsSkipped(
-      'não exercida — sondas pelo API Gateway ainda não disponíveis (issue #145)',
+    const gw = await runGatewayProbes(secrets, rec.databaseType);
+    const built = buildTools(gw.probes);
+    const tools = built.tools.map((t) =>
+      FORA_DO_GATEWAY[t.name] ? { ...t, status: 'skip' as const, detail: FORA_DO_GATEWAY[t.name] } : t,
     );
+    const contar = (st: ToolStatus) => tools.filter((t) => t.status === st).length;
+    const summary = { ...built.summary, ok: contar('ok'), fail: contar('fail'), skip: contar('skip') };
     const finishedAt = new Date();
     const steps: TestStep[] = [
       { name: 'Alcance de rede (TCP)', ok: true, detail: `${host}:${port} acessível` },
-      gw,
+      ...gw.steps,
     ];
     return {
       ok: steps.every((s) => s.ok),

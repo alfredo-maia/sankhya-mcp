@@ -143,6 +143,9 @@ export function ToolTestModal({
   const when = live?.finishedAt ?? snap?.updatedAt;
   const duration = live?.durationMs ?? history?.history?.[0]?.durationMs;
   const apiType = live?.apiType ?? snap?.apiType ?? '';
+  // leituras fora do teste (ex.: as que não existem no modo API Gateway): não são escrita nem falha
+  const lidasFora = tools.filter((t) => t.access === 'read' && t.status === 'skip');
+  const motivos = [...new Set(lidasFora.map((t) => t.detail))];
   const hasData = tools.length > 0 || steps.length > 0;
 
   return (
@@ -180,9 +183,15 @@ export function ToolTestModal({
             <span {...stylex.props(s.tileLbl)}>Indisponíveis</span>
           </div>
           <div {...stylex.props(s.tile)}>
-            <span {...stylex.props(s.tileNum, s.mutedc)}>{summary.skip}</span>
+            <span {...stylex.props(s.tileNum, s.mutedc)}>{summary.skip - lidasFora.length}</span>
             <span {...stylex.props(s.tileLbl)}>Escrita (não exercida)</span>
           </div>
+          {lidasFora.length > 0 && (
+            <div {...stylex.props(s.tile)}>
+              <span {...stylex.props(s.tileNum, s.mutedc)}>{lidasFora.length}</span>
+              <span {...stylex.props(s.tileLbl)}>Leitura fora deste teste</span>
+            </div>
+          )}
           <div {...stylex.props(s.tile)}>
             <span {...stylex.props(s.tileNum)}>
               {duration != null ? `${(duration / 1000).toFixed(1)}s` : '—'}
@@ -216,6 +225,11 @@ export function ToolTestModal({
           <h4 {...stylex.props(s.sectionTitle)}>
             Ferramentas do MCP ({summary?.read ?? 0} leitura · {summary?.write ?? 0} escrita)
           </h4>
+          {motivos.map((m) => (
+            <div key={m} {...stylex.props(ui.muted)}>
+              {lidasFora.filter((t) => t.detail === m).map((t) => t.name).join(', ')}: {m}.
+            </div>
+          ))}
           {groupTools(tools).map(([name, items]) => {
             const okN = items.filter((t) => t.status === 'ok').length;
             return (
