@@ -24,7 +24,7 @@ No modo `gateway`:
   - envio de JAR, DANFE em PDF, exportar e importar tela, ajuda em PDF;
   - log do servidor;
   - login manual.
-- **Baixar JAR não usa sessão neste modo:** o MCP lê `TSIJAR.ARQUIVO` em partes por SELECT (só Oracle). Ver [jars.md](jars.md#baixar-um-jar-do-erp).
+- **Baixar JAR não usa sessão neste modo:** o MCP lê `TSIJAR.ARQUIVO` em partes por SELECT. Ver [jars.md](jars.md#baixar-um-jar-do-erp).
 
 ## Permissões no modo `gateway`
 
@@ -106,8 +106,8 @@ Legenda:
 | mge_menu_localizar_lancador | ✅ | ✅ |
 | mge_guia | ✅ | ✅ |
 | mge_modulo_listar | ✅ | ✅ |
-| mge_modulo_baixar_jar | ✅ | ⚪ por SQL, só Oracle (#159) |
-| mge_modulo_descompilar_jar | ✅ | ⚪ por SQL, só Oracle (#159) |
+| mge_modulo_baixar_jar | ✅ | ⚪ por SQL (#159) |
+| mge_modulo_descompilar_jar | ✅ | ⚪ por SQL (#159) |
 | mge_modulo_ler_classe | ✅ | ⚪ depois de descompilar |
 | mge_modulo_buscar_codigo | ✅ | ⚪ depois de descompilar |
 | mge_modulo_status_ativador | ✅ | ✅ |

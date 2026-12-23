@@ -92,7 +92,7 @@ describe('testClientConnection por modo de API', () => {
   it('gateway: SQL Server usa a função com o dono', async () => {
     responder = gateway;
     const r = await testClientConnection(rec('gateway', { databaseType: 'sqlserver' }), gw);
-    expect(tool(r, 'mge_modulo_baixar_jar')).toMatchObject({ status: 'skip', detail: expect.stringMatching(/Oracle/) });
+    expect(tool(r, 'mge_modulo_baixar_jar')).toMatchObject({ status: 'ok' });
     expect(chamadas.some((c) => c.body.includes('sankhya.STP_GET_CODUSULOGADO()'))).toBe(true);
   });
 

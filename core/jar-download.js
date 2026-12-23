@@ -68,6 +68,18 @@ async function baixarBytes(codModulo, codJar) {
 const PARTE_BYTES = 2000;
 const PARTES_POR_CHAMADA = 500;
 
+/** SELECT das partes ini+1 .. ini+n. SQL Server: ARQUIVO pode ser image ou varbinary(max) (BMC, 23/12/2026). */
+function sqlDasPartes(codModulo, codJar, ini, n) {
+    const chave = `WHERE J.CODMODULO = ${codModulo} AND J.CODJAR = ${codJar} ORDER BY N.PARTE`;
+    if (bancoSqlServer()) {
+        const dez = '(VALUES (0),(0),(0),(0),(0),(0),(0),(0),(0),(0))';
+        return `SELECT N.PARTE, CONVERT(VARCHAR(4000), CONVERT(VARBINARY(${PARTE_BYTES}), SUBSTRING(J.ARQUIVO, (N.PARTE - 1) * ${PARTE_BYTES} + 1, ${PARTE_BYTES})), 2) AS HEX `
+            + `FROM TSIJAR J CROSS JOIN (SELECT TOP (${n}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) + ${ini} AS PARTE FROM ${dez} A(X) CROSS JOIN ${dez} B(X) CROSS JOIN ${dez} C(X)) N ${chave}`;
+    }
+    return `SELECT N.PARTE, RAWTOHEX(DBMS_LOB.SUBSTR(J.ARQUIVO, ${PARTE_BYTES}, (N.PARTE - 1) * ${PARTE_BYTES} + 1)) AS HEX `
+        + `FROM TSIJAR J, (SELECT LEVEL + ${ini} AS PARTE FROM DUAL CONNECT BY LEVEL <= ${n}) N ${chave}`;
+}
+
 async function lerBytesPorSql(codModulo, codJar, total) {
     const fim = Date.now() + DOWNLOAD_TIMEOUT_MS;
     const partes = Math.ceil(total / PARTE_BYTES);
@@ -76,9 +88,7 @@ async function lerBytesPorSql(codModulo, codJar, total) {
         const n = Math.min(PARTES_POR_CHAMADA, partes - ini + 1);
         const resta = fim - Date.now();
         if (resta <= 0) throw new Error(`a leitura passou de ${DOWNLOAD_TIMEOUT_MS / 1000} s; tente de novo ou baixe pela tela Módulo Java`);
-        const sql = `SELECT N.PARTE, RAWTOHEX(DBMS_LOB.SUBSTR(J.ARQUIVO, ${PARTE_BYTES}, (N.PARTE - 1) * ${PARTE_BYTES} + 1)) AS HEX `
-            + `FROM TSIJAR J, (SELECT LEVEL + ${ini - 1} AS PARTE FROM DUAL CONNECT BY LEVEL <= ${n}) N `
-            + `WHERE J.CODMODULO = ${codModulo} AND J.CODJAR = ${codJar} ORDER BY N.PARTE`;
+        const sql = sqlDasPartes(codModulo, codJar, ini - 1, n);
         const r = await callJson('DbExplorerSP.executeQuery', { sql }, { timeoutMs: resta });
         if (!r?.ok) throw new Error(`o ERP recusou a leitura do arquivo: ${r?.error || 'sem mensagem do ERP'}`);
         const rows = r.data?.responseBody?.rows;
@@ -138,7 +148,6 @@ export function conferirZip(buf) {
 /** Baixa e confere. Lança erro com texto claro; nunca devolve bytes não conferidos. */
 export async function baixarJar(codModulo, codJar) {
     const porSql = isGatewayTransport();
-    if (porSql && bancoSqlServer()) throw new Error('no modo API Gateway esta leitura só está disponível para banco Oracle. Baixe pela tela Módulo Java');
     const registro = await registroDoJar(codModulo, codJar);
     if (!registro) throw new Error(`não existe o JAR ${codJar} no módulo ${codModulo}. Confira com mge_modulo_listar`);
     if (!registro.bytes) throw new Error(`o JAR ${codJar} do módulo ${codModulo} está sem conteúdo no ERP`);

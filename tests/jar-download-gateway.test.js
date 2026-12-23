@@ -33,11 +33,14 @@ try {
         assert.match(url, /^https:\/\/api\.sankhya\.com\.br\/gateway\/v1\/mge\/service\.sbr\?serviceName=DbExplorerSP\.executeQuery/);
         assert.equal(cfg.headers.Authorization, 'Bearer jwt'); assert.equal(cfg.headers.Cookie, undefined);
         const { sql } = body.requestBody; sqls.push(sql); assert.match(sql, /^SELECT /);
-        if (/GETLENGTH/.test(sql)) return { data: { status: '1', responseBody: { rows: tamanho === null ? [] : [['modulo.jar', tamanho ?? jar.length]] } } };
+        const mssql = process.env.SANKHYA_DB_TYPE === 'sqlserver';
+        assert.doesNotMatch(sql, mssql ? /DBMS_LOB|DUAL|RAWTOHEX/ : /DATALENGTH|CROSS JOIN|TOP \(/, 'dialeto do banco do cliente');
+        if (/GETLENGTH|DATALENGTH/.test(sql)) return { data: { status: '1', responseBody: { rows: tamanho === null ? [] : [['modulo.jar', tamanho ?? jar.length]] } } };
         assert.match(sql, /J\.CODMODULO = 10 AND J\.CODJAR = 1 ORDER BY N\.PARTE$/);
-        const ini = Number(/LEVEL \+ (\d+)/.exec(sql)[1]), n = Number(/LEVEL <= (\d+)/.exec(sql)[1]);
+        const ini = Number(/(?:LEVEL|NULL\)\)) \+ (\d+)/.exec(sql)[1]), n = Number(/(?:LEVEL <= |TOP \()(\d+)/.exec(sql)[1]);
         assert.ok(n <= 500);
-        const rows = Array.from({ length: n }, (_, i) => [ini + i + 1, jar.subarray((ini + i) * 2000, (ini + i + 1) * 2000).toString('hex').toUpperCase()]);
+        const rows = Array.from({ length: n }, (_, i) => [mssql ? String(ini + i + 1) : ini + i + 1, // bigint do SQL Server chega como texto
+             jar.subarray((ini + i) * 2000, (ini + i + 1) * 2000).toString('hex').toUpperCase()]);
         return { data: alterar?.(rows, sqls.length) ?? { status: '1', responseBody: { rows } } };
     };
     const rodar = async (bytes, o = {}) => {
@@ -47,7 +50,8 @@ try {
     const casca = zip(Buffer.alloc(0)).length;
 
     // bytes idênticos: uma parte, limite exato de parte, limite exato de chamada e várias chamadas
-    for (const [total, chamadas] of [[500, 1], [2000, 1], [2001, 1], [1000000, 1], [1000001, 2], [2500123, 3]]) {
+    for (const banco of ['oracle', 'sqlserver']) for (const [total, chamadas] of [[500, 1], [2000, 1], [2001, 1], [1000000, 1], [1000001, 2], [2500123, 3]]) {
+        process.env.SANKHYA_DB_TYPE = banco;
         const r = await rodar(total - casca);
         assert.ok(!r.isError, r.content[0].text);
         assert.equal(jar.length, total);
@@ -56,6 +60,8 @@ try {
         assert.deepEqual([info.bytes, info.sha256], [total, createHash('sha256').update(jar).digest('hex')]);
         assert.equal(sqls.length, chamadas + 1);
     }
+
+    process.env.SANKHYA_DB_TYPE = 'oracle';
 
     // nada incompleto ou trocado é entregue
     const recusa = async (o, re, bytes = 5000) => { const r = await rodar(bytes, o); assert.equal(r.isError, true); assert.equal(r.content.length, 1); assert.match(r.content[0].text, re); };
@@ -68,10 +74,6 @@ try {
     await recusa({ alterar: () => ({ status: '0', statusMessage: 'requer acesso a tela DbExplorer' }) }, /recusou a leitura.*DbExplorer/);
     await recusa({ tamanho: null }, /não existe o JAR/); assert.equal(sqls.length, 1);
     await recusa({ tamanho: 25 * 1024 * 1024 + 1 }, /limite/); assert.equal(sqls.length, 1);
-
-    // SQL Server: recusa antes de chamar o ERP
-    process.env.SANKHYA_DB_TYPE = 'sqlserver';
-    await recusa({}, /só está disponível para banco Oracle/); assert.equal(sqls.length, 0);
     console.log('jar-download-gateway: ok');
 } finally {
     Object.assign(axios, original);
