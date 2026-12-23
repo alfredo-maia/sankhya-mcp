@@ -135,7 +135,7 @@ const s = stylex.create({
 });
 
 export function Login() {
-  const { complete } = useAuth();
+  const { complete, expired } = useAuth();
   const [username, setU] = useState('');
   const [password, setP] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -336,6 +336,7 @@ export function Login() {
     content = (
       <form {...stylex.props(ui.stack)} onSubmit={onSubmit} noValidate>
         <h1 {...stylex.props(s.formTitle)}>Entrar no portal</h1>
+        {expired && !err && <Alert kind="warn">Sua sessão expirou. Entre de novo para continuar.</Alert>}
         {err && <Alert kind="err">{err}</Alert>}
         {(userEmpty || passEmpty) && (
           <Alert kind="err">
