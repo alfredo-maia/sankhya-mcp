@@ -1,0 +1,2303 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`testClientConnection por modo de API modos legados (não podem mudar) legacy: chamadas e resultado completos 1`] = `
+"{
+ "chamadas": [
+  {
+   "url": "http://127.0.0.1:PORTA/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login",
+   "headers": {
+    "Accept": "application/json",
+    "Content-Type": "application/json;charset=UTF-8"
+   },
+   "body": "{\\"serviceName\\":\\"MobileLoginSP.login\\",\\"requestBody\\":{\\"NOMUSU\\":{\\"$\\":\\"MCP\\"},\\"INTERNO\\":{\\"$\\":\\"senha\\"},\\"KEEPCONNECTED\\":{\\"$\\":\\"S\\"}}}"
+  },
+  {
+   "url": "http://127.0.0.1:PORTA/mge/service.sbr?serviceName=DbExplorerSP.executeQuery&outputType=json&mgeSession=SESS",
+   "headers": {
+    "Accept": "application/json",
+    "Content-Type": "application/json;charset=UTF-8",
+    "Cookie": "JSESSIONID=SESS"
+   },
+   "body": "{\\"serviceName\\":\\"DbExplorerSP.executeQuery\\",\\"requestBody\\":{\\"sql\\":\\"SELECT COUNT(*) FROM TSIEMP WHERE CODEMP = -1\\"}}"
+  },
+  {
+   "url": "http://127.0.0.1:PORTA/mge/service.sbr?serviceName=CRUDServiceProvider.loadRecords&mgeSession=SESS",
+   "headers": {
+    "Accept": "application/json",
+    "Cookie": "JSESSIONID=SESS",
+    "Content-Type": "text/xml;charset=UTF-8"
+   },
+   "body": "<serviceRequest serviceName=\\"CRUDServiceProvider.loadRecords\\"><requestBody><dataSet rootEntity=\\"Empresa\\"><entity><fieldset list=\\"CODEMP\\"/></entity><criteria><expression>this.CODEMP = -1</expression></criteria></dataSet><clientEventList/></requestBody></serviceRequest>"
+  }
+ ],
+ "r": {
+  "ok": true,
+  "apiType": "legacy",
+  "startedAt": "",
+  "finishedAt": "",
+  "durationMs": 0,
+  "steps": [
+   {
+    "name": "Alcance de rede (TCP)",
+    "ok": true,
+    "detail": "127.0.0.1:PORTA acessível"
+   },
+   {
+    "name": "Autenticação (MobileLoginSP.login)",
+    "ok": true,
+    "detail": "login OK como \\"MCP\\""
+   },
+   {
+    "name": "Consulta somente-leitura (DbExplorerSP.executeQuery)",
+    "ok": true,
+    "detail": "SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "Leitura via dataSet (CRUDServiceProvider.loadRecords)",
+    "ok": true,
+    "detail": "dataSet somente-leitura respondeu com sucesso"
+   }
+  ],
+  "tools": [
+   {
+    "name": "mge_mobile_login",
+    "group": "Sessão & login",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — login OK como \\"MCP\\""
+   },
+   {
+    "name": "mge_session_status",
+    "group": "Sessão & login",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — login OK como \\"MCP\\""
+   },
+   {
+    "name": "mge_dbexplorer_query",
+    "group": "Consulta SQL (DbExplorer)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_crud_find",
+    "group": "Leitura de registros (CRUD / dataSet)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — dataSet somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_crud_load_records",
+    "group": "Leitura de registros (CRUD / dataSet)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — dataSet somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_dd_listar_tabelas",
+    "group": "Dicionário de dados",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_dd_listar_campos",
+    "group": "Dicionário de dados",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_dd_criar_tabela_personalizada",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_remover_tabela_personalizada",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_criar_campo",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_editar_campo",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_remover_campo",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_criar_vinculo",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_listar_eventos",
+    "group": "Eventos",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_dd_criar_evento",
+    "group": "Eventos",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_ativar_desativar_evento",
+    "group": "Eventos",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_remover_evento",
+    "group": "Eventos",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_reiniciar_cache_eventos",
+    "group": "Eventos",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_listar_botoes",
+    "group": "Botões de ação",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_dd_criar_botao",
+    "group": "Botões de ação",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_remover_botao",
+    "group": "Botões de ação",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_executar_botao_acao",
+    "group": "Botões de ação",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_action_button",
+    "group": "Botões de ação",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_aag_listar",
+    "group": "Ações agendadas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_aag_criar",
+    "group": "Ações agendadas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_aag_ativar_desativar",
+    "group": "Ações agendadas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_aag_remover",
+    "group": "Ações agendadas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_buscar_atributos_campo",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_buscar_painel_filtros",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_carregar_campos_apresentacao",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_carregar_campos_tabela",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_listar_categorias",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_buscar_filtro_formulario",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_ler_config_pesquisa",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_exportar_entidade",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_ajuda_abrir",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_listar_telas",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_listar_opcoes",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_listar_propriedades_campo",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_listar_ligacoes",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_listar_classes_modulo",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_procedure_existe",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_salvar_painel_filtros",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_atributos_campo",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_definir_valor_padrao_not_null",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_campo_apresentacao_ligacao",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_atributos_tabela",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_definir_opcao_padrao",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_definir_campo_pk",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_remover_campo_pk",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_converter_para_view",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_importar_campo_ligado",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_filtro_formulario",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_config_pesquisa",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_criar_formulario_processo",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_ajuda_remover",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_registrar_tabela_existente",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_criar_tabela",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_importar_metadados",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_ajuda_salvar",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_verificar_view",
+    "group": "Telas / entidades",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_reiniciar_entidade",
+    "group": "Telas / entidades",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_checar_integridade_campos",
+    "group": "Telas / entidades",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_importar_campos_fisicos",
+    "group": "Telas / entidades",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_menu_listar_pastas",
+    "group": "Menu",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_menu_localizar_lancador",
+    "group": "Menu",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_menu_criar_pasta",
+    "group": "Menu",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_menu_criar_lancador_tela_adicional",
+    "group": "Menu",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_menu_criar_lancador_dashboard",
+    "group": "Menu",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_menu_remover_item",
+    "group": "Menu",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_modulo_listar",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_baixar_jar",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_descompilar_jar",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_ler_classe",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_buscar_codigo",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_status_deploy",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_status_ativador",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_listar_deploys",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_salvar",
+    "group": "Módulos (JAR)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_modulo_remover_jar",
+    "group": "Módulos (JAR)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_modulo_remover",
+    "group": "Módulos (JAR)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_modulo_upload_jar",
+    "group": "Módulos (JAR)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_pref_ler",
+    "group": "Preferências",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_pref_salvar",
+    "group": "Preferências",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_pref_remover",
+    "group": "Preferências",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dashboard_get_layout",
+    "group": "Dashboards & gadgets",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_gadget_download_xml",
+    "group": "Dashboards & gadgets",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_consulta_produtos",
+    "group": "Vendas / faturamento",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — dataSet somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_kardex_gerar",
+    "group": "Vendas / faturamento",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — dataSet somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_simular_valores_nota",
+    "group": "Vendas / faturamento",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — dataSet somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_cac_incluir_nota",
+    "group": "Vendas / faturamento",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_cac_confirmar_nota",
+    "group": "Vendas / faturamento",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_faturar_nota",
+    "group": "Vendas / faturamento",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_nfe_gerar_lote",
+    "group": "NF-e / DMEXE",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dmexe",
+    "group": "NF-e / DMEXE",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_servidor_log",
+    "group": "Servidor / log",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_guia",
+    "group": "Guias",
+    "access": "local",
+    "status": "ok",
+    "detail": "ferramenta local do MCP (independe do ERP)"
+   },
+   {
+    "name": "mge_gateway_status",
+    "group": "Gateway (diagnóstico)",
+    "access": "local",
+    "status": "ok",
+    "detail": "ferramenta local do MCP (independe do ERP)"
+   },
+   {
+    "name": "mge_gateway_probe",
+    "group": "Gateway (diagnóstico)",
+    "access": "local",
+    "status": "ok",
+    "detail": "ferramenta local do MCP (independe do ERP)"
+   },
+   {
+    "name": "mge_generic_raw_service",
+    "group": "Serviço genérico (escape hatch)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   }
+  ],
+  "summary": {
+   "total": 100,
+   "ok": 46,
+   "fail": 0,
+   "skip": 54,
+   "read": 46,
+   "write": 54
+  }
+ }
+}"
+`;
+
+exports[`testClientConnection por modo de API modos legados (não podem mudar) legacy: login recusado não segue para as consultas 1`] = `
+"{
+ "chamadas": [
+  {
+   "url": "http://127.0.0.1:PORTA/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login",
+   "headers": {
+    "Accept": "application/json",
+    "Content-Type": "application/json;charset=UTF-8"
+   },
+   "body": "{\\"serviceName\\":\\"MobileLoginSP.login\\",\\"requestBody\\":{\\"NOMUSU\\":{\\"$\\":\\"MCP\\"},\\"INTERNO\\":{\\"$\\":\\"senha\\"},\\"KEEPCONNECTED\\":{\\"$\\":\\"S\\"}}}"
+  }
+ ],
+ "r": {
+  "ok": false,
+  "apiType": "legacy",
+  "startedAt": "",
+  "finishedAt": "",
+  "durationMs": 0,
+  "steps": [
+   {
+    "name": "Alcance de rede (TCP)",
+    "ok": true,
+    "detail": "127.0.0.1:PORTA acessível"
+   },
+   {
+    "name": "Autenticação (MobileLoginSP.login)",
+    "ok": false,
+    "detail": "falhou (HTTP 200): Senha inválida"
+   }
+  ],
+  "tools": [
+   {
+    "name": "mge_mobile_login",
+    "group": "Sessão & login",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — falhou (HTTP 200): Senha inválida"
+   },
+   {
+    "name": "mge_session_status",
+    "group": "Sessão & login",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — falhou (HTTP 200): Senha inválida"
+   },
+   {
+    "name": "mge_dbexplorer_query",
+    "group": "Consulta SQL (DbExplorer)",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_crud_find",
+    "group": "Leitura de registros (CRUD / dataSet)",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_crud_load_records",
+    "group": "Leitura de registros (CRUD / dataSet)",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_dd_listar_tabelas",
+    "group": "Dicionário de dados",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_dd_listar_campos",
+    "group": "Dicionário de dados",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_dd_criar_tabela_personalizada",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_remover_tabela_personalizada",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_criar_campo",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_editar_campo",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_remover_campo",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_criar_vinculo",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_listar_eventos",
+    "group": "Eventos",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_dd_criar_evento",
+    "group": "Eventos",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_ativar_desativar_evento",
+    "group": "Eventos",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_remover_evento",
+    "group": "Eventos",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_reiniciar_cache_eventos",
+    "group": "Eventos",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_listar_botoes",
+    "group": "Botões de ação",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_dd_criar_botao",
+    "group": "Botões de ação",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_remover_botao",
+    "group": "Botões de ação",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_executar_botao_acao",
+    "group": "Botões de ação",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_action_button",
+    "group": "Botões de ação",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_aag_listar",
+    "group": "Ações agendadas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_aag_criar",
+    "group": "Ações agendadas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_aag_ativar_desativar",
+    "group": "Ações agendadas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_aag_remover",
+    "group": "Ações agendadas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_buscar_atributos_campo",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_buscar_painel_filtros",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_carregar_campos_apresentacao",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_carregar_campos_tabela",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_listar_categorias",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_buscar_filtro_formulario",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_ler_config_pesquisa",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_exportar_entidade",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_ajuda_abrir",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_listar_telas",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_listar_opcoes",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_listar_propriedades_campo",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_listar_ligacoes",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_listar_classes_modulo",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_procedure_existe",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_salvar_painel_filtros",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_atributos_campo",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_definir_valor_padrao_not_null",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_campo_apresentacao_ligacao",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_atributos_tabela",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_definir_opcao_padrao",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_definir_campo_pk",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_remover_campo_pk",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_converter_para_view",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_importar_campo_ligado",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_filtro_formulario",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_config_pesquisa",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_criar_formulario_processo",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_ajuda_remover",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_registrar_tabela_existente",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_criar_tabela",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_importar_metadados",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_ajuda_salvar",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_verificar_view",
+    "group": "Telas / entidades",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_tela_reiniciar_entidade",
+    "group": "Telas / entidades",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_checar_integridade_campos",
+    "group": "Telas / entidades",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_importar_campos_fisicos",
+    "group": "Telas / entidades",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_menu_listar_pastas",
+    "group": "Menu",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_menu_localizar_lancador",
+    "group": "Menu",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_menu_criar_pasta",
+    "group": "Menu",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_menu_criar_lancador_tela_adicional",
+    "group": "Menu",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_menu_criar_lancador_dashboard",
+    "group": "Menu",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_menu_remover_item",
+    "group": "Menu",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_modulo_listar",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_modulo_baixar_jar",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_modulo_descompilar_jar",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_modulo_ler_classe",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_modulo_buscar_codigo",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_modulo_status_deploy",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_modulo_status_ativador",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_modulo_listar_deploys",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_modulo_salvar",
+    "group": "Módulos (JAR)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_modulo_remover_jar",
+    "group": "Módulos (JAR)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_modulo_remover",
+    "group": "Módulos (JAR)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_modulo_upload_jar",
+    "group": "Módulos (JAR)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_pref_ler",
+    "group": "Preferências",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_pref_salvar",
+    "group": "Preferências",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_pref_remover",
+    "group": "Preferências",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dashboard_get_layout",
+    "group": "Dashboards & gadgets",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_gadget_download_xml",
+    "group": "Dashboards & gadgets",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_consulta_produtos",
+    "group": "Vendas / faturamento",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_kardex_gerar",
+    "group": "Vendas / faturamento",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_simular_valores_nota",
+    "group": "Vendas / faturamento",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_cac_incluir_nota",
+    "group": "Vendas / faturamento",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_cac_confirmar_nota",
+    "group": "Vendas / faturamento",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_faturar_nota",
+    "group": "Vendas / faturamento",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_nfe_gerar_lote",
+    "group": "NF-e / DMEXE",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dmexe",
+    "group": "NF-e / DMEXE",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_servidor_log",
+    "group": "Servidor / log",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_guia",
+    "group": "Guias",
+    "access": "local",
+    "status": "ok",
+    "detail": "ferramenta local do MCP (independe do ERP)"
+   },
+   {
+    "name": "mge_gateway_status",
+    "group": "Gateway (diagnóstico)",
+    "access": "local",
+    "status": "ok",
+    "detail": "ferramenta local do MCP (independe do ERP)"
+   },
+   {
+    "name": "mge_gateway_probe",
+    "group": "Gateway (diagnóstico)",
+    "access": "local",
+    "status": "ok",
+    "detail": "ferramenta local do MCP (independe do ERP)"
+   },
+   {
+    "name": "mge_generic_raw_service",
+    "group": "Serviço genérico (escape hatch)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   }
+  ],
+  "summary": {
+   "total": 100,
+   "ok": 3,
+   "fail": 43,
+   "skip": 54,
+   "read": 46,
+   "write": 54
+  }
+ }
+}"
+`;
+
+exports[`testClientConnection por modo de API modos legados (não podem mudar) legacy_token: chamadas e resultado completos 1`] = `
+"{
+ "chamadas": [
+  {
+   "url": "http://127.0.0.1:PORTA/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login",
+   "headers": {
+    "Accept": "application/json",
+    "Content-Type": "application/json;charset=UTF-8"
+   },
+   "body": "{\\"serviceName\\":\\"MobileLoginSP.login\\",\\"requestBody\\":{\\"NOMUSU\\":{\\"$\\":\\"MCP\\"},\\"INTERNO\\":{\\"$\\":\\"senha\\"},\\"KEEPCONNECTED\\":{\\"$\\":\\"S\\"}}}"
+  },
+  {
+   "url": "http://127.0.0.1:PORTA/mge/service.sbr?serviceName=DbExplorerSP.executeQuery&outputType=json&mgeSession=SESS",
+   "headers": {
+    "Accept": "application/json",
+    "Content-Type": "application/json;charset=UTF-8",
+    "Cookie": "JSESSIONID=SESS"
+   },
+   "body": "{\\"serviceName\\":\\"DbExplorerSP.executeQuery\\",\\"requestBody\\":{\\"sql\\":\\"SELECT COUNT(*) FROM TSIEMP WHERE CODEMP = -1\\"}}"
+  },
+  {
+   "url": "http://127.0.0.1:PORTA/mge/service.sbr?serviceName=CRUDServiceProvider.loadRecords&mgeSession=SESS",
+   "headers": {
+    "Accept": "application/json",
+    "Cookie": "JSESSIONID=SESS",
+    "Content-Type": "text/xml;charset=UTF-8"
+   },
+   "body": "<serviceRequest serviceName=\\"CRUDServiceProvider.loadRecords\\"><requestBody><dataSet rootEntity=\\"Empresa\\"><entity><fieldset list=\\"CODEMP\\"/></entity><criteria><expression>this.CODEMP = -1</expression></criteria></dataSet><clientEventList/></requestBody></serviceRequest>"
+  },
+  {
+   "url": "https://api.sankhya.com.br/authenticate",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "X-Token": "xtok",
+    "Accept": "application/json"
+   },
+   "body": "client_id=cid&client_secret=csec&grant_type=client_credentials"
+  }
+ ],
+ "r": {
+  "ok": true,
+  "apiType": "legacy_token",
+  "startedAt": "",
+  "finishedAt": "",
+  "durationMs": 0,
+  "steps": [
+   {
+    "name": "Alcance de rede (TCP)",
+    "ok": true,
+    "detail": "127.0.0.1:PORTA acessível"
+   },
+   {
+    "name": "Autenticação (MobileLoginSP.login)",
+    "ok": true,
+    "detail": "login OK como \\"MCP\\""
+   },
+   {
+    "name": "Consulta somente-leitura (DbExplorerSP.executeQuery)",
+    "ok": true,
+    "detail": "SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "Leitura via dataSet (CRUDServiceProvider.loadRecords)",
+    "ok": true,
+    "detail": "dataSet somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "Autenticação Gateway (OAuth client_credentials)",
+    "ok": true,
+    "detail": "access_token obtido (expira em 300s)"
+   }
+  ],
+  "tools": [
+   {
+    "name": "mge_mobile_login",
+    "group": "Sessão & login",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — login OK como \\"MCP\\""
+   },
+   {
+    "name": "mge_session_status",
+    "group": "Sessão & login",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — login OK como \\"MCP\\""
+   },
+   {
+    "name": "mge_dbexplorer_query",
+    "group": "Consulta SQL (DbExplorer)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_crud_find",
+    "group": "Leitura de registros (CRUD / dataSet)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — dataSet somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_crud_load_records",
+    "group": "Leitura de registros (CRUD / dataSet)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — dataSet somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_dd_listar_tabelas",
+    "group": "Dicionário de dados",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_dd_listar_campos",
+    "group": "Dicionário de dados",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_dd_criar_tabela_personalizada",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_remover_tabela_personalizada",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_criar_campo",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_editar_campo",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_remover_campo",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_criar_vinculo",
+    "group": "Dicionário de dados",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_listar_eventos",
+    "group": "Eventos",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_dd_criar_evento",
+    "group": "Eventos",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_ativar_desativar_evento",
+    "group": "Eventos",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_remover_evento",
+    "group": "Eventos",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_reiniciar_cache_eventos",
+    "group": "Eventos",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_listar_botoes",
+    "group": "Botões de ação",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_dd_criar_botao",
+    "group": "Botões de ação",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dd_remover_botao",
+    "group": "Botões de ação",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_executar_botao_acao",
+    "group": "Botões de ação",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_action_button",
+    "group": "Botões de ação",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_aag_listar",
+    "group": "Ações agendadas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_aag_criar",
+    "group": "Ações agendadas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_aag_ativar_desativar",
+    "group": "Ações agendadas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_aag_remover",
+    "group": "Ações agendadas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_buscar_atributos_campo",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_buscar_painel_filtros",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_carregar_campos_apresentacao",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_carregar_campos_tabela",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_listar_categorias",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_buscar_filtro_formulario",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_ler_config_pesquisa",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_exportar_entidade",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_ajuda_abrir",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_listar_telas",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_listar_opcoes",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_listar_propriedades_campo",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_listar_ligacoes",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_listar_classes_modulo",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_procedure_existe",
+    "group": "Construtor de telas",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_salvar_painel_filtros",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_atributos_campo",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_definir_valor_padrao_not_null",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_campo_apresentacao_ligacao",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_atributos_tabela",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_definir_opcao_padrao",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_definir_campo_pk",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_remover_campo_pk",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_converter_para_view",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_importar_campo_ligado",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_filtro_formulario",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_salvar_config_pesquisa",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_criar_formulario_processo",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_ajuda_remover",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_registrar_tabela_existente",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_criar_tabela",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_importar_metadados",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_ajuda_salvar",
+    "group": "Construtor de telas",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_verificar_view",
+    "group": "Telas / entidades",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_tela_reiniciar_entidade",
+    "group": "Telas / entidades",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_checar_integridade_campos",
+    "group": "Telas / entidades",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_tela_importar_campos_fisicos",
+    "group": "Telas / entidades",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_menu_listar_pastas",
+    "group": "Menu",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_menu_localizar_lancador",
+    "group": "Menu",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_menu_criar_pasta",
+    "group": "Menu",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_menu_criar_lancador_tela_adicional",
+    "group": "Menu",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_menu_criar_lancador_dashboard",
+    "group": "Menu",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_menu_remover_item",
+    "group": "Menu",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_modulo_listar",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_baixar_jar",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_descompilar_jar",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_ler_classe",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_buscar_codigo",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_status_deploy",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_status_ativador",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_listar_deploys",
+    "group": "Módulos (JAR)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_modulo_salvar",
+    "group": "Módulos (JAR)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_modulo_remover_jar",
+    "group": "Módulos (JAR)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_modulo_remover",
+    "group": "Módulos (JAR)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_modulo_upload_jar",
+    "group": "Módulos (JAR)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_pref_ler",
+    "group": "Preferências",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_pref_salvar",
+    "group": "Preferências",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_pref_remover",
+    "group": "Preferências",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dashboard_get_layout",
+    "group": "Dashboards & gadgets",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_gadget_download_xml",
+    "group": "Dashboards & gadgets",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_consulta_produtos",
+    "group": "Vendas / faturamento",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — dataSet somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_kardex_gerar",
+    "group": "Vendas / faturamento",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — dataSet somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_simular_valores_nota",
+    "group": "Vendas / faturamento",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — dataSet somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_cac_incluir_nota",
+    "group": "Vendas / faturamento",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_cac_confirmar_nota",
+    "group": "Vendas / faturamento",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_faturar_nota",
+    "group": "Vendas / faturamento",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_nfe_gerar_lote",
+    "group": "NF-e / DMEXE",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_dmexe",
+    "group": "NF-e / DMEXE",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   },
+   {
+    "name": "mge_servidor_log",
+    "group": "Servidor / log",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
+    "name": "mge_guia",
+    "group": "Guias",
+    "access": "local",
+    "status": "ok",
+    "detail": "ferramenta local do MCP (independe do ERP)"
+   },
+   {
+    "name": "mge_gateway_status",
+    "group": "Gateway (diagnóstico)",
+    "access": "local",
+    "status": "ok",
+    "detail": "ferramenta local do MCP (independe do ERP)"
+   },
+   {
+    "name": "mge_gateway_probe",
+    "group": "Gateway (diagnóstico)",
+    "access": "local",
+    "status": "ok",
+    "detail": "ferramenta local do MCP (independe do ERP)"
+   },
+   {
+    "name": "mge_generic_raw_service",
+    "group": "Serviço genérico (escape hatch)",
+    "access": "write",
+    "status": "skip",
+    "detail": "escrita/execução — não exercida para não alterar a base do cliente"
+   }
+  ],
+  "summary": {
+   "total": 100,
+   "ok": 46,
+   "fail": 0,
+   "skip": 54,
+   "read": 46,
+   "write": 54
+  }
+ }
+}"
+`;
