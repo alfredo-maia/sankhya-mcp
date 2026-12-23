@@ -535,6 +535,19 @@ export function setToken(t: string | null): void {
   }
 }
 
+// Sessão vencida (o token dura 12 h): quem cuida da tela é o AuthProvider. Sem este aviso, a tela
+// seguia aberta e as chamadas seguintes saíam sem token.
+let onExpired: (() => void) | null = null;
+export function setOnSessionExpired(fn: (() => void) | null): void {
+  onExpired = fn;
+}
+/** 401 numa chamada feita com `sent`. Se outra aba já entrou de novo, o token novo fica. */
+function sessionRejected(sent: string | null): void {
+  if (getToken() !== sent) return;
+  setToken(null);
+  onExpired?.();
+}
+
 
 // ─── aba Consultas (auditoria por chamada, com hierarquia) ───
 export interface TeamMember {
@@ -597,9 +610,7 @@ async function req<T>(
     throw new ApiError(0, friendlyError(0, null));
   }
 
-  if (res.status === 401) {
-    setToken(null);
-  }
+  if (res.status === 401) sessionRejected(token);
   if (res.status === 204) return undefined as T;
 
   let data: any = null;
@@ -802,6 +813,7 @@ export const api = {
     const token = getToken();
     if (token) headers['Authorization'] = `Bearer ${token}`;
     const res = await fetch(`${BASE}/activator/download`, { headers });
+    if (res.status === 401) sessionRejected(token);
     if (!res.ok)
       throw new ApiError(
         res.status,
@@ -829,6 +841,7 @@ export const api = {
     const token = getToken();
     if (token) headers['Authorization'] = `Bearer ${token}`;
     const res = await fetch(`${BASE}/trainings/media/${encodeURIComponent(file)}`, { headers });
+    if (res.status === 401) sessionRejected(token);
     if (!res.ok)
       throw new ApiError(
         res.status,

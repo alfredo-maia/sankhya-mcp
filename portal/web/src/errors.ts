@@ -17,6 +17,7 @@ const KNOWN: Record<string, string> = {
   'não é possível desativar a própria conta': 'Você não pode desativar a própria conta.',
   'probetarget deve ser host:porta': 'O alvo do teste deve ser host:porta (ex.: 10.0.0.5:8180).',
   'token de agente inválido ou expirado': 'Este token de agente é inválido, foi revogado ou venceu.',
+  'authorization: bearer <token> ausente': 'Sua sessão expirou. Entre de novo.',
   'token inválido ou expirado': 'Sessão inválida ou expirada. Entre de novo.',
   'sessão sem verificação em duas etapas; entre de novo':
     'Por segurança, entre de novo: o portal agora pede verificação em duas etapas.',
