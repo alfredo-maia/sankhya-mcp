@@ -35,6 +35,7 @@ export async function startFakePortal(state) {
             const grants = state.tokens[dto.agentToken];
             if (!grants) return send(401, { message: 'token de agente inválido ou expirado' });
             if (req.url === '/internal/check') return send(200, { ok: true, stepUp: state.stepUp?.[dto.agentToken] ?? null });
+            if (req.url === '/internal/tool-call') return send(200, { ok: true });
             if (req.url === '/internal/my-clients') {
                 return send(200, {
                     mode: 'multi', pinnedClientId: null,
@@ -55,6 +56,8 @@ export async function startFakePortal(state) {
                     apiType: c.apiType || 'legacy', databaseType: c.databaseType ?? null, access,
                     activator: c.activator ?? null,
                     ...(c.glossario ? { glossario: c.glossario } : {}),
+                    ...(c.erpPermissions ? { erpPermissions: true } : {}),
+                    ...(Number.isInteger(c.erpCodUsu) ? { erpCodUsu: c.erpCodUsu } : {}),
                     ...(state.allowedTools?.[dto.agentToken] ? { allowedTools: state.allowedTools[dto.agentToken], maskPersonalData: true } : {}),
                     secrets: c.secrets || { erpUser: 'mcp', erpPassword: 'senha-ficticia-de-teste' },
                 });

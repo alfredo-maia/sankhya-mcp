@@ -565,6 +565,8 @@ export interface ConsultaRow {
   detail: string | null;
   rows: number | null;
   ms: number | null;
+  /** Modo API Gateway: CODUSU de integração que executou a chamada. */
+  integracaoCodUsu?: number | null;
   args: unknown;
 }
 export interface ConsultasFilter {

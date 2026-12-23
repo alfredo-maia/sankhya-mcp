@@ -144,6 +144,7 @@ export class InternalService {
     rows?: number;
     ms?: number;
     sessionId?: string;
+    integracaoCodUsu?: number;
   }): Promise<{ ok: true }> {
     let who: { userId: string; tokenId: string; via: 'agent-token' | 'oauth'; channel: 'mcp' | 'whatsapp' } | null = null;
     if (dto.agentToken) {
@@ -165,6 +166,7 @@ export class InternalService {
       rows: dto.rows ?? null,
       ms: dto.ms ?? null,
       sessionId: dto.sessionId ?? null,
+      integracaoCodUsu: dto.integracaoCodUsu ?? null,
     });
     return { ok: true };
   }

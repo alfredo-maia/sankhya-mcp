@@ -85,8 +85,10 @@ const blocked = (text) => ({ ok: false, text: `RESULTADO=BLOQUEADO; ${text}` });
  * @param who       resposta inicial de my-clients { mode, pinnedClientId, clients }
  * @param ensureChild  (agentAccess) => Promise<upstreamClient> — spawna/reusa o
  *                     filho keyed por agentAccess.key (provido pelo gateway).
+ * @param identify  (agentAccess, upstream) => Promise: no modo API Gateway, descobre o
+ *                     usuário de integração e o grava em profile.user (core/gateway-identity.js).
  */
-export function createClientRouter({ identity, who, ensureChild }) {
+export function createClientRouter({ identity, who, ensureChild, identify = async () => null }) {
     let clients = Array.isArray(who.clients) ? who.clients.slice() : [];
     const pinnedClientId = who.pinnedClientId || null;
     let active = null; // { item, agentAccess, upstream }
@@ -175,6 +177,9 @@ export function createClientRouter({ identity, who, ensureChild }) {
         activeProfile() {
             return active?.agentAccess?.profile || null;
         },
+        activeAgentAccess() {
+            return active?.agentAccess || null;
+        },
         activeName() {
             return active?.item?.name || null;
         },
@@ -261,6 +266,7 @@ export function createClientRouter({ identity, who, ensureChild }) {
             if (error) return blocked(error);
             try {
                 const a = await doSelect(item);
+                await identify(a.agentAccess, a.upstream);
                 return { ok: true, text: cardFor(a.item, a.agentAccess) };
             } catch (e) {
                 return blocked(`falha ao selecionar ${item.name}: ${e.message}`);

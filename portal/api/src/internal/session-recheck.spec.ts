@@ -105,12 +105,13 @@ describe('Sessão aberta reconfere o acesso e auditoria por chamada', () => {
     const t = await token();
     await internal.recordToolCall({
       agentToken: t, clientId: zapi, tool: 'mge_dbexplorer_query', outcome: 'ok',
-      args: { sql: "SELECT NOMEPARC FROM TGFPAR WHERE CODPARC = 7" }, rows: 1, ms: 42, sessionId: 's-1',
+      args: { sql: "SELECT NOMEPARC FROM TGFPAR WHERE CODPARC = 7" }, rows: 1, ms: 42, sessionId: 's-1', integracaoCodUsu: 20,
     });
     await internal.recordToolCall({ agentToken: t, clientId: zapi, tool: 'mge_crud_find', outcome: 'recusa', detail: 'tabela protegida' });
     const rows = await toolCalls.query({ userIds: [userId] });
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ userId, clientId: zapi, tool: 'mge_crud_find', outcome: 'recusa', channel: 'mcp', via: 'agent-token' });
+    expect(rows[0]).toMatchObject({ userId, clientId: zapi, tool: 'mge_crud_find', outcome: 'recusa', channel: 'mcp', via: 'agent-token', integracaoCodUsu: null });
+    expect(rows[1].integracaoCodUsu).toBe(20);
     // o SQL não fica em claro no banco; só quem lê a auditoria decifra
     const raw = JSON.stringify(await store.readAll('tool_calls'));
     expect(raw).not.toContain('TGFPAR');
