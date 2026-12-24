@@ -143,3 +143,10 @@ serviço tenta de novo a cada 5 s.
 
 Evolution usa o protocolo do WhatsApp Web (API não oficial): existe risco de bloqueio do número.
 O uso restrito ao chat consigo mesmo, reativo e sem disparos reduz esse risco, mas não o elimina.
+
+## Memória que aprende (número da empresa)
+Com a memória ligada na empresa, 30 minutos depois da última mensagem a IA relê a conversa (mínimo de 2
+respostas) e ajusta até 3 lembranças da pessoa. Roda numa cópia descartável da sessão, sem ferramentas; nada é
+enviado à pessoa. Se ela voltar a escrever, a revisão para. `/esquecer` também começa uma conversa nova.
+O mesmo relatório pedido em 3 dias diferentes faz o menu sugerir salvar, uma vez (só o hash fica no estado).
+`WA_REVISAR_MS` (padrão 60000) é o intervalo de procura; 0 desliga a revisão.

@@ -17,6 +17,7 @@ export function createLinkManager({ fetchLinks, fetchNumbers, connect, makeAssis
         const cur = active.get(instance);
         if (!cur) return;
         try { cur.conn.close(); } catch { /* já fechado */ }
+        cur.assistant.close?.();
         active.delete(instance);
         log('vinculo parado', { instance });
     }

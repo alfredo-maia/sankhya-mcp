@@ -65,6 +65,8 @@ export function loadConfig(env = process.env) {
         // conversa: espera para juntar mensagens seguidas e tempo até o aviso de andamento (0 desliga)
         agruparMs: Number(env.WA_AGRUPAR_MS || 1200),
         avisoMs: Number(env.WA_AVISO_MS || 12000),
+        // memória que aprende: de quanto em quanto tempo procura conversa encerrada (0 desliga)
+        revisarMs: Number(env.WA_REVISAR_MS ?? 60000),
         midiaThreads: Number(env.WA_MIDIA_THREADS || 3),
     };
     if (!cfg.evolutionKey) throw new Error('EVOLUTION_API_KEY não definido.');

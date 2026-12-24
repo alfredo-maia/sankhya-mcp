@@ -2,6 +2,7 @@
 // sem ferramentas internas (não lê arquivo, não roda comando), só o MCP do snkia com o
 // token só leitura do vínculo, e só as ferramentas de consulta listadas abaixo.
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 // Ferramentas de negócio liberadas: a mesma lista que o portal/gateway aplicam ao token do
 // WhatsApp (portal/api/src/internal/channel-policy.ts). A trava real é a do gateway; esta é
@@ -176,7 +177,20 @@ export function entradaDoClaude(prompt, imagens = []) {
     return `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`;
 }
 
-/** Ferramentas do MCP que deram certo nesta resposta: [{ nome, formato? }]. Nunca os argumentos. */
+const RELATORIOS = new Set(['mge_crud_resumir', 'mge_relatorio_gerar']);
+const DATA = /\d{1,4}[/-]\d{1,2}[/-]\d{1,4}/;
+/**
+ * Impressão digital de um relatório (o que soma, por quê agrupa e o filtro, sem as datas), para saber
+ * que a pessoa pede sempre o mesmo. Só o hash sai daqui.
+ */
+export function assinaturaDe(input) {
+    const lista = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => String(x).toUpperCase()).sort();
+    const filtro = String(input?.criteriaExpression ?? '').toUpperCase().split(/[^A-Z0-9_$?/-]+/).filter((t) => t && !DATA.test(t)).sort();
+    const valores = (Array.isArray(input?.parameters) ? input.parameters : []).filter((p) => p?.type !== 'D' && !DATA.test(String(p?.value ?? ''))).map((p) => String(p?.value ?? '')).sort();
+    return createHash('sha256').update(JSON.stringify([input?.rootEntity ?? '', lista(input?.agruparPor), lista(input?.somar), filtro, valores])).digest('hex').slice(0, 16);
+}
+
+/** Ferramentas do MCP que deram certo nesta resposta: [{ nome, formato?, assinatura? }]. Nunca os argumentos. */
 export function ferramentasUsadas(out) {
     const usos = new Map(); const falhas = new Set();
     for (const l of String(out).split('\n')) {
@@ -185,7 +199,7 @@ export function ferramentasUsadas(out) {
         const content = ev?.message?.content;
         if (!Array.isArray(content)) continue;
         for (const b of content) {
-            if (b?.type === 'tool_use') usos.set(b.id, { nome: String(b.name ?? '').replace(/^mcp__sankhya__/, ''), ...(typeof b.input?.formato === 'string' ? { formato: b.input.formato } : {}) });
+            if (b?.type === 'tool_use') usos.set(b.id, { nome: String(b.name ?? '').replace(/^mcp__sankhya__/, ''), ...(typeof b.input?.formato === 'string' ? { formato: b.input.formato } : {}), ...(RELATORIOS.has(String(b.name ?? '').replace(/^mcp__sankhya__/, '')) ? { assinatura: assinaturaDe(b.input) } : {}) });
             else if (b?.type === 'tool_result' && b.is_error) falhas.add(b.tool_use_id);
         }
     }

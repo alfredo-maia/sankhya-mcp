@@ -126,10 +126,12 @@ export class WaMemoryService {
   ) {}
 
   /** Pessoa + empresa atendidas agora e o escopo dela; null = sem memória (desligada, sem sessão...). */
-  private async scopeOf(input: { instance: string; phone: string }) {
+  private async scopeOf(input: { instance: string; phone: string; empresa?: string }) {
     if (!this.memory.configured()) return null;
     const who = await this.wa.speaker(input);
     if (!who) return null;
+    // revisão feita depois da conversa: se a pessoa já trocou de empresa, não lê nem grava na nova
+    if (input.empresa && input.empresa !== who.clientId) return null;
     const client = await this.clients.findRecord(who.clientId);
     if (!client?.active || client.features?.whatsapp?.enabled !== true || client.features?.whatsapp?.memoria !== true) return null;
     return { ...who, days: waMemoryDaysOf(client.features), ...waMemoryScope(who.clientId, input.instance, who.userId) };
@@ -168,7 +170,7 @@ export class WaMemoryService {
    * Lembranças da pessoa (mais recentes primeiro), já sem as vencidas, com o id curto de cada uma
    * e o uso do orçamento. `cheia` = um lembrar foi recusado por falta de espaço (ou o uso chegou ao limite).
    */
-  async ler(input: { instance: string; phone: string }): Promise<{
+  async ler(input: { instance: string; phone: string; empresa?: string }): Promise<{
     ativa: boolean; lembrancas: string[]; itens?: { id: string; texto: string }[]; usados?: number; limite?: number; cheia?: boolean;
   }> {
     const s = await this.scopeOf(input);
@@ -197,7 +199,7 @@ export class WaMemoryService {
    * uma existente já contém o texto (repetida) ou quando estouraria o orçamento (cheia). Se o texto
    * novo contém lembranças existentes, ele as substitui em vez de acrescentar.
    */
-  async lembrar(input: { instance: string; phone: string; texto: string }): Promise<{ gravada: boolean; motivo?: 'repetida' | 'cheia'; substituiu?: number }> {
+  async lembrar(input: { instance: string; phone: string; empresa?: string; texto: string }): Promise<{ gravada: boolean; motivo?: 'repetida' | 'cheia'; substituiu?: number }> {
     const s = await this.scopeOf(input);
     if (!s) return { gravada: false };
     const texto = sanitizeMemory(input.texto);
@@ -227,7 +229,7 @@ export class WaMemoryService {
    * própria pessoa (o caminho sai da listagem desse escopo, nunca de fora); formato inválido nem chega
    * ao ai-memory. Lembranças contidas no texto novo também saem (consolidação).
    */
-  async substituir(input: { instance: string; phone: string; id: string; texto: string }): Promise<{ substituida: boolean; motivo?: 'id' | 'inexistente' | 'vazia' | 'cheia' }> {
+  async substituir(input: { instance: string; phone: string; empresa?: string; id: string; texto: string }): Promise<{ substituida: boolean; motivo?: 'id' | 'inexistente' | 'vazia' | 'cheia' }> {
     if (!WA_MEMORY_ID.test(String(input.id ?? ''))) return { substituida: false, motivo: 'id' };
     const s = await this.scopeOf(input);
     if (!s) return { substituida: false };
@@ -251,7 +253,7 @@ export class WaMemoryService {
   }
 
   /** Apaga UMA lembrança da pessoa pelo id curto (mesmas regras de escopo do substituir). */
-  async esquecerItem(input: { instance: string; phone: string; id: string }): Promise<{ apagada: boolean }> {
+  async esquecerItem(input: { instance: string; phone: string; empresa?: string; id: string }): Promise<{ apagada: boolean }> {
     if (!WA_MEMORY_ID.test(String(input.id ?? ''))) return { apagada: false };
     const s = await this.scopeOf(input);
     if (!s) return { apagada: false };

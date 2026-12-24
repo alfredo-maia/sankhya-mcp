@@ -44,15 +44,16 @@ export const ehEsquecer = (texto) => /^\/esquecer\b/i.test(String(texto ?? '').t
 
 /**
  * Cliente da memória no portal. `portal(path, body)` é o POST interno com X-Internal-Key.
- * Só manda instância, telefone e o texto: o escopo é montado lá.
+ * Só manda instância, telefone e o texto: o escopo é montado lá. `empresa` (revisão da conversa) não
+ * escolhe nada: se não for a empresa da sessão, o portal recusa.
  */
 export function criarMemoria(portal) {
     return {
-        ler: ({ instance, phone }) => portal('/internal/whatsapp/memoria/ler', { instance, phone }),
-        lembrar: ({ instance, phone, texto }) => portal('/internal/whatsapp/memoria/lembrar', { instance, phone, texto }),
+        ler: ({ instance, phone, empresa }) => portal('/internal/whatsapp/memoria/ler', { instance, phone, ...(empresa ? { empresa } : {}) }),
+        lembrar: ({ instance, phone, texto, empresa }) => portal('/internal/whatsapp/memoria/lembrar', { instance, phone, texto, ...(empresa ? { empresa } : {}) }),
         esquecer: ({ instance, phone }) => portal('/internal/whatsapp/memoria/esquecer', { instance, phone }),
-        substituir: ({ instance, phone, id, texto }) => portal('/internal/whatsapp/memoria/substituir', { instance, phone, id, texto }),
-        esquecerItem: ({ instance, phone, id }) => portal('/internal/whatsapp/memoria/esquecer-item', { instance, phone, id }),
+        substituir: ({ instance, phone, id, texto, empresa }) => portal('/internal/whatsapp/memoria/substituir', { instance, phone, id, texto, ...(empresa ? { empresa } : {}) }),
+        esquecerItem: ({ instance, phone, id, empresa }) => portal('/internal/whatsapp/memoria/esquecer-item', { instance, phone, id, ...(empresa ? { empresa } : {}) }),
         // histórico de conversas: o portal descobre a pessoa e a empresa pela sessão, mascara e cifra
         registrarTurno: ({ instance, phone, pergunta, resposta }) => portal('/internal/whatsapp/historico/registrar', { instance, phone, pergunta, resposta }),
     };

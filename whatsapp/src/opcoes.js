@@ -40,11 +40,27 @@ function ehRelatorio(ferramentas, texto) {
     return (String(texto).match(/^\s*\d+[.)] .*\d/gm) ?? []).length >= 3;
 }
 
+/** Dias diferentes em que o mesmo relatório foi pedido até sugerir salvar; e quantos lembrar. */
+export const DIAS_PARA_SUGERIR = 3;
+const MAX_RELATORIOS = 20;
+
+/** Conta o relatório pedido (só o hash e os dias). true = hora de sugerir salvar, uma vez por relatório. */
+export function repetiuRelatorio(state, ferramentas, { dia, clientId }) {
+    const f = (ferramentas ?? []).findLast((x) => x.assinatura);
+    if (!f) return false;
+    const id = `${clientId}:${f.assinatura}`;
+    const lista = state.relatorios ?? [];
+    const r = lista.find((x) => x.id === id) ?? { id, dias: [] };
+    if (!r.dias.includes(dia)) r.dias = [...r.dias, dia].slice(-DIAS_PARA_SUGERIR);
+    state.relatorios = [r, ...lista.filter((x) => x !== r)].slice(0, MAX_RELATORIOS);
+    return r.dias.length >= DIAS_PARA_SUGERIR && !r.sugerido;
+}
+
 /**
  * Menu para a resposta que acabou de sair; guarda em state.menu (null = sem menu).
  * `escolha` é o que resolverEscolha devolveu, quando a pergunta veio do menu anterior.
  */
-export function montarMenu(state, { modelo, ferramentas, texto, graficos, escolha = null }) {
+export function montarMenu(state, { modelo, ferramentas, texto, graficos, escolha = null, repetido = false }) {
     const usou = (nome) => (ferramentas ?? []).filter((f) => f.nome === nome);
     const daSequencia = Boolean(escolha?.chave);
     const feitas = new Set(daSequencia ? state.menuFeitas ?? [] : []);
@@ -65,9 +81,11 @@ export function montarMenu(state, { modelo, ferramentas, texto, graficos, escolh
 
     let menu = null;
     if (modelo) menu = { padrao: false, pergunta: modelo.pergunta, itens: modelo.itens.map((rotulo) => ({ rotulo, prompt: `Escolhi: ${rotulo}` })) };
-    else if ((daSequencia || ehRelatorio(ferramentas, texto)) && (state.menuIgnorados ?? 0) < MAX_IGNORADOS) {
+    else if ((daSequencia || ehRelatorio(ferramentas, texto)) && (repetido || (state.menuIgnorados ?? 0) < MAX_IGNORADOS)) {
         const chaves = ['grafico', 'pdf', 'salvar'].filter((c) => !feitas.has(c) && (c === 'salvar' || graficos));
-        if (chaves.length) menu = { padrao: true, pergunta: 'Quer mais alguma coisa com este relatório?', itens: chaves.map((chave) => ({ chave, ...PADRAO[chave] })) };
+        const sugerir = repetido && chaves.includes('salvar');
+        if (sugerir) { chaves.unshift(chaves.pop()); state.relatorios[0].sugerido = true; }
+        if (chaves.length) menu = { padrao: true, pergunta: sugerir ? 'Você pede este relatório com frequência. Quer salvar para pedir só pelo nome?' : 'Quer mais alguma coisa com este relatório?', itens: chaves.map((chave) => ({ chave, ...PADRAO[chave] })) };
     }
     if (menu) state.menu = menu;
     return state.menu;

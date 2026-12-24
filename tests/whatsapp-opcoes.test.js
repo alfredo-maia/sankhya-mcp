@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createCipheriv, createHash, createHmac } from 'node:crypto';
 import { MAX_IGNORADOS, MENU_VENCIDO, abrirVoto, enqueteDe, enviarComMenu, extrairOpcoes, menuEmTexto, montarMenu, resolverEscolha } from '../whatsapp/src/opcoes.js';
-import { ferramentasUsadas, resultadoDoClaude, systemPrompt } from '../whatsapp/src/claude.js';
+import { assinaturaDe, ferramentasUsadas, resultadoDoClaude, systemPrompt } from '../whatsapp/src/claude.js';
 import { createCompanyAssistant } from '../whatsapp/src/company.js';
 import { createAssistant, SESSION_TTL_MS } from '../whatsapp/src/assistant.js';
 
@@ -37,8 +37,8 @@ const base = { modelo: null, texto: '', graficos: true };
     const l = (o) => JSON.stringify(o);
     const out = [l({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a', name: 'mcp__sankhya__mge_crud_resumir', input: { criteriaExpression: 'segredo' } }, { type: 'tool_use', id: 'b', name: 'mcp__sankhya__mge_relatorio_gerar', input: { formato: 'pdf' } }] } }),
         l({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a', is_error: true }, { type: 'tool_result', tool_use_id: 'b' }] } }), '{cortada "tool_use"', l({ type: 'result', result: 'ok', session_id: 's' })].join('\n');
-    assert.deepEqual(ferramentasUsadas(out), [{ nome: 'mge_relatorio_gerar', formato: 'pdf' }]);
-    assert.deepEqual(resultadoDoClaude(out).ferramentas, [{ nome: 'mge_relatorio_gerar', formato: 'pdf' }]);
+    assert.deepEqual(ferramentasUsadas(out), [{ nome: 'mge_relatorio_gerar', formato: 'pdf', assinatura: assinaturaDe({ formato: 'pdf' }) }]);
+    assert.deepEqual(resultadoDoClaude(out).ferramentas, [{ nome: 'mge_relatorio_gerar', formato: 'pdf', assinatura: assinaturaDe({ formato: 'pdf' }) }]);
 }
 // 3) o que oferecer
 {
