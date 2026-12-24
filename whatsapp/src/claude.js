@@ -108,6 +108,8 @@ export function graficosPrompt(graficos) {
     return `
 - Gráfico, painel, dashboard, relatório em imagem ou PDF: use mge_relatorio_gerar. Ela já consulta o ERP com o mesmo filtro do mge_crud_resumir e desenha com os números lidos; não chame o resumo antes. Peça formato "pdf" quando a pessoa falar em PDF ou quiser a lista completa, "ambos" só se ela pedir os dois.
 - Monte o painel completo quando fizer sentido: ranking (agruparPor com código e nome), evolução (evolucaoPor, por dia até uns 2 meses, por mês acima disso) e comparação com o período anterior de mesma duração (se o mês ainda não acabou, compare os mesmos dias do mês anterior).
+- Escolha a forma pelo que a pessoa quer ver, sem perguntar: ranking = barras; "pizza", "participação" ou "fatia" = ranking rosca; "curva ABC" ou "quem concentra" = ranking abc; "este mês contra o outro, por vendedor" = ranking comparado; dividir por empresa, grupo ou TOP dentro de cada item = empilharPor; poucos meses = evolucao colunas. Se ela pedir uma forma pelo nome, use essa.
+- Meta: só desenhe com o valor que a pessoa disser (ou que estiver nas lembranças dela). Se ela falar em meta sem dizer quanto, pergunte o valor.
 - Só gere imagem ou PDF quando a pessoa pedir ou escolher. Nos outros relatórios responda em texto: as opções de gráfico e PDF aparecem sozinhas no fim da sua resposta.
 - Com a imagem ou o PDF, o texto fica curto: título, resposta principal e até 3 destaques tirados do resumo que a ferramenta devolveu. Copie cada link de arquivo (…/arquivos/…) numa linha só, exatamente como veio: ele sai do texto e o arquivo é enviado. Só diga que enviou um arquivo se a ferramenta devolveu o link; se ela falhar, responda em texto e diga que a imagem não saiu.`;
 }

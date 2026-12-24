@@ -7,6 +7,8 @@ import PDFDocument from 'pdfkit';
 
 const FONTES = { normal: fileURLToPath(new URL('./fonts/Roboto-Regular.ttf', import.meta.url)), media: fileURLToPath(new URL('./fonts/Roboto-Medium.ttf', import.meta.url)) };
 const COR = { padrao: '#257de0', fundo: '#ffffff', texto: '#191919', apoio: '#666666', grade: '#e4e4e4', trilho: '#f1f1f1', outros: '#a3a3a3', negativo: '#d63b3c', aviso: '#8a4b00', avisoFundo: '#fff3e0' };
+// séries (cor fixa por posição, validada para daltonismo no fundo branco); Outros é sempre cinza
+const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'];
 const L = 540; // largura lógica; a imagem sai com o dobro (1080 px)
 const M = 28;
 const UTIL = L - 2 * M;
@@ -147,6 +149,136 @@ function blocoNumeros(d, y) {
     return { s, y: y + 16 };
 }
 
+/** Cor de cada série; a última é cinza quando é "Outros". */
+const corDaSerie = (i, n, outros) => (outros && i === n - 1 ? COR.outros : SERIES[i % SERIES.length]);
+/** Legenda em linhas, com quebra: quadrado da cor e o nome em cor de texto. */
+function legenda(itens, y) {
+    let s = ''; let px = M;
+    for (const { nome, cor } of itens) {
+        const n = caber(nome, UTIL - 20, 12); const w = 16 + largura(n, 12) + 16;
+        if (px > M && px + w > L - M) { px = M; y += 20; }
+        s += `<rect x="${px}" y="${y}" width="10" height="10" rx="2" fill="${cor}"/>` + txt(n, px + 16, y + 9.5, { tam: 12 }); px += w;
+    }
+    return { s, y: y + 24 };
+}
+const legendaDasSeries = (d, y) => legenda(d.series.map((nome, i) => ({ nome, cor: corDaSerie(i, d.series.length, d.seriesOutros) })), y);
+
+/** Barras divididas por cor: um traço por item, com 2 px de fundo entre as partes. */
+function blocoEmpilhado(d, y) {
+    let s = txt(d.tituloBarras, M, y + 14, { tam: 14, media: true }); const lg = legendaDasSeries(d, y + 28); s += lg.s; y = lg.y + 8;
+    const max = Math.max(...d.barras.map((b) => b.valor), 0) || 1;
+    for (const b of d.barras) {
+        const v = valor(b.valor, d.unidade); const lv = largura(v, 13, true);
+        s += txt(caber(b.nome, UTIL - lv - 14, 13), M, y + 12) + txt(v, L - M, y + 12, { media: true, fim: true });
+        let px = M; const ult = b.partes.findLastIndex((p) => p > 0);
+        b.partes.forEach((p, i) => { const w = (p / max) * UTIL; if (w <= 0) return; const fim = px + w; const c = corDaSerie(i, d.series.length, d.seriesOutros);
+            s += i === ult ? barra(px, fim, y + 19, 12, c) : w > 2 ? `<rect x="${px}" y="${y + 19}" width="${w - 2}" height="12" fill="${c}"/>` : ''; px = fim; });
+        y += 42;
+    }
+    return { s, y: y + 4 };
+}
+
+/** Este período e o comparado, um embaixo do outro. */
+function blocoComparado(d, y, cor) {
+    let s = txt(d.tituloBarras, M, y + 14, { tam: 14, media: true });
+    const lg = legenda([{ nome: d.periodos[0], cor }, { nome: d.periodos[1], cor: COR.outros }], y + 28); s += lg.s; y = lg.y + 8;
+    const vs = d.barras.flatMap((b) => [b.valor, b.antes]); const min = Math.min(0, ...vs); const max = Math.max(0, ...vs);
+    const px = (v) => M + (max === min ? 0 : ((v - min) / (max - min)) * UTIL);
+    const notaDe = (b) => variacao(b.valor, b.antes) ?? (b.antes === 0 ? 'sem base' : '');
+    const ln = Math.max(...d.barras.map((b) => largura(notaDe(b), 12))) + 12; // coluna da variação, para os valores ficarem alinhados
+    for (const b of d.barras) {
+        const v = `${valor(b.valor, d.unidade)}`; const nota = notaDe(b);
+        const lv = largura(v, 13, true);
+        s += txt(caber(b.nome, UTIL - lv - ln - 14, 13), M, y + 12) + txt(v, L - M - ln, y + 12, { media: true, fim: true }) + (nota ? txt(nota, L - M, y + 12, { tam: 12, cor: COR.apoio, fim: true }) : '');
+        s += barra(px(0), px(b.valor), y + 19, 9, b.valor < 0 ? COR.negativo : cor) + barra(px(0), px(b.antes), y + 30, 9, COR.outros); y += 52;
+    }
+    return { s, y: y + 4 };
+}
+
+/** Curva ABC: o resumo das três classes e o ranking com a classe e o acumulado de cada item. */
+function blocoAbc(d, y, cor) {
+    let s = txt(`Curva ABC por ${d.nomeGrupo}`, M, y + 14, { tam: 14, media: true }); y += 32;
+    const op = { A: 1, B: 0.62, C: 0.36 };
+    for (const c of d.abc) {
+        s += txt(`Classe ${c.classe}`, M, y + 12, { media: true }) + txt(`${numero(c.itens)} ${c.itens === 1 ? 'item' : 'itens'}`, M + 70, y + 12, { cor: COR.apoio }) + txt(`${valor(c.valor, d.unidade)} (${numero(c.parte, 1)}%)`, L - M, y + 12, { media: true, fim: true });
+        s += `<rect x="${M}" y="${y + 19}" width="${UTIL}" height="10" rx="4" fill="${COR.trilho}"/><g opacity="${op[c.classe]}">${barra(M, M + (Math.min(c.parte, 100) / 100) * UTIL, y + 19, 10, cor)}</g>`; y += 40;
+    }
+    y += 6; const max = Math.max(...d.barras.map((b) => b.valor)) || 1;
+    s += txt(d.tituloBarras, M, y + 14, { tam: 14, media: true }) + txt('acumulado', L - M, y + 14, { tam: 11, cor: COR.apoio, fim: true }); y += 32;
+    for (const b of d.barras) {
+        const ac = b.outros ? '100%' : `${numero(b.acumulado, 1)}%`; const v = valor(b.valor, d.unidade); const lv = largura(v, 13, true);
+        s += txt(b.classe ?? '', M, y + 12, { media: true }) + txt(caber(b.nome, UTIL - lv - 86, 13), M + 18, y + 12) + txt(v, L - M - 58, y + 12, { media: true, fim: true }) + txt(ac, L - M, y + 12, { tam: 12, cor: COR.apoio, fim: true });
+        s += `<g opacity="${op[b.classe] ?? 1}">${barra(M, M + (b.valor / max) * UTIL, y + 19, 8, b.outros ? COR.outros : cor)}</g>`; y += 38;
+    }
+    return { s, y: y + 4 };
+}
+
+/** Rosca: partes de um todo, com nome, valor e % na legenda (o desenho sozinho não carrega número). */
+function blocoRosca(d, y) {
+    const itens = d.itensForma; const total = itens.reduce((s, i) => s + i.valor, 0);
+    let s = txt(d.tituloBarras, M, y + 14, { tam: 14, media: true }); y += 34;
+    const R = 84; const r = 52; const cx = L / 2; const cy = y + R; let ang = -Math.PI / 2; const visiveis = itens.filter((i) => i.valor > 0).length;
+    const outros = itens.at(-1).outros === true; const pt = (rr, a) => `${(cx + rr * Math.cos(a)).toFixed(2)} ${(cy + rr * Math.sin(a)).toFixed(2)}`;
+    itens.forEach((it, i) => {
+        const c = corDaSerie(i, itens.length, outros); const a0 = ang; const a1 = ang + (it.valor / total) * 2 * Math.PI; ang = a1;
+        if (it.valor <= 0) return;
+        if (visiveis === 1) { s += `<circle cx="${cx}" cy="${cy}" r="${(R + r) / 2}" fill="none" stroke="${c}" stroke-width="${R - r}"/>`; return; }
+        const g = a1 - a0 > Math.PI ? 1 : 0;
+        s += `<path d="M${pt(R, a0)}A${R} ${R} 0 ${g} 1 ${pt(R, a1)}L${pt(r, a1)}A${r} ${r} 0 ${g} 0 ${pt(r, a0)}Z" fill="${c}" stroke="${COR.fundo}" stroke-width="2"/>`;
+    });
+    s += txt(curto(total), cx, cy + 6, { tam: 17, media: true, meio: true }); y = cy + R + 20;
+    itens.forEach((it, i) => {
+        const v = `${valor(it.valor, d.unidade)}`; const p = `${numero((it.valor / total) * 100, 1)}%`; const lv = largura(v, 13, true);
+        s += `<rect x="${M}" y="${y + 2}" width="11" height="11" rx="2" fill="${corDaSerie(i, itens.length, outros)}"/>` + txt(caber(it.nome, UTIL - lv - 86, 13), M + 20, y + 12) + txt(v, L - M - 58, y + 12, { media: true, fim: true }) + txt(p, L - M, y + 12, { tam: 12, cor: COR.apoio, fim: true }); y += 24;
+    });
+    return { s, y: y + 8 };
+}
+
+/** Colunas a partir do zero: poucas categorias (nome em até 3 linhas) ou pontos no tempo; podem ser divididas por cor. */
+function blocoColunas(d, y, cor, itens, titulo, tempo) {
+    let s = txt(titulo, M, y + 14, { tam: 14, media: true }); y += 28;
+    const div = d.series && itens.some((i) => i.partes);
+    if (div) { const lg = legendaDasSeries(d, y); s += lg.s; y = lg.y; }
+    y += 20; const alt = 170;
+    const vs = itens.map((i) => i.valor); const max = Math.max(...vs, 0); const { topo, passo } = escala(max > 0 ? max : Math.max(...vs.map(Math.abs)));
+    const menor = Math.min(0, ...vs); const base = menor < 0 ? -Math.ceil(-menor / passo) * passo : 0; const alto = max > 0 ? topo : 0;
+    const ticks = []; for (let t = base; t <= alto + passo / 1e6; t += passo) ticks.push(Math.abs(t) < passo / 1e6 ? 0 : t);
+    const x0 = M + Math.max(...ticks.map((t) => largura(curto(t), 11))) + 10; const banda = (L - M - x0) / itens.length; const w = Math.min(24, Math.max(3, banda * 0.66));
+    const faixa = alto - base || 1; const py = (v) => y + alt - ((v - base) / faixa) * alt;
+    for (const t of ticks) s += `<line x1="${x0}" x2="${L - M}" y1="${py(t)}" y2="${py(t)}" stroke="${t === 0 ? '#bdbdbd' : COR.grade}" stroke-width="1"/>` + txt(curto(t), x0 - 8, py(t) + 4, { tam: 11, cor: COR.apoio, fim: true });
+    const coluna = (px, v0, v1, c, ponta) => { const a = py(v0); const b = py(v1); const h = Math.abs(a - b); if (h < 0.5) return ''; const r = ponta ? Math.min(4, w / 2, h) : 0; const q = b <= a ? 1 : -1;
+        return `<path d="M${px} ${a}V${b + q * r}Q${px} ${b} ${px + r} ${b}H${px + w - r}Q${px + w} ${b} ${px + w} ${b + q * r}V${a}Z" fill="${c}"/>`; };
+    const cabeValor = itens.every((i) => largura(curto(i.valor), 11, true) <= banda - 4); const maior = vs.indexOf(Math.max(...vs)); let fundo = 0;
+    const lr = Math.max(...itens.map((i) => largura(i.rotulo ?? '', 11))) + 10; const cada = Math.max(1, Math.ceil(lr / banda));
+    itens.forEach((it, i) => {
+        const cx = x0 + banda * (i + 0.5); const px = cx - w / 2;
+        if (div && it.partes) { let ac = 0; const ult = it.partes.findLastIndex((p) => p > 0); it.partes.forEach((p, k) => { if (p <= 0) return; const folga = k === ult ? 0 : Math.min((2 / alt) * faixa, p * 0.5); s += coluna(px, ac, ac + p - folga, corDaSerie(k, d.series.length, d.seriesOutros), k === ult); ac += p; }); }
+        else s += coluna(px, 0, it.valor, it.outros ? COR.outros : it.valor < 0 ? COR.negativo : cor, true);
+        if (cabeValor || i === maior) { const t = curto(it.valor); const m = largura(t, 11, true) / 2; s += txt(t, Math.min(Math.max(cx, x0 + m), L - M - m), it.valor < 0 ? py(it.valor) + 14 : py(it.valor) - 6, { tam: 11, media: true, meio: true, contorno: true }); }
+        if (tempo) { if (i === itens.length - 1 || (i % cada === 0 && (itens.length - 1 - i) * banda >= lr)) s += txt(it.rotulo, Math.min(cx, L - M - largura(it.rotulo, 11) / 2), y + alt + 18, { tam: 11, cor: COR.apoio, meio: true }); }
+        else { const ls = quebrar(it.nome, banda - 6, 11, false, 3); fundo = Math.max(fundo, ls.length); ls.forEach((l, k) => { s += txt(l, cx, y + alt + 18 + k * 14, { tam: 11, cor: COR.apoio, meio: true }); }); }
+    });
+    return { s, y: y + alt + (tempo ? 36 : 26 + fundo * 14) };
+}
+
+/** Quanto da meta foi atingido: trilho claro da mesma cor, sem estourar quando passa de 100%. */
+function blocoMeta(d, y, cor) {
+    const m = d.meta; const p = `${numero(m.parte, 1)}%`; const pos = Math.max(0, Math.min(m.parte, 100)) / 100;
+    let s = txt(`${m.rotulo}: ${valor(m.valor, d.unidade)}`, M, y + 12, { cor: COR.apoio }) + txt(m.parte >= 100 ? `${p}, meta atingida` : `${p} da meta`, L - M, y + 12, { media: true, fim: true });
+    s += `<rect x="${M}" y="${y + 20}" width="${UTIL}" height="12" rx="4" fill="${cor}" fill-opacity="0.16"/>` + barra(M, M + pos * UTIL, y + 20, 12, cor);
+    return { s, y: y + 48 };
+}
+
+/** Blocos de gráfico, na ordem, conforme a forma pedida. */
+function graficosDe(d) {
+    const g = [];
+    if (d.meta) g.push(blocoMeta);
+    if (d.evolucao?.length > 1) g.push(d.formaEvolucao === 'colunas' ? (dd, y, cor) => blocoColunas(dd, y, cor, dd.evolucao, dd.tituloLinha, true) : blocoLinha);
+    if (d.itensForma) g.push(d.forma === 'rosca' ? blocoRosca : (dd, y, cor) => blocoColunas(dd, y, cor, dd.itensForma, dd.tituloBarras, false));
+    else if (d.barras?.length) g.push(d.forma === 'abc' ? blocoAbc : d.forma === 'comparado' ? blocoComparado : d.barras[0].partes ? blocoEmpilhado : blocoBarras);
+    return g;
+}
+
 const divisor = (y) => `<line x1="${M}" x2="${L - M}" y1="${y}" y2="${y}" stroke="${COR.grade}" stroke-width="1"/>`;
 
 function png(corpo, altura, escalaPx = 2) {
@@ -169,8 +301,7 @@ export function desenharImagem(d) {
         ls.forEach((l, i) => { s += txt(l, M + 12, y + 21 + i * 18, { cor: COR.aviso }); }); y += ls.length * 18 + 30;
     }
     let b = blocoNumeros(d, y); s += b.s; y = b.y;
-    if (d.evolucao?.length > 1) { s += divisor(y); b = blocoLinha(d, y + 16, cor); s += b.s; y = b.y; }
-    if (d.barras?.length) { s += divisor(y); b = blocoBarras(d, y + 16, cor); s += b.s; y = b.y; }
+    for (const bloco of graficosDe(d)) { s += divisor(y); b = bloco(d, y + 16, cor); s += b.s; y = b.y; }
     s += divisor(y); y += 6;
     for (const r of d.rodape) for (const l of quebrar(r, UTIL, 11, false, 3)) { s += txt(l, M, y + 14, { tam: 11, cor: COR.apoio }); y += 16; }
     return png(s, y + 20);
@@ -200,8 +331,7 @@ export function desenharPdf(d) {
             if (d.numeros[0].nota) { doc.font('n').fontSize(10).fillColor(COR.apoio).text(d.numeros[0].nota, esq, y, { width: W }); y = doc.y + 4; }
             y += 10;
             const lg = 400; // largura do gráfico na página
-            for (const [ha, bloco] of [[d.evolucao?.length > 1, blocoLinha], [d.barras?.length > 0, blocoBarras]]) {
-                if (!ha) continue;
+            for (const bloco of graficosDe(d)) {
                 const b = bloco(d, 6, cor); const h = (b.y / L) * lg;
                 if (y + h > fundo()) { doc.addPage(); y = 48; }
                 doc.image(png(b.s, b.y, 3), esq + (W - lg) / 2, y, { width: lg }); y += h + 12;
