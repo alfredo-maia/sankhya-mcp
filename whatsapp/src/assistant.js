@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { mensagens } from './formato.js';
-import { MENU_VENCIDO, enviarComMenu, extrairOpcoes, limparMenu, montarMenu, resolverEscolha } from './opcoes.js';
+import { enviarComMenu, extrairOpcoes, limparMenu, montarMenu, resolverEscolha } from './opcoes.js';
 import { REPLY_MARK, classify, digitsOf, loginText } from './filter.js';
 import { claudeArgs, replyTextOf, errorKindOf } from './claude.js';
 import { DEFAULT_AGY_MODEL, criarFallbackState, executarComFallback } from './antigravity.js';

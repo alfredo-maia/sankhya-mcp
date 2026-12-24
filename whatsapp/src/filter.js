@@ -66,11 +66,13 @@ export function classifyIncoming(body, sentIds = new Set()) {
     if (key.id && sentIds.has(key.id)) return { skip: 'resposta-propria' };
     const phone = senderPnOf(key);
     if (!phone || !/^\d{10,15}$/.test(phone)) return { skip: 'sem-numero' };
-    // toque numa linha da lista de opções: chega legível, com o id da linha
-    const lista = desembrulhar(body.data?.message)?.listResponseMessage;
-    if (lista) {
-        const linha = String(lista.singleSelectReply?.selectedRowId ?? '');
-        return linha ? { text: String(lista.title ?? '').trim(), phone, linha } : { skip: 'sem-texto' };
+    // voto numa enquete: chega cifrado. `enquete` é o que a nossa imagem da Evolution acrescenta ao
+    // evento (whatsapp/evolution): os endereços dos dois lados, que fazem parte da chave.
+    const voto = body.data?.message?.pollUpdateMessage;
+    if (voto) {
+        const { criadores = [], votantes = [] } = body.data.enquete ?? {};
+        return { text: '', phone, voto: { pollId: String(voto.pollCreationMessageKey?.id ?? ''), encPayload: voto.vote?.encPayload, encIv: voto.vote?.encIv,
+            criadores, votantes: [...votantes, ...jids] } };
     }
     const text = textOf(body.data?.message);
     if (!text) {
