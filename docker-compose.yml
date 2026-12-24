@@ -158,7 +158,9 @@ services:
   # aparelho conectado fica no banco, para sobreviver a reinício.
   evolution:
     profiles: ['whatsapp']
-    image: evoapicloud/evolution-api:v2.3.7
+    build:
+      context: ./whatsapp/evolution   # 2.3.7 oficial + correção da lista nativa (ver o Dockerfile)
+    image: snkia-evolution:2.3.7-lista
     restart: unless-stopped
     env_file:
       - path: ./whatsapp/evolution.env   # AUTHENTICATION_API_KEY, DATABASE_CONNECTION_URI (fora do git)

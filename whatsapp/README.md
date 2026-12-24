@@ -28,6 +28,8 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
   A pessoa responde com o número, em até 30 min; vale o menu da última resposta. Após 2 relatórios sem uso, para de oferecer naquela conversa.
   `WA_OPCOES=lista` troca o texto pela lista nativa (*Selecionar*) no número da empresa; em teste, porque em conexão não oficial ela pode
   não aparecer em todo celular. Enquete não é usada: sem gravar mensagens, a Evolution não consegue abrir o voto.
+- **Imagem da Evolution** (`evolution/`): a 2.3.7 oficial, fixada por digest, com a correção da lista nativa que só saiu na 2.4 (PR #2461).
+  Se o arquivo da base mudar, o build falha em vez de subir sem a correção. Ao migrar para a 2.4+, volte para a imagem oficial.
 - **Sem loop.** As respostas começam com 🤖 e o serviço ignora as próprias mensagens (pelo id e pela marca).
 - Limite diário por vínculo (`WA_MAX_PER_DAY`, padrão 60). A conversa continua por 30 min; `/novo` reinicia.
 - **Não guarda o WhatsApp do usuário.** O vínculo dá ao Evolution acesso a todas as conversas do
