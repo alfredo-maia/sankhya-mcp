@@ -62,6 +62,9 @@ export function loadConfig(env = process.env) {
         whisperModel: env.WA_WHISPER_MODEL || '',
         // opções no fim da resposta: 'enquete' (toque; o número digitado também vale) ou 'texto'
         opcoes: env.WA_OPCOES === 'texto' ? 'texto' : 'enquete',
+        // conversa: espera para juntar mensagens seguidas e tempo até o aviso de andamento (0 desliga)
+        agruparMs: Number(env.WA_AGRUPAR_MS || 1200),
+        avisoMs: Number(env.WA_AVISO_MS || 12000),
         midiaThreads: Number(env.WA_MIDIA_THREADS || 3),
     };
     if (!cfg.evolutionKey) throw new Error('EVOLUTION_API_KEY não definido.');

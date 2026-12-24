@@ -16,7 +16,7 @@ describe('política do canal WhatsApp', () => {
     for (const t of ['mge_dbexplorer_query', 'mge_dmexe', 'mge_generic_raw_service', 'mge_executar_botao_acao', 'memory_query', 'memory_write_page']) {
       expect(list).not.toContain(t);
     }
-    expect(list.every((t) => /^(mge_crud_|mge_(nota|boleto)_segunda_via$|mge_guia$|mge_relatorio_gerar$|mge_session_status$|sankhya_(listar|selecionar)_cliente|sankhya_receitas?_(listar|ler|salvar|apagar)$|sankhya_conversas_buscar$)/.test(t))).toBe(true);
+    expect(list.every((t) => /^(mge_crud_|mge_(nota|boleto)_segunda_via$|mge_guia$|mge_relatorio_gerar$|mge_session_status$|sankhya_(listar|selecionar)_cliente|sankhya_receitas?_(listar|ler|salvar|apagar)$|sankhya_conversas_buscar$|sankhya_ajuda_(search_knowledge_unified|get_article_details|get_community_post)$)/.test(t))).toBe(true);
     // relatórios salvos: guardam o procedimento no portal (não o ERP); a execução segue a lista acima
     expect(list).toEqual(expect.arrayContaining(['sankhya_receitas_listar', 'sankhya_receita_ler', 'sankhya_receita_salvar', 'sankhya_receita_apagar']));
     // histórico de conversas: só leitura das conversas da própria pessoa, guardadas no portal

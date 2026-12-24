@@ -13,6 +13,7 @@ import { recusaDaMidia, perguntaDaMidia, ecoDaFala } from './midia.js';
 import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria, registrarTurno } from './memoria.js';
 import { mensagens } from './formato.js';
 import { enviarComMenu, extrairOpcoes, limparMenu, montarMenu, resolverEscolha } from './opcoes.js';
+import { comCitacao, comCorrecao, criarLotes, ehComandoParar, ehCorrecao, ehParar, iniciarAndamento } from './ritmo.js';
 import { mcpConfigFor, SESSION_TTL_MS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
 
 /** Quanto tempo a resposta do portal vale no cache (ignore/ok). Login nunca é guardado. */
@@ -43,6 +44,7 @@ export function createCompanyAssistant(number, deps) {
     const people = new Map(); // só quem pode usar (pasta e estado em disco)
     const queues = new Map(); // fila por telefone (inclui quem será ignorado; nada em disco)
     const cache = new Map();
+    const lotes = criarLotes({ esperaMs: deps.agruparMs ?? 0, entregar: (r) => enfileirar(canonNumber(r.phone), r) });
 
     // poucas execuções do Claude ao mesmo tempo no mesmo chip
     let running = 0; const waiting = [];
@@ -60,7 +62,7 @@ export function createCompanyAssistant(number, deps) {
         const statePath = path.join(dir, 'state.json');
         let state = { sessionId: null, fallbackSessionId: null, lastAt: 0, day: '', count: 0 };
         try { state = { ...state, ...JSON.parse(readFileSync(statePath, 'utf8')) }; } catch { /* primeiro uso */ }
-        p = { canon, dir, statePath, state, recent: [], pausedUntil: 0, lastLink: null, lastLinkAt: 0, token: null };
+        p = { canon, dir, statePath, state, recent: [], pausedUntil: 0, lastLink: null, lastLinkAt: 0, token: null, ativo: null };
         people.set(canon, p);
         return p;
     }
@@ -122,14 +124,18 @@ export function createCompanyAssistant(number, deps) {
         }
         if (g.state === 'login') return sendLogin(p, r.phone, g);
         if (g.state !== 'ok') return;
-        return answer(p, r, g);
+        // o atendimento em curso, para "/parar" e correções (onEvent) alcançarem
+        const ativo = { ctl: new AbortController(), prompt: r.text, enviando: false, andamento: null };
+        p.ativo = ativo;
+        try { return await answer(p, r, g, ativo); } finally { ativo.andamento?.fim(); p.ativo = null; }
     }
 
-    async function answer(p, r, g) {
+    async function answer(p, r, g, ativo) {
         const { state } = p;
         const today = new Date(now()).toISOString().slice(0, 10);
         if (state.day !== today) { state.day = today; state.count = 0; }
         if (/^\/(novo|reset)\b/i.test(r.text)) { state.sessionId = null; state.fallbackSessionId = null; limparMenu(state); save(p); return reply(r.phone, 'Conversa reiniciada.'); }
+        if (ehComandoParar(r.text)) return reply(r.phone, 'Não há consulta em andamento.');
         // memória: o portal identifica a pessoa e a empresa pela sessão; aqui só vão instância e telefone
         const quem = { instance: number.instance, phone: r.phone };
         const mtag = { ...tag, fone: maskPhone(r.phone) };
@@ -149,9 +155,10 @@ export function createCompanyAssistant(number, deps) {
         if (state.count >= max) return reply(r.phone, `Limite de ${max} perguntas por dia atingido. Volte amanhã.`);
         state.count++; save(p);
         // áudio, vídeo, imagem: transcrição e imagem preparadas aqui, no servidor
+        const digitando = () => evolution.presence(number.instance, r.phone, 5000);
+        ativo.andamento = iniciarAndamento({ digitando, avisoMs: deps.avisoMs ?? 0, avisar: (t) => { log('aviso de andamento', mtag); return reply(r.phone, t); } });
         let prompt = (escolha?.prompt ?? r.text).slice(0, MAX_PROMPT_CHARS); let imagens = []; let eco = '';
         if (r.midia) {
-            evolution.presence(number.instance, r.phone).catch(() => {});
             const t1 = now();
             let m;
             try { m = await deps.midia.processar(number.instance, r.data, r.midia); } catch (e) {
@@ -162,6 +169,9 @@ export function createCompanyAssistant(number, deps) {
             if (m.fala === '' && !r.midia.legenda && !m.imagens.length) return reply(r.phone, 'Não ouvi fala nesse áudio. Pode repetir ou mandar por texto?');
             prompt = perguntaDaMidia(r.midia, m).slice(0, MAX_PROMPT_MIDIA_CHARS); imagens = m.imagens; eco = ecoDaFala(m.fala);
         }
+        if (!escolha) prompt = comCitacao(prompt, r.citacao);
+        ativo.prompt = prompt; // antes da correção: correções seguidas não se acumulam
+        prompt = comCorrecao(prompt, r.anterior?.slice(0, MAX_PROMPT_CHARS));
         // token da sessão (troca quando a pessoa entra de novo ou muda de empresa): conversa nova
         const mcpConfigPath = path.join(p.dir, 'mcp.json');
         if (p.token !== g.token) {
@@ -172,7 +182,7 @@ export function createCompanyAssistant(number, deps) {
         const primaryResumeId = state.sessionId && dentroDaSessao ? state.sessionId : null;
         const fallbackResumeId = state.fallbackSessionId && dentroDaSessao ? state.fallbackSessionId : null;
         const memoria = await lerMemoria(deps, quem, g, log, mtag);
-        evolution.presence(number.instance, r.phone).catch(() => {});
+        const { signal } = ativo.ctl;
         const t0 = now();
         try {
             const baseParams = {
@@ -186,17 +196,20 @@ export function createCompanyAssistant(number, deps) {
                 // relatórios em imagem e PDF: opt-in por empresa
                 graficos: g.graficos === true,
             };
-            const { res, provider, retomou, jaLogouErro } = await slot(() => executarComFallback({
+            const { res, provider, retomou, jaLogouErro } = await slot(() => { if (signal.aborted) throw new Error('interrompida'); return executarComFallback({
                 runPrimary: runClaude ? (resumeId) => runClaude(claudeArgs({ ...baseParams, model, resumeId }),
-                    { cwd: p.dir, input: imagens.length ? entradaDoClaude(prompt, imagens) : null }) : null,
-                runFallback: runFallback ? (resumeId) => runFallback({ ...baseParams, model: antigravityModel, resumeId }, { cwd: p.dir }) : null,
+                    { cwd: p.dir, input: imagens.length ? entradaDoClaude(prompt, imagens) : null, signal, onFerramenta: ativo.andamento.ferramenta }) : null,
+                runFallback: runFallback ? (resumeId) => runFallback({ ...baseParams, model: antigravityModel, resumeId }, { cwd: p.dir, signal }) : null,
                 canRunFallback,
                 primaryResumeId,
                 fallbackResumeId,
                 fallbackState,
                 log,
                 tag,
-            }));
+                signal,
+            }); });
+            if (signal.aborted) throw new Error('interrompida');
+            ativo.enviando = true; ativo.andamento.fim();
             if (provider === 'antigravity') {
                 if (!res.is_error) state.fallbackSessionId = res.session_id || state.fallbackSessionId;
             } else {
@@ -220,6 +233,7 @@ export function createCompanyAssistant(number, deps) {
             if (!res.is_error) registrarTurno(deps, quem, g, prompt, limpo, log, mtag);
             Promise.resolve(onAnswered(number)).catch(() => {});
         } catch (e) {
+            if (signal.aborted && !ativo.enviando) { log('interrompida', { ...mtag, ms: now() - t0 }); return; }
             log('falha', { ...tag, erro: e.message });
             await reply(r.phone, 'Não consegui consultar agora. Tente de novo em instantes.');
         }
@@ -232,6 +246,22 @@ export function createCompanyAssistant(number, deps) {
         if (!r) return Promise.resolve();
         if (r.skip) { if (deps.debug) log('ignorada', { ...tag, motivo: r.skip }); return Promise.resolve(); }
         const canon = canonNumber(r.phone);
+        const at = people.get(canon)?.ativo;
+        const emCurso = at && !at.enviando && !at.ctl.signal.aborted ? at : null;
+        const soTexto = !r.midia && !r.voto;
+        if (emCurso && soTexto && ehParar(r.text)) {
+            lotes.descartar(canon); emCurso.ctl.abort();
+            return reply(r.phone, 'Parei. Pode mandar outra pergunta.').catch((e) => log('falha-fila', { ...tag, erro: e.message }));
+        }
+        // só texto corrido entra no lote; comando, mídia e toque soltam o que estava esperando, na ordem
+        if (soTexto && !r.text.startsWith('/')) return lotes.juntar(canon, r);
+        lotes.soltar(canon);
+        return enfileirar(canon, r);
+    }
+
+    function enfileirar(canon, r) {
+        const at = people.get(canon)?.ativo;
+        if (at && !at.enviando && !at.ctl.signal.aborted && !r.midia && !r.voto && ehCorrecao(r.text)) { r = { ...r, anterior: at.prompt }; at.ctl.abort(); }
         const q = (queues.get(canon) ?? Promise.resolve()).then(() => handle(r)).catch((e) => log('falha-fila', { ...tag, erro: e.message }));
         queues.set(canon, q);
         q.finally(() => { if (queues.get(canon) === q) queues.delete(canon); });

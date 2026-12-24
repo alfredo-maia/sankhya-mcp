@@ -12,7 +12,9 @@ import { isPersonalField } from './lgpd-mask.js';
 
 // Ferramentas cujo texto vai ao portal, não ao ERP: relatórios salvos e a busca nas conversas anteriores.
 const PORTAL_TOOLS = new Set(['sankhya_receitas_listar', 'sankhya_receita_ler', 'sankhya_receita_salvar', 'sankhya_receita_apagar',
-    'sankhya_conversas_buscar']);
+    'sankhya_conversas_buscar',
+    // ajuda pública do Sankhya: o texto da busca não chega ao ERP ("como fazer update do cadastro" é pergunta, não SQL)
+    'sankhya_ajuda_search_knowledge_unified', 'sankhya_ajuda_get_article_details', 'sankhya_ajuda_get_community_post']);
 
 // Argumentos que só ESCOLHEM campos a devolver (o valor sai mascarado).
 const SELECTION_ARGS = new Set(['fields', 'fieldset']);

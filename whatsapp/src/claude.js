@@ -8,6 +8,8 @@ import { spawn } from 'node:child_process';
 // a segunda (a IA nem tenta). Sem SQL livre: o DbExplorer ignora o controle de acesso do Sankhya.
 export const READ_TOOLS = ['mge_crud_find', 'mge_crud_load_records', 'mge_crud_resumir', 'mge_relatorio_gerar', 'mge_nota_segunda_via', 'mge_boleto_segunda_via',
     'mge_guia', 'mge_session_status',
+    // ajuda oficial do Sankhya (como fazer, erros, conceitos, telas); só com a Base de conhecimento ligada na empresa
+    'sankhya_ajuda_search_knowledge_unified', 'sankhya_ajuda_get_article_details', 'sankhya_ajuda_get_community_post',
     'sankhya_listar_clientes', 'sankhya_selecionar_cliente',
     // relatórios salvos: guardam só o jeito de consultar no portal, nunca gravam no ERP
     'sankhya_receitas_listar', 'sankhya_receita_ler', 'sankhya_receita_salvar', 'sankhya_receita_apagar',
@@ -136,6 +138,8 @@ Regras:
 - Ao entregar boleto, repita o alerta que vier da ferramenta (conferir beneficiário, valor e vencimento antes de pagar). Se a ferramenta avisar que a reimpressão alterou o título, NÃO passe linha digitável nenhuma: repita o aviso e oriente a falar com o financeiro.
 - Só ofereça ou sugira nota, título ou boleto que você acabou de ver numa consulta, com a situação conferida: boleto só de título em aberto (título pago não tem o que pagar). Não afirme o que a consulta não mostrou (como "é a única" ou "não há outras"); se não consultou tudo, diga que pode verificar.
 - Recusa por falta de acesso no Sankhya: diga que o usuário do Sankhya da pessoa não tem acesso àquela tela e que ela pode pedir a liberação ao administrador; não tente outra entidade para obter o mesmo dado. Essa recusa vale só para aquela chamada: se a pessoa perguntar de novo, consulte o Sankhya de novo (a liberação pode ter sido feita) e nunca repita uma recusa anterior sem chamar a ferramenta.
+- Ajuda do Sankhya: dúvida de como fazer, onde fica uma tela, o que é um conceito, regra ou parâmetro, ou mensagem de erro/rejeição: procure com sankhya_ajuda_search_knowledge_unified ANTES de responder, abra só o melhor resultado e responda em passos curtos, com o título e o link do artigo no fim. Não responda essas dúvidas de memória. Se vier da comunidade, diga que não é oficial. Se não achar, diga que não achou.
+- Use a mesma busca quando não tiver certeza do que um termo do Sankhya significa ou de onde o dado fica, antes de consultar; pergunta de número que você já sabe consultar vai direto ao ERP. Se a pergunta juntar os dois ("por que esta nota não confirma?"), consulte o registro e a ajuda. Nunca ponha nome de cliente, documento ou valor na busca da ajuda. Se a ajuda não estiver ligada para a empresa, siga sem ela e diga que a resposta não foi conferida na ajuda oficial.
 - Se houver mais de uma empresa disponível e a pergunta não disser qual, pergunte antes de consultar.
 - Este canal é SOMENTE CONSULTA. Nunca tente alterar dados. Se pedirem alteração, explique que pelo WhatsApp só é possível consultar.
 - Relatórios salvos: antes de montar um relatório (totais, comparações, rankings), veja com sankhya_receitas_listar se já existe um parecido; se houver, leia com sankhya_receita_ler e siga os passos e as observações dele, trocando os marcadores ({{inicio}}, {{fim}}, {{ano}}...) pelas datas do pedido. Só salve quando a pessoa pedir ou escolher "Salvar este relatório", numa mensagem dela; dê um nome claro e diga com que nome ficou (sankhya_receita_salvar, com os passos que deram certo e as armadilhas nas observações). Ao corrigir um filtro de um relatório salvo (a pessoa apontou um erro ou um ajuste), atualize os passos ou as observações dele com sankhya_receita_salvar e o id. Salvar um relatório guarda só o jeito de consultar, não altera o ERP.
@@ -186,6 +190,13 @@ export function ferramentasUsadas(out) {
     return [...usos].filter(([id]) => !falhas.has(id)).map(([, f]) => f);
 }
 
+/** Ferramentas chamadas num trecho da saída: [{ nome, entidade }] (entidade = nome da tela lida, nunca o filtro). */
+function usosDe(trecho) {
+    return trecho.split('\n').filter((l) => l.includes('"tool_use"')).flatMap((l) => {
+        try { return (JSON.parse(l)?.message?.content ?? []).filter((b) => b?.type === 'tool_use').map((b) => ({ nome: String(b.name ?? '').replace(/^mcp__sankhya__/, ''), entidade: b.input?.rootEntity ?? b.input?.entityName ?? null })); } catch { return []; }
+    });
+}
+
 /** Resultado final do claude: o JSON único (--output-format json) ou o evento "result" do stream-json. */
 export function resultadoDoClaude(out) {
     try { return JSON.parse(out); } catch { /* stream-json: uma linha por evento */ }
@@ -197,17 +208,26 @@ export function resultadoDoClaude(out) {
 }
 
 /** Roda o claude e devolve o JSON final ({ result, session_id, num_turns, total_cost_usd, is_error }). */
-export function runClaude(args, { bin = 'claude', cwd, env = process.env, timeoutMs = 180000, input = null } = {}) {
+export function runClaude(args, { bin = 'claude', cwd, env = process.env, timeoutMs = 180000, input = null, signal = null, onFerramenta = null } = {}) {
     return new Promise((resolve, reject) => {
+        if (signal?.aborted) return reject(new Error('interrompida'));
         const child = spawn(bin, args, { cwd, env, stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
         if (input) { child.stdin.on('error', () => {}); child.stdin.end(input); }
         let out = ''; let err = '';
         const timer = setTimeout(() => { child.kill('SIGTERM'); reject(new Error(`tempo esgotado (${timeoutMs / 1000} s)`)); }, timeoutMs);
-        child.stdout.on('data', (d) => { out += d; });
+        const parar = () => { child.kill('SIGTERM'); clearTimeout(timer); reject(new Error('interrompida')); };
+        signal?.addEventListener('abort', parar, { once: true });
+        let lido = 0;
+        child.stdout.on('data', (d) => {
+            out += d;
+            if (!onFerramenta) return;
+            const ate = out.lastIndexOf('\n');
+            if (ate >= lido) { for (const u of usosDe(out.slice(lido, ate))) onFerramenta(u); lido = ate + 1; }
+        });
         child.stderr.on('data', (d) => { err += d; });
         child.once('error', (e) => { clearTimeout(timer); reject(e); });
         child.once('close', (code) => {
-            clearTimeout(timer);
+            clearTimeout(timer); signal?.removeEventListener('abort', parar);
             try { resolve(resultadoDoClaude(out)); } catch { reject(new Error(`claude saiu com ${code}: ${(err || out).slice(0, 300)}`)); }
         });
     });

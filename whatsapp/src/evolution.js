@@ -58,7 +58,7 @@ export function evolutionClient({ baseUrl, apiKey, fetchImpl = fetch }) {
             call('POST', `/message/sendMedia/${instance}`, { number, mediatype: 'image', mimetype, media: base64, fileName, ...(caption ? { caption } : {}) }),
         /** Enquete ({ name, selectableCount, values }). A resposta traz a chave para abrir o voto. */
         sendPoll: (instance, number, enquete) => call('POST', `/message/sendPoll/${instance}`, { number, ...enquete }),
-        presence: (instance, number) => call('POST', `/chat/sendPresence/${instance}`, { number, presence: 'composing', delay: 3000 }),
+        presence: (instance, number, delay = 3000) => call('POST', `/chat/sendPresence/${instance}`, { number, presence: 'composing', delay }),
         state: (instance) => call('GET', `/instance/connectionState/${instance}`),
         async exists(instance) {
             const list = await call('GET', `/instance/fetchInstances?instanceName=${encodeURIComponent(instance)}`).catch((e) => {

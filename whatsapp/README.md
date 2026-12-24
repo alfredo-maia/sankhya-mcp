@@ -29,6 +29,12 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
   No número da empresa as opções vão como **enquete** (a pessoa toca; o número digitado também vale). `WA_OPCOES=texto` volta ao menu só
   em texto, que também é a reserva se a enquete falhar. O voto chega cifrado e é aberto aqui, com a chave que fica só no `state.json` da
   pessoa. Lista nativa e botões não servem fora da API oficial: o WhatsApp recusa a lista e os botões não abrem no WhatsApp Web.
+- **Ritmo da conversa** (`src/ritmo.js`, número da empresa). Textos seguidos da mesma pessoa viram um pedido só (`WA_AGRUPAR_MS`, 1,2 s de
+  espera, teto de 4 s). O "digitando" dura até a resposta; se passar de `WA_AVISO_MS` (12 s), sai um aviso com o que está sendo consultado, e
+  outro em 5 vezes esse tempo. Mensagem citada vai como contexto. `/parar` (ou "para", "cancela") interrompe a consulta em andamento; uma
+  correção ("não, da empresa 2") refaz o pedido; as outras mensagens esperam a vez.
+- **Ajuda do Sankhya.** Dúvida de uso, conceito, tela ou erro é buscada na ajuda oficial antes de responder, com o link do artigo. Exige a
+  Base de conhecimento ligada na empresa. A ferramenta é só leitura e nada do ERP vai na busca.
 - **Imagem da Evolution** (`evolution/`): a 2.3.7 oficial, fixada por digest, com um acréscimo: o evento do voto leva os endereços (número e
   LID) dos dois lados, que a Evolution apaga e sem os quais o voto não abre. Se o arquivo da base mudar, o build falha.
 - **Sem loop.** As respostas começam com 🤖 e o serviço ignora as próprias mensagens (pelo id e pela marca).

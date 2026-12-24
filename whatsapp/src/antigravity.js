@@ -126,7 +126,7 @@ export function errorKindOfAntigravity(res) {
  * params: { prompt, link, mcpConfigPath, model, resumeId, now, tz, memoria, glossario, imagens, historico, graficos }
  * opts: { bin, cwd, env, timeoutMs, tmpDir }
  */
-export function runAntigravity(params, { bin = 'agy', cwd, env = process.env, timeoutMs = 180000, tmpDir = os.tmpdir() } = {}) {
+export function runAntigravity(params, { bin = 'agy', cwd, env = process.env, timeoutMs = 180000, tmpDir = os.tmpdir(), signal = null } = {}) {
     const { prompt, link, mcpConfigPath, model = DEFAULT_AGY_MODEL, resumeId = null, now = new Date(),
         tz = DEFAULT_TZ, memoria = null, glossario = null, imagens = [], historico = false, graficos = false } = params;
     const agyDir = path.join(cwd, 'agy');
@@ -163,11 +163,13 @@ export function runAntigravity(params, { bin = 'agy', cwd, env = process.env, ti
             cleanup();
             reject(new Error(`antigravity tempo esgotado (${timeoutMs / 1000} s)`));
         }, timeoutMs);
+        const parar = () => { child.kill('SIGTERM'); clearTimeout(timer); cleanup(); reject(new Error('interrompida')); };
+        if (signal?.aborted) parar(); else signal?.addEventListener('abort', parar, { once: true });
         child.stdout.on('data', (d) => { out += d; });
         child.stderr.on('data', (d) => { err += d; });
         child.once('error', (e) => { clearTimeout(timer); cleanup(); reject(e); });
         child.once('close', (code) => {
-            clearTimeout(timer);
+            clearTimeout(timer); signal?.removeEventListener('abort', parar);
             cleanup();
             try { resolve(resultadoDoAntigravity(out)); }
             catch { reject(new Error(`agy saiu com ${code}: ${(err || out).slice(0, 300)}`)); }
@@ -203,6 +205,7 @@ export async function executarComFallback({
     fallbackState = null,
     log = () => {},
     tag = {},
+    signal = null,
 }) {
     const fallbackPronto = Boolean(runFallback) && canRunFallback();
     const pularClaude = !runPrimary || (fallbackPronto && fallbackState?.claudeEmPausa());
@@ -220,7 +223,7 @@ export async function executarComFallback({
             if (motivo === 'limite-do-claude' || motivo === 'credencial-do-claude') fallbackState?.marcarClaudeIndisponivel();
             log('fallback para antigravity', { ...tag, motivo });
         } catch (e) {
-            if (!fallbackPronto) throw e;
+            if (!fallbackPronto || signal?.aborted) throw e; // interrompida pela pessoa: não tenta o reserva
             log('erro do claude', { ...tag, motivo: 'falha-execucao', erro: e.message });
             log('fallback para antigravity', { ...tag, motivo: 'falha-execucao' });
         }
