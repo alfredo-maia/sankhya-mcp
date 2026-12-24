@@ -128,8 +128,18 @@ assert.match(corrigir(`a;${DE}b}`), /c\.enquete=\{criadores/); assert.throws(() 
     await toque(B, polls[0], ['Ver em gráfico']); assert.equal(prompts.length, 1, 'voto de outra pessoa'); assert.ok(sent.at(-1).includes(MENU_VENCIDO));
     await toque(A, polls[0], ['Ver em gráfico'], '000@lid'); assert.match(sent.at(-1), /Não consegui ler o seu toque[\s\S]*3\. Salvar/); assert.equal(prompts.length, 1);
     await toque(A, polls[0], ['Receber em PDF']); assert.match(prompts[1], /em PDF/);
-    await toque(A, polls[0], ['Ver em gráfico']); assert.ok(sent.at(-1).includes(MENU_VENCIDO), 'só vale a última enquete'); assert.equal(prompts.length, 2);
-    await ev(A, { conversation: '1' }); assert.match(prompts[2], /em gráfico/, 'número digitado também vale');
+    // caso real de 24/12: a pessoa toca várias vezes enquanto espera
+    const antes = sent.length;
+    for (let k = 0; k < 4; k++) await toque(A, polls[0], ['Receber em PDF']);
+    assert.equal(sent.length, antes, 'repetir a opção já atendida não responde nada'); assert.equal(prompts.length, 2);
+    await toque(A, polls[0], ['Ver em gráfico']); assert.match(prompts[2], /em gráfico/, 'outra opção do mesmo relatório vale');
+    await toque(A, polls[1], ['Ver em gráfico']); assert.equal(prompts.length, 3, 'já feito por outra enquete');
+    // relatório novo: as enquetes antigas vencem, com um aviso só
+    await ev(A, { conversation: 'estoque' }); assert.equal(prompts.length, 4); const n2 = sent.length;
+    for (let k = 0; k < 4; k++) await toque(A, polls[1], ['Salvar este relatório']);
+    assert.equal(sent.length, n2 + 1); assert.ok(sent.at(-1).includes(MENU_VENCIDO)); assert.equal(prompts.length, 4);
+    await ev(A, { conversation: '1' }); assert.match(prompts[4], /em gráfico/, 'número digitado também vale');
+    await toque(A, polls.at(-2), ['Ver em gráfico']); assert.equal(prompts.length, 5, 'toque depois do número: mesma opção');
 }
 // 8) número pessoal: mesmo menu, sempre em texto
 {

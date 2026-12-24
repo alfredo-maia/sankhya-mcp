@@ -12,6 +12,8 @@ export const MAX_OPCOES = 10;
 export const MAX_ROTULO = 60;
 /** Relatórios seguidos em que a pessoa não usou o menu: depois disso, só na próxima conversa. */
 export const MAX_IGNORADOS = 5;
+/** Enquetes anteriores do mesmo relatório que ainda aceitam toque. */
+const MAX_ANTIGAS = 3;
 
 const PADRAO = {
     grafico: { rotulo: 'Ver em gráfico', prompt: 'Mostre esse mesmo relatório em gráfico (imagem), com os mesmos filtros.' },
@@ -55,6 +57,10 @@ export function montarMenu(state, { modelo, ferramentas, texto, graficos, escolh
     // relatório novo com o menu anterior sem uso conta como ignorado
     if (escolha) state.menuIgnorados = 0;
     else if (state.menu?.padrao) state.menuIgnorados = (state.menuIgnorados ?? 0) + 1;
+    // as enquetes do mesmo relatório continuam na tela: outra opção delas ainda vale (sem repetir a usada)
+    const antigas = escolha ? [state.menu, ...(state.menusAntigos ?? [])].filter((m) => m?.enquete) : [];
+    for (const m of antigas) if (m.enquete.id === escolha.pollId) m.usados = [...(m.usados ?? []), escolha.rotulo];
+    state.menusAntigos = antigas.slice(0, MAX_ANTIGAS);
     state.menu = null; state.menuFeitas = [...feitas];
 
     let menu = null;
@@ -68,7 +74,7 @@ export function montarMenu(state, { modelo, ferramentas, texto, graficos, escolh
 }
 
 /** Nova conversa: esquece o menu e volta a oferecer. */
-export function limparMenu(state) { state.menu = null; state.menuFeitas = []; state.menuIgnorados = 0; }
+export function limparMenu(state) { state.menu = null; state.menuFeitas = []; state.menuIgnorados = 0; state.menusAntigos = []; }
 
 export const MENU_VENCIDO = 'Essas opções são de uma resposta anterior. Peça o relatório de novo, por favor.';
 
@@ -117,21 +123,30 @@ export function abrirVoto({ encPayload, encIv, pollId, segredo, criadores, votan
 /**
  * O que a pessoa escolheu: número digitado ou voto na enquete.
  * @returns null (não é escolha: segue como pergunta) | { prompt, chave? }
- *   | { aviso } (responder isto) | { ignorar: true } (desmarcou a opção)
+ *   | { aviso } (responder isto) | { ignorar: true } (desmarcou, repetiu a opção já atendida ou já foi avisada)
  */
 export function resolverEscolha(state, { text, voto = null, dentroDaSessao }) {
     const menu = dentroDaSessao ? state.menu : null;
     if (voto) {
-        if (!menu?.enquete || menu.enquete.id !== voto.pollId) return { aviso: MENU_VENCIDO };
-        const votos = abrirVoto({ ...voto, segredo: menu.enquete.segredo });
-        if (!votos) return { aviso: `Não consegui ler o seu toque.\n\n${menuEmTexto(menu)}`, ilegivel: true };
+        const dela = dentroDaSessao ? [state.menu, ...(state.menusAntigos ?? [])].find((m) => m?.enquete?.id === voto.pollId) : null;
+        // quem espera costuma tocar várias vezes: um aviso por enquete basta
+        const avisar = (aviso, extra) => {
+            if (state.enqueteAvisada === voto.pollId) return { ignorar: true };
+            state.enqueteAvisada = voto.pollId;
+            return { aviso, ...extra };
+        };
+        if (!dela) return avisar(MENU_VENCIDO);
+        const votos = abrirVoto({ ...voto, segredo: dela.enquete.segredo });
+        if (!votos) return avisar(`Não consegui ler o seu toque.\n\n${menuEmTexto(dela)}`, { ilegivel: true });
         if (!votos.length) return { ignorar: true };
-        const item = menu.itens.find((x) => sha(x.rotulo) === votos[0]);
-        return item ? { prompt: item.prompt, chave: item.chave } : { aviso: MENU_VENCIDO };
+        const item = dela.itens.find((x) => sha(x.rotulo) === votos[0]);
+        if (!item) return avisar(MENU_VENCIDO);
+        if (dela.usados?.includes(item.rotulo) || (item.chave && state.menuFeitas?.includes(item.chave))) return { ignorar: true };
+        return { prompt: item.prompt, chave: item.chave, rotulo: item.rotulo, pollId: voto.pollId };
     }
     const n = /^\s*(\d{1,2})\s*[.)]?\s*$/.exec(String(text ?? ''));
     const item = n && menu ? menu.itens[Number(n[1]) - 1] : null;
-    return item ? { prompt: item.prompt, chave: item.chave } : null;
+    return item ? { prompt: item.prompt, chave: item.chave, rotulo: item.rotulo, pollId: menu.enquete?.id } : null;
 }
 
 /** Menu em texto, para o fim da própria resposta. */
