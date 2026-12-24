@@ -18,6 +18,7 @@ import { createAssistant } from './assistant.js';
 import { createLinkManager } from './links.js';
 import { createCompanyAssistant } from './company.js';
 import { criarMemoria } from './memoria.js';
+import { criarCaderno } from './caderno.js';
 import { existsSync } from 'node:fs';
 import { criarProcessadorDeMidia } from './midia.js';
 import { criarVoz } from './voz.js';
@@ -79,6 +80,7 @@ function connect(instance, onEvent) {
 const sender = (q) => portal('/internal/whatsapp/sender', q);
 // memória de longo prazo (opt-in por empresa): o portal monta o escopo pela sessão da pessoa
 const memoria = criarMemoria(portal);
+const caderno = criarCaderno(portal);
 const manager = createLinkManager({
     fetchLinks: () => portal('/internal/whatsapp/links'),
     fetchNumbers: () => portal('/internal/whatsapp/numbers'),
@@ -89,7 +91,7 @@ const manager = createLinkManager({
         onAnswered: (l) => reportStatus(l.instance, { messageAt: true }) }),
     makeCompany: (n) => createCompanyAssistant(n, { evolution, runClaude: cfg.hasClaude ? runClaude : null, runFallback, canRunFallback,
         antigravityModel: cfg.antigravityModel, fallbackState, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
-        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos, memoria, opcoes: cfg.opcoes, midia,
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos, memoria, caderno, opcoes: cfg.opcoes, midia,
         agruparMs: cfg.agruparMs, avisoMs: cfg.avisoMs, revisarMs: cfg.revisarMs, agendaMs: cfg.agendaMs, voz,
         onAnswered: (x) => reportStatus(x.instance, { messageAt: true }) }),
     log,

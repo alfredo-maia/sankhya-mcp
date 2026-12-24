@@ -10,6 +10,8 @@ import { WaLoginModule } from '../wa-login/wa-login.module';
 import { WaMemoryService } from './wa-memory.service';
 import { WaHistoricoBuscaController, WaHistoricoInternalController, WaMemoryInternalController } from './wa-memory.controller';
 import { WaHistoricoService } from './wa-historico.service';
+import { WaCadernoAdminController, WaCadernoInternalController } from './wa-caderno.controller';
+import { WaCadernoService } from './wa-caderno.service';
 
 /**
  * Fachada de memória por usuário+empresa sobre o `ai-memory`. TokensModule é
@@ -19,7 +21,7 @@ import { WaHistoricoService } from './wa-historico.service';
  */
 @Module({
   imports: [OauthModule, GrantsModule, UsersModule, ClientsModule, WaLoginModule],
-  providers: [MemoryService, AiMemoryClient, WaMemoryService, WaHistoricoService],
-  controllers: [MemoryController, WaMemoryInternalController, WaHistoricoInternalController, WaHistoricoBuscaController],
+  providers: [MemoryService, AiMemoryClient, WaMemoryService, WaHistoricoService, WaCadernoService],
+  controllers: [MemoryController, WaMemoryInternalController, WaHistoricoInternalController, WaHistoricoBuscaController, WaCadernoInternalController, WaCadernoAdminController],
 })
 export class MemoryModule {}
