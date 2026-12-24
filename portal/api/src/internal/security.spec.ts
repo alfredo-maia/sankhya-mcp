@@ -121,6 +121,8 @@ describe('Segurança de acesso por empresa (F4)', () => {
     await setSecurity({ centralCertificacao: 'observar' });
     expect(await modo()).toBe('observar');
     expect((await internal.resolve(fixed, clientId)).erpPermissions).toBe(true);
+    await setSecurity({ centralCertificacao: 'aplicar' });
+    expect(await modo()).toBe('aplicar');
     await setSecurity({ centralCertificacao: 'desligada' });
     expect(await modo()).toBeUndefined();
   });

@@ -321,8 +321,11 @@ mge_certificacao_regras codUsu: regras do usuário, intervalos e se cada uma esc
 - Regra permitida mostra só os códigos do intervalo; proibida mostra o resto. Com várias regras, a linha precisa passar em todas.
 - Regra de duas instâncias (ex.: Empresa + Centro de Resultado) serve para barrar lançamento errado. Na 4.35 e na 4.36 ela também esconde notas, financeiro e liberações se APCERTINSTDUP estiver ligado.
 
-## O que este MCP faz hoje
-As consultas ainda NÃO aplicam a Central: o SQL livre não passa por ela no Sankhya, e a leitura de cadastro usa as regras da conta de integração, não as da pessoa. Um total pode incluir empresas que a pessoa não vê na tela: avise quando isso importar.`;
+## O que este MCP faz
+Depende da chave da empresa no portal (Integrações > Segurança):
+- Desligada ou Observar: as consultas NÃO aplicam a Central. O SQL livre não passa por ela no Sankhya, e a leitura de cadastro usa as regras da conta de integração, não as da pessoa. Um total pode incluir empresas que a pessoa não vê na tela: avise quando isso importar.
+- Aplicar: SQL e leitura de cadastro já vêm filtrados pelas regras da pessoa, e a resposta termina com um AVISO. Totais valem só para o que ela pode ver: diga isso. Não acrescente o filtro à mão.
+Em Aplicar, para quem tem regra: consulte tabelas (não visões nem funções do cliente), direto no FROM/JOIN, e use mge_crud_load_records em vez de mge_crud_find.`;
 
 export const TEMAS = Object.keys(T);
 export const GUIAS = {

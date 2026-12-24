@@ -122,7 +122,7 @@ export class SecurityFeatureDto {
   @IsOptional() @IsInt() @Min(1) @Max(24) sessionHours?: number | null;
   @IsOptional() @IsBoolean() oauthOnly?: boolean;
   @IsOptional() @IsBoolean() erpPermissions?: boolean;
-  @IsOptional() @IsIn(['desligada', 'observar']) centralCertificacao?: 'desligada' | 'observar';
+  @IsOptional() @IsIn(['desligada', 'observar', 'aplicar']) centralCertificacao?: 'desligada' | 'observar' | 'aplicar';
 }
 
 export class FeaturesDto {

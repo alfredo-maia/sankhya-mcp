@@ -187,7 +187,7 @@ export interface SecurityFeature {
    * Central de Certificações (regras de linha do Sankhya, issue #161). 'observar' = o gateway anota na
    * auditoria o que seria filtrado, sem mudar a resposta. Ausente = desligada.
    */
-  centralCertificacao?: 'observar';
+  centralCertificacao?: 'observar' | 'aplicar';
 }
 
 export const DEFAULT_SESSION_HOURS = 8;

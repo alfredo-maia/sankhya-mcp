@@ -195,7 +195,7 @@ interface FeatureForm {
   secSessionHours: string;
   secOauthOnly: boolean;
   secErpPermissions: boolean;
-  secCentral: 'desligada' | 'observar';
+  secCentral: 'desligada' | 'observar' | 'aplicar';
 }
 
 function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
@@ -219,7 +219,7 @@ function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
     secSessionHours: num(f?.security?.sessionHours),
     secOauthOnly: f?.security?.oauthOnly ?? false,
     secErpPermissions: f?.security?.erpPermissions !== false,
-    secCentral: f?.security?.centralCertificacao === 'observar' ? 'observar' : 'desligada',
+    secCentral: f?.security?.centralCertificacao ?? 'desligada',
   };
 }
 
@@ -864,15 +864,16 @@ export function Integracoes() {
                       </Field>
                       <Field
                         label="Central de Certificações do Sankhya"
-                        hint="Regras que limitam as linhas que cada usuário vê, como empresa e centro de resultado. Observar anota na auditoria o que seria filtrado. As respostas não mudam."
+                        hint="Regras que limitam as linhas que cada usuário vê, como empresa e centro de resultado. Observar anota na auditoria o que mudaria, sem alterar as respostas. Aplicar mostra a cada pessoa só as linhas do usuário dela e libera tabelas filhas das telas que ela acessa. Vale a partir da próxima conexão."
                       >
                         <select
                           value={form.secCentral}
-                          onChange={(e) => set('secCentral', e.target.value === 'observar' ? 'observar' : 'desligada')}
+                          onChange={(e) => set('secCentral', e.target.value as FeatureForm['secCentral'])}
                           {...stylex.props(ui.input)}
                         >
                           <option value="desligada">Desligada (padrão)</option>
                           <option value="observar">Observar, sem filtrar</option>
+                          <option value="aplicar">Aplicar</option>
                         </select>
                       </Field>
                     </div>

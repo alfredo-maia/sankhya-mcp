@@ -108,13 +108,15 @@ describe('Sessão aberta reconfere o acesso e auditoria por chamada', () => {
       status: 'filtraria', codUsu: 7, versao: '4.36b145', ms: 12, extra: 'fora',
       tabelas: [{ tabela: 'TGFCAB', instancias: ['Empresa', 9], linhas: ['dado'] }, null, { instancias: [] }],
     } });
+    for (const status of ['filtrada', 'recusada', 'liberaria']) await internal.recordToolCall({ ...base, certificacao: { status } });
     await internal.recordToolCall({ ...base, certificacao: { status: 'inventado' } });
     await internal.recordToolCall(base);
     const rows = await toolCalls.query({ userIds: [userId] });
     const com = rows.filter((r) => 'certificacao' in r);
-    expect(rows).toHaveLength(3);
-    expect(com.map((r) => r.certificacao)).toEqual([
+    expect(rows).toHaveLength(6);
+    expect(com.map((r) => r.certificacao).reverse()).toEqual([
       { status: 'filtraria', codUsu: 7, versao: '4.36b145', ms: 12, tabelas: [{ tabela: 'TGFCAB', instancias: ['Empresa'] }] },
+      { status: 'filtrada' }, { status: 'recusada' }, { status: 'liberaria' },
     ]);
   });
 

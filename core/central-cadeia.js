@@ -36,6 +36,7 @@ const generico = (v) => !v.fontes.includes('banco') && v.campos.some(([a, b]) =>
  * @returns {Map<string,{grupo:string, donos:{tabela:string, campos:[string,string][], fontes:string[], forte:boolean}[], telas:string[]}>}
  *   grupo: com-tela | filha | cruzamento | apoio | so-cadastro-comum | sem-dono | sensivel | tecnica | view |
  *   revisar (só citações fora da chave: não abre sem aprovação)
+ *   com-tela também traz os donos da chave: não abrem a tabela, mas a regra de linha sobe por eles
  *   donos.campos: [campo desta tabela, campo da dona]
  */
 export function classificar({ tabelas, ligacoes = [], fks = [], pks = {} }) {
@@ -64,8 +65,10 @@ export function classificar({ tabelas, ligacoes = [], fks = [], pks = {} }) {
         const co = l.campos.map(([c]) => N(c)), cd = l.campos.map(([, c]) => N(c));
         const cascata = sim(l.inserir) || sim(l.alterar) || sim(l.excluir);
         const origemEhDona = ehChave(o, co), destinoEhDono = ehChave(d, cd);
-        // chave com chave (1 para 1): só a cascata diz quem é o complemento; sem ela, a origem aponta
-        if (origemEhDona && (!destinoEhDono || cascata)) vincular(d, o, l.campos.map(([a, b]) => [b, a]), 'dicionario', cascata);
+        // chave com chave (1 para 1): a direção vem da cascata ou da chave estrangeira (laço abaixo); só o
+        // dicionário não diz quem é o complemento de quem (TGFCAB liga em TGFNFE, mas a dona é a nota)
+        if (origemEhDona && destinoEhDono && !cascata) continue;
+        if (origemEhDona) vincular(d, o, l.campos.map(([a, b]) => [b, a]), 'dicionario', cascata);
         else if (destinoEhDono) vincular(o, d, l.campos, 'dicionario', false);
         // nenhum lado é chave: não dá para saber a direção; fica sem dono
     }
@@ -90,7 +93,7 @@ export function classificar({ tabelas, ligacoes = [], fks = [], pks = {} }) {
                                 : donos.length ? 'revisar'
                                     : citadas.has(t) ? 'apoio'
                                         : todos.some((v) => CADASTROS_COMUNS.has(v.tabela)) ? 'so-cadastro-comum' : 'sem-dono';
-        saida.set(t, { grupo, donos: ['filha', 'cruzamento', 'revisar'].includes(grupo) ? usados : [], telas: ts });
+        saida.set(t, { grupo, donos: ['filha', 'cruzamento', 'revisar'].includes(grupo) ? usados : grupo === 'com-tela' ? fortes : [], telas: ts });
     }
     return saida;
 }

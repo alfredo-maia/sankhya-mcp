@@ -93,7 +93,7 @@ const DICIONARIO = /^(TDD|TRD)/;
 
 /** Argumentos onde aparecem caminhos de ligação (Ligacao.CAMPO). */
 const ARGS_CAMPOS = ['fields', 'fieldset', 'criteriaExpression', 'filtroPersonalizado', 'criterioFields', 'orderBy', 'ordenarPor', 'groupBy', 'agruparPor', 'somar', 'contar'];
-const CAMINHO = /[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+/g;
+const CAMINHO = /[\p{L}_][\p{L}\p{N}_]*(?:\s*\.\s*(?:[\p{L}_][\p{L}\p{N}_]*|\*))+/gu;
 
 function textos(v, out = []) {
     if (typeof v === 'string') out.push(v);
@@ -136,7 +136,7 @@ export function ligacoesCitadas(args) {
         for (const t of textos(args?.[k])) {
             const semLiterais = semSubconsultas(t).replace(/'(?:[^']|'')*'/g, "''");
             for (const m of semLiterais.match(CAMINHO) ?? []) {
-                const partes = m.split('.');
+                const partes = m.split('.').map((p) => p.trim());
                 if (partes[0].toLowerCase() === 'this') partes.shift();
                 partes.pop();
                 for (const p of partes) out.add(p);
@@ -181,10 +181,19 @@ const TEXTO = {
 };
 
 /** Decide uma tabela (com as telas dela). */
-async function podeTabela(fonte, u, tab, rotulo) {
+async function podeTabela(fonte, u, tab, rotulo, heranca = null, visitadas = []) {
     if (u.codUsu === 0) return null; // SUP vê tudo (decisão do dono, 08/12/2026), inclusive tabela sem tela
     let { telas, legado } = await fonte.telasDaTabela(tab);
     if (!telas.length && DICIONARIO.test(tab)) ({ telas, legado } = await fonte.telasFixas([T.dicionario]));
+    if (!telas.length && heranca && !visitadas.includes(tab)) {
+        // filha, neta ou cruzamento sem tela própria: exige o acesso a TODAS as donas
+        const donas = (await heranca(tab)).filter((d) => d !== tab);
+        for (const d of donas) {
+            const r = await podeTabela(fonte, u, d, `${rotulo} (parte de ${d})`, heranca, [...visitadas, tab]);
+            if (r) return r;
+        }
+        if (donas.length) return null;
+    }
     const linhas = await fonte.linhas(u, [...telas, ...Object.values(legado)]);
     const d = decidirLeitura({ tabela: tab, mapa: new Map([[tab, new Set(telas)]]), usuario: u, linhas, legado });
     return d.ok ? null : (TEXTO[d.motivo] ?? TEXTO['sem-acesso'])(rotulo);
@@ -203,10 +212,11 @@ async function podeTelas(fonte, u, rids, nome) {
  * @param {string} name ferramenta
  * @param {object} args argumentos
  * @param {{codUsu:number|null, fonte:ReturnType<import('./sankhya-perm-source.js').criarFontePermissoes>,
- *          canal?:'whatsapp'|'mcp'}} o
+ *          canal?:'whatsapp'|'mcp', heranca?:null|((tabela:string)=>Promise<string[]>)}} o
+ *   heranca: donas de uma tabela sem tela própria (core/central-cadeia-source.js); null = não herda
  * @returns {Promise<null|string>} null = pode; texto = recusa
  */
-export async function checkPerm(name, args, { codUsu, fonte, canal = 'whatsapp' }) {
+export async function checkPerm(name, args, { codUsu, fonte, canal = 'whatsapp', heranca = null }) {
     if (SEM_DADOS.has(name)) return null;
     const arg = ENTITY_ARG[name];
     const telasFerramenta = TELAS_DA_FERRAMENTA[name];
@@ -226,14 +236,14 @@ export async function checkPerm(name, args, { codUsu, fonte, canal = 'whatsapp' 
             return u.codUsu === 0 ? null : 'RECUSADO: o serviço genérico chama qualquer serviço do Sankhya e só pode ser usado por quem confirmou o usuário SUP. Use as ferramentas específicas de consulta.';
         }
         if (telasFerramenta) return await podeTelas(fonte, u, telasFerramenta[0], telasFerramenta[1]);
-        if (tabelaFerramenta) return await podeTabela(fonte, u, tabelaFerramenta, tabelaFerramenta);
+        if (tabelaFerramenta) return await podeTabela(fonte, u, tabelaFerramenta, tabelaFerramenta, heranca);
         if (ehSql) {
             const semTela = await podeTelas(fonte, u, [T.dbExplorer], 'DbExplorer');
             if (semTela) return semTela;
             const { tabelas, duvida } = tabelasDoSql(args?.sql);
             if (duvida && u.codUsu !== 0) return `RECUSADO: ${duvida}; não é possível conferir as permissões deste SQL. Reescreva com as tabelas direto no FROM/JOIN.`;
             for (const tab of tabelas) {
-                const r = await podeTabela(fonte, u, tab, tab);
+                const r = await podeTabela(fonte, u, tab, tab, heranca);
                 if (r) return r;
             }
             return null;
@@ -247,7 +257,7 @@ export async function checkPerm(name, args, { codUsu, fonte, canal = 'whatsapp' 
                     ? `RECUSADO: a entidade ${ent || '(vazia)'} não existe no dicionário do Sankhya deste cliente.`
                     : `RECUSADO: não foi possível confirmar o acesso à ligação ${ent}. Consulte a entidade ${ent} diretamente, se for o caso.`;
             }
-            const r = await podeTabela(fonte, u, tab, `${ent} (${tab})`);
+            const r = await podeTabela(fonte, u, tab, `${ent} (${tab})`, heranca);
             if (r) return r;
         }
         // subconsultas no critério (this.CODPARC IN (SELECT CODPARC FROM TGFPAR ...)): cada tabela
@@ -255,7 +265,7 @@ export async function checkPerm(name, args, { codUsu, fonte, canal = 'whatsapp' 
         const sub = tabelasNoCriterio(args);
         if (sub.duvida && u.codUsu !== 0) return `RECUSADO: ${sub.duvida}; não é possível conferir as permissões da subconsulta do filtro. Reescreva com as tabelas direto no FROM da subconsulta.`;
         for (const tab of sub.tabelas) {
-            const r = await podeTabela(fonte, u, tab, tab);
+            const r = await podeTabela(fonte, u, tab, tab, heranca);
             if (r) return r;
         }
     } catch {

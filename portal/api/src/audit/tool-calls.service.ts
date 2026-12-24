@@ -30,9 +30,13 @@ export interface ToolCallRecord {
   certificacao?: CertificacaoObservada;
 }
 
+/** Observar: filtraria, liberaria, nao-conferido. Aplicar: filtrada, recusada. Nos dois: sem-regra. */
+const STATUS_CERTIFICACAO = ['filtraria', 'liberaria', 'sem-regra', 'nao-conferido', 'filtrada', 'recusada'] as const;
+type StatusCertificacao = (typeof STATUS_CERTIFICACAO)[number];
+
 /** Só nomes de tabelas e instâncias: nenhum código, valor ou linha do ERP. */
 export interface CertificacaoObservada {
-  status: 'filtraria' | 'sem-regra' | 'nao-conferido';
+  status: StatusCertificacao;
   motivo?: string;
   versao?: string;
   codUsu?: number;
@@ -44,10 +48,10 @@ export interface CertificacaoObservada {
 export function certificacaoLimpa(v: unknown): CertificacaoObservada | undefined {
   if (!v || typeof v !== 'object') return undefined;
   const o = v as Record<string, unknown>;
-  if (o.status !== 'filtraria' && o.status !== 'sem-regra' && o.status !== 'nao-conferido') return undefined;
+  if (!STATUS_CERTIFICACAO.includes(o.status as StatusCertificacao)) return undefined;
   const texto = (x: unknown, n: number) => (typeof x === 'string' && x ? x.slice(0, n) : undefined);
   const inteiro = (x: unknown) => (Number.isInteger(x) && (x as number) >= 0 ? (x as number) : undefined);
-  const out: CertificacaoObservada = { status: o.status };
+  const out: CertificacaoObservada = { status: o.status as StatusCertificacao };
   const motivo = texto(o.motivo, 80);
   const versao = texto(o.versao, 20);
   const codUsu = inteiro(o.codUsu);

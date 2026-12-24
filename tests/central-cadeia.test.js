@@ -5,7 +5,7 @@ import { classificar, herdaAcesso } from '../core/central-cadeia.js';
 const t = (tabela, ...telas) => ({ tabela, telas });
 const mapa = classificar({
     tabelas: [t('TGFCAB', 'notas'), t('TGFFIN', 'financeiro'), t('TGFPAR', 'parceiros'), t('TSIUSU', 'usuarios'), t('TGFITE'), t('NETA'), t('TGFVAR'), t('TGFFRE'),
-        t('APOIO'), t('LOG'), t('SOLTA'), t('TFPFUN', 'folha'), t('FILHAFOLHA'), t('CICLOA'), t('CICLOB'), t('ORFA'), t('CPL'), t('PLANO'), t('SEMCASCATA'), t('SEMCHAVE'), t('GENERICA'), t('CUSTO'), t('LOCAL', 'locais'), t('TSIXYZ'), { ...t('VISAO'), view: true }],
+        t('APOIO'), t('LOG'), t('SOLTA'), t('TFPFUN', 'folha'), t('FILHAFOLHA'), t('CICLOA'), t('CICLOB'), t('ORFA'), t('CPL'), t('PLANO'), t('SEMCASCATA'), t('SEMCHAVE'), t('GENERICA'), t('UMPRAUM'), t('CUSTO'), t('LOCAL', 'locais'), t('TSIXYZ'), { ...t('VISAO'), view: true }],
     ligacoes: [
         { origem: 'TGFCAB', destino: 'TGFITE', campos: [['NUNOTA', 'NUNOTA']], inserir: 'S', excluir: 'S' },
         { origem: 'TGFCAB', destino: 'TGFFIN', campos: [['NUNOTA', 'NUNOTA']], excluir: 'S' }, // filha com tela própria
@@ -16,6 +16,7 @@ const mapa = classificar({
         { origem: 'TGFCAB', destino: 'SEMCASCATA', campos: [['NUNOTA', 'NUNOTA']], inserir: 'N' }, // filha sem cascata
         { origem: 'TGFCAB', destino: 'SEMCHAVE', campos: [['CODX', 'CODX']], excluir: 'S' }, // nenhum lado é chave
         { origem: 'TGFFIN', destino: 'GENERICA', campos: [['NUFIN', 'NUCHAVE']] },
+        { origem: 'TGFCAB', destino: 'UMPRAUM', campos: [['NUNOTA', 'NUNOTA']], inserir: 'N' },
         { origem: 'VISAO', destino: 'TGFCAB', campos: [['NUNOTA', 'NUNOTA']] },
         { origem: 'TFPFUN', destino: 'FILHAFOLHA', campos: [['CODFUNC', 'CODFUNC']], excluir: 'S' },
         { origem: 'CICLOA', destino: 'CICLOB', campos: [['A', 'A'], ['B', 'B']], excluir: 'S' },
@@ -32,19 +33,21 @@ const mapa = classificar({
         { tabela: 'CUSTO', referencia: 'LOCAL', campos: [['CODLOCAL', 'CODLOCAL']] },
         { tabela: 'CUSTO', referencia: 'TGFPAR', campos: [['CODPARC', 'CODPARC']] },
         { tabela: 'TSIXYZ', referencia: 'TGFCAB', campos: [['NUNOTA', 'NUNOTA']] },
+        { tabela: 'UMPRAUM', referencia: 'TGFCAB', campos: [['NUNOTA', 'NUNOTA']] },
         { tabela: 'LOG', referencia: 'TSIUSU', campos: [['CODUSU', 'CODUSU']] },
         { tabela: 'ORFA', referencia: 'FORADICIONARIO', campos: [['X', 'X']] },
     ],
     pks: { TGFCAB: ['NUNOTA'], TGFFIN: ['NUFIN'], TGFPAR: ['CODPARC'], TGFITE: ['NUNOTA', 'SEQUENCIA'], CPL: ['CODPARC'], APOIO: ['CODAP'], TFPFUN: ['CODFUNC'], FILHAFOLHA: ['CODFUNC', 'SEQ'],
-        CICLOA: ['A', 'B'], CICLOB: ['A', 'B'], PLANO: ['CODCTA'], SEMCASCATA: ['NUNOTA', 'SEQ'], SEMCHAVE: ['ID'], GENERICA: ['NUCHAVE', 'TABELA'], CUSTO: ['CODLOCAL', 'CODPARC'], NETA: ['NUNOTA', 'SEQUENCIA', 'ITEM'], TGFVAR: ['NUNOTA', 'NUNOTAORIG'], TGFFRE: ['NUACERTO', 'SEQUENCIA'], LOG: ['CODUSU', 'DH'] },
+        CICLOA: ['A', 'B'], CICLOB: ['A', 'B'], PLANO: ['CODCTA'], SEMCASCATA: ['NUNOTA', 'SEQ'], SEMCHAVE: ['ID'], UMPRAUM: ['NUNOTA'], GENERICA: ['NUCHAVE', 'TABELA'], CUSTO: ['CODLOCAL', 'CODPARC'], NETA: ['NUNOTA', 'SEQUENCIA', 'ITEM'], TGFVAR: ['NUNOTA', 'NUNOTAORIG'], TGFFRE: ['NUACERTO', 'SEQUENCIA'], LOG: ['CODUSU', 'DH'] },
 });
 const grupos = Object.fromEntries([...mapa].map(([k, v]) => [k, v.grupo]));
 assert.deepEqual(grupos, { TGFCAB: 'com-tela', TGFFIN: 'com-tela', TGFPAR: 'com-tela', TSIUSU: 'sensivel', TGFITE: 'filha', NETA: 'filha', TGFVAR: 'cruzamento', TGFFRE: 'revisar',
     APOIO: 'apoio', LOG: 'so-cadastro-comum', SOLTA: 'sem-dono', TFPFUN: 'sensivel', FILHAFOLHA: 'filha', CICLOA: 'filha', CICLOB: 'filha', ORFA: 'revisar', CPL: 'filha',
-    PLANO: 'apoio', SEMCASCATA: 'filha', SEMCHAVE: 'sem-dono', GENERICA: 'sem-dono', CUSTO: 'cruzamento', LOCAL: 'com-tela', TSIXYZ: 'tecnica', VISAO: 'view' });
+    PLANO: 'apoio', SEMCASCATA: 'filha', SEMCHAVE: 'sem-dono', GENERICA: 'sem-dono', UMPRAUM: 'filha', CUSTO: 'cruzamento', LOCAL: 'com-tela', TSIXYZ: 'tecnica', VISAO: 'view' });
 assert.deepEqual(mapa.get('TGFITE').donos, [{ tabela: 'TGFCAB', campos: [['NUNOTA', 'NUNOTA']], fontes: ['dicionario', 'cascata', 'banco'], forte: true }], 'as duas fontes viram um vínculo só');
 assert.deepEqual(mapa.get('TGFVAR').donos.map((d) => d.campos[0][0]).sort(), ['NUNOTA', 'NUNOTAORIG'], 'mesma dona por dois campos');
 
+assert.deepEqual(mapa.get('TGFCAB').donos, [], 'a nota não vira filha do complemento');
 const com = (...minhas) => (tab) => herdaAcesso(mapa, tab, (ts) => ts.some((x) => minhas.includes(x))).abre;
 const notas = com('notas');
 for (const x of ['TGFCAB', 'TGFITE', 'NETA', 'TGFVAR', 'SEMCASCATA']) assert.equal(notas(x), true, x);
