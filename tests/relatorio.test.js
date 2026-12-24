@@ -108,3 +108,7 @@ assert.match(checkChannel('mge_relatorio_gerar', { ...BASE, criteriaExpression: 
 assert.match(String(await checkBlocked('mge_relatorio_gerar', { ...BASE, rootEntity: 'Usuario' }, compileBlocked(['TSIUSU']), { tableOfEntity: async () => 'TSIUSU' })), /TSIUSU/);
 assert.match(readFileSync(new URL('../index.js', import.meta.url), 'utf8'), /\.\.\.relatorioTools,/, 'ferramenta registrada no servidor');
 console.log('relatorio: ok');
+{
+    const { nomeSeguro } = await import('../core/arquivos.js');
+    assert.equal(nomeSeguro('Inadimplência - títulos.pdf'), 'Inadimplencia_-_titulos.pdf', 'acento sai sem deixar "_" no lugar');
+}

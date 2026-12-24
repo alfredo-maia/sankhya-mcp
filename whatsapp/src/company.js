@@ -12,7 +12,7 @@ import { DEFAULT_AGY_MODEL, criarFallbackState, executarComFallback } from './an
 import { recusaDaMidia, perguntaDaMidia, ecoDaFala } from './midia.js';
 import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria, registrarTurno } from './memoria.js';
 import { mensagens } from './formato.js';
-import { MENU_VENCIDO, enviarComMenu, extrairOpcoes, limparMenu, montarMenu, resolverEscolha } from './opcoes.js';
+import { enviarComMenu, extrairOpcoes, limparMenu, montarMenu, resolverEscolha } from './opcoes.js';
 import { mcpConfigFor, SESSION_TTL_MS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
 
 /** Quanto tempo a resposta do portal vale no cache (ignore/ok). Login nunca é guardado. */
@@ -141,8 +141,10 @@ export function createCompanyAssistant(number, deps) {
         if (p.token && p.token !== g.token) limparMenu(state); // outra sessão ou empresa: o menu era da anterior
         const dentroDaSessao = now() - state.lastAt < SESSION_TTL_MS;
         if (!dentroDaSessao) limparMenu(state);
-        const escolha = r.midia ? null : resolverEscolha(state, { text: r.text, linha: r.linha, dentroDaSessao });
-        if (escolha?.vencido) return reply(r.phone, MENU_VENCIDO);
+        const escolha = r.midia ? null : resolverEscolha(state, { text: r.text, dentroDaSessao,
+            voto: r.voto ? { ...r.voto, criadores: [...r.voto.criadores, `${number.phone}@s.whatsapp.net`] } : null });
+        if (escolha?.ignorar) return undefined;
+        if (escolha?.aviso) { log('opcao nao usada', { ...mtag, motivo: escolha.ilegivel ? 'voto-ilegivel' : 'vencida' }); return reply(r.phone, escolha.aviso); }
         const max = g.maxPerDay ?? deps.maxPerDay ?? 60;
         if (state.count >= max) return reply(r.phone, `Limite de ${max} perguntas por dia atingido. Volte amanhã.`);
         state.count++; save(p);
@@ -209,9 +211,10 @@ export function createCompanyAssistant(number, deps) {
             if (res.is_error && !jaLogouErro) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
             const texto = res.is_error ? limpo : `${eco}${limpo}`;
             const enviarTexto = (t) => reply(r.phone, t);
-            await enviarComMenu({ menu, texto, modo: deps.opcoes, enviarTexto, log: (m, x) => log(m, { ...tag, ...x }),
+            await enviarComMenu({ menu, texto, enviarTexto, log: (m, x) => log(m, { ...tag, ...x }),
                 enviar: (t) => (deps.anexos && !res.is_error ? deps.anexos.responder(number.instance, r.phone, t, enviarTexto) : enviarTexto(t)),
-                enviarLista: evolution.sendList ? (l) => evolution.sendList(number.instance, r.phone, l) : null });
+                enviarEnquete: deps.opcoes === 'enquete' ? (e) => evolution.sendPoll(number.instance, r.phone, e) : null });
+            if (menu?.enquete) save(p); // id e chave do voto
             if (memoria !== null && !res.is_error) await aplicarOperacoes(deps, quem, operacoes, log, mtag);
             // histórico de conversas: depois da resposta enviada, sem esperar o portal
             if (!res.is_error) registrarTurno(deps, quem, g, prompt, limpo, log, mtag);

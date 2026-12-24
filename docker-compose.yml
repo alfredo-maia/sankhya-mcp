@@ -159,8 +159,8 @@ services:
   evolution:
     profiles: ['whatsapp']
     build:
-      context: ./whatsapp/evolution   # 2.3.7 oficial + correção da lista nativa (ver o Dockerfile)
-    image: snkia-evolution:2.3.7-lista
+      context: ./whatsapp/evolution   # 2.3.7 oficial + endereços no evento do voto (ver o Dockerfile)
+    image: snkia-evolution:2.3.7-voto
     restart: unless-stopped
     env_file:
       - path: ./whatsapp/evolution.env   # AUTHENTICATION_API_KEY, DATABASE_CONNECTION_URI (fora do git)

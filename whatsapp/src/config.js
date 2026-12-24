@@ -60,8 +60,8 @@ export function loadConfig(env = process.env) {
         // áudio e vídeo: transcrição local (whisper.cpp); sem binário/modelo, o assistente avisa que só lê texto
         whisperBin: env.WA_WHISPER_BIN || '',
         whisperModel: env.WA_WHISPER_MODEL || '',
-        // opções no fim da resposta: 'texto' (número) ou 'lista' (toque; em teste)
-        opcoes: env.WA_OPCOES === 'lista' ? 'lista' : 'texto',
+        // opções no fim da resposta: 'enquete' (toque; o número digitado também vale) ou 'texto'
+        opcoes: env.WA_OPCOES === 'texto' ? 'texto' : 'enquete',
         midiaThreads: Number(env.WA_MIDIA_THREADS || 3),
     };
     if (!cfg.evolutionKey) throw new Error('EVOLUTION_API_KEY não definido.');

@@ -25,7 +25,7 @@ const novoId = () => Array.from({ length: 32 }, () => LETRAS[randomInt(26)]).joi
 
 /** Nome seguro para Content-Disposition e para o WhatsApp. */
 export function nomeSeguro(nome) {
-    const n = String(nome ?? '').normalize('NFKD').replace(/[^\w.-]+/g, '_').replace(/^[._]+/, '').slice(0, 80);
+    const n = String(nome ?? '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\w.-]+/g, '_').replace(/^[._]+/, '').slice(0, 80);
     return n || 'arquivo';
 }
 
