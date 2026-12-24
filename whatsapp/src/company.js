@@ -11,7 +11,8 @@ import { claudeArgs, entradaDoClaude, replyTextOf, errorKindOf } from './claude.
 import { DEFAULT_AGY_MODEL, criarFallbackState, executarComFallback } from './antigravity.js';
 import { recusaDaMidia, perguntaDaMidia, ecoDaFala } from './midia.js';
 import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria, registrarTurno } from './memoria.js';
-import { mcpConfigFor, SESSION_TTL_MS, MAX_REPLY_CHARS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
+import { mensagens } from './formato.js';
+import { mcpConfigFor, SESSION_TTL_MS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
 
 /** Quanto tempo a resposta do portal vale no cache (ignore/ok). Login nunca é guardado. */
 export const GATE_CACHE_MS = 30 * 1000;
@@ -65,10 +66,11 @@ export function createCompanyAssistant(number, deps) {
     const save = (p) => writeFileSync(p.statePath, JSON.stringify(p.state), { mode: 0o600 });
 
     async function reply(to, text) {
-        const body = `${REPLY_MARK} ${String(text).trim()}`.slice(0, MAX_REPLY_CHARS);
-        const out = await evolution.sendText(number.instance, to, body);
-        const id = out?.key?.id;
-        if (id) { sentIds.add(id); if (sentIds.size > 1000) sentIds.delete(sentIds.values().next().value); }
+        for (const body of mensagens(text, REPLY_MARK)) {
+            const out = await evolution.sendText(number.instance, to, body);
+            const id = out?.key?.id;
+            if (id) { sentIds.add(id); if (sentIds.size > 1000) sentIds.delete(sentIds.values().next().value); }
+        }
     }
 
     async function gate(phone, canon, switchCompany = false) {
