@@ -172,4 +172,14 @@ const consoleMudo = () => { const saida = []; return { saida, console: { log: (s
     assert.ok(!readFileSync(arq, 'utf8').includes('SIGILOSA'));
 }
 
+// as medidas da conversa precisam sobreviver ao filtro de conteúdo (24/12: "pergunta" sumia e a meta passava sem dado)
+{
+    const { medidas } = await import('../whatsapp/src/company.js');
+    const linhas = []; const saida = { log: (...a) => linhas.push(a.join(' ')), warn() {}, error() {} };
+    const { mkdtempSync, readdirSync, readFileSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'wa-medidas-')); const log = criarLog({ dir, console: saida });
+    log('resposta', medidas('Total por TIPMOV. Quer ver por dia?')); await log.drain();
+    const { extra } = JSON.parse(readFileSync(join(dir, readdirSync(dir)[0]), 'utf8').trim());
+    assert.deepEqual(extra, { chars: 35, terminaPerguntando: true, codigo: true });
+}
 console.log('whatsapp-logarquivo: ok');
