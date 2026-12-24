@@ -9,6 +9,10 @@ import { numero, valor, variacao } from './relatorio-desenho.js';
 export const MAX_BARRAS = 15;
 export const MAX_LINHAS_PDF = 300;
 const MAX_PONTOS = 400;
+const MAX_COLUNAS_TEMPO = 31; // mais que isso não cabe legível: volta para linha
+const MAX_COLUNAS = 8;
+const MAX_SERIES = 4;
+const MAX_FATIAS = 5;
 const PRAZO_MS = 90000;
 const PRAZO_COMPARACAO_MS = 60000;
 
@@ -35,7 +39,21 @@ export function validarRelatorio(args) {
         return e('parametrosComparacao deve ter a mesma quantidade de itens de parameters, na mesma ordem, com as datas do outro período.');
     }
     if (outros && !textoCurto(args.rotuloComparacao, 40)) return e('Informe rotuloComparacao (ex.: "outubro de 2026").');
+    const ranking = args.ranking ?? 'barras';
+    if (!['barras', 'colunas', 'rosca', 'abc', 'comparado'].includes(ranking)) return e('ranking deve ser "barras", "colunas", "rosca", "abc" ou "comparado".');
+    if (ranking !== 'barras' && !a.agrupar.length) return e(`ranking "${ranking}" precisa de agruparPor.`);
+    if (ranking === 'comparado' && !outros) return e('ranking "comparado" precisa de parametrosComparacao e rotuloComparacao.');
+    const formaEvolucao = args.evolucao ?? 'linha';
+    if (!['linha', 'colunas'].includes(formaEvolucao)) return e('evolucao deve ser "linha" ou "colunas".');
+    const empilhar = args.empilharPor ? lerCampo(args.empilharPor) : null;
+    if (args.empilharPor && (!empilhar || empilhar.periodo)) return e('empilharPor deve ser um campo só (ex.: CODEMP ou Empresa.NOMEFANTASIA).');
+    if (empilhar && isPersonalField(empilhar.campo)) return e(`O relatório não pode mostrar dado pessoal (${empilhar.campo}). Use o código ou o nome.`);
+    if (empilhar && !a.agrupar.length && !evolucao) return e('empilharPor divide as barras do ranking (agruparPor) ou as colunas da evolução (evolucaoPor): informe um dos dois.');
+    if (empilhar && !['barras', 'colunas'].includes(ranking)) return e(`empilharPor não combina com ranking "${ranking}": use "barras" ou "colunas".`);
+    const meta = args.meta === undefined || args.meta === null ? null : args.meta;
+    if (meta !== null && !(typeof meta === 'number' && Number.isFinite(meta) && meta > 0)) return e('meta deve ser um número maior que zero, dito pela pessoa.');
     return {
+        ranking, formaEvolucao: empilhar && !a.agrupar.length ? 'colunas' : formaEvolucao, empilhar, meta, rotuloMeta: textoCurto(args.rotuloMeta, 30) || 'Meta', rotuloEmpilhar: textoCurto(args.rotuloEmpilhar, 30),
         ...a, evolucao, formato, parametrosComparacao: outros ?? null,
         limite: Math.min(Math.max(Number.isInteger(args.limite) ? args.limite : 10, 1), MAX_BARRAS),
         unidade: args.unidade ?? (a.somar.length && /^(?:VLR|VALOR|TOT|CUSTO|PRECO)/.test(a.somar[0].campo) ? 'reais' : 'numero'),
@@ -61,14 +79,14 @@ function rotuloDe(pos, periodo, comAno) {
     return `${dois(d.getUTCDate())}/${dois(d.getUTCMonth() + 1)}`;
 }
 /** Série em ordem de data. Dia ou mês sem registro entra como zero: foi lido e não houve movimento. */
-export function serieNoTempo(grupos, periodo) {
-    const m = new Map(); let semData = 0;
-    for (const g of grupos) { const p = posicao(g.chave, periodo); if (p === null) semData++; else m.set(p, g.valor); }
+export function serieNoTempo(grupos, periodo, comChave = false) {
+    const m = new Map(); const chaves = new Map(); let semData = 0;
+    for (const g of grupos) { const p = posicao(g.chave, periodo); if (p === null) semData++; else { m.set(p, g.valor); chaves.set(p, g.chave); } }
     if (!m.size) return { pontos: [], semData };
     const ks = [...m.keys()]; const de = Math.min(...ks); const ate = Math.max(...ks);
     if (ate - de + 1 > MAX_PONTOS) return { pontos: [], semData, longa: true };
     const pontos = [];
-    for (let p = de; p <= ate; p++) pontos.push({ rotulo: rotuloDe(p, periodo), valor: m.get(p) ?? 0 });
+    for (let p = de; p <= ate; p++) pontos.push({ rotulo: rotuloDe(p, periodo), valor: m.get(p) ?? 0, ...(comChave ? { chave: chaves.get(p) ?? '' } : {}) });
     return { pontos, semData };
 }
 
@@ -90,13 +108,43 @@ function nomear(grupos, agrupar) {
 async function ler(a, io, parameters, prazoMs, comEvolucao) {
     const geral = criarResumo(a.agrupar, a.somar);
     const tempo = comEvolucao && a.evolucao ? criarResumo([a.evolucao], a.somar) : null;
-    const campos = [...a.agrupar, ...a.somar, ...(tempo ? [a.evolucao] : [])];
-    const r = await percorrer({ ...a, parameters, campos, prazoMs }, io, (linhas) => { geral.add(linhas); tempo?.add(linhas); });
+    const eixo = a.agrupar.length ? a.agrupar : [a.evolucao]; // onde a divisão entra
+    const pilha = comEvolucao && a.empilhar ? criarResumo([...eixo, a.empilhar], a.somar) : null;
+    const campos = [...a.agrupar, ...a.somar, ...(tempo ? [a.evolucao] : []), ...(pilha ? [a.empilhar] : [])];
+    const r = await percorrer({ ...a, parameters, campos, prazoMs }, io, (linhas) => { geral.add(linhas); tempo?.add(linhas); pilha?.add(linhas); });
     const val = (g) => (a.somar.length ? g.soma[a.somar[0].spec] : g.contagem);
     const arrumar = (res) => res.grupos.map((g) => ({ chave: Object.values(g.grupo), contagem: g.contagem, valor: val(g) }));
     const g = geral.resultado(a.ordem, Infinity);
-    return { ...r, total: val(g.totais), contagem: g.totais.contagem, grupos: arrumar(g),
+    return { ...r, total: val(g.totais), contagem: g.totais.contagem, grupos: arrumar(g), pilha: pilha ? arrumar(pilha.resultado(a.ordem, Infinity)) : [],
         evolucao: tempo ? arrumar(tempo.resultado(a.ordem, Infinity)).map((x) => ({ chave: x.chave[0], valor: x.valor })) : [] };
+}
+
+/** Séries da divisão: as maiores e "Outros"; partesDe(chave) devolve o valor de cada série, na ordem. */
+export function dividir(pilha) {
+    const tot = new Map(); const por = new Map();
+    for (const g of pilha) {
+        const serie = g.chave.at(-1); const k = JSON.stringify(g.chave.slice(0, -1));
+        tot.set(serie, (tot.get(serie) ?? 0) + g.valor);
+        if (!por.has(k)) por.set(k, new Map());
+        por.get(k).set(serie, g.valor);
+    }
+    const ordem = [...tot].sort((x, y) => y[1] - x[1] || String(x[0]).localeCompare(String(y[0]))).map(([s]) => s);
+    const fixas = ordem.length > MAX_SERIES + 1 ? ordem.slice(0, MAX_SERIES) : ordem; const resto = ordem.slice(fixas.length);
+    const soma = (m, ss) => arred(ss.reduce((s, x) => s + (m?.get(x) ?? 0), 0));
+    const nomes = fixas.map((s) => (s === '(vazio)' ? 'Não informado' : maskPatterns(s)));
+    return {
+        nomes: resto.length ? [...nomes, `Outros (${numero(resto.length)})`] : nomes, comOutros: resto.length > 0,
+        negativa: pilha.some((g) => g.valor < 0),
+        partesDe: (...chaves) => { const ms = chaves.map((c) => por.get(JSON.stringify(c))); const v = (ss) => arred(ms.reduce((s, m) => s + soma(m, ss), 0)); return [...fixas.map((s) => v([s])), ...(resto.length ? [v(resto)] : [])]; },
+    };
+}
+
+/** Curva ABC: A até 80% do acumulado, B até 95%, C o resto. O item que cruza o corte fica na classe de cima. */
+export function curvaAbc(grupos, total) {
+    let acum = 0;
+    const itens = grupos.map((g) => { const antes = acum / total; acum += g.valor; return { valor: g.valor, acumulado: (acum / total) * 100, classe: antes < 0.8 - 1e-9 ? 'A' : antes < 0.95 - 1e-9 ? 'B' : 'C' }; });
+    const classes = ['A', 'B', 'C'].map((classe) => { const do_ = itens.filter((i) => i.classe === classe); const valor = arred(do_.reduce((s, i) => s + i.valor, 0)); return { classe, itens: do_.length, valor, parte: (valor / total) * 100 }; });
+    return { itens, classes };
 }
 
 /** Lê o ERP e monta os dados do desenho e o resumo que volta para a conversa. */
@@ -118,10 +166,34 @@ export async function montarRelatorio(a, io, { marca = null, restrito = false, a
     const resto = a.agrupar.length ? r.grupos.slice(a.limite) : [];
     const barras = topo.map((g) => ({ nome: nome(g), valor: g.valor }));
     if (resto.length) barras.push({ nome: `Outros (${numero(resto.length)})`, valor: arred(resto.reduce((s, g) => s + g.valor, 0)), outros: true });
-    const serie = a.evolucao ? serieNoTempo(r.evolucao, a.evolucao.periodo) : { pontos: [] };
+    const serie = a.evolucao ? serieNoTempo(r.evolucao, a.evolucao.periodo, Boolean(a.empilhar && !a.agrupar.length)) : { pontos: [] };
+    // forma pedida que os dados não permitem volta para a simples, com o motivo escrito
+    let forma = a.ranking; let trocada = null; let divisao = null;
+    const semNegativo = r.total > 0 && r.grupos.every((g) => g.valor >= 0);
+    if ((forma === 'rosca' || forma === 'abc') && !semNegativo) { trocada = `${forma === 'rosca' ? 'A rosca' : 'A curva ABC'} não aceita valores negativos ou total zero: saiu em barras.`; forma = 'barras'; }
+    if (forma === 'comparado' && !antes) forma = 'barras';
+    if (a.empilhar) {
+        divisao = dividir(r.pilha);
+        if (divisao.negativa) { trocada = 'A divisão por cor não foi desenhada: há valores negativos.'; divisao = null; }
+    }
+    let formaEvolucao = a.formaEvolucao;
+    if (formaEvolucao === 'colunas' && serie.pontos.length > MAX_COLUNAS_TEMPO) { formaEvolucao = 'linha'; trocada = `${trocada ? `${trocada} ` : ''}São pontos demais para colunas: a evolução saiu em linha.`; if (!a.agrupar.length) divisao = null; }
+    const juntar = (max) => { // maiores + Outros, para as formas com poucas marcas
+        const cabe = r.grupos.length <= max + 1 ? r.grupos : r.grupos.slice(0, max); const fora = r.grupos.slice(cabe.length);
+        return [...cabe.map((g) => ({ nome: nome(g), valor: g.valor, chaves: [g.chave] })), ...(fora.length ? [{ nome: `Outros (${numero(fora.length)})`, valor: arred(fora.reduce((s, g) => s + g.valor, 0)), outros: true, chaves: fora.map((g) => g.chave) }] : [])];
+    };
+    const abc = forma === 'abc' ? curvaAbc(r.grupos, r.total) : null;
+    const itensForma = forma === 'colunas' ? juntar(MAX_COLUNAS - 1) : forma === 'rosca' ? juntar(MAX_FATIAS) : null;
+    if (divisao && a.agrupar.length) {
+        const alvo = itensForma ?? barras; const restoChaves = resto.map((g) => g.chave);
+        alvo.forEach((b, i) => { b.partes = divisao.partesDe(...(b.chaves ?? (b.outros ? restoChaves : [topo[i].chave]))); });
+    }
+    if (divisao && !a.agrupar.length) for (const p of serie.pontos) p.partes = divisao.partesDe([p.chave]);
+    if (abc) topo.forEach((g, i) => { barras[i].classe = abc.itens[i].classe; barras[i].acumulado = abc.itens[i].acumulado; });
     const varTotal = antes ? variacao(r.total, antes.total) : null;
     const avisos = [
         r.completo ? null : `Resultado PARCIAL: a leitura parou no ${r.parcial}. Use um período ou filtro menor para o total completo.`,
+        trocada,
         semComparacao ? `Sem comparação com ${a.rotuloComparacao}: ${semComparacao}.` : null,
         serie.longa ? 'A evolução não foi desenhada: o período é longo demais para essa divisão.' : null,
         serie.semData ? 'Há registros sem data, que contam no total mas não na evolução.' : null,
@@ -131,8 +203,19 @@ export async function montarRelatorio(a, io, { marca = null, restrito = false, a
     const porChave = new Map((antes?.grupos ?? []).map((g) => [JSON.stringify(g.chave), g.valor]));
     const pct = (v) => (r.total > 0 && r.grupos.every((g) => g.valor >= 0) ? `${numero((v / r.total) * 100, 1)}%` : '-');
     const linhas = r.grupos.slice(0, MAX_LINHAS_PDF);
+    if (forma === 'comparado') {
+        const usadas = topo.reduce((s, g) => s + (porChave.get(JSON.stringify(g.chave)) ?? 0), 0);
+        barras.forEach((b, i) => { b.antes = b.outros ? null : porChave.get(JSON.stringify(topo[i].chave)) ?? 0; });
+        const o = barras.find((b) => b.outros); if (o) o.antes = arred(resto.reduce((s, g) => s + (porChave.get(JSON.stringify(g.chave)) ?? 0), 0));
+        const fora = arred(antes.total - usadas - (o?.antes ?? 0));
+        if (Math.abs(fora) >= 0.01) avisos.push(`Em ${a.rotuloComparacao}, ${fmt(fora)} são de quem não aparece neste período.`);
+    }
+    const series = divisao ? divisao.nomes : null;
     const desenho = {
-        marca, titulo: a.titulo, subtitulo: a.subtitulo, unidade: a.unidade, aviso: avisos.join(' ') || null,
+        marca, titulo: a.titulo, subtitulo: a.subtitulo, unidade: a.unidade, forma, formaEvolucao, series, seriesOutros: divisao?.comOutros === true, rotuloSeries: a.rotuloEmpilhar || null,
+        itensForma: itensForma?.length > 1 ? itensForma.map(({ chaves, ...i }) => i) : null, abc: abc?.classes ?? null, nomeGrupo: grupo.toLowerCase(),
+        periodos: forma === 'comparado' ? [a.subtitulo || 'Este período', a.rotuloComparacao] : null,
+        meta: a.meta ? { rotulo: a.rotuloMeta, valor: a.meta, parte: (r.total / a.meta) * 100 } : null, aviso: avisos.join(' ') || null,
         numeros: a.somar.length ? [
             { rotulo: a.rotuloValor, valor: fmt(r.total), nota: antes ? `${varTotal ? `${varTotal} sobre` : 'Em'} ${a.rotuloComparacao}${varTotal ? ` (${fmt(antes.total)})` : `: ${fmt(antes.total)}`}` : null },
             { rotulo: a.rotuloRegistros, valor: numero(r.contagem) },
@@ -140,7 +223,11 @@ export async function montarRelatorio(a, io, { marca = null, restrito = false, a
         ] : [{ rotulo: a.rotuloRegistros, valor: numero(r.contagem), nota: antes ? `${varTotal ? `${varTotal} sobre` : 'Em'} ${a.rotuloComparacao}${varTotal ? ` (${numero(antes.total)})` : `: ${numero(antes.total)}`}` : null }],
         tituloBarras: `${a.rotuloValor === 'Total' || !a.somar.length ? 'Ranking' : a.rotuloValor} por ${grupo.toLowerCase()}`, barras: barras.length > 1 ? barras : [],
         tituloLinha: `Evolução por ${{ dia: 'dia', mes: 'mês', ano: 'ano' }[a.evolucao?.periodo] ?? ''}`, evolucao: serie.pontos,
-        tabela: a.agrupar.length ? {
+        tabela: a.agrupar.length && (divisao || abc) ? {
+            colunas: [{ nome: a.rotuloGrupo || 'Grupo', peso: 2.4 }, ...(divisao ? series.map((s) => ({ nome: s, peso: 1.4 })) : []), { nome: a.somar.length ? a.rotuloValor : a.rotuloRegistros, peso: 1.6 }, ...(abc ? [{ nome: '% do total' }, { nome: 'Acumulado' }, { nome: 'Classe', peso: 0.8 }] : [])],
+            linhas: linhas.map((g, i) => [nome(g), ...(divisao ? divisao.partesDe(g.chave).map(fmt) : []), fmt(g.valor), ...(abc ? [pct(g.valor), `${numero(abc.itens[i].acumulado, 1)}%`, abc.itens[i].classe] : [])]),
+            total: ['Total', ...(divisao ? divisao.partesDe(...r.grupos.map((g) => g.chave)).map(fmt) : []), fmt(r.total), ...(abc ? [pct(r.total), '', ''] : [])],
+        } : a.agrupar.length ? {
             colunas: [{ nome: a.rotuloGrupo || 'Grupo', peso: 3 }, ...(a.somar.length ? [{ nome: a.rotuloRegistros }] : []), { nome: a.somar.length ? a.rotuloValor : a.rotuloRegistros, peso: 1.6 }, { nome: '% do total' },
                 ...(antes ? [{ nome: a.rotuloComparacao, peso: 1.6 }, { nome: 'Variação' }] : [])],
             linhas: linhas.map((g) => {
@@ -150,6 +237,7 @@ export async function montarRelatorio(a, io, { marca = null, restrito = false, a
             total: ['Total', ...(a.somar.length ? [numero(r.contagem)] : []), fmt(r.total), pct(r.total), ...(antes ? [fmt(antes.total), varTotal ?? '-'] : [])],
         } : null,
         rodape: [
+            a.meta ? `${a.rotuloMeta} informada na conversa: ${fmt(a.meta)}.` : null,
             a.filtros ? `Filtros informados: ${a.filtros}` : null,
             restrito ? 'Só entram os registros que o usuário desta consulta pode ver no Sankhya.' : null,
             r.grupos.length > linhas.length ? `A tabela do PDF mostra os ${MAX_LINHAS_PDF} primeiros de ${numero(r.grupos.length)}; o total inclui todos.` : null,
@@ -161,7 +249,10 @@ export async function montarRelatorio(a, io, { marca = null, restrito = false, a
         total: r.total, registros: r.contagem,
         ...(antes ? { comparacao: { periodo: a.rotuloComparacao, total: antes.total, registros: antes.contagem, variacao: varTotal } } : {}),
         ...(a.agrupar.length ? { gruposTotal: r.grupos.length, ranking: barras.map((b) => ({ nome: b.nome, valor: b.valor })) } : {}),
-        ...(serie.pontos.length && serie.pontos.length <= 40 ? { evolucao: serie.pontos } : {}),
+        ...(serie.pontos.length && serie.pontos.length <= 40 ? { evolucao: serie.pontos.map((p) => ({ rotulo: p.rotulo, valor: p.valor })) } : {}),
+        ...(divisao ? { divisao: series.map((s, i) => ({ nome: s, valor: divisao.partesDe(...(a.agrupar.length ? r.grupos.map((g) => g.chave) : serie.pontos.map((p) => [p.chave])))[i] })) } : {}),
+        ...(abc ? { abc: abc.classes.map((c) => ({ ...c, parte: `${numero(c.parte, 1)}%` })) } : {}),
+        ...(a.meta ? { meta: { valor: a.meta, atingido: `${numero((r.total / a.meta) * 100, 1)}%`, falta: arred(Math.max(0, a.meta - r.total)) } } : {}),
     };
     return { desenho, resumo };
 }

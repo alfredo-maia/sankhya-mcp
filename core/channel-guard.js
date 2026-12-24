@@ -20,7 +20,8 @@ const PORTAL_TOOLS = new Set(['sankhya_receitas_listar', 'sankhya_receita_ler', 
 const SELECTION_ARGS = new Set(['fields', 'fieldset']);
 
 // Textos que só aparecem no relatório (título, rodapé, rótulos): nunca chegam ao ERP e saem mascarados.
-const TEXTOS_DO_RELATORIO = new Set(['titulo', 'subtitulo', 'filtros', 'rotuloComparacao', 'rotuloValor', 'rotuloRegistros', 'rotuloGrupo', 'formato', 'unidade']);
+const TEXTOS_DO_RELATORIO = new Set(['titulo', 'subtitulo', 'filtros', 'rotuloComparacao', 'rotuloValor', 'rotuloRegistros', 'rotuloGrupo', 'formato', 'unidade',
+    'ranking', 'evolucao', 'meta', 'rotuloMeta', 'rotuloEmpilhar']);
 
 const SQL_ESCAPE = /\bselect\b|\bunion\b|\bexec(?:ute)?\b|\binsert\b|\bupdate\b|\bdelete\b|\bmerge\b|\bdrop\b|\balter\b|\bcreate\b|\bgrant\b|\bdbms_\w+|\butl_\w+|;|--|\/\*|\*\//i;
 const WORD = /[A-Za-z_][A-Za-z0-9_$#.]*/g;

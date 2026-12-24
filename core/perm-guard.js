@@ -92,7 +92,7 @@ const TABELA_DA_FERRAMENTA = Object.freeze({
 const DICIONARIO = /^(TDD|TRD)/;
 
 /** Argumentos onde aparecem caminhos de ligação (Ligacao.CAMPO). */
-const ARGS_CAMPOS = ['fields', 'fieldset', 'criteriaExpression', 'filtroPersonalizado', 'criterioFields', 'orderBy', 'ordenarPor', 'groupBy', 'agruparPor', 'somar', 'contar'];
+const ARGS_CAMPOS = ['fields', 'fieldset', 'criteriaExpression', 'filtroPersonalizado', 'criterioFields', 'orderBy', 'ordenarPor', 'groupBy', 'agruparPor', 'empilharPor', 'somar', 'contar'];
 const CAMINHO = /[\p{L}_][\p{L}\p{N}_]*(?:\s*\.\s*(?:[\p{L}_][\p{L}\p{N}_]*|\*))+/gu;
 
 function textos(v, out = []) {

@@ -8,13 +8,19 @@ export default [
   {
     definition: {
     name: "mge_relatorio_gerar",
-    description: "Gera um relatório com gráfico: imagem para ler no celular (total, comparação, evolução no tempo e ranking em barras) e/ou PDF (o mesmo, mais a tabela completa), com a marca da empresa. Use quando pedirem gráfico, dashboard, painel, relatório ou PDF. A ferramenta lê TODOS os registros do filtro e desenha com esses números: não é preciso chamar mge_crud_resumir antes, e nenhum valor é informado por quem chama. Devolve o resumo dos números e o link do arquivo. Os argumentos de leitura (rootEntity, criteriaExpression, parameters) são os do mge_crud_resumir.",
+    description: "Gera um relatório com gráfico: imagem para ler no celular (total, comparação, evolução no tempo e ranking em barras) e/ou PDF (o mesmo, mais a tabela completa), com a marca da empresa. Use quando pedirem gráfico, dashboard, painel, relatório ou PDF. A ferramenta lê TODOS os registros do filtro e desenha com esses números: não é preciso chamar mge_crud_resumir antes, e nenhum valor é informado por quem chama (só a meta, quando a pessoa disser). Devolve o resumo dos números e o link do arquivo. Os argumentos de leitura (rootEntity, criteriaExpression, parameters) são os do mge_crud_resumir.",
     inputSchema: {
         type: "object",
         properties: {
             titulo: { type: "string", description: "Assunto do relatório (ex.: Vendas por vendedor). Sem valores nem emoji." },
             subtitulo: { type: "string", description: "Período (ex.: Novembro de 2026)" },
             filtros: { type: "string", description: "Filtros usados, em português (ex.: empresa 1, TOPs 55 e 97). Aparece no rodapé." },
+            ranking: { type: "string", enum: ["barras", "colunas", "rosca", "abc", "comparado"], description: "Forma do ranking. barras (padrão): muitos itens ou nomes longos. colunas: até 8 itens de nome curto. rosca: divisão de um todo em poucas partes (pizza). abc: curva ABC, quem concentra 80% do valor. comparado: cada item neste período e no comparado, lado a lado (exige parametrosComparacao)." },
+            evolucao: { type: "string", enum: ["linha", "colunas"], description: "Forma da linha do tempo. Padrão: linha. colunas: poucos meses ou dias." },
+            empilharPor: { type: "string", description: "Divide por cor as barras do ranking, ou as colunas da evolução quando não há agruparPor (ex.: Empresa.NOMEFANTASIA). Só com ranking barras ou colunas." },
+            rotuloEmpilhar: { type: "string", description: "Nome dessa divisão (ex.: Empresa)" },
+            meta: { type: "number", description: "Meta do total, só se a PESSOA disse o valor nesta conversa ou em lembrança dela. Nunca suponha." },
+            rotuloMeta: { type: "string", description: "Nome da meta (ex.: Meta de novembro)" },
             formato: { type: "string", enum: ["imagem", "pdf", "ambos"], description: "Padrão: imagem. Use pdf quando pedirem PDF, relatório para imprimir ou a lista completa." },
             rootEntity: { type: "string", description: "Entidade raiz (ex.: CabecalhoNota, Financeiro, ItemNota)" },
             criteriaExpression: { type: "string", description: "Filtro com '?' nas datas e valores (ex.: this.DTNEG >= ? AND this.DTNEG < ? AND this.TIPMOV = 'V')" },

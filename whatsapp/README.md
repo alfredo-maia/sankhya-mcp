@@ -22,7 +22,8 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
 - **Texto no formato do WhatsApp** (`src/formato.js`). Markdown comum (`**negrito**`, títulos, tabelas) é convertido antes do envio, e
   resposta com mais de 3.500 caracteres vai em até 4 mensagens, sem cortar linha. Código PIX, links e trechos de código não são alterados.
 - **Gráficos e PDF** (opcional por empresa: Integrações > WhatsApp > *Gráficos e PDF*). A ferramenta `mge_relatorio_gerar` lê o ERP e desenha
-  com os números lidos; a IA não informa valores. O PNG vai como imagem na conversa e o PDF como documento.
+  com os números lidos; a IA não informa valores. Formas: barras, colunas, rosca, curva ABC,
+  comparado com outro período, dividido por cor e meta (só com o valor dito pela pessoa). O PNG vai como imagem na conversa e o PDF como documento.
 - **Opções no fim da resposta** (`src/opcoes.js`). Depois de um relatório, o serviço oferece *Ver em gráfico*, *Receber em PDF* e
   *Salvar este relatório* (os dois primeiros só com Gráficos e PDF ligado). A decisão vem das ferramentas usadas na resposta, não da IA.
   A pessoa responde com o número, em até 30 min; vale o menu da última resposta. Após 5 relatórios sem uso, para de oferecer naquela conversa.
