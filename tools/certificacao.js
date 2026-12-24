@@ -42,7 +42,7 @@ export async function regrasDoUsuario({ codUsu, tabela }, sel = consultar) {
                 ...(meus.length > MAX_ITENS ? { itensOmitidos: meus.length - MAX_ITENS } : {}),
             };
         }),
-        aviso: "As consultas deste MCP ainda não aplicam estas regras.",
+        aviso: "As outras consultas só aplicam estas regras nas empresas com a Central em Aplicar no portal; quando aplicam, a resposta termina com um AVISO.",
     };
     if (tabela) {
         const f = { tabela, coberta: colunasDaTabela(tabela, "sql").length > 0 };

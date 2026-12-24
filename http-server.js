@@ -484,7 +484,13 @@ async function buildMcpServerFor(ctx) {
         const t0 = Date.now();
         const e = fonteCentral(upstream);
         const tabelaDaEntidade = permSourceFor(ctx.currentClientId() ?? '-', e.call).tabelaDaEntidade;
-        const codUsu = await codUsuCentral().catch(() => null);
+        let codUsu = await codUsuCentral().catch(() => null);
+        // com a trava de telas desligada ninguém pediu a confirmação do usuário Sankhya ainda: pede aqui
+        if (codUsu === null && !ctx.currentErpPerm() && acessoAtivo()?.profile?.apiType !== 'gateway') {
+            const v = await vinculoErp(ctx.identity, ctx.currentClientId());
+            if (Number.isInteger(v?.codUsu)) { codUsu = v.codUsu; ctx.setErpCodUsu(codUsu); }
+            else if (v?.url) { CENTRAL_DA_CHAMADA.set(request, Promise.resolve({ status: 'recusada' })); return { recusa: textoComLink(v) }; }
+        }
         const r = await aplicarCentral({ name, args, codUsu, certificacao: e.fonte, cadeia: e.cadeia, tabelaDaEntidade, sel: e.sel });
         const base = { ...(Number.isInteger(codUsu) ? { codUsu } : {}), ms: Date.now() - t0 };
         CENTRAL_DA_CHAMADA.set(request, Promise.resolve(!r ? { status: 'sem-regra', ...base } : r.recusa ? { status: 'recusada', ...base } : { status: 'filtrada', ...base, tabelas: r.filtrou }));
@@ -530,8 +536,7 @@ async function buildMcpServerFor(ctx) {
             const upstream = ctx.mode === 'multi' ? ctx.router.activeUpstream() : ctx._upstream;
             if (!key || !upstream) return null;
             const consulta = (sql) => upstream.callTool({ name: 'mge_dbexplorer_query', arguments: { sql } });
-            const gateway = acessoAtivo()?.profile?.apiType === 'gateway';
-            const codUsu = gateway ? Promise.resolve(ctx.integracao()).then((i) => i?.codUsu ?? null, () => null) : ctx.currentErpPerm()?.codUsu ?? null;
+            const codUsu = codUsuCentral().catch(() => null); // vale também com a trava de telas desligada
             return observarCentral({ name, args, codUsu: () => codUsu, fonte: certSourceFor(key, consulta, acessoAtivo()?.profile?.databaseType).fonte,
                 tabelaDaEntidade: (e) => permSourceFor(key, consulta).tabelaDaEntidade(e) });
         } catch { return null; }

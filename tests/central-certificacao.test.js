@@ -92,7 +92,7 @@ assert.deepEqual(await fonte.parametros(), { versao: '4.36b145', variante: 'nova
 // ── ferramenta ──
 let r = await regrasDoUsuario({ codUsu: 7, tabela: 'TGFCAB' }, sel);
 assert.deepEqual(r.regras.map((x) => [x.codRegra, x.escondeLinhas, x.itens.length]), [[1, true, 1], [5, false, 0]]);
-assert.match(r.filtro.filtroConsulta, /T\.CODEMP BETWEEN/); assert.match(r.aviso, /ainda não aplicam/);
+assert.match(r.filtro.filtroConsulta, /T\.CODEMP BETWEEN/); assert.match(r.aviso, /só aplicam estas regras/);
 assert.equal((await regrasDoUsuario({ codUsu: 7, tabela: 'TGFVAR' }, sel)).filtro.coberta, false);
 versao = '4.20b1'; r = await regrasDoUsuario({ codUsu: 7, tabela: 'TGFCAB' }, sel);
 assert.match(r.filtro.observacao, /versão do ERP não confirmada/); assert.equal(r.filtro.filtroConsulta, undefined);
