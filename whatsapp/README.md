@@ -156,3 +156,10 @@ O mesmo relatório pedido em 3 dias diferentes faz o menu sugerir salvar, uma ve
   (escaneado) vai como imagem, até 3 páginas. Planilha chega à IA com a soma de cada coluna já calculada por código.
   O histórico guarda só o nome do arquivo e o pedido.
 - **Enviados:** `mge_relatorio_gerar` com `formato: "excel"` (planilha com todos os grupos e totais em fórmula).
+
+## Agendados e alertas
+- A pessoa pede na conversa ("todo dia útil às 8h me mande as vendas de ontem", "me avise se..."), vê o resumo e
+  confirma. Até 5 por pessoa. `/agenda` lista e `/agenda cancelar 1` cancela.
+- Na hora, o pedido roda com a sessão e o acesso da própria pessoa. Login vencido: avisa uma vez e manda o link.
+  Outra empresa ativa: não roda. Serviço fora do ar por mais de 2 horas: espera a próxima vez.
+- Alerta é conferido no horário marcado, no máximo uma vez por dia. `WA_AGENDA_MS=0` desliga tudo.

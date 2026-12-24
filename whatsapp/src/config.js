@@ -67,6 +67,8 @@ export function loadConfig(env = process.env) {
         avisoMs: Number(env.WA_AVISO_MS || 12000),
         // memória que aprende: de quanto em quanto tempo procura conversa encerrada (0 desliga)
         revisarMs: Number(env.WA_REVISAR_MS ?? 60000),
+        // relatórios agendados e alertas: de quanto em quanto tempo olha o relógio (0 desliga)
+        agendaMs: Number(env.WA_AGENDA_MS ?? 30000),
         midiaThreads: Number(env.WA_MIDIA_THREADS || 3),
     };
     if (!cfg.evolutionKey) throw new Error('EVOLUTION_API_KEY não definido.');

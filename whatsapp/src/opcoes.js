@@ -162,11 +162,11 @@ export function resolverEscolha(state, { text, voto = null, dentroDaSessao }) {
         const item = dela.itens.find((x) => sha(x.rotulo) === votos[0]);
         if (!item) return avisar(MENU_VENCIDO);
         if (dela.usados?.includes(item.rotulo) || (item.chave && state.menuFeitas?.includes(item.chave))) return { ignorar: true };
-        return { prompt: item.prompt, chave: item.chave, rotulo: item.rotulo, pollId: voto.pollId };
+        return { prompt: item.prompt, chave: item.chave, rotulo: item.rotulo, pollId: voto.pollId, ...(item.acao ? { acao: item.acao } : {}) };
     }
     const n = /^\s*(\d{1,2})\s*[.)]?\s*$/.exec(String(text ?? ''));
     const item = n && menu ? menu.itens[Number(n[1]) - 1] : null;
-    return item ? { prompt: item.prompt, chave: item.chave, rotulo: item.rotulo, pollId: menu.enquete?.id } : null;
+    return item ? { prompt: item.prompt, chave: item.chave, rotulo: item.rotulo, pollId: menu.enquete?.id, ...(item.acao ? { acao: item.acao } : {}) } : null;
 }
 
 /** Menu em texto, para o fim da própria resposta. */
