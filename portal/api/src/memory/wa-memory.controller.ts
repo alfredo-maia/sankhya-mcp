@@ -10,12 +10,17 @@ export class WaMemoryWhoDto {
   @IsString() @MaxLength(32) phone!: string;
 }
 
-export class WaMemoryRememberDto extends WaMemoryWhoDto {
+/** `empresa` não escolhe o escopo: só recusa quando a sessão da pessoa já é de outra empresa. */
+export class WaMemoryReadDto extends WaMemoryWhoDto {
+  @IsOptional() @IsUUID() empresa?: string;
+}
+
+export class WaMemoryRememberDto extends WaMemoryReadDto {
   @IsString() @MinLength(1) @MaxLength(1000) texto!: string;
 }
 
 /** Uma lembrança é apontada só pelo id curto; o caminho é montado no portal, no escopo da pessoa. */
-export class WaMemoryForgetItemDto extends WaMemoryWhoDto {
+export class WaMemoryForgetItemDto extends WaMemoryReadDto {
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) id!: string;
 }
 
@@ -38,7 +43,7 @@ export class WaMemoryInternalController {
 
   @Post('ler')
   @HttpCode(200)
-  ler(@Body() dto: WaMemoryWhoDto) {
+  ler(@Body() dto: WaMemoryReadDto) {
     return this.mem.ler(dto);
   }
 

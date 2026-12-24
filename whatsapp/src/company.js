@@ -4,15 +4,16 @@
 //  - login:  ainda não entrou ou o login venceu → responde com o link de login;
 //  - ok:     responde como a pessoa, com o token só leitura da sessão dela.
 // Conversa, limite diário, fila e trava de rajada são POR PESSOA; nada vaza de uma para outra.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { REPLY_MARK, canonNumber, classifyIncoming, loginText, maskPhone } from './filter.js';
 import { claudeArgs, entradaDoClaude, replyTextOf, errorKindOf } from './claude.js';
 import { DEFAULT_AGY_MODEL, criarFallbackState, executarComFallback } from './antigravity.js';
 import { recusaDaMidia, perguntaDaMidia, ecoDaFala } from './midia.js';
 import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria, registrarTurno } from './memoria.js';
+import { anotarParaRevisar, revisar, situacaoDaRevisao } from './revisao.js';
 import { mensagens } from './formato.js';
-import { enviarComMenu, extrairOpcoes, limparMenu, montarMenu, resolverEscolha } from './opcoes.js';
+import { enviarComMenu, extrairOpcoes, limparMenu, montarMenu, repetiuRelatorio, resolverEscolha } from './opcoes.js';
 import { comCitacao, comCorrecao, criarLotes, ehComandoParar, ehCorrecao, ehParar, iniciarAndamento } from './ritmo.js';
 import { mcpConfigFor, SESSION_TTL_MS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
 
@@ -62,7 +63,7 @@ export function createCompanyAssistant(number, deps) {
         const statePath = path.join(dir, 'state.json');
         let state = { sessionId: null, fallbackSessionId: null, lastAt: 0, day: '', count: 0 };
         try { state = { ...state, ...JSON.parse(readFileSync(statePath, 'utf8')) }; } catch { /* primeiro uso */ }
-        p = { canon, dir, statePath, state, recent: [], pausedUntil: 0, lastLink: null, lastLinkAt: 0, token: null, ativo: null };
+        p = { canon, dir, statePath, state, recent: [], pausedUntil: 0, lastLink: null, lastLinkAt: 0, token: null, ativo: null, revisao: null };
         people.set(canon, p);
         return p;
     }
@@ -114,6 +115,8 @@ export function createCompanyAssistant(number, deps) {
         if (!g || g.state === 'ignore') { log('ignorada', { ...tag, fone: maskPhone(r.phone), motivo: g?.reason ?? 'sem-resposta' }); return; }
         const p = person(canon);
         if (burst(p, r.phone)) return;
+        // voltou a escrever: a revisão da conversa anterior para antes de qualquer outra coisa
+        if (p.revisao) { p.revisao.ctl.abort(); await p.revisao.fim; }
 
         if (/^\/empresa\b/i.test(r.text)) {
             let g2;
@@ -134,12 +137,16 @@ export function createCompanyAssistant(number, deps) {
         const { state } = p;
         const today = new Date(now()).toISOString().slice(0, 10);
         if (state.day !== today) { state.day = today; state.count = 0; }
-        if (/^\/(novo|reset)\b/i.test(r.text)) { state.sessionId = null; state.fallbackSessionId = null; limparMenu(state); save(p); return reply(r.phone, 'Conversa reiniciada.'); }
+        if (/^\/(novo|reset)\b/i.test(r.text)) { state.sessionId = null; state.fallbackSessionId = null; limparMenu(state); if (state.revisar) state.revisar.encerrada = true; save(p); return reply(r.phone, 'Conversa reiniciada.'); }
         if (ehComandoParar(r.text)) return reply(r.phone, 'Não há consulta em andamento.');
         // memória: o portal identifica a pessoa e a empresa pela sessão; aqui só vão instância e telefone
         const quem = { instance: number.instance, phone: r.phone };
         const mtag = { ...tag, fone: maskPhone(r.phone) };
-        if (ehEsquecer(r.text)) return reply(r.phone, await esquecerMemoria(deps, quem, g, log, mtag));
+        if (ehEsquecer(r.text)) {
+            // conversa nova também: senão a revisão aprenderia de novo o que ela mandou apagar
+            state.sessionId = null; state.fallbackSessionId = null; state.revisar = null; state.relatorios = []; limparMenu(state); save(p);
+            return reply(r.phone, await esquecerMemoria(deps, quem, g, log, mtag));
+        }
         if (r.midia) {
             const recusa = recusaDaMidia(r.midia) ?? (deps.midia ? null : SEM_MIDIA_MSG);
             if (recusa) { log('midia recusada', { ...mtag, tipo: r.midia.nome ?? r.midia.tipo, segundos: r.midia.segundos ?? null }); return reply(r.phone, recusa); }
@@ -218,7 +225,10 @@ export function createCompanyAssistant(number, deps) {
             state.lastAt = now();
             const { limpo: semMarcas, operacoes } = extrairMarcas(replyTextOf(res));
             const { limpo, modelo } = extrairOpcoes(semMarcas);
-            const menu = res.is_error ? null : montarMenu(state, { modelo, ferramentas: res.ferramentas, texto: limpo, graficos: g.graficos === true, escolha });
+            const aprende = g.memoria === true && !res.is_error;
+            if (aprende && provider !== 'antigravity' && state.sessionId) anotarParaRevisar(state, { sessionId: state.sessionId, phone: r.phone, clientId: g.clientId });
+            const repetido = aprende && !escolha && repetiuRelatorio(state, res.ferramentas, { dia: today, clientId: g.clientId });
+            const menu = res.is_error ? null : montarMenu(state, { repetido, modelo, ferramentas: res.ferramentas, texto: limpo, graficos: g.graficos === true, escolha });
             save(p);
             log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou, erro: !!res.is_error, provedor: provider, escolheu: escolha ? escolha.chave ?? 'item' : null, opcoes: menu?.itens.length ?? 0 });
             if (res.is_error && !jaLogouErro) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
@@ -238,6 +248,35 @@ export function createCompanyAssistant(number, deps) {
             await reply(r.phone, 'Não consegui consultar agora. Tente de novo em instantes.');
         }
     }
+
+    /** Revisa no máximo uma conversa encerrada, e só com ninguém sendo atendido. */
+    async function revisarConversas() {
+        if (!runClaude || typeof deps.memoria?.ler !== 'function' || running || fallbackState?.claudeEmPausa()) return;
+        if ([...people.values()].some((p) => p.revisao)) return;
+        for (const p of people.values()) {
+            if (p.ativo || queues.has(p.canon)) continue;
+            const s = situacaoDaRevisao(p.state, now(), SESSION_TTL_MS);
+            if (s === 'descarta') { p.state.revisar = null; save(p); continue; }
+            if (s !== 'sim') continue;
+            const alvo = p.state.revisar; alvo.tentativas++; save(p);
+            const ctl = new AbortController();
+            const fim = revisar({ deps, instance: number.instance, revisao: alvo, cwd: p.dir, signal: ctl.signal, log, tag: { ...tag, fone: maskPhone(alvo.phone) } });
+            p.revisao = { ctl, fim };
+            const r = await fim;
+            p.revisao = null;
+            if (p.state.revisar === alvo && (r === 'feita' || r === 'sem-memoria')) p.state.revisar = null;
+            save(p);
+            return;
+        }
+    }
+    let relogio = null;
+    if (deps.revisarMs > 0) {
+        // conversas que terminaram com o serviço reiniciando
+        for (const canon of readdirSync(base)) if (/^\d{8,15}$/.test(canon) && existsSync(path.join(base, canon, 'state.json'))) person(canon);
+        relogio = setInterval(() => { revisarConversas().catch((e) => log('revisao falhou', { ...tag, erro: e.message })); }, deps.revisarMs);
+        relogio.unref();
+    }
+    const close = () => { clearInterval(relogio); for (const p of people.values()) p.revisao?.ctl.abort(); };
 
     /** Recebe um evento do Evolution; devolve a promessa do atendimento daquela pessoa (para testes). */
     function onEvent(body) {
@@ -268,5 +307,5 @@ export function createCompanyAssistant(number, deps) {
         return q;
     }
 
-    return { onEvent, sentIds, people };
+    return { onEvent, sentIds, people, revisarConversas, close };
 }

@@ -165,6 +165,18 @@ describe('WhatsApp: memória de longo prazo isolada por empresa, número e pesso
     expect((await mem.ler(quem('bia'))).lembrancas).toEqual(['Na Zapi acompanha o parceiro Mercado Bom']);
   });
 
+  it('revisão depois da conversa: se a pessoa trocou de empresa, não lê nem grava na nova', async () => {
+    await entrar('bia', ids.zapi);
+    await mem.lembrar({ ...quem('bia'), empresa: ids.zapi, texto: 'Na Zapi exclui a empresa 3' });
+    await entrar('bia', ids.social, { switchCompany: true });
+    const antiga = { ...quem('bia'), empresa: ids.zapi };
+    expect(await mem.ler(antiga)).toEqual({ ativa: false, lembrancas: [] });
+    expect(await mem.lembrar({ ...antiga, texto: 'Vazou da Zapi' })).toEqual({ gravada: false });
+    expect(await mem.substituir({ ...antiga, id: 'abc', texto: 'Vazou' })).toEqual({ substituida: false });
+    expect(await mem.esquecerItem({ ...antiga, id: 'abc' })).toEqual({ apagada: false });
+    expect(aim.todas().join()).not.toMatch(/Vazou/);
+  });
+
   it('a mesma pessoa e empresa em outro número (conversa pessoal) também fica separada', () => {
     const a = waMemoryScope(ids.zapi, inst, ids.bia);
     const b = waMemoryScope(ids.zapi, 'snkia-pessoal-bia', ids.bia);
