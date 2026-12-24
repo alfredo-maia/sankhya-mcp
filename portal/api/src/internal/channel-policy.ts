@@ -24,6 +24,10 @@ export const WHATSAPP_ALLOWED_TOOLS: readonly string[] = Object.freeze([
   'mge_boleto_segunda_via',
   'mge_guia',
   'mge_session_status',
+  // ajuda oficial do Sankhya, só leitura; o gateway exige features.knowledgeBase ligado na empresa
+  'sankhya_ajuda_search_knowledge_unified',
+  'sankhya_ajuda_get_article_details',
+  'sankhya_ajuda_get_community_post',
   'sankhya_listar_clientes',
   'sankhya_selecionar_cliente',
   'sankhya_receitas_listar',

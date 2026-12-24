@@ -87,6 +87,7 @@ const manager = createLinkManager({
     makeCompany: (n) => createCompanyAssistant(n, { evolution, runClaude: cfg.hasClaude ? runClaude : null, runFallback, canRunFallback,
         antigravityModel: cfg.antigravityModel, fallbackState, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
         model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos, memoria, opcoes: cfg.opcoes, midia,
+        agruparMs: cfg.agruparMs, avisoMs: cfg.avisoMs,
         onAnswered: (x) => reportStatus(x.instance, { messageAt: true }) }),
     log,
 });

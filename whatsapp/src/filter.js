@@ -5,6 +5,7 @@
 //   de grupo; quem é a pessoa e se pode usar é o portal que decide (/internal/whatsapp/sender).
 
 import { desembrulhar, midiaDe } from './midia.js';
+import { citacaoDe } from './ritmo.js';
 
 export const REPLY_MARK = '🤖';
 
@@ -74,16 +75,18 @@ export function classifyIncoming(body, sentIds = new Set()) {
         return { text: '', phone, voto: { pollId: String(voto.pollCreationMessageKey?.id ?? ''), encPayload: voto.vote?.encPayload, encIv: voto.vote?.encIv,
             criadores, votantes: [...votantes, ...jids] } };
     }
+    const citada = citacaoDe(body.data);
+    const extra = citada ? { citacao: citada } : {};
     const text = textOf(body.data?.message);
     if (!text) {
         // áudio, vídeo, imagem (e o que ainda não lemos, para responder em vez de ficar em silêncio)
         const midia = midiaDe(body.data?.message);
-        if (midia) return { text: midia.legenda ?? '', phone, midia, data: { key, message: body.data.message } };
+        if (midia) return { text: midia.legenda ?? '', phone, midia, data: { key, message: body.data.message }, ...extra };
         return { skip: 'sem-texto' };
     }
     // aqui a mensagem é SEMPRE de outra pessoa (as respostas saem fromMe): começar com 🤖 (texto
     // colado de uma resposta anterior) não é motivo para ignorar
-    return { text, phone };
+    return { text, phone, ...extra };
 }
 
 /** "5562991230001" -> "55 62 ····-0001" (log sem o número inteiro). */
