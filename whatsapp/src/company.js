@@ -18,6 +18,7 @@ import { ArquivoIlegivel } from './planilha.js';
 import { mensagens } from './formato.js';
 import { enviarComMenu, extrairOpcoes, limparMenu, montarMenu, repetiuRelatorio, resolverEscolha } from './opcoes.js';
 import { comCitacao, comCorrecao, criarLotes, ehComandoParar, ehCorrecao, ehParar, iniciarAndamento } from './ritmo.js';
+import { comandoVoz, extrairVoz } from './voz.js';
 import { mcpConfigFor, SESSION_TTL_MS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
 
 /** Quanto tempo a resposta do portal vale no cache (ignore/ok). Login nunca é guardado. */
@@ -172,7 +173,7 @@ export function createCompanyAssistant(number, deps) {
         const falhou = () => reply(r.phone, `Não consegui consultar agora o que estava agendado: ${a.pedido}`);
         try {
             const memoria = await lerMemoria(deps, quem, g, log, atag);
-            const base_ = { prompt, link: { empresa: g.empresa, ownerName: g.ownerName }, mcpConfigPath, now: new Date(now()), tz: deps.tz, memoria, glossario: g.glossario ?? null, historico: false, graficos: g.graficos === true };
+            const base_ = { prompt, link: { empresa: g.empresa, ownerName: g.ownerName }, mcpConfigPath, now: new Date(now()), tz: deps.tz, memoria, glossario: g.glossario ?? null, historico: false, graficos: g.graficos === true, voz: !!deps.voz };
             const { res, provider } = await slot(() => executarComFallback({
                 runPrimary: runClaude ? () => runClaude(claudeArgs({ ...base_, model }), { cwd: p.dir }) : null,
                 runFallback: runFallback ? () => runFallback({ ...base_, model: antigravityModel }, { cwd: p.dir }) : null,
@@ -181,7 +182,8 @@ export function createCompanyAssistant(number, deps) {
             log('agendamento rodou', { ...atag, ms: now() - t0, situacao, provedor: provider });
             if (situacao === 'nada') return;
             if (situacao === 'falhou') return await falhou();
-            const { limpo } = extrairOpcoes(extrairAgenda(extrairMarcas(bruto).limpo, { agora: now(), tz }).limpo);
+            const { limpo: semVoz, pediu } = extrairVoz(bruto);
+            const { limpo } = extrairOpcoes(extrairAgenda(extrairMarcas(semVoz).limpo, { agora: now(), tz }).limpo);
             // sem conversa em andamento, a pessoa pode responder a este relatório ("e por vendedor?")
             let menu = null;
             if (now() - state.lastAt >= SESSION_TTL_MS) {
@@ -193,6 +195,7 @@ export function createCompanyAssistant(number, deps) {
             const texto = `_${a.alerta ? `Alerta${a.repetir ? '' : ' (encerrado depois deste aviso)'}` : 'Agendado'}: ${descreverQuando(a.quando)}_\n\n${limpo}`; const enviarTexto = (t) => reply(r.phone, t);
             await enviarComMenu({ menu, texto, enviarTexto, log: (m, x) => log(m, { ...tag, ...x }), enviar: (t) => (deps.anexos ? deps.anexos.responder(number.instance, r.phone, t, enviarTexto) : enviarTexto(t)),
                 enviarEnquete: deps.opcoes === 'enquete' ? (e) => evolution.sendPoll(number.instance, r.phone, e) : null });
+            if (deps.voz && (state.voz || pediu)) await deps.voz.falar(number.instance, r.phone, limpo);
             if (menu?.enquete) save(p);
             registrarTurno(deps, quem, g, `[Agendado] ${a.pedido}`, limpo, log, atag);
         } catch (e) { log('agendamento falhou', { ...atag, erro: String(e?.message ?? e).slice(0, 120) }); await falhou(); }
@@ -224,6 +227,7 @@ export function createCompanyAssistant(number, deps) {
             return reply(r.phone, await esquecerMemoria(deps, quem, g, log, mtag));
         }
         if (comAgenda) { const t = comandoAgenda(state, r.text, tz); if (t) { save(p); return reply(r.phone, t); } }
+        { const t = comandoVoz(state, r.text, !!deps.voz); if (t) { save(p); return reply(r.phone, t); } }
         if (r.midia) {
             const recusa = recusaDaMidia(r.midia) ?? (deps.midia ? null : SEM_MIDIA_MSG);
             if (recusa) { log('midia recusada', { ...mtag, tipo: r.midia.nome ?? r.midia.tipo, segundos: r.midia.segundos ?? null }); return reply(r.phone, recusa); }
@@ -277,6 +281,7 @@ export function createCompanyAssistant(number, deps) {
                 // relatórios em imagem e PDF: opt-in por empresa
                 graficos: g.graficos === true,
                 agenda: comAgenda ? state.agenda ?? [] : null,
+                voz: !!deps.voz,
             };
             const { res, provider, retomou, jaLogouErro } = await slot(() => { if (signal.aborted) throw new Error('interrompida'); return executarComFallback({
                 runPrimary: runClaude ? (resumeId) => runClaude(claudeArgs({ ...baseParams, model, resumeId }),
@@ -298,7 +303,8 @@ export function createCompanyAssistant(number, deps) {
                 state.sessionId = res.session_id || state.sessionId;
             }
             state.lastAt = now();
-            const { limpo: semMarcas, operacoes } = extrairMarcas(replyTextOf(res));
+            const { limpo: respostaIa, pediu } = extrairVoz(replyTextOf(res));
+            const { limpo: semMarcas, operacoes } = extrairMarcas(respostaIa);
             const { limpo: semAgenda, proposta, cancelar } = comAgenda ? extrairAgenda(semMarcas, { agora: now(), tz }) : { limpo: semMarcas, cancelar: [] };
             const { limpo: semOpcoes, modelo } = extrairOpcoes(semAgenda);
             const antes = state.agenda?.length ?? 0;
@@ -318,6 +324,7 @@ export function createCompanyAssistant(number, deps) {
                 enviar: (t) => (deps.anexos && !res.is_error ? deps.anexos.responder(number.instance, r.phone, t, enviarTexto) : enviarTexto(t)),
                 enviarEnquete: deps.opcoes === 'enquete' ? (e) => evolution.sendPoll(number.instance, r.phone, e) : null });
             if (menu?.enquete) save(p); // id e chave do voto
+            if (deps.voz && !res.is_error && (state.voz || pediu)) await deps.voz.falar(number.instance, r.phone, limpo);
             if (memoria !== null && !res.is_error) await aplicarOperacoes(deps, quem, operacoes, log, mtag);
             // histórico de conversas: depois da resposta enviada, sem esperar o portal
             if (!res.is_error) registrarTurno(deps, quem, g, r.midia?.formato ? historicoDoDocumento(r.midia) : prompt, limpo, log, mtag);

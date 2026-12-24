@@ -20,6 +20,7 @@ import { createCompanyAssistant } from './company.js';
 import { criarMemoria } from './memoria.js';
 import { existsSync } from 'node:fs';
 import { criarProcessadorDeMidia } from './midia.js';
+import { criarVoz } from './voz.js';
 import { criarLog, configDoLog } from './logarquivo.js';
 
 // log: stdout + arquivo JSONL diário em volume (sobrevive ao deploy); nunca texto de mensagem
@@ -33,6 +34,8 @@ const midia = cfg.whisperBin && cfg.whisperModel && existsSync(cfg.whisperBin) &
     ? criarProcessadorDeMidia({ evolution, whisperBin: cfg.whisperBin, whisperModel: cfg.whisperModel, threads: cfg.midiaThreads })
     : null;
 log(midia ? 'midia: audio, video e imagem ligados' : 'midia: desligada (sem whisper); responde que só lê texto');
+const voz = cfg.vozModelo && existsSync(cfg.vozModelo) ? criarVoz({ evolution, python: cfg.vozPython, modelo: cfg.vozModelo, log }) : null;
+log(voz ? 'voz: resposta em audio disponivel' : 'voz: indisponivel (sem modelo)');
 const fallbackState = criarFallbackState({ claudeCooldownMs: cfg.claudeCooldownMs });
 const runFallback = cfg.antigravityFallback ? runAntigravity : null;
 const canRunFallback = () => cfg.antigravityFallback && (process.env.WA_ANTIGRAVITY_FALLBACK === 'true' || antigravityAvailable());
@@ -87,7 +90,7 @@ const manager = createLinkManager({
     makeCompany: (n) => createCompanyAssistant(n, { evolution, runClaude: cfg.hasClaude ? runClaude : null, runFallback, canRunFallback,
         antigravityModel: cfg.antigravityModel, fallbackState, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
         model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos, memoria, opcoes: cfg.opcoes, midia,
-        agruparMs: cfg.agruparMs, avisoMs: cfg.avisoMs, revisarMs: cfg.revisarMs, agendaMs: cfg.agendaMs,
+        agruparMs: cfg.agruparMs, avisoMs: cfg.avisoMs, revisarMs: cfg.revisarMs, agendaMs: cfg.agendaMs, voz,
         onAnswered: (x) => reportStatus(x.instance, { messageAt: true }) }),
     log,
 });

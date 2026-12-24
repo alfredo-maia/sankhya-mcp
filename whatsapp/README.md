@@ -163,3 +163,7 @@ O mesmo relatório pedido em 3 dias diferentes faz o menu sugerir salvar, uma ve
 - Na hora, o pedido roda com a sessão e o acesso da própria pessoa. Login vencido: avisa uma vez e manda o link.
   Outra empresa ativa: não roda. Serviço fora do ar por mais de 2 horas: espera a próxima vez.
 - Alerta é conferido no horário marcado, no máximo uma vez por dia. `WA_AGENDA_MS=0` desliga tudo.
+
+## Resposta em áudio
+- Só para quem pede: "me responde em áudio" vale para aquela resposta; `/voz ligar` e `/voz desligar` valem para todas.
+- O texto vai sempre junto. A voz é gerada no servidor (Piper, voz "faber"), até uns 50 segundos por resposta.

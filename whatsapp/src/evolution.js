@@ -58,6 +58,8 @@ export function evolutionClient({ baseUrl, apiKey, fetchImpl = fetch }) {
             call('POST', `/message/sendMedia/${instance}`, { number, mediatype: 'image', mimetype, media: base64, fileName, ...(caption ? { caption } : {}) }),
         /** Enquete ({ name, selectableCount, values }). A resposta traz a chave para abrir o voto. */
         sendPoll: (instance, number, enquete) => call('POST', `/message/sendPoll/${instance}`, { number, ...enquete }),
+        /** Mensagem de voz: ogg/opus já pronto, em base64 (encoding false: a Evolution não converte de novo). */
+        sendAudio: (instance, number, base64) => call('POST', `/message/sendWhatsAppAudio/${instance}`, { number, audio: base64, encoding: false }),
         presence: (instance, number, delay = 3000) => call('POST', `/chat/sendPresence/${instance}`, { number, presence: 'composing', delay }),
         state: (instance) => call('GET', `/instance/connectionState/${instance}`),
         async exists(instance) {
