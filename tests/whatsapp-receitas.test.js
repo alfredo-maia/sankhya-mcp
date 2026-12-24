@@ -15,8 +15,8 @@ const p = systemPrompt({ empresa: 'Zapi' });
 assert.match(p, /sankhya_receitas_listar/);
 assert.match(p, /antes de montar um relatório/i);
 assert.match(p, /sankhya_receita_ler/);
-assert.match(p, /quer que eu salve como relatório\?/i);
-assert.match(p, /só salve depois que a pessoa responder que sim/i);
+assert.match(p, /Só salve quando a pessoa pedir ou escolher "Salvar este relatório"/);
+assert.match(p, /ou escolher "Salvar este relatório", numa mensagem dela/);
 assert.match(p, /corrigir um filtro de um relatório salvo[^.]*atualize/i);
 // as regras de antes continuam
 assert.match(p, /SOMENTE CONSULTA/);

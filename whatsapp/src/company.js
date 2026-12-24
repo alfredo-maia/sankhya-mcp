@@ -12,6 +12,7 @@ import { DEFAULT_AGY_MODEL, criarFallbackState, executarComFallback } from './an
 import { recusaDaMidia, perguntaDaMidia, ecoDaFala } from './midia.js';
 import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria, registrarTurno } from './memoria.js';
 import { mensagens } from './formato.js';
+import { MENU_VENCIDO, enviarComMenu, extrairOpcoes, limparMenu, montarMenu, resolverEscolha } from './opcoes.js';
 import { mcpConfigFor, SESSION_TTL_MS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
 
 /** Quanto tempo a resposta do portal vale no cache (ignore/ok). Login nunca é guardado. */
@@ -128,7 +129,7 @@ export function createCompanyAssistant(number, deps) {
         const { state } = p;
         const today = new Date(now()).toISOString().slice(0, 10);
         if (state.day !== today) { state.day = today; state.count = 0; }
-        if (/^\/(novo|reset)\b/i.test(r.text)) { state.sessionId = null; state.fallbackSessionId = null; save(p); return reply(r.phone, 'Conversa reiniciada.'); }
+        if (/^\/(novo|reset)\b/i.test(r.text)) { state.sessionId = null; state.fallbackSessionId = null; limparMenu(state); save(p); return reply(r.phone, 'Conversa reiniciada.'); }
         // memória: o portal identifica a pessoa e a empresa pela sessão; aqui só vão instância e telefone
         const quem = { instance: number.instance, phone: r.phone };
         const mtag = { ...tag, fone: maskPhone(r.phone) };
@@ -137,11 +138,16 @@ export function createCompanyAssistant(number, deps) {
             const recusa = recusaDaMidia(r.midia) ?? (deps.midia ? null : SEM_MIDIA_MSG);
             if (recusa) { log('midia recusada', { ...mtag, tipo: r.midia.nome ?? r.midia.tipo, segundos: r.midia.segundos ?? null }); return reply(r.phone, recusa); }
         }
+        if (p.token && p.token !== g.token) limparMenu(state); // outra sessão ou empresa: o menu era da anterior
+        const dentroDaSessao = now() - state.lastAt < SESSION_TTL_MS;
+        if (!dentroDaSessao) limparMenu(state);
+        const escolha = r.midia ? null : resolverEscolha(state, { text: r.text, linha: r.linha, dentroDaSessao });
+        if (escolha?.vencido) return reply(r.phone, MENU_VENCIDO);
         const max = g.maxPerDay ?? deps.maxPerDay ?? 60;
         if (state.count >= max) return reply(r.phone, `Limite de ${max} perguntas por dia atingido. Volte amanhã.`);
         state.count++; save(p);
         // áudio, vídeo, imagem: transcrição e imagem preparadas aqui, no servidor
-        let prompt = r.text.slice(0, MAX_PROMPT_CHARS); let imagens = []; let eco = '';
+        let prompt = (escolha?.prompt ?? r.text).slice(0, MAX_PROMPT_CHARS); let imagens = []; let eco = '';
         if (r.midia) {
             evolution.presence(number.instance, r.phone).catch(() => {});
             const t1 = now();
@@ -161,7 +167,6 @@ export function createCompanyAssistant(number, deps) {
             if (p.token) { state.sessionId = null; state.fallbackSessionId = null; }
             p.token = g.token;
         }
-        const dentroDaSessao = now() - state.lastAt < SESSION_TTL_MS;
         const primaryResumeId = state.sessionId && dentroDaSessao ? state.sessionId : null;
         const fallbackResumeId = state.fallbackSessionId && dentroDaSessao ? state.fallbackSessionId : null;
         const memoria = await lerMemoria(deps, quem, g, log, mtag);
@@ -195,13 +200,18 @@ export function createCompanyAssistant(number, deps) {
             } else {
                 state.sessionId = res.session_id || state.sessionId;
             }
-            state.lastAt = now(); save(p);
-            log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou, erro: !!res.is_error, provedor: provider });
+            state.lastAt = now();
+            const { limpo: semMarcas, operacoes } = extrairMarcas(replyTextOf(res));
+            const { limpo, modelo } = extrairOpcoes(semMarcas);
+            const menu = res.is_error ? null : montarMenu(state, { modelo, ferramentas: res.ferramentas, texto: limpo, graficos: g.graficos === true, escolha });
+            save(p);
+            log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou, erro: !!res.is_error, provedor: provider, escolheu: escolha ? escolha.chave ?? 'item' : null, opcoes: menu?.itens.length ?? 0 });
             if (res.is_error && !jaLogouErro) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
-            const { limpo, operacoes } = extrairMarcas(replyTextOf(res));
             const texto = res.is_error ? limpo : `${eco}${limpo}`;
-            if (deps.anexos && !res.is_error) await deps.anexos.responder(number.instance, r.phone, texto, (t) => reply(r.phone, t));
-            else await reply(r.phone, texto);
+            const enviarTexto = (t) => reply(r.phone, t);
+            await enviarComMenu({ menu, texto, modo: deps.opcoes, enviarTexto, log: (m, x) => log(m, { ...tag, ...x }),
+                enviar: (t) => (deps.anexos && !res.is_error ? deps.anexos.responder(number.instance, r.phone, t, enviarTexto) : enviarTexto(t)),
+                enviarLista: evolution.sendList ? (l) => evolution.sendList(number.instance, r.phone, l) : null });
             if (memoria !== null && !res.is_error) await aplicarOperacoes(deps, quem, operacoes, log, mtag);
             // histórico de conversas: depois da resposta enviada, sem esperar o portal
             if (!res.is_error) registrarTurno(deps, quem, g, prompt, limpo, log, mtag);
