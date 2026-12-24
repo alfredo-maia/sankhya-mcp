@@ -56,6 +56,8 @@ export function evolutionClient({ baseUrl, apiKey, fetchImpl = fetch }) {
         /** Imagem (gráfico) em base64: aparece na conversa, sem precisar abrir. */
         sendImage: (instance, number, { fileName, mimetype, base64, caption }) =>
             call('POST', `/message/sendMedia/${instance}`, { number, mediatype: 'image', mimetype, media: base64, fileName, ...(caption ? { caption } : {}) }),
+        /** Lista nativa ("Selecionar"). Por conexão não oficial, pode não aparecer em todo celular. */
+        sendList: (instance, number, lista) => call('POST', `/message/sendList/${instance}`, { number, ...lista }),
         presence: (instance, number) => call('POST', `/chat/sendPresence/${instance}`, { number, presence: 'composing', delay: 3000 }),
         state: (instance) => call('GET', `/instance/connectionState/${instance}`),
         async exists(instance) {

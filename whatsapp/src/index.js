@@ -82,11 +82,11 @@ const manager = createLinkManager({
     connect,
     makeAssistant: (link) => createAssistant(link, { evolution, runClaude: cfg.hasClaude ? runClaude : null, runFallback, canRunFallback,
         antigravityModel: cfg.antigravityModel, fallbackState, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
-        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, ownerJid: (i) => evolution.ownerJid(i), sender, anexos, memoria,
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, ownerJid: (i) => evolution.ownerJid(i), sender, anexos, memoria, opcoes: cfg.opcoes,
         onAnswered: (l) => reportStatus(l.instance, { messageAt: true }) }),
     makeCompany: (n) => createCompanyAssistant(n, { evolution, runClaude: cfg.hasClaude ? runClaude : null, runFallback, canRunFallback,
         antigravityModel: cfg.antigravityModel, fallbackState, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
-        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos, memoria, midia,
+        model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos, memoria, opcoes: cfg.opcoes, midia,
         onAnswered: (x) => reportStatus(x.instance, { messageAt: true }) }),
     log,
 });

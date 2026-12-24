@@ -66,6 +66,12 @@ export function classifyIncoming(body, sentIds = new Set()) {
     if (key.id && sentIds.has(key.id)) return { skip: 'resposta-propria' };
     const phone = senderPnOf(key);
     if (!phone || !/^\d{10,15}$/.test(phone)) return { skip: 'sem-numero' };
+    // toque numa linha da lista de opções: chega legível, com o id da linha
+    const lista = desembrulhar(body.data?.message)?.listResponseMessage;
+    if (lista) {
+        const linha = String(lista.singleSelectReply?.selectedRowId ?? '');
+        return linha ? { text: String(lista.title ?? '').trim(), phone, linha } : { skip: 'sem-texto' };
+    }
     const text = textOf(body.data?.message);
     if (!text) {
         // áudio, vídeo, imagem (e o que ainda não lemos, para responder em vez de ficar em silêncio)

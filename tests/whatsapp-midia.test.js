@@ -193,7 +193,7 @@ const audio = (seconds = 8, extra = {}) => ({ audioMessage: { seconds, ptt: true
     assert.deepEqual(linha.message.content.map((c) => c.type), ['image', 'text']);
     assert.equal(linha.message.content[0].source.data, 'QUJD');
     // sem imagem: como antes
-    assert.deepEqual(claudeArgs({ prompt: 'oi', link: {}, mcpConfigPath: '/x.json' }).slice(0, 4), ['-p', 'oi', '--output-format', 'json']);
+    assert.deepEqual(claudeArgs({ prompt: 'oi', link: {}, mcpConfigPath: '/x.json' }).slice(0, 5), ['-p', 'oi', '--output-format', 'stream-json', '--verbose']);
     const fluxo = ['{"type":"system","subtype":"init"}', '{"type":"assistant","message":{}}', '{"type":"result","subtype":"success","is_error":false,"result":"pronto","session_id":"S1","num_turns":1}', ''].join('\n');
     assert.equal(resultadoDoClaude(fluxo).result, 'pronto');
     assert.equal(resultadoDoClaude('{"result":"json unico"}').result, 'json unico');

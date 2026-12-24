@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { mensagens } from './formato.js';
+import { MENU_VENCIDO, enviarComMenu, extrairOpcoes, limparMenu, montarMenu, resolverEscolha } from './opcoes.js';
 import { REPLY_MARK, classify, digitsOf, loginText } from './filter.js';
 import { claudeArgs, replyTextOf, errorKindOf } from './claude.js';
 import { DEFAULT_AGY_MODEL, criarFallbackState, executarComFallback } from './antigravity.js';
@@ -80,18 +81,21 @@ export function createAssistant(link, deps) {
         const quem = { instance: link.instance, phone: link.ownerNumber };
         const today = new Date(now()).toISOString().slice(0, 10);
         if (state.day !== today) { state.day = today; state.count = 0; }
-        if (/^\/(novo|reset)\b/i.test(text)) { state.sessionId = null; state.fallbackSessionId = null; save(); return reply('Conversa reiniciada.'); }
+        if (/^\/(novo|reset)\b/i.test(text)) { state.sessionId = null; state.fallbackSessionId = null; limparMenu(state); save(); return reply('Conversa reiniciada.'); }
         if (ehEsquecer(text)) return reply(await esquecerMemoria(deps, quem, g, log, tag));
+        const dentroDaSessao = now() - state.lastAt < SESSION_TTL_MS;
+        if (!dentroDaSessao) limparMenu(state);
+        const escolha = resolverEscolha(state, { text, dentroDaSessao });
+        const prompt = escolha?.prompt ?? text;
         if (state.count >= maxPerDay) return reply(`Limite de ${maxPerDay} perguntas por dia atingido. Volte amanhã.`);
         state.count++; save();
-        const dentroDaSessao = now() - state.lastAt < SESSION_TTL_MS;
         const primaryResumeId = state.sessionId && dentroDaSessao ? state.sessionId : null;
         const fallbackResumeId = state.fallbackSessionId && dentroDaSessao ? state.fallbackSessionId : null;
         const memoria = await lerMemoria(deps, quem, g, log, tag);
         evolution.presence(link.instance, replyTo()).catch(() => {});
         const t0 = now();
         try {
-            const baseParams = { prompt: text, link, mcpConfigPath, now: new Date(now()), tz: deps.tz, memoria, glossario: g.glossario ?? null, historico: g.memoria === true, graficos: g.graficos === true };
+            const baseParams = { prompt, link, mcpConfigPath, now: new Date(now()), tz: deps.tz, memoria, glossario: g.glossario ?? null, historico: g.memoria === true, graficos: g.graficos === true };
             const { res: r, provider, retomou, jaLogouErro } = await executarComFallback({
                 runPrimary: runClaude ? (resumeId) => runClaude(claudeArgs({ ...baseParams, model, resumeId }), { cwd: dir }) : null,
                 runFallback: runFallback ? (resumeId) => runFallback({ ...baseParams, model: antigravityModel, resumeId }, { cwd: dir }) : null,
@@ -107,15 +111,18 @@ export function createAssistant(link, deps) {
             } else {
                 state.sessionId = r.session_id || state.sessionId;
             }
-            state.lastAt = now(); save();
+            state.lastAt = now();
+            const { limpo: semMarcas, operacoes } = extrairMarcas(replyTextOf(r));
+            const { limpo: texto, modelo } = extrairOpcoes(semMarcas);
+            const menu = r.is_error ? null : montarMenu(state, { modelo, ferramentas: r.ferramentas, texto, graficos: g.graficos === true, escolha });
+            save();
             log('resposta', { ...tag, ms: now() - t0, turnos: r.num_turns, retomou, erro: !!r.is_error, provedor: provider });
             if (r.is_error && !jaLogouErro) log('erro do claude', { ...tag, motivo: errorKindOf(r) });
-            const { limpo: texto, operacoes } = extrairMarcas(replyTextOf(r));
-            if (deps.anexos && !r.is_error) await deps.anexos.responder(link.instance, replyTo(), texto, reply);
-            else await reply(texto);
+            // no chat consigo mesmo as opções são sempre em texto
+            await enviarComMenu({ menu, texto, enviarTexto: reply, enviar: (t) => (deps.anexos && !r.is_error ? deps.anexos.responder(link.instance, replyTo(), t, reply) : reply(t)) });
             if (memoria !== null && !r.is_error) await aplicarOperacoes(deps, quem, operacoes, log, tag);
             // histórico de conversas: depois da resposta enviada, sem esperar o portal
-            if (!r.is_error) registrarTurno(deps, quem, g, text, texto, log, tag);
+            if (!r.is_error) registrarTurno(deps, quem, g, prompt, texto, log, tag);
             Promise.resolve(onAnswered(link)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });
