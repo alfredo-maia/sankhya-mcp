@@ -27,7 +27,7 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
   *Salvar este relatório* (os dois primeiros só com Gráficos e PDF ligado). A decisão vem das ferramentas usadas na resposta, não da IA.
   A pessoa responde com o número, em até 30 min; vale o menu da última resposta. Após 5 relatórios sem uso, para de oferecer naquela conversa.
   No número da empresa as opções vão como **enquete** (a pessoa toca; o número digitado também vale). `WA_OPCOES=texto` volta ao menu só
-  em texto, que também é a reserva se a enquete falhar. O voto chega cifrado e é aberto aqui, com a chave que fica só no `state.json` da
+  em texto (tocar outra opção do mesmo relatório vale; repetir a mesma é ignorado; enquete vencida avisa uma vez), que também é a reserva se a enquete falhar. O voto chega cifrado e é aberto aqui, com a chave que fica só no `state.json` da
   pessoa. Lista nativa e botões não servem fora da API oficial: o WhatsApp recusa a lista e os botões não abrem no WhatsApp Web.
 - **Ritmo da conversa** (`src/ritmo.js`, número da empresa). Textos seguidos da mesma pessoa viram um pedido só (`WA_AGRUPAR_MS`, 1,2 s de
   espera, teto de 4 s). O "digitando" dura até a resposta; se passar de `WA_AVISO_MS` (12 s), sai um aviso com o que está sendo consultado, e

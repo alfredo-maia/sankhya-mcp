@@ -150,7 +150,7 @@ export function createCompanyAssistant(number, deps) {
         const escolha = r.midia ? null : resolverEscolha(state, { text: r.text, dentroDaSessao,
             voto: r.voto ? { ...r.voto, criadores: [...r.voto.criadores, `${number.phone}@s.whatsapp.net`] } : null });
         if (escolha?.ignorar) return undefined;
-        if (escolha?.aviso) { log('opcao nao usada', { ...mtag, motivo: escolha.ilegivel ? 'voto-ilegivel' : 'vencida' }); return reply(r.phone, escolha.aviso); }
+        if (escolha?.aviso) { save(p); log('opcao nao usada', { ...mtag, motivo: escolha.ilegivel ? 'voto-ilegivel' : 'vencida' }); return reply(r.phone, escolha.aviso); }
         const max = g.maxPerDay ?? deps.maxPerDay ?? 60;
         if (state.count >= max) return reply(r.phone, `Limite de ${max} perguntas por dia atingido. Volte amanhã.`);
         state.count++; save(p);
