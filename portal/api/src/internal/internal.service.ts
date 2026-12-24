@@ -106,6 +106,8 @@ export interface ResolveResult {
   erpPermissions: boolean;
   /** Glossário da empresa (definições de negócio para o agente); [] = sem glossário. */
   glossario: GlossarioItem[];
+  /** Nome, cor e logo da empresa para os relatórios; sem identidade cadastrada, só o nome. */
+  branding: { nome: string; cor: string | null; logo: string | null };
 }
 
 /**
@@ -605,6 +607,11 @@ export class InternalService {
       erpCodUsu: (await this.erpLinks?.codUsuFor(user.id, client.id)) ?? null,
       erpPermissions: erpPermissionsFor(purpose, client.features ?? null),
       glossario: client.glossario ?? [],
+      branding: {
+        nome: client.branding?.displayName || client.name,
+        cor: client.branding?.primaryColor ?? null,
+        logo: client.branding?.logoDataUrl ?? null,
+      },
     };
   }
 

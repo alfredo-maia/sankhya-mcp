@@ -91,7 +91,7 @@ export function createAssistant(link, deps) {
         evolution.presence(link.instance, replyTo()).catch(() => {});
         const t0 = now();
         try {
-            const baseParams = { prompt: text, link, mcpConfigPath, now: new Date(now()), tz: deps.tz, memoria, glossario: g.glossario ?? null, historico: g.memoria === true };
+            const baseParams = { prompt: text, link, mcpConfigPath, now: new Date(now()), tz: deps.tz, memoria, glossario: g.glossario ?? null, historico: g.memoria === true, graficos: g.graficos === true };
             const { res: r, provider, retomou, jaLogouErro } = await executarComFallback({
                 runPrimary: runClaude ? (resumeId) => runClaude(claudeArgs({ ...baseParams, model, resumeId }), { cwd: dir }) : null,
                 runFallback: runFallback ? (resumeId) => runFallback({ ...baseParams, model: antigravityModel, resumeId }, { cwd: dir }) : null,

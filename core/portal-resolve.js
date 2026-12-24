@@ -199,6 +199,8 @@ function buildAgentAccess(r, seed, clientId) {
         // Glossário da empresa (core/glossario.js). Fora da env: não entra na impressão
         // da conexão, então editar o glossário não troca o processo filho.
         glossario: normalizeGlossario(r.glossario),
+        // Nome, cor e logo para os relatórios (mge_relatorio_gerar). Também fora da env.
+        marca: r.branding && typeof r.branding === 'object' ? { nome: String(r.branding.nome ?? ''), cor: r.branding.cor ?? null, logo: r.branding.logo ?? null } : null,
     };
 }
 

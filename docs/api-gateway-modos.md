@@ -73,6 +73,7 @@ Legenda:
 | mge_crud_find | ✅ | ✅ |
 | mge_crud_load_records | ✅ | ✅ᴾ |
 | mge_crud_resumir | ✅ | ✅ᴾ |
+| mge_relatorio_gerar | ✅ | ✅ᴾ |
 | mge_dashboard_get_layout | ✅ | ✅ |
 | mge_gadget_download_xml | ✅ | ✅ |
 | mge_consulta_produtos (mgecom) | ✅ | ✅ |

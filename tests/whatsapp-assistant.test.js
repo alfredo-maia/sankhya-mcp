@@ -43,6 +43,8 @@ assert.equal(classify({ event: 'contacts.update' }, link), null);
     assert.ok(!args.includes('--resume'));
     assert.match(systemPrompt(link), /SOMENTE CONSULTA/);
     assert.match(systemPrompt(link), /NUNCA use tabelas/);
+    assert.doesNotMatch(systemPrompt(link), /mge_relatorio_gerar/, 'gráficos só com a chave da empresa');
+    assert.match(systemPrompt(link, undefined, undefined, null, null, false, true), /mge_relatorio_gerar/);
     // recusa de acesso não é lembrada: a liberação pode ter mudado entre uma pergunta e outra
     assert.match(systemPrompt(link), /consulte o Sankhya de novo/);
     // segunda via: só entrega depois do "sim" da pessoa; nada de sugerir boleto pago ou afirmar o que não consultou

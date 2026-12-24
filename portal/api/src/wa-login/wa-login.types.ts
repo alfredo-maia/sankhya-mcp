@@ -64,6 +64,8 @@ export type SenderAnswer =
       maxPerDay: number | null;
       /** Memória de longo prazo ligada na empresa atendida (features.whatsapp.memoria). */
       memoria: boolean;
+      /** Relatórios em imagem e PDF ligados na empresa atendida (features.whatsapp.graficos). */
+      graficos: boolean;
       /** Glossário da empresa atendida (definições de negócio); [] = sem glossário. */
       glossario: GlossarioItem[];
       expiresAt: string;

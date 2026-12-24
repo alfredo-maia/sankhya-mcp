@@ -231,6 +231,7 @@ export class ClientsService {
       if (dto.whatsapp.memoria !== undefined) out.whatsapp.memoria = !!dto.whatsapp.memoria;
       if (dto.whatsapp.memoriaDias !== undefined)
         out.whatsapp.memoriaDias = dto.whatsapp.memoriaDias;
+      if (dto.whatsapp.graficos !== undefined) out.whatsapp.graficos = !!dto.whatsapp.graficos;
     }
     // segurança de acesso: prazo da sessão por login e "só login"
     if (dto.security === null) out.security = null;
