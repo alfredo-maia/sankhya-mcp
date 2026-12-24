@@ -51,7 +51,10 @@ const gw = { baseUrl: 'https://api.sankhya.com.br', apiType: 'gateway', secrets:
 const clients = {
     desligada: base('desligada'), ligada: base('ligada', { features: observar }), erro: base('erro', { features: observar }), lento: base('lento', { features: observar }),
     gwdesligada: base('gwdesligada', gw), gwligada: base('gwligada', { ...gw, features: observar }),
-    aplica: base('aplica', { features: aplicar }), gwaplica: base('gwaplica', { ...gw, features: aplicar }), trocaa: base('trocaa', { features: aplicar }), trocab: base('trocab', { features: aplicar }), semregra: base('semregra', { features: aplicar }), aplicaerro: base('aplicaerro', { features: aplicar }),
+    aplica: base('aplica', { features: aplicar }), gwaplica: base('gwaplica', { ...gw, features: aplicar }), // trava de telas desligada (caso da NOVA): o usuário confirmado vale mesmo assim
+    semtrava: base('semtrava', { features: observar, erpPermissions: false }), aplicasemtrava: base('aplicasemtrava', { features: aplicar, erpPermissions: false }),
+    semusuario: base('semusuario', { features: aplicar, erpPermissions: false, erpCodUsu: null }),
+    trocaa: base('trocaa', { features: aplicar }), trocab: base('trocab', { features: aplicar }), semregra: base('semregra', { features: aplicar }), aplicaerro: base('aplicaerro', { features: aplicar }),
 };
 const comuns = Object.keys(clients).filter((k) => !/^troca/.test(k)); // os da troca entram com o cache vazio
 const TOKEN = 'smcp_central-certificacao-test-only';
@@ -78,7 +81,7 @@ try {
         tempos[id] = Date.now() - t;
     }));
     assert.ok(!respostas.desligada.isError, JSON.stringify(respostas.desligada));
-    for (const id of ['ligada', 'erro', 'lento']) assert.deepEqual(respostas[id], respostas.desligada, `legado ${id}: resposta idêntica`);
+    for (const id of ['ligada', 'erro', 'lento', 'semtrava']) assert.deepEqual(respostas[id], respostas.desligada, `legado ${id}: resposta idêntica`);
     assert.ok(!respostas.gwdesligada.isError, JSON.stringify(respostas.gwdesligada));
     assert.deepEqual(respostas.gwligada, respostas.gwdesligada, 'API Gateway: resposta idêntica');
     assert.ok(tempos.lento < 4500, `a pessoa não espera a observação (${tempos.lento} ms)`);
@@ -87,7 +90,8 @@ try {
     assert.deepEqual(respostas.semregra, respostas.desligada, 'pessoa sem regra: resposta idêntica');
     assert.ok(sqls.some((s) => s.emp === 'semregra' && s.sql === 'SELECT NUNOTA FROM TGFCAB'), 'e a consulta vai ao ERP sem mudança');
     assert.match(respostas.aplicaerro.content[0].text, /RECUSADO.*tentar de novo/); assert.ok(respostas.aplicaerro.isError);
-    for (const id of ['aplica', 'gwaplica']) {
+    assert.ok(respostas.semusuario.isError && !sqls.some((s) => s.emp === 'semusuario' && /TGFCAB/.test(s.sql)), 'sem usuário confirmado, nada vai ao ERP');
+    for (const id of ['aplica', 'gwaplica', 'aplicasemtrava']) {
         assert.ok(!respostas[id].isError, JSON.stringify(respostas[id]));
         assert.match(respostas[id].content.at(-1).text, /^AVISO: resultado filtrado.*TGFCAB por Empresa/);
         assert.ok(!sqls.some((s) => s.sql === 'SELECT NUNOTA FROM TGFCAB' && s.emp === id), 'a consulta sem filtro nunca vai ao ERP');
@@ -117,7 +121,7 @@ try {
         assert.equal(auditoria(id).rows, 2);
     }
     assert.ok(!sqls.some((s) => s.emp === 'desligada' && /TGFCER|TSIPAR/.test(s.sql)), 'desligada não lê nada a mais');
-    for (const id of ['ligada', 'gwligada']) {
+    for (const id of ['ligada', 'gwligada', 'semtrava']) {
         const { ms, ...c } = auditoria(id).certificacao;
         assert.ok(Number.isInteger(ms));
         assert.deepEqual(c, { status: 'filtraria', codUsu: 7, versao: '4.36b145', tabelas: [{ tabela: 'TGFCAB', instancias: ['Empresa'] }] }, id);
