@@ -2,13 +2,13 @@
 // Fila de uma pergunta por vez, conversa que continua por 30 min, limite diário.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { mensagens } from './formato.js';
 import { REPLY_MARK, classify, digitsOf, loginText } from './filter.js';
 import { claudeArgs, replyTextOf, errorKindOf } from './claude.js';
 import { DEFAULT_AGY_MODEL, criarFallbackState, executarComFallback } from './antigravity.js';
 import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria, registrarTurno } from './memoria.js';
 
 export const SESSION_TTL_MS = 30 * 60 * 1000;
-export const MAX_REPLY_CHARS = 4000;
 // Trava contra loop (ex.: outro robô respondendo no mesmo chat "Você"): 5 perguntas em 60 s
 // pausam o assistente por 10 min, com um único aviso.
 export const BURST_MAX = 5;
@@ -45,10 +45,11 @@ export function createAssistant(link, deps) {
     const replyTo = () => (link.ownerJid ? digitsOf(link.ownerJid) : link.ownerNumber);
 
     async function reply(text) {
-        const body = `${REPLY_MARK} ${String(text).trim()}`.slice(0, MAX_REPLY_CHARS);
-        const out = await evolution.sendText(link.instance, replyTo(), body);
-        const id = out?.key?.id;
-        if (id) { sentIds.add(id); if (sentIds.size > 500) sentIds.delete(sentIds.values().next().value); }
+        for (const body of mensagens(text, REPLY_MARK)) {
+            const out = await evolution.sendText(link.instance, replyTo(), body);
+            const id = out?.key?.id;
+            if (id) { sentIds.add(id); if (sentIds.size > 500) sentIds.delete(sentIds.values().next().value); }
+        }
     }
 
     let lastLink = null; let lastLinkAt = 0;
