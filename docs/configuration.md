@@ -127,3 +127,28 @@ A ponte DMEXE precisa estar instalada e executar a linguagem do banco correspond
 Para ativação gerenciada de JAR em SQL Server, instale o [ativador 1.1.1](../erp-activator/artifacts/1.1.1/README.md); a trava JDBC anterior era exclusiva do Oracle. A preparação bloqueia o upload gerenciado se o componente não declarar compatibilidade. A correção XML de botões/eventos no Oracle não exige substituir um ativador 1.1.0.
 
 A suíte automatizada verifica geração e fluxo com ERP simulado. O caminho SQL Server ainda exige homologação em um banco real; não trate um dry-run como prova de execução.
+
+## Central de Certificações
+
+A Central de Certificações do Sankhya limita as linhas que cada usuário vê (empresa, centro de resultado, natureza, parceiro, produto, TOP e outras). Por padrão o MCP não aplica essas regras; a chave por empresa tem três posições: Desligada, Observar e Aplicar (issue #161).
+
+No portal, em Integrações > empresa > Segurança, "Observar, sem filtrar" anota na auditoria de cada consulta o que seria filtrado (`certificacao` no registro da chamada):
+
+- `status`: `filtraria`, `sem-regra` ou `nao-conferido` (com `motivo`);
+- `tabelas`: nomes das tabelas e das instâncias. Nenhum código, valor ou linha é gravado.
+
+A observação roda depois da resposta, espera no máximo 5 segundos e nunca altera o resultado. Ela lê `TGFCER`, `TGFREG`, `TGFITR` e `TSIPAR` do cliente, com cache de 1 minuto para as regras e 10 para os parâmetros. O padrão é desligada.
+
+O cálculo segue o fonte da 4.14 e o da 4.35/4.36. Em outra versão (`TSIPAR.SANWCOREVER`), o registro sai como `versao-nao-confirmada`.
+
+Em Observar, `liberaria` marca a leitura recusada por falta de tela que a herança abaixo abriria.
+
+"Aplicar" muda as respostas a partir da próxima conexão da pessoa:
+
+- **Linhas:** o SQL livre e a leitura de cadastro recebem o filtro do usuário Sankhya da pessoa antes de ir ao ERP. No API Gateway, vale o usuário da integração. SUP e quem não tem regra ativa que esconda linhas não são tocados.
+- **Tabelas filhas:** uma linha só aparece se todas as donas preenchidas forem visíveis (`TGFITE` segue a `TGFCAB`; `TGFVAR` segue as duas notas; `TGFFRE` segue nota e títulos).
+- **Acesso herdado:** tabela sem tela própria abre para quem acessa todas as donas dela. As tabelas padrão vêm de `core/data/central-cadeia.json`; as do cliente (AD_) são lidas do dicionário dele.
+- **Recusas, só para quem tem regra:** visão, função do cliente, outro banco ou esquema, tabela padrão sem dona conhecida, `PIVOT`/`PARTITION`/`AS OF` direto na tabela filtrada, SQL que não dá para interpretar, `mge_crud_find` em entidade filtrada, serviço genérico, tabelas de produção (TPR), e livro fiscal, itens de cotação e movimento bancário quando a regra é a que o MCP não reproduz. Falha ao ler as regras também recusa.
+- **Auditoria:** `filtrada`, `recusada` ou `sem-regra`, com tabelas e instâncias, sem valores.
+
+Versões aceitas: até 4.14, 4.35 e 4.36. Nas demais, quem tem regra é recusado. Gravações não passam por este filtro.

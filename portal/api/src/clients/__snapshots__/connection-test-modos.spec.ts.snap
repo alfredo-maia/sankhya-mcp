@@ -81,6 +81,13 @@ exports[`testClientConnection por modo de API modos legados (não podem mudar) l
     "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
    },
    {
+    "name": "mge_certificacao_regras",
+    "group": "Consulta SQL (DbExplorer)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
     "name": "mge_crud_find",
     "group": "Leitura de registros (CRUD / dataSet)",
     "access": "read",
@@ -761,11 +768,11 @@ exports[`testClientConnection por modo de API modos legados (não podem mudar) l
    }
   ],
   "summary": {
-   "total": 100,
-   "ok": 46,
+   "total": 101,
+   "ok": 47,
    "fail": 0,
    "skip": 54,
-   "read": 46,
+   "read": 47,
    "write": 54
   }
  }
@@ -819,6 +826,13 @@ exports[`testClientConnection por modo de API modos legados (não podem mudar) l
    },
    {
     "name": "mge_dbexplorer_query",
+    "group": "Consulta SQL (DbExplorer)",
+    "access": "read",
+    "status": "fail",
+    "detail": "canal de leitura indisponível — sem sessão (login falhou)"
+   },
+   {
+    "name": "mge_certificacao_regras",
     "group": "Consulta SQL (DbExplorer)",
     "access": "read",
     "status": "fail",
@@ -1505,11 +1519,11 @@ exports[`testClientConnection por modo de API modos legados (não podem mudar) l
    }
   ],
   "summary": {
-   "total": 100,
+   "total": 101,
    "ok": 3,
-   "fail": 43,
+   "fail": 44,
    "skip": 54,
-   "read": 46,
+   "read": 47,
    "write": 54
   }
  }
@@ -1611,6 +1625,13 @@ exports[`testClientConnection por modo de API modos legados (não podem mudar) l
     "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
    },
    {
+    "name": "mge_certificacao_regras",
+    "group": "Consulta SQL (DbExplorer)",
+    "access": "read",
+    "status": "ok",
+    "detail": "leitura validada — SELECT somente-leitura respondeu com sucesso"
+   },
+   {
     "name": "mge_crud_find",
     "group": "Leitura de registros (CRUD / dataSet)",
     "access": "read",
@@ -2291,11 +2312,11 @@ exports[`testClientConnection por modo de API modos legados (não podem mudar) l
    }
   ],
   "summary": {
-   "total": 100,
-   "ok": 46,
+   "total": 101,
+   "ok": 47,
    "fail": 0,
    "skip": 54,
-   "read": 46,
+   "read": 47,
    "write": 54
   }
  }

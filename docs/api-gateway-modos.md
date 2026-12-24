@@ -105,6 +105,7 @@ Legenda:
 | mge_menu_listar_pastas | ✅ | ✅ |
 | mge_menu_localizar_lancador | ✅ | ✅ |
 | mge_guia | ✅ | ✅ |
+| mge_certificacao_regras | ✅ | ⚪ por SQL (#161) |
 | mge_modulo_listar | ✅ | ✅ |
 | mge_modulo_baixar_jar | ✅ | ⚪ por SQL (#159) |
 | mge_modulo_descompilar_jar | ✅ | ⚪ por SQL (#159) |

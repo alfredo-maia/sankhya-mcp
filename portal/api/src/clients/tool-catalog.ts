@@ -38,7 +38,7 @@ export const TOOL_GROUPS: ToolGroup[] = [
     id: 'consulta-sql',
     label: 'Consulta SQL (DbExplorer)',
     probe: 'sql',
-    read: ['mge_dbexplorer_query'],
+    read: ['mge_dbexplorer_query', 'mge_certificacao_regras'],
     write: [],
   },
   {

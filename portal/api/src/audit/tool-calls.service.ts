@@ -26,6 +26,50 @@ export interface ToolCallRecord {
   sessionId: string | null;
   /** Modo API Gateway: CODUSU de integração que executou a chamada (ausente em registros antigos). */
   integracaoCodUsu?: number | null;
+  /** Observação da Central de Certificações (issue #161): o que seria filtrado; ausente = não observada. */
+  certificacao?: CertificacaoObservada;
+}
+
+/** Observar: filtraria, liberaria, nao-conferido. Aplicar: filtrada, recusada. Nos dois: sem-regra. */
+const STATUS_CERTIFICACAO = ['filtraria', 'liberaria', 'sem-regra', 'nao-conferido', 'filtrada', 'recusada'] as const;
+type StatusCertificacao = (typeof STATUS_CERTIFICACAO)[number];
+
+/** Só nomes de tabelas e instâncias: nenhum código, valor ou linha do ERP. */
+export interface CertificacaoObservada {
+  status: StatusCertificacao;
+  motivo?: string;
+  versao?: string;
+  codUsu?: number;
+  ms?: number;
+  tabelas?: { tabela: string; instancias: string[] }[];
+}
+
+/** Aceita só os campos conhecidos, com tamanho limitado. */
+export function certificacaoLimpa(v: unknown): CertificacaoObservada | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  if (!STATUS_CERTIFICACAO.includes(o.status as StatusCertificacao)) return undefined;
+  const texto = (x: unknown, n: number) => (typeof x === 'string' && x ? x.slice(0, n) : undefined);
+  const inteiro = (x: unknown) => (Number.isInteger(x) && (x as number) >= 0 ? (x as number) : undefined);
+  const out: CertificacaoObservada = { status: o.status as StatusCertificacao };
+  const motivo = texto(o.motivo, 80);
+  const versao = texto(o.versao, 20);
+  const codUsu = inteiro(o.codUsu);
+  const ms = inteiro(o.ms);
+  if (motivo) out.motivo = motivo;
+  if (versao) out.versao = versao;
+  if (codUsu !== undefined) out.codUsu = codUsu;
+  if (ms !== undefined) out.ms = ms;
+  if (Array.isArray(o.tabelas)) {
+    out.tabelas = o.tabelas.slice(0, 40).flatMap((x) => {
+      const t = x as { tabela?: unknown; instancias?: unknown } | null;
+      const tabela = texto(t?.tabela, 40);
+      if (!tabela) return [];
+      const instancias = Array.isArray(t?.instancias) ? t.instancias.slice(0, 20).flatMap((i) => texto(i, 60) ?? []) : [];
+      return [{ tabela, instancias }];
+    });
+  }
+  return out;
 }
 
 export interface ToolCallInput {
@@ -42,6 +86,7 @@ export interface ToolCallInput {
   ms?: number | null;
   sessionId?: string | null;
   integracaoCodUsu?: number | null;
+  certificacao?: unknown;
 }
 
 const MAX_ARGS = 4000;
@@ -80,6 +125,8 @@ export class ToolCallsService {
       sessionId: input.sessionId ? String(input.sessionId).slice(0, 80) : null,
       integracaoCodUsu: Number.isInteger(input.integracaoCodUsu) ? input.integracaoCodUsu : null,
     };
+    const certificacao = certificacaoLimpa(input.certificacao);
+    if (certificacao) rec.certificacao = certificacao;
     await this.store.append(TOOL_CALLS, rec);
     return rec;
   }

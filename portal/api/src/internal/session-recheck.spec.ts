@@ -100,6 +100,26 @@ describe('Sessão aberta reconfere o acesso e auditoria por chamada', () => {
     await expect(internal.check(t, undefined, {}, { clientId: zapi, access: 'read' })).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('auditoria: resumo da Central de Certificações só com os campos conhecidos; ausente quando não observada', async () => {
+    await grants.upsert(userId, zapi, 'read');
+    const t = await token();
+    const base = { agentToken: t, clientId: zapi, tool: 'mge_dbexplorer_query', outcome: 'ok' as const };
+    await internal.recordToolCall({ ...base, certificacao: {
+      status: 'filtraria', codUsu: 7, versao: '4.36b145', ms: 12, extra: 'fora',
+      tabelas: [{ tabela: 'TGFCAB', instancias: ['Empresa', 9], linhas: ['dado'] }, null, { instancias: [] }],
+    } });
+    for (const status of ['filtrada', 'recusada', 'liberaria']) await internal.recordToolCall({ ...base, certificacao: { status } });
+    await internal.recordToolCall({ ...base, certificacao: { status: 'inventado' } });
+    await internal.recordToolCall(base);
+    const rows = await toolCalls.query({ userIds: [userId] });
+    const com = rows.filter((r) => 'certificacao' in r);
+    expect(rows).toHaveLength(6);
+    expect(com.map((r) => r.certificacao).reverse()).toEqual([
+      { status: 'filtraria', codUsu: 7, versao: '4.36b145', ms: 12, tabelas: [{ tabela: 'TGFCAB', instancias: ['Empresa'] }] },
+      { status: 'filtrada' }, { status: 'recusada' }, { status: 'liberaria' },
+    ]);
+  });
+
   it('auditoria por chamada: usuário vem do token (não do gateway), argumentos cifrados', async () => {
     await grants.upsert(userId, zapi, 'read');
     const t = await token();

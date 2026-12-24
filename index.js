@@ -37,6 +37,7 @@ import genericTools from "./tools/generic.js";
 import construtorTelasTools from "./tools/construtor-telas.js";
 import construtorTelasCrudTools from "./tools/construtor-telas-crud.js";
 import guiasTools from "./tools/guias.js";
+import certificacaoTools from "./tools/certificacao.js";
 import modulosTools from "./tools/modulos.js";
 import gatewayTools from "./tools/gateway.js";
 import { SERVER_INSTRUCTIONS, dicaPara } from "./core/guias.js";
@@ -52,6 +53,7 @@ const allTools = [
     ...dbexplorerCrudTools,
     ...crudResumoTools,
     ...segundaViaTools,
+    ...certificacaoTools,
     ...vendasTools,
     ...dicionarioDadosTools,
     ...menuTools,

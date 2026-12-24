@@ -53,6 +53,7 @@ const TABELAS_DA_FERRAMENTA = Object.freeze({
     mge_modulo_descompilar_jar: ['TSIJAR'],
     mge_modulo_ler_classe: ['TSIJAR'],
     mge_modulo_buscar_codigo: ['TSIJAR'],
+    mge_certificacao_regras: ['TGFREG', 'TGFITR', 'TGFCER'],
 });
 
 /**

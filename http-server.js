@@ -51,7 +51,11 @@ import { checkPerm } from './core/perm-guard.js';
 import { criarIdentidadeGateway, RECUSA_WHATSAPP_GATEWAY, textoIntegracao } from './core/gateway-identity.js';
 import { criarVinculo, textoComLink } from './core/erp-vinculo.js';
 const vinculoErp = criarVinculo();
-import { criarFontePermissoes } from './core/sankhya-perm-source.js';
+import { criarFontePermissoes, linhasDaConsulta } from './core/sankhya-perm-source.js';
+import { criarFonteCertificacao } from './core/central-certificacao-source.js';
+import { observarCentral, observavel } from './core/central-certificacao-observar.js';
+import { criarFonteCadeia } from './core/central-cadeia-source.js';
+import { aplicarCentral, avisoFiltro, filtravel } from './core/central-aplicar.js';
 
 // Dados de permissão por cliente, compartilhados entre as sessões (o cache vive na fonte:
 // dicionário 10 min, usuário e TDDPER 60 s). A consulta usa o upstream da sessão que pediu.
@@ -62,6 +66,22 @@ function permSourceFor(clientId, callQuery) {
     e.call = callQuery;
     return e.fonte;
 }
+// Regras da Central de Certificações e cadeia de tabelas por empresa (observar ou aplicar), com cache.
+const CERT_SOURCES = new Map();
+function certSourceFor(clientId, callQuery, banco = null) {
+    let e = CERT_SOURCES.get(clientId);
+    if (!e) {
+        e = { call: callQuery };
+        e.sel = async (sql) => linhasDaConsulta(await e.call(sql));
+        e.fonte = criarFonteCertificacao(e.sel);
+        e.cadeia = criarFonteCadeia(e.sel, { banco: banco || null });
+        CERT_SOURCES.set(clientId, e);
+    }
+    e.call = callQuery;
+    return e;
+}
+// O que a Central fez em cada chamada (vai para a auditoria), pelo objeto da requisição.
+const CENTRAL_DA_CHAMADA = new WeakMap();
 import { maskResult } from './core/lgpd-mask.js';
 import { baseDoGateway, criarArquivos } from './core/arquivos.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
@@ -301,6 +321,9 @@ function refuse(text) {
     return r;
 }
 
+/** Resposta filtrada pela Central de Certificações leva o aviso, depois dos dados. */
+const comAviso = (result, central) => (central?.filtrou?.length ? { ...result, content: [...(result.content ?? []), { type: 'text', text: avisoFiltro(central.filtrou) }] } : result);
+
 /** Linhas devolvidas por uma consulta (melhor esforço; null se não der para saber). */
 export function countRows(result) {
     try {
@@ -329,12 +352,16 @@ async function auditedCall(ctx, request, handle) {
         if (!token) return;
         const ms = Date.now() - t0;
         const clientId = ctx.currentClientId?.() || undefined;
+        // Central de Certificações em observação: a resposta já saiu; aqui só completa a auditoria.
+        const observada = CENTRAL_DA_CHAMADA.get(request) ?? (outcome === 'ok' ? ctx.observarCentral?.(name, args) : outcome === 'recusa' ? ctx.observarLiberacao?.(name, args) : null);
         const integracao = await Promise.resolve(ctx.integracao?.()).catch(() => null);
+        const certificacao = await observada;
         callPortalInternal('/internal/tool-call', {
             ...(kind === 'oauth' ? { oauthToken: token } : { agentToken: token }),
             clientId,
             // modo API Gateway: usuário do Sankhya que executou a chamada
             ...(integracao ? { integracaoCodUsu: integracao.codUsu } : {}),
+            ...(certificacao ? { certificacao } : {}),
             tool: name.slice(0, 80),
             outcome,
             detail: detail ? String(detail).slice(0, 400) : undefined,
@@ -443,6 +470,26 @@ async function buildMcpServerFor(ctx) {
     // Modo API Gateway: usuário de integração do cliente ativo; null nos outros modos.
     const acessoAtivo = () => (ctx.mode === 'multi' ? ctx.router.activeAgentAccess?.() : ctx.agentAccess) ?? null;
     ctx.integracao = () => identidadeGateway(acessoAtivo(), ctx.mode === 'multi' ? ctx.router.activeUpstream() : ctx._upstream);
+    const modoCentral = () => ctx.currentFeatures()?.security?.centralCertificacao ?? 'desligada';
+    const fonteCentral = (upstream) => certSourceFor(ctx.currentClientId() ?? '-', (sql) => upstream.callTool({ name: 'mge_dbexplorer_query', arguments: { sql } }), acessoAtivo()?.profile?.databaseType);
+    const codUsuCentral = async () => {
+        const a = acessoAtivo();
+        if (a?.profile?.apiType === 'gateway') return (await ctx.integracao())?.codUsu ?? null;
+        const c = ctx.currentErpPerm()?.codUsu ?? a?.erpCodUsu;
+        return Number.isInteger(c) ? c : null;
+    };
+    // Central de Certificações em Aplicar: null = segue como está; {recusa} ou {args, filtrou}.
+    ctx.filtrarCentral = async (request, name, args, upstream) => {
+        if (modoCentral() !== 'aplicar' || !filtravel(name)) return null;
+        const t0 = Date.now();
+        const e = fonteCentral(upstream);
+        const tabelaDaEntidade = permSourceFor(ctx.currentClientId() ?? '-', e.call).tabelaDaEntidade;
+        const codUsu = await codUsuCentral().catch(() => null);
+        const r = await aplicarCentral({ name, args, codUsu, certificacao: e.fonte, cadeia: e.cadeia, tabelaDaEntidade, sel: e.sel });
+        const base = { ...(Number.isInteger(codUsu) ? { codUsu } : {}), ms: Date.now() - t0 };
+        CENTRAL_DA_CHAMADA.set(request, Promise.resolve(!r ? { status: 'sem-regra', ...base } : r.recusa ? { status: 'recusada', ...base } : { status: 'filtrada', ...base, tabelas: r.filtrou }));
+        return r;
+    };
     ctx.guardPerm = async (name, args, upstream) => {
         const perm = ctx.currentErpPerm();
         if (!perm) return null;
@@ -453,23 +500,63 @@ async function buildMcpServerFor(ctx) {
         }
         const fonte = ctx._permSource.get(key);
         const canal = perm.canal ?? 'whatsapp';
+        // com a Central em Aplicar, filha, neta e cruzamento sem tela herdam o acesso das donas
+        const heranca = modoCentral() === 'aplicar' ? fonteCentral(upstream).cadeia.donosQueAbrem : null;
         if (acessoAtivo()?.profile?.apiType === 'gateway') {
             // Quem age é o usuário de integração, e valem as telas dele. No WhatsApp, onde a regra é
             // o acesso da própria pessoa, isso ampliaria o que ela vê: recusa.
-            if (canal === 'whatsapp') return (await checkPerm(name, args, { codUsu: null, canal, fonte })) && RECUSA_WHATSAPP_GATEWAY;
+            if (canal === 'whatsapp') return (await checkPerm(name, args, { codUsu: null, canal, fonte, heranca })) && RECUSA_WHATSAPP_GATEWAY;
             const id = await ctx.integracao();
-            return textoIntegracao(await checkPerm(name, args, { codUsu: id?.codUsu ?? null, canal, fonte }), id);
+            return textoIntegracao(await checkPerm(name, args, { codUsu: id?.codUsu ?? null, canal, fonte, heranca }), id);
         }
-        const negado = await checkPerm(name, args, { codUsu: perm.codUsu, canal, fonte });
+        const negado = await checkPerm(name, args, { codUsu: perm.codUsu, canal, fonte, heranca });
         // MCP normal sem vínculo: o portal diz se a pessoa já confirmou (segue sem reconectar)
         // ou devolve o link de confirmação, que vai na própria recusa.
         if (!negado || canal !== 'mcp' || Number.isInteger(perm.codUsu)) return negado;
         const v = await vinculoErp(ctx.identity, ctx.currentClientId());
         if (v?.codUsu !== undefined) {
             ctx.setErpCodUsu(v.codUsu);
-            return checkPerm(name, args, { codUsu: v.codUsu, canal, fonte });
+            return checkPerm(name, args, { codUsu: v.codUsu, canal, fonte, heranca });
         }
         return v?.url ? textoComLink(v) : negado;
+    };
+    // Observação da Central de Certificações (features.security.centralCertificacao = 'observar'):
+    // promessa com o resumo para a auditoria, ou null. A empresa e o processo ativos são lidos já na
+    // chamada, antes de qualquer espera: a pessoa pode trocar de empresa em seguida.
+    ctx.observarCentral = (name, args) => {
+        try {
+            if (!observavel(name) || ctx.currentFeatures()?.security?.centralCertificacao !== 'observar') return null;
+            const key = ctx.currentClientId();
+            const upstream = ctx.mode === 'multi' ? ctx.router.activeUpstream() : ctx._upstream;
+            if (!key || !upstream) return null;
+            const consulta = (sql) => upstream.callTool({ name: 'mge_dbexplorer_query', arguments: { sql } });
+            const gateway = acessoAtivo()?.profile?.apiType === 'gateway';
+            const codUsu = gateway ? Promise.resolve(ctx.integracao()).then((i) => i?.codUsu ?? null, () => null) : ctx.currentErpPerm()?.codUsu ?? null;
+            return observarCentral({ name, args, codUsu: () => codUsu, fonte: certSourceFor(key, consulta, acessoAtivo()?.profile?.databaseType).fonte,
+                tabelaDaEntidade: (e) => permSourceFor(key, consulta).tabelaDaEntidade(e) });
+        } catch { return null; }
+    };
+    // Observação: esta leitura foi recusada pela trava de telas; a herança das donas a liberaria?
+    ctx.observarLiberacao = (name, args) => {
+        try {
+            if (!observavel(name) || modoCentral() !== 'observar') return null;
+            const upstream = ctx.mode === 'multi' ? ctx.router.activeUpstream() : ctx._upstream;
+            const perm = ctx.currentErpPerm();
+            if (!upstream || !perm || !ctx.currentClientId()) return null;
+            const e = fonteCentral(upstream);
+            const fonte = permSourceFor(ctx.currentClientId(), e.call);
+            const quem = codUsuCentral();
+            const conferir = async () => {
+                const codUsu = await quem;
+                if (!Number.isInteger(codUsu)) return null;
+                const o = { codUsu, canal: perm.canal ?? 'whatsapp', fonte };
+                // recusa de outra trava (tabela protegida, canal) não é da herança
+                if (!(await checkPerm(name, args, o)) || await checkPerm(name, args, { ...o, heranca: e.cadeia.donosQueAbrem })) return null;
+                return { status: 'liberaria', codUsu };
+            };
+            let timer;
+            return Promise.race([conferir(), new Promise((ok) => { timer = setTimeout(() => ok(null), 5000); })]).catch(() => null).finally(() => clearTimeout(timer));
+        } catch { return null; }
     };
     ctx.setErpCodUsu = (codUsu) => {
         if (ctx.mode === 'multi') ctx.router.setActiveErpCodUsu?.(codUsu);
@@ -661,7 +748,8 @@ async function buildMcpServerFor(ctx) {
             const router = ctx.router;
             if (isRoutingTool(name)) {
                 if (name === ROUTING_TOOLS.list) return textResult(await router.listClientsText());
-                const r = await router.selectClient(args.cliente);
+                ctx.trocas = (ctx.trocas ?? 0) + 1;
+                const r = await router.selectClient(args.cliente).finally(() => { ctx.trocas++; });
                 // P3: ao selecionar o cliente, anexa o briefing da memória do time
                 // da empresa agora ativa (best-effort; '' se desabilitado/vazio).
                 // Glossário da empresa escolhida vem antes do briefing ('' se não houver).
@@ -677,15 +765,21 @@ async function buildMcpServerFor(ctx) {
             if (name === 'mge_mobile_login' && Object.keys(args).filter((k) => k !== 'cliente').length) {
                 return refuse('Use somente as credenciais já configuradas; não informe usuário/senha nos argumentos.');
             }
+            const trocas = ctx.trocas ?? 0;
             if (!READ_TOOLS.has(name)) {
                 const chk = await router.assertWriteTarget(args.cliente);
                 if (!chk.ok) return refuse(chk.text);
             }
-            const { cliente, ...fwd } = args; // remove o eco de roteamento antes de encaminhar
+            let { cliente, ...fwd } = args; // remove o eco de roteamento antes de encaminhar
             const refusedMulti = await ctx.guardTables(name, fwd, router.activeUpstream());
             if (refusedMulti) return refuse(refusedMulti);
             const deniedMulti = await ctx.guardPerm(name, fwd, router.activeUpstream());
             if (deniedMulti) return refuse(deniedMulti);
+            const centralMulti = await ctx.filtrarCentral(request, name, fwd, router.activeUpstream());
+            if (centralMulti?.recusa) return refuse(centralMulti.recusa);
+            if (centralMulti) fwd = centralMulti.args;
+            // as travas acima valem para o cliente em que a chamada começou
+            if ((ctx.trocas ?? 0) !== trocas) return refuse('RECUSADO: o cliente ativo foi trocado durante esta chamada, e nada foi enviado. Confira o cliente e repita.');
             const result = isUploadCall(name, fwd)
                 ? await handleUpload(name, fwd, router.activeUpstream(), router.activeAccessKey(), router.activeName())
                 : await router.activeUpstream().callTool({ name, arguments: fwd }, undefined, callOptionsFor(name));
@@ -694,7 +788,7 @@ async function buildMcpServerFor(ctx) {
             // P4: captura automática (fire-and-forget) de escritas ERP bem-sucedidas.
             if (!isUploadCall(name, fwd)) fireCapture(ctx, name, fwd, result);
             if (result.isError) return { ...result, content: [{ type: 'text', text: context }, ...result.content] };
-            return result;
+            return comAviso(result, centralMulti);
         }
 
         // ── single (cliente fixo: ?profile ou OAuth de 1 cliente) ──
@@ -708,9 +802,11 @@ async function buildMcpServerFor(ctx) {
         if (refused) return refuse(refused);
         const denied = await ctx.guardPerm(name, args, upstream);
         if (denied) return refuse(denied);
+        const central = await ctx.filtrarCentral(request, name, args, upstream);
+        if (central?.recusa) return refuse(central.recusa);
         const result = isUploadCall(name, args)
             ? await handleUpload(name, args, upstream, agentAccess.key, agentAccess.name)
-            : await upstream.callTool({ name, arguments: args }, undefined, callOptionsFor(name));
+            : await upstream.callTool({ name, arguments: central?.args ?? args }, undefined, callOptionsFor(name));
         const { name: accName, profile } = agentAccess;
         const detail = JSON.stringify(result);
         const context = `MCP=${accName}; empresa=${profile.company}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}`;
@@ -718,7 +814,7 @@ async function buildMcpServerFor(ctx) {
         if (!isUploadCall(name, args)) fireCapture(ctx, name, args, result);
         if (falhaDeLogin(result)) loginBlocked = `${context}; erro=${detail}; aguardar correção confirmada antes de uma nova sessão.`;
         if (result.isError || loginBlocked) return { ...result, content: [{ type: 'text', text: context }, ...result.content] };
-        return result;
+        return comAviso(result, central);
     };
     // Auditoria por chamada: toda saída (ok, erro do ERP ou recusa de uma trava) vira um
     // registro no portal, ligado ao usuário do token. Não atrasa a resposta.

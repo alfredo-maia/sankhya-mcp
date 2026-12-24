@@ -24,6 +24,7 @@
 
 | Ferramenta | Finalidade |
 |---|---|
+| `mge_certificacao_regras` | Regras da Central de Certificações de um usuário e o filtro que elas gerariam numa tabela (somente leitura). |
 | `mge_modulo_upload_jar` | Preparar/gravar um JAR; pode usar ativação gerenciada quando configurada. |
 | `mge_modulo_baixar_jar` | Baixar o JAR gravado no ERP por link temporário (somente leitura). |
 | `mge_modulo_descompilar_jar` | Descompilar o JAR com o JADX: resumo do módulo e link do fonte (somente leitura). |

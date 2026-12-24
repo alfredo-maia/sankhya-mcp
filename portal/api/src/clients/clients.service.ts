@@ -240,6 +240,9 @@ export class ClientsService {
         out.security.sessionHours = dto.security.sessionHours;
       // trava de permissões do Sankhya: só guarda o desligamento; ausente = ligada
       if (dto.security.erpPermissions === false) out.security.erpPermissions = false;
+      // Central de Certificações: ausente = desligada
+      if (dto.security.centralCertificacao === 'observar' || dto.security.centralCertificacao === 'aplicar')
+        out.security.centralCertificacao = dto.security.centralCertificacao;
     }
     return out;
   }
