@@ -150,3 +150,9 @@ respostas) e ajusta até 3 lembranças da pessoa. Roda numa cópia descartável 
 enviado à pessoa. Se ela voltar a escrever, a revisão para. `/esquecer` também começa uma conversa nova.
 O mesmo relatório pedido em 3 dias diferentes faz o menu sugerir salvar, uma vez (só o hash fica no estado).
 `WA_REVISAR_MS` (padrão 60000) é o intervalo de procura; 0 desliga a revisão.
+
+## Arquivos
+- **Recebidos:** PDF, `.xlsx`, CSV, XML e TXT de até 16 MB, lidos no servidor e apagados em seguida. PDF sem texto
+  (escaneado) vai como imagem, até 3 páginas. Planilha chega à IA com a soma de cada coluna já calculada por código.
+  O histórico guarda só o nome do arquivo e o pedido.
+- **Enviados:** `mge_relatorio_gerar` com `formato: "excel"` (planilha com todos os grupos e totais em fórmula).

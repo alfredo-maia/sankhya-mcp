@@ -90,4 +90,15 @@ for (const x of [{ empilharPor: 'Empresa.NOMEFANTASIA', limite: 5 }, { empilharP
     const um = DADOS.filter((x) => x.CODVEND === 1); const neg = DADOS.map((x) => ({ ...x, VLRNOTA: -5 })); const zero = DADOS.map((x) => ({ ...x, VLRNOTA: 0 }));
     for (const dados of [um, neg, zero]) for (const x of Object.values(casos)) { const { desenho } = await gerar(x, dados); const s = desenharImagem(desenho); assert.ok(s.length > 1000); await desenharPdf(desenho); }
 }
+// 9) Excel: números de verdade, todos os grupos, total igual ao do ERP em todas as formas
+{
+    const { gerarXlsx } = await import('../core/xlsx.js'); const { lerXlsx } = await import('../whatsapp/src/planilha.js');
+    for (const x of [{}, { ranking: 'abc', limite: 3 }, { ranking: 'comparado', ...OUT }, { empilharPor: 'Empresa.NOMEFANTASIA' }, { ...TEMPO, empilharPor: 'Empresa.NOMEFANTASIA' }, { somar: [] }]) {
+        const { planilha, resumo } = await gerar({ ...x, formato: 'excel' }); const lidas = lerXlsx(gerarXlsx(planilha)); const d = lidas.find((l) => l.nome !== 'Resumo');
+        const col = d.linhas[0].indexOf(x.somar ? 'Notas' : 'Total vendido'); assert.equal(soma(d.linhas.slice(1, -1).map((l) => l[col])), resumo.total); assert.equal(d.linhas.at(-1)[col], resumo.total);
+        if (d.nome === 'Dados') assert.equal(d.linhas.length, 14, 'os 12 grupos, sem Outros');
+        if (process.env.SAIDA && x.ranking === 'abc') writeFileSync(`${process.env.SAIDA}/relatorio.xlsx`, gerarXlsx(planilha));
+    }
+    assert.equal((await gerar({})).planilha, null);
+}
 console.log('relatorio-formas: ok');

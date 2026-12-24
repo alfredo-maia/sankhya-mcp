@@ -8,7 +8,7 @@ export default [
   {
     definition: {
     name: "mge_relatorio_gerar",
-    description: "Gera um relatório com gráfico: imagem para ler no celular (total, comparação, evolução no tempo e ranking em barras) e/ou PDF (o mesmo, mais a tabela completa), com a marca da empresa. Use quando pedirem gráfico, dashboard, painel, relatório ou PDF. A ferramenta lê TODOS os registros do filtro e desenha com esses números: não é preciso chamar mge_crud_resumir antes, e nenhum valor é informado por quem chama (só a meta, quando a pessoa disser). Devolve o resumo dos números e o link do arquivo. Os argumentos de leitura (rootEntity, criteriaExpression, parameters) são os do mge_crud_resumir.",
+    description: "Gera um relatório com gráfico: imagem para ler no celular (total, comparação, evolução no tempo e ranking em barras) e/ou PDF (o mesmo, mais a tabela completa), com a marca da empresa, ou planilha Excel. Use quando pedirem gráfico, dashboard, painel, relatório, PDF ou Excel. A ferramenta lê TODOS os registros do filtro e desenha com esses números: não é preciso chamar mge_crud_resumir antes, e nenhum valor é informado por quem chama (só a meta, quando a pessoa disser). Devolve o resumo dos números e o link do arquivo. Os argumentos de leitura (rootEntity, criteriaExpression, parameters) são os do mge_crud_resumir.",
     inputSchema: {
         type: "object",
         properties: {
@@ -21,7 +21,7 @@ export default [
             rotuloEmpilhar: { type: "string", description: "Nome dessa divisão (ex.: Empresa)" },
             meta: { type: "number", description: "Meta do total, só se a PESSOA disse o valor nesta conversa ou em lembrança dela. Nunca suponha." },
             rotuloMeta: { type: "string", description: "Nome da meta (ex.: Meta de novembro)" },
-            formato: { type: "string", enum: ["imagem", "pdf", "ambos"], description: "Padrão: imagem. Use pdf quando pedirem PDF, relatório para imprimir ou a lista completa." },
+            formato: { type: "string", enum: ["imagem", "pdf", "ambos", "excel"], description: "Padrão: imagem. excel: planilha .xlsx com todos os grupos e números somáveis, sem gráfico. Use pdf quando pedirem PDF, relatório para imprimir ou a lista completa." },
             rootEntity: { type: "string", description: "Entidade raiz (ex.: CabecalhoNota, Financeiro, ItemNota)" },
             criteriaExpression: { type: "string", description: "Filtro com '?' nas datas e valores (ex.: this.DTNEG >= ? AND this.DTNEG < ? AND this.TIPMOV = 'V')" },
             parameters: { type: "array", items: { type: "object", properties: { type: { type: "string" }, value: {} } }, description: "Parâmetros dos '?' (type I, S, F, D; datas dd/mm/aaaa)" },
@@ -54,10 +54,15 @@ export default [
             loadRecords: async (xml) => (await callXml("CRUDServiceProvider.loadRecords", xml, { module: "mge" })).data,
         }, { marca: _marca ?? null, restrito: _marca?.restrito === true });
         if (r.vazio) return { content: [{ type: "text", text: JSON.stringify({ titulo: a.titulo, registros: 0, aviso: "Nenhum registro com esse filtro; nenhum arquivo foi gerado." }) }] };
-        const { desenharImagem, desenharPdf } = await import("../core/relatorio-desenho.js");
         const nome = nomeSeguro(a.titulo + (a.subtitulo ? `-${a.subtitulo}` : "")).slice(0, 70);
         const recurso = (ext, mimeType, dados) => ({ type: "resource", resource: { uri: `${ARQUIVO_URI}${nome}.${ext}`, mimeType, blob: dados.toString("base64") } });
         const content = [{ type: "text", text: JSON.stringify(r.resumo, null, 2) }];
+        if (a.formato === "excel") {
+            const { gerarXlsx } = await import("../core/xlsx.js");
+            content.push(recurso("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", gerarXlsx(r.planilha)));
+            return { content };
+        }
+        const { desenharImagem, desenharPdf } = await import("../core/relatorio-desenho.js");
         if (a.formato !== "pdf") content.push(recurso("png", "image/png", desenharImagem(r.desenho)));
         if (a.formato !== "imagem") content.push(recurso("pdf", "application/pdf", await desenharPdf(r.desenho)));
         return { content };

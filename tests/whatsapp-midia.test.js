@@ -30,7 +30,7 @@ const audio = (seconds = 8, extra = {}) => ({ audioMessage: { seconds, ptt: true
     assert.deepEqual(midiaDe({ imageMessage: { caption: 'esse boleto' } }), { tipo: 'imagem', bytes: null, legenda: 'esse boleto' });
     assert.equal(midiaDe({ ephemeralMessage: { message: audio(3) } }).tipo, 'audio');
     assert.equal(midiaDe({ viewOnceMessageV2: { message: { imageMessage: {} } } }).tipo, 'imagem');
-    assert.deepEqual(midiaDe({ documentMessage: { fileName: 'x.pdf' } }), { tipo: 'outro', nome: 'documento' });
+    assert.deepEqual(midiaDe({ documentMessage: { fileName: 'x.pdf' } }), { tipo: 'documento', arquivo: 'x.pdf', formato: 'pdf', bytes: null, legenda: null });
     assert.deepEqual(midiaDe({ stickerMessage: { isAnimated: true, fileLength: '9000' } }), { tipo: 'figurinha', animada: true, bytes: 9000 });
     assert.equal(midiaDe({ stickerMessage: {} }).animada, false);
     assert.equal(midiaDe({ protocolMessage: {} }), null);
@@ -59,7 +59,7 @@ const audio = (seconds = 8, extra = {}) => ({ audioMessage: { seconds, ptt: true
     assert.match(recusaDaMidia({ tipo: 'audio', segundos: MAX_SEGUNDOS + 1 }), /Áudio longo demais/);
     assert.match(recusaDaMidia({ tipo: 'video', segundos: 600 }), /Vídeo longo demais/);
     assert.match(recusaDaMidia({ tipo: 'imagem', bytes: MAX_BYTES + 1 }), /grande demais/);
-    assert.match(recusaDaMidia({ tipo: 'outro', nome: 'documento' }), /não leio documento/);
+    assert.match(recusaDaMidia({ tipo: 'outro', nome: 'contato' }), /não leio contato/);
     assert.equal(recusaDaMidia({ tipo: 'figurinha', bytes: 9000 }), null, 'figurinha não é recusada');
 }
 
@@ -269,11 +269,11 @@ function montar({ midia, processar } = {}) {
     let baixou = 0;
     const t = montar({ processar: async () => { baixou++; return { fala: 'x', imagens: [] }; } });
     await t.a.onEvent(recebida(audio(MAX_SEGUNDOS + 30)));
-    await t.a.onEvent(recebida({ documentMessage: { fileName: 'nota.pdf' } }));
+    await t.a.onEvent(recebida({ documentMessage: { fileName: 'nota.docx' } }));
     assert.equal(baixou, 0);
     assert.equal(t.claude.length, 0);
     assert.match(t.sent[0], /Áudio longo demais/);
-    assert.match(t.sent[1], /não leio documento/);
+    assert.match(t.sent[1], /Não leio esse tipo de arquivo/);
     assert.ok(t.logs.some((l) => l.m === 'midia recusada' && l.tipo === 'documento'));
     const t3 = montar({ processar: async () => { throw new Error('ffmpeg saiu com 1'); } });
     await t3.a.onEvent(recebida({ stickerMessage: {} }));

@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { formatoDoArquivo, lerDocumento, perguntaDoDocumento } from './documento.js';
 
 /** Duração máxima de áudio e vídeo (segundos). */
 export const MAX_SEGUNDOS = 120;
@@ -43,7 +44,7 @@ const texto = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
 /**
  * Tipo de mídia de uma mensagem, ou null se não for mídia.
- * tipo: 'audio' | 'video' | 'imagem' | 'figurinha' | 'outro' (documento, contato, localização).
+ * tipo: 'audio' | 'video' | 'imagem' | 'figurinha' | 'documento' (formato null = não lemos) | 'outro' (contato, localização).
  */
 export function midiaDe(message) {
     const m = desembrulhar(message);
@@ -53,14 +54,23 @@ export function midiaDe(message) {
     if (v) return { tipo: 'video', segundos: num(v.seconds), bytes: num(v.fileLength), legenda: texto(v.caption) };
     if (m.imageMessage) return { tipo: 'imagem', bytes: num(m.imageMessage.fileLength), legenda: texto(m.imageMessage.caption) };
     if (m.stickerMessage) return { tipo: 'figurinha', animada: m.stickerMessage.isAnimated === true, bytes: num(m.stickerMessage.fileLength) };
-    const outro = m.documentMessage ? 'documento' : m.contactMessage || m.contactsArrayMessage ? 'contato'
+    const d = m.documentMessage;
+    if (d) {
+        const base = { bytes: num(d.fileLength), legenda: texto(d.caption) === texto(d.fileName) ? null : texto(d.caption) };
+        // foto mandada "como documento" é foto
+        if (/^image\/(jpeg|png|webp)$/i.test(d.mimetype ?? '')) return { tipo: 'imagem', ...base };
+        const arquivo = texto(d.fileName) ?? texto(d.title);
+        return { tipo: 'documento', arquivo, formato: formatoDoArquivo(arquivo, d.mimetype), ...base };
+    }
+    const outro = m.contactMessage || m.contactsArrayMessage ? 'contato'
         : m.locationMessage || m.liveLocationMessage ? 'localização' : null;
     return outro ? { tipo: 'outro', nome: outro } : null;
 }
 
 /** Motivo para recusar a mídia antes de baixar, ou null. */
 export function recusaDaMidia(midia) {
-    if (midia.tipo === 'outro') return `Ainda não leio ${midia.nome} por aqui. Mande sua pergunta por texto, áudio, vídeo, foto ou figurinha.`;
+    if (midia.tipo === 'outro') return `Ainda não leio ${midia.nome} por aqui. Mande sua pergunta por texto, áudio, vídeo, foto ou arquivo.`;
+    if (midia.tipo === 'documento' && !midia.formato) return 'Não leio esse tipo de arquivo. Mande em PDF, Excel (.xlsx), CSV, XML ou TXT.';
     if (midia.bytes != null && midia.bytes > MAX_BYTES) return `Arquivo grande demais (máximo ${MAX_BYTES / 1024 / 1024} MB). Mande um mais curto ou escreva a pergunta.`;
     if ((midia.tipo === 'audio' || midia.tipo === 'video') && midia.segundos != null && midia.segundos > MAX_SEGUNDOS) {
         return `${midia.tipo === 'audio' ? 'Áudio' : 'Vídeo'} longo demais: eu ouço até ${MAX_SEGUNDOS / 60} minutos. Mande um mais curto ou escreva a pergunta.`;
@@ -151,6 +161,10 @@ export function criarProcessadorDeMidia(opts) {
         try {
             const entrada = path.join(dir, 'entrada');
             await writeFile(entrada, buf, { mode: 0o600 });
+            if (midia.tipo === 'documento') {
+                const { texto: conteudo, imagens } = await lerDocumento({ buf, entrada, dir, formato: midia.formato, run, imagem: async (arq) => ({ media_type: 'image/jpeg', data: (await readFile(arq)).toString('base64') }) });
+                return { fala: null, imagens, conteudo };
+            }
             if (midia.tipo === 'audio') return { fala: await transcrever(dir, entrada), imagens: [] };
             if (midia.tipo === 'imagem') return { fala: null, imagens: [await jpeg(dir, entrada)] };
             if (midia.tipo === 'figurinha') return { fala: null, imagens: [await figurinha(dir, entrada)] };
@@ -167,7 +181,8 @@ export function criarProcessadorDeMidia(opts) {
 }
 
 /** Pergunta que vai ao assistente a partir da mídia (a fala é da própria pessoa). */
-export function perguntaDaMidia(midia, { fala, imagens }) {
+export function perguntaDaMidia(midia, { fala, imagens, conteudo }) {
+    if (midia.tipo === 'documento') return perguntaDoDocumento(midia, conteudo);
     const partes = [];
     if (midia.tipo === 'audio') partes.push('[Mensagem de voz, transcrita automaticamente: pode haver erros em nomes e números]');
     if (midia.tipo === 'video') partes.push(`[Vídeo${imagens.length ? ': segue um quadro do meio' : ''}; a fala foi transcrita automaticamente e pode ter erros em nomes e números]`);
