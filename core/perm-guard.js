@@ -18,7 +18,7 @@ import { READ_TOOLS } from './tool-policy.js';
 import { tabelasDoSql } from './sql-tables.js';
 import { fechaParenteses, fimAspas, predicadosDeLigacao } from './crud-ligacao.js';
 
-const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity' };
+const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity', mge_relatorio_gerar: 'rootEntity' };
 /** Ferramentas que não leem dados do ERP (guias, estado da sessão). */
 const SEM_DADOS = new Set(['mge_guia', 'mge_session_status', 'mge_mobile_login']);
 

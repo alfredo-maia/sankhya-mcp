@@ -116,6 +116,7 @@ export class WhatsappFeatureDto {
   @IsOptional() @IsInt() @Min(1) @Max(90) loginValidityDays?: number | null;
   @IsOptional() @IsBoolean() memoria?: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(365) memoriaDias?: number | null;
+  @IsOptional() @IsBoolean() graficos?: boolean;
 }
 
 export class SecurityFeatureDto {

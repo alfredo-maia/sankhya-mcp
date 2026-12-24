@@ -113,6 +113,8 @@ export interface WhatsappFeature {
   memoria?: boolean;
   /** Dias que cada lembrança vale (padrão 90). */
   memoriaDias?: number | null;
+  /** Relatórios em imagem e PDF pelo WhatsApp (opt-in). */
+  graficos?: boolean;
 }
 /** Pedido de confirmação de acesso de uma rede nova (link do agente). */
 export interface AccessChallenge {

@@ -53,6 +53,9 @@ export function evolutionClient({ baseUrl, apiKey, fetchImpl = fetch }) {
         /** Documento (PDF, XML) em base64, com o nome do arquivo. */
         sendDocument: (instance, number, { fileName, mimetype, base64, caption }) =>
             call('POST', `/message/sendMedia/${instance}`, { number, mediatype: 'document', mimetype, media: base64, fileName, ...(caption ? { caption } : {}) }),
+        /** Imagem (gráfico) em base64: aparece na conversa, sem precisar abrir. */
+        sendImage: (instance, number, { fileName, mimetype, base64, caption }) =>
+            call('POST', `/message/sendMedia/${instance}`, { number, mediatype: 'image', mimetype, media: base64, fileName, ...(caption ? { caption } : {}) }),
         presence: (instance, number) => call('POST', `/chat/sendPresence/${instance}`, { number, presence: 'composing', delay: 3000 }),
         state: (instance) => call('GET', `/instance/connectionState/${instance}`),
         async exists(instance) {

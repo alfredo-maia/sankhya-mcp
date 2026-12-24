@@ -7,7 +7,7 @@ import { referenciasDoSql } from './sql-tables.js';
 import { ligacoesCitadas } from './perm-guard.js';
 
 const PROFUNDIDADE = 6;
-const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity' };
+const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity', mge_relatorio_gerar: 'rootEntity' };
 const OUTRAS = new Set(['mge_nota_segunda_via', 'mge_boleto_segunda_via', 'mge_simular_valores_nota', 'mge_kardex_gerar', 'mge_consulta_produtos', 'mge_generic_raw_service']);
 export const filtravel = (name) => name === 'mge_dbexplorer_query' || Object.hasOwn(ENTITY_ARG, name) || OUTRAS.has(name);
 

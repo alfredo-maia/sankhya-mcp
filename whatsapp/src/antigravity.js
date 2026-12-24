@@ -77,8 +77,8 @@ export function agySettings({ agyDir, parentDir = null, imgDir = null, useGemini
 }
 
 /** Prompt de sistema em AGENTS.md (mesmas regras do Claude + sem links file:// no WhatsApp). */
-export function agySystemPrompt(link, now = new Date(), tz = DEFAULT_TZ, memoria = null, glossario = null, historico = false) {
-    return `${systemPrompt(link, now, tz, memoria, glossario, historico)}
+export function agySystemPrompt(link, now = new Date(), tz = DEFAULT_TZ, memoria = null, glossario = null, historico = false, graficos = false) {
+    return `${systemPrompt(link, now, tz, memoria, glossario, historico, graficos)}
 - Nunca inclua links file://, caminhos de arquivo ou marcação de código na resposta.`;
 }
 
@@ -123,16 +123,16 @@ export function errorKindOfAntigravity(res) {
 
 /**
  * Executa uma pergunta no Antigravity CLI de forma isolada.
- * params: { prompt, link, mcpConfigPath, model, resumeId, now, tz, memoria, glossario, imagens, historico }
+ * params: { prompt, link, mcpConfigPath, model, resumeId, now, tz, memoria, glossario, imagens, historico, graficos }
  * opts: { bin, cwd, env, timeoutMs, tmpDir }
  */
 export function runAntigravity(params, { bin = 'agy', cwd, env = process.env, timeoutMs = 180000, tmpDir = os.tmpdir() } = {}) {
     const { prompt, link, mcpConfigPath, model = DEFAULT_AGY_MODEL, resumeId = null, now = new Date(),
-        tz = DEFAULT_TZ, memoria = null, glossario = null, imagens = [], historico = false } = params;
+        tz = DEFAULT_TZ, memoria = null, glossario = null, imagens = [], historico = false, graficos = false } = params;
     const agyDir = path.join(cwd, 'agy');
     const agentsDir = path.join(agyDir, '.agents');
     mkdirSync(agentsDir, { recursive: true, mode: 0o700 });
-    writeFileSync(path.join(agyDir, 'AGENTS.md'), agySystemPrompt(link, now, tz, memoria, glossario, historico), { mode: 0o600 });
+    writeFileSync(path.join(agyDir, 'AGENTS.md'), agySystemPrompt(link, now, tz, memoria, glossario, historico, graficos), { mode: 0o600 });
     writeFileSync(path.join(agentsDir, 'mcp_config.json'), JSON.stringify(agyMcpConfigFromClaudeFile(mcpConfigPath)), { mode: 0o600 });
 
     let imgDir = null;

@@ -147,6 +147,8 @@ export interface WhatsappFeature {
   memoria?: boolean;
   /** Dias que cada lembrança vale. null/ausente = padrão (90), entre 1 e 365. */
   memoriaDias?: number | null;
+  /** Relatórios em imagem e PDF pelo WhatsApp (mge_relatorio_gerar). Opt-in: ausente/false = desligado. */
+  graficos?: boolean;
 }
 
 export const DEFAULT_WA_MEMORY_DAYS = 90;

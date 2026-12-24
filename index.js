@@ -19,6 +19,7 @@ import { visibleTools, checkCall } from "./core/tool-policy.js";
 
 import dbexplorerCrudTools from "./tools/dbexplorer-crud.js";
 import crudResumoTools from "./tools/crud-resumo.js";
+import relatorioTools from "./tools/relatorio.js";
 import segundaViaTools from "./tools/segunda-via.js";
 import vendasTools from "./tools/vendas.js";
 import dicionarioDadosTools from "./tools/dicionario-dados.js";

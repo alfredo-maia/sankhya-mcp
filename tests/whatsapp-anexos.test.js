@@ -62,6 +62,15 @@ function montar({ status = 200 } = {}) {
     assert.equal(t.docs[0].number, '5562');
 }
 
+// 3b) PNG do relatório vai como imagem na conversa, não como documento
+{
+    const imgs = []; const docs = [];
+    const fetchImpl = async () => ({ ok: true, status: 200, headers: new Map([['content-disposition', 'attachment; filename="Vendas.png"'], ['content-type', 'image/png']]), arrayBuffer: async () => PDF });
+    const anexos = criarAnexos({ gatewayBase: 'http://mcp:3107', fetchImpl, evolution: { sendImage: async (i, n, m) => { imgs.push(m); }, sendDocument: async (i, n, m) => { docs.push(m); } } });
+    assert.deepEqual(await anexos.responder('inst', '5562', `Vendas\n/arquivos/${ID1}`, async () => {}), { anexos: 1, falhas: 0 });
+    assert.equal(imgs[0].fileName, 'Vendas.png'); assert.equal(docs.length, 0);
+}
+
 // 4) só o link na resposta: manda uma frase curta; link vencido: avisa e não manda documento
 {
     const t = montar();

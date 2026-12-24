@@ -21,6 +21,8 @@ aparelho > Conectar com número de telefone). O admin libera o recurso por empre
   `read_url(*)` e leitura fora de anexos temporários negados; só `enabledTools` de `READ_TOOLS`).
 - **Texto no formato do WhatsApp** (`src/formato.js`). Markdown comum (`**negrito**`, títulos, tabelas) é convertido antes do envio, e
   resposta com mais de 3.500 caracteres vai em até 4 mensagens, sem cortar linha. Código PIX, links e trechos de código não são alterados.
+- **Gráficos e PDF** (opcional por empresa: Integrações > WhatsApp > *Gráficos e PDF*). A ferramenta `mge_relatorio_gerar` lê o ERP e desenha
+  com os números lidos; a IA não informa valores. O PNG vai como imagem na conversa e o PDF como documento.
 - **Sem loop.** As respostas começam com 🤖 e o serviço ignora as próprias mensagens (pelo id e pela marca).
 - Limite diário por vínculo (`WA_MAX_PER_DAY`, padrão 60). A conversa continua por 30 min; `/novo` reinicia.
 - **Não guarda o WhatsApp do usuário.** O vínculo dá ao Evolution acesso a todas as conversas do

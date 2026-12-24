@@ -322,6 +322,12 @@ function refuse(text) {
 }
 
 /** Resposta filtrada pela Central de Certificações leva o aviso, depois dos dados. */
+/** Relatório: marca da empresa e aviso de filtro entram aqui, depois das travas; o que vier de fora em _marca é descartado. */
+function comMarca(name, args, acesso, central) {
+    if (name !== 'mge_relatorio_gerar') return args;
+    const { _marca, ...resto } = args ?? {};
+    return { ...resto, _marca: { ...(acesso?.marca ?? {}), restrito: Boolean(central?.filtrou?.length) } };
+}
 const comAviso = (result, central) => (central?.filtrou?.length ? { ...result, content: [...(result.content ?? []), { type: 'text', text: avisoFiltro(central.filtrou) }] } : result);
 
 /** Linhas devolvidas por uma consulta (melhor esforço; null se não der para saber). */
@@ -622,7 +628,7 @@ async function buildMcpServerFor(ctx) {
         // Canal WhatsApp: a IA só enxerga as ferramentas que o gateway aceita.
         const onlyAllowed = (list) => {
             const allowed = ctx.currentAllowed();
-            return allowed ? list.filter((def) => allowed.has(def.name)) : list;
+            return allowed ? list.filter((def) => allowed.has(def.name) && !(def.name === 'mge_relatorio_gerar' && ctx.currentFeatures()?.whatsapp?.graficos !== true)) : list;
         };
         if (ctx.mode !== 'multi') {
             const listed = await ctx._upstream.listTools();
@@ -677,6 +683,9 @@ async function buildMcpServerFor(ctx) {
 
         // Canal WhatsApp: só as ferramentas da lista, sem subconsulta nem filtro por dado
         // pessoal. Vem ANTES de tudo (ajuda, memória, roteamento): a lista é fechada.
+        if (name === 'mge_relatorio_gerar' && ctx.currentAllowed() && ctx.currentFeatures()?.whatsapp?.graficos !== true) {
+            return refuse('RECUSADO: gráficos e PDF pelo WhatsApp não estão ligados para esta empresa. O administrador liga em Integrações, na aba do WhatsApp. Responda em texto, com mge_crud_resumir.');
+        }
         const channelRefusal = checkChannel(name, args, ctx.currentAllowed());
         if (channelRefusal) return refuse(channelRefusal);
 
@@ -787,7 +796,7 @@ async function buildMcpServerFor(ctx) {
             if ((ctx.trocas ?? 0) !== trocas) return refuse('RECUSADO: o cliente ativo foi trocado durante esta chamada, e nada foi enviado. Confira o cliente e repita.');
             const result = isUploadCall(name, fwd)
                 ? await handleUpload(name, fwd, router.activeUpstream(), router.activeAccessKey(), router.activeName())
-                : await router.activeUpstream().callTool({ name, arguments: fwd }, undefined, callOptionsFor(name));
+                : await router.activeUpstream().callTool({ name, arguments: comMarca(name, fwd, router.activeAgentAccess?.(), centralMulti) }, undefined, callOptionsFor(name));
             const p = router.activeProfile() || {};
             const context = `MCP=portal:${router.activeName()}; empresa=${p.company}; ambiente=${p.environment}; URL=${p.url}; usuário=${p.user}`;
             // P4: captura automática (fire-and-forget) de escritas ERP bem-sucedidas.
@@ -811,7 +820,7 @@ async function buildMcpServerFor(ctx) {
         if (central?.recusa) return refuse(central.recusa);
         const result = isUploadCall(name, args)
             ? await handleUpload(name, args, upstream, agentAccess.key, agentAccess.name)
-            : await upstream.callTool({ name, arguments: central?.args ?? args }, undefined, callOptionsFor(name));
+            : await upstream.callTool({ name, arguments: comMarca(name, central?.args ?? args, agentAccess, central) }, undefined, callOptionsFor(name));
         const { name: accName, profile } = agentAccess;
         const detail = JSON.stringify(result);
         const context = `MCP=${accName}; empresa=${profile.company}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}`;

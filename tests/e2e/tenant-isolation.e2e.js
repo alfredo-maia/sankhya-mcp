@@ -266,6 +266,17 @@ try {
             assert.ok(names.includes('sankhya_conversas_buscar'), 'histórico de conversas listado no canal');
         }
     });
+    check('WhatsApp: relatório em imagem só com a chave da empresa ligada', async () => {
+        const pedir = (c) => c.callTool({ name: 'mge_relatorio_gerar', arguments: { titulo: 'Teste', rootEntity: 'Parceiro' } });
+        const r = await pedir(wa);
+        assert.equal(r.isError, true); assert.match(text(r), /não estão ligados para esta empresa/);
+        await api('PATCH', `/clients/${cZapi.id}`, { features: { whatsapp: { enabled: true, graficos: true } } }, adm);
+        try {
+            const novo = await connect(TW, cZapi.id);
+            assert.ok((await novo.listTools()).tools.some((t) => t.name === 'mge_relatorio_gerar'), 'listado com a chave');
+            assert.doesNotMatch(text(await pedir(novo)), /não estão ligados/);
+        } finally { await api('PATCH', `/clients/${cZapi.id}`, { features: { whatsapp: { enabled: true } } }, adm); }
+    });
     check('WhatsApp: histórico de conversas só no canal; a pessoa sai do token (sem a memória avisa; com ela, acha)', async () => {
         const r = await wa.callTool({ name: 'sankhya_conversas_buscar', arguments: { q: 'select faturamento', userId: uSocial.id, clientId: cSocial.id } });
         assert.ok(!r.isError, text(r));

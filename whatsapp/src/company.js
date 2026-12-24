@@ -176,6 +176,8 @@ export function createCompanyAssistant(number, deps) {
                 glossario: g.glossario ?? null,
                 // histórico de conversas pesquisável: mesmo opt-in da memória
                 historico: g.memoria === true,
+                // relatórios em imagem e PDF: opt-in por empresa
+                graficos: g.graficos === true,
             };
             const { res, provider, retomou, jaLogouErro } = await slot(() => executarComFallback({
                 runPrimary: runClaude ? (resumeId) => runClaude(claudeArgs({ ...baseParams, model, resumeId }),

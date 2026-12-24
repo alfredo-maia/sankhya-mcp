@@ -191,6 +191,8 @@ interface FeatureForm {
   waMemoria: boolean;
   /** Dias que cada lembrança vale; vazio = padrão (90). */
   waMemoriaDias: string;
+  /** Relatórios em imagem e PDF pelo WhatsApp. */
+  waGraficos: boolean;
   /** Horas da sessão por login; vazio = padrão (8). */
   secSessionHours: string;
   secOauthOnly: boolean;
@@ -216,6 +218,7 @@ function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
     waLoginDays: num(f?.whatsapp?.loginValidityDays),
     waMemoria: f?.whatsapp?.memoria ?? false,
     waMemoriaDias: num(f?.whatsapp?.memoriaDias),
+    waGraficos: f?.whatsapp?.graficos ?? false,
     secSessionHours: num(f?.security?.sessionHours),
     secOauthOnly: f?.security?.oauthOnly ?? false,
     secErpPermissions: f?.security?.erpPermissions !== false,
@@ -261,6 +264,7 @@ function featuresFrom(form: FeatureForm): FeaturesConfig {
           loginValidityDays: numOrNull(form.waLoginDays),
           memoria: form.waMemoria,
           memoriaDias: numOrNull(form.waMemoriaDias),
+          graficos: form.waGraficos,
         }
       : { enabled: false },
     security: {
@@ -774,6 +778,12 @@ export function Integracoes() {
                           onChange={(e) => set('waMemoriaDias', e.target.value)}
                           placeholder="90"
                         />
+                      </Field>
+                      <Field
+                        label="Gráficos e PDF"
+                        hint="O assistente envia relatórios em imagem e em PDF, com a logo e a cor da empresa. Valem os mesmos acessos do Sankhya de cada pessoa. Dados pessoais, como CPF e telefone, não entram."
+                      >
+                        <Switch checked={form.waGraficos} onChange={(v) => set('waGraficos', v)} disabled={!form.waEnabled} />
                       </Field>
                     </div>
                   </Section>

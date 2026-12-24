@@ -5,7 +5,7 @@ import { tabelasFiltradas } from './central-certificacao.js';
 import { tabelasDoSql } from './sql-tables.js';
 import { ligacoesCitadas, tabelasNoCriterio } from './perm-guard.js';
 
-const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity' };
+const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity', mge_relatorio_gerar: 'rootEntity' };
 export const LIMITE_MS = 5000;
 
 /** A ferramenta lê linhas de tabelas de negócio pelo SQL ou pelo cadastro. */

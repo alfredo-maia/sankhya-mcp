@@ -18,6 +18,8 @@ export const WHATSAPP_ALLOWED_TOOLS: readonly string[] = Object.freeze([
   'mge_crud_find',
   'mge_crud_load_records',
   'mge_crud_resumir',
+  // imagem e PDF: o gateway só aceita neste canal com features.whatsapp.graficos ligado na empresa
+  'mge_relatorio_gerar',
   'mge_nota_segunda_via',
   'mge_boleto_segunda_via',
   'mge_guia',

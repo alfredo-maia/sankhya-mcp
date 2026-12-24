@@ -44,7 +44,7 @@ export function blockedTableIn(args, compiled) {
     return null;
 }
 
-const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity' };
+const ENTITY_ARG = { mge_crud_find: 'entityName', mge_crud_load_records: 'rootEntity', mge_crud_resumir: 'rootEntity', mge_relatorio_gerar: 'rootEntity' };
 /** Ferramentas que leem tabelas fixas (sem entidade no argumento). */
 const TABELAS_DA_FERRAMENTA = Object.freeze({
     mge_nota_segunda_via: ['TGFCAB', 'TGFNFE'],

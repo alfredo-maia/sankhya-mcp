@@ -152,6 +152,8 @@ const lr = (ent, extra = {}) => ['mge_crud_load_records', { rootEntity: ent, cri
     assert.equal(await pode(fonte, 51, 'mge_crud_resumir', { rootEntity: 'CabecalhoNota', agruparPor: ['DTNEG:mes'], somar: ['VLRNOTA'] }), null);
     assert.match(await pode(fonte, 51, 'mge_crud_resumir', { rootEntity: 'Financeiro', somar: ['VLRDESDOB'] }), /Financeiro \(TGFFIN\)/);
     assert.match(await pode(fonte, 51, 'mge_crud_resumir', { rootEntity: 'CabecalhoNota', agruparPor: ['Parceiro.NOMEPARC'] }), /Parceiro \(TGFPAR\)/);
+    assert.match(await pode(fonte, 51, 'mge_relatorio_gerar', { rootEntity: 'CabecalhoNota', agruparPor: ['Parceiro.NOMEPARC'] }), /Parceiro \(TGFPAR\)/);
+    assert.match(await pode(fonte, 51, 'mge_relatorio_gerar', { rootEntity: 'Financeiro', somar: ['VLRDESDOB'] }), /Financeiro \(TGFFIN\)/);
 }
 {
     // falha ou resposta truncada da leitura de permissões = nega

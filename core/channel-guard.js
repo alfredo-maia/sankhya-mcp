@@ -17,6 +17,9 @@ const PORTAL_TOOLS = new Set(['sankhya_receitas_listar', 'sankhya_receita_ler', 
 // Argumentos que só ESCOLHEM campos a devolver (o valor sai mascarado).
 const SELECTION_ARGS = new Set(['fields', 'fieldset']);
 
+// Textos que só aparecem no relatório (título, rodapé, rótulos): nunca chegam ao ERP e saem mascarados.
+const TEXTOS_DO_RELATORIO = new Set(['titulo', 'subtitulo', 'filtros', 'rotuloComparacao', 'rotuloValor', 'rotuloRegistros', 'rotuloGrupo', 'formato', 'unidade']);
+
 const SQL_ESCAPE = /\bselect\b|\bunion\b|\bexec(?:ute)?\b|\binsert\b|\bupdate\b|\bdelete\b|\bmerge\b|\bdrop\b|\balter\b|\bcreate\b|\bgrant\b|\bdbms_\w+|\butl_\w+|;|--|\/\*|\*\//i;
 const WORD = /[A-Za-z_][A-Za-z0-9_$#.]*/g;
 
@@ -45,7 +48,7 @@ export function checkChannel(name, args, allowed) {
     // Relatórios salvos e histórico de conversas: o texto vai para o portal, não para o ERP.
     // Cada passo de receita, quando executado, passa de novo por esta trava com a ferramenta de verdade.
     if (PORTAL_TOOLS.has(name)) return null;
-    const filterArgs = Object.entries(args || {}).filter(([k]) => !SELECTION_ARGS.has(k)).map(([, v]) => v);
+    const filterArgs = Object.entries(args || {}).filter(([k]) => !SELECTION_ARGS.has(k) && !(name === 'mge_relatorio_gerar' && TEXTOS_DO_RELATORIO.has(k))).map(([, v]) => v);
     for (const t of texts(filterArgs)) {
         if (SQL_ESCAPE.test(t)) {
             return 'RECUSADO: pelo WhatsApp o filtro não pode ter subconsulta, comando SQL ou comentário. Use só condições simples sobre os campos da entidade.';

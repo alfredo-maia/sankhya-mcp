@@ -21,6 +21,7 @@ export const READ_TOOLS = new Set([
     "mge_crud_find",
     "mge_crud_load_records",
     "mge_crud_resumir",
+    "mge_relatorio_gerar",
     "mge_consulta_produtos",
     "mge_kardex_gerar",
     "mge_simular_valores_nota",

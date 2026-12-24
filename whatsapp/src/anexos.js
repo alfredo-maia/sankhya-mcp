@@ -1,5 +1,6 @@
 // Arquivos da resposta (DANFE, XML, boleto): o gateway devolve um link /arquivos/<id> e o
-// assistente copia o link na resposta. Aqui o link sai do texto e o arquivo vai como documento.
+// assistente copia o link na resposta. Aqui o link sai do texto e o arquivo vai como documento
+// (ou como imagem, no caso do gráfico).
 //
 // Só o id (32 letras) é aproveitado do texto: o download é sempre feito no gateway interno
 // (gatewayBase), nunca no endereço escrito na resposta — o texto vem do modelo e pode ter sido
@@ -56,7 +57,9 @@ export function criarAnexos({ gatewayBase, evolution, fetchImpl = fetch, log = (
         if (corpo) await enviarTexto(corpo);
         for (const a of arquivos) {
             try {
-                await evolution.sendDocument(instance, to, { fileName: a.nome, mimetype: a.tipo, base64: a.dados.toString('base64') });
+                const midia = { fileName: a.nome, mimetype: a.tipo, base64: a.dados.toString('base64') };
+                if (/^image\/(png|jpeg)$/.test(a.tipo)) await evolution.sendImage(instance, to, midia);
+                else await evolution.sendDocument(instance, to, midia);
                 log('anexo enviado', { instance, tipo: a.tipo, bytes: a.dados.length });
             } catch (e) {
                 log('anexo falhou', { instance, erro: e.message });
