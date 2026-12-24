@@ -39,7 +39,7 @@ const NOME_MIDIA = { audio: 'ouvir o áudio', video: 'abrir o vídeo', imagem: '
  *         now, onAnswered, maxConcurrent, debug, midia? (criarProcessadorDeMidia) }
  */
 /** Medidas da resposta para o log (nunca o texto): é por elas que se confere se a conversa está fluida. */
-export const medidas = (t) => ({ chars: t.length, pergunta: /\?[\s_*]*$/.test(t), codigo: /\b(?:TIPMOV|STATUSNOTA|STATUSNFE|NUNOTA|DTNEG|DTFATUR|COD(?:EMP|PARC|VEND|PROD|TIPOPER)|VLRNOTA)\b/.test(t) });
+export const medidas = (t) => ({ chars: t.length, terminaPerguntando: /\?[\s_*]*$/.test(t), codigo: /\b(?:TIPMOV|STATUSNOTA|STATUSNFE|NUNOTA|DTNEG|DTFATUR|COD(?:EMP|PARC|VEND|PROD|TIPOPER)|VLRNOTA)\b/.test(t) });
 
 export function createCompanyAssistant(number, deps) {
     const { evolution, runClaude, runFallback = null, canRunFallback, antigravityModel = DEFAULT_AGY_MODEL,
