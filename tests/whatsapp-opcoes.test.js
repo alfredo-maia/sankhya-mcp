@@ -42,10 +42,11 @@ const base = { modelo: null, texto: '', graficos: true };
 }
 // 3) o que oferecer
 {
-    assert.deepEqual(chaves(montarMenu({}, { ...base, ferramentas: RESUMO })), ['grafico', 'pdf', 'salvar']);
+    assert.deepEqual(chaves(montarMenu({}, { ...base, ferramentas: RESUMO })), ['grafico', 'pdf', 'excel', 'salvar']);
+    assert.deepEqual(chaves(montarMenu({}, { ...base, ferramentas: [{ nome: 'mge_relatorio_gerar', formato: 'excel' }] })), ['grafico', 'pdf', 'salvar'], 'Excel não conta como gráfico');
     assert.deepEqual(chaves(montarMenu({}, { ...base, ferramentas: RESUMO, graficos: false })), ['salvar'], 'empresa sem gráficos');
-    assert.deepEqual(chaves(montarMenu({}, { ...base, ferramentas: [{ nome: 'mge_relatorio_gerar' }] })), ['pdf', 'salvar'], 'já saiu em imagem');
-    assert.deepEqual(chaves(montarMenu({}, { ...base, ferramentas: [...RESUMO, { nome: 'sankhya_receita_ler' }] })), ['grafico', 'pdf'], 'já está salvo');
+    assert.deepEqual(chaves(montarMenu({}, { ...base, ferramentas: [{ nome: 'mge_relatorio_gerar' }] })), ['pdf', 'excel', 'salvar'], 'já saiu em imagem');
+    assert.deepEqual(chaves(montarMenu({}, { ...base, ferramentas: [...RESUMO, { nome: 'sankhya_receita_ler' }] })), ['grafico', 'pdf', 'excel'], 'já está salvo');
     assert.equal(montarMenu({}, { ...base, ferramentas: [{ nome: 'mge_crud_find' }] }), null, 'consulta simples');
     assert.equal(montarMenu({}, { ...base, ferramentas: undefined, texto: 'Oi, tudo bem?' }), null);
     assert.ok(montarMenu({}, { ...base, ferramentas: undefined, texto: '1. *A* — R$ 1\n2. *B* — R$ 2\n3. *C* — R$ 3' }), 'provedor reserva não informa as ferramentas');
@@ -55,10 +56,10 @@ const base = { modelo: null, texto: '', graficos: true };
     const st = {}; const dentroDaSessao = true;
     montarMenu(st, { ...base, ferramentas: RESUMO });
     let e = resolverEscolha(st, { text: ' 1. ', dentroDaSessao }); assert.equal(e.chave, 'grafico');
-    assert.deepEqual(chaves(montarMenu(st, { ...base, ferramentas: [{ nome: 'mge_relatorio_gerar', formato: 'imagem' }], escolha: e })), ['pdf', 'salvar']);
-    e = resolverEscolha(st, { text: '2', dentroDaSessao }); assert.equal(e.chave, 'salvar'); assert.match(e.prompt, /^Sim, salve/);
-    assert.deepEqual(chaves(montarMenu(st, { ...base, ferramentas: [{ nome: 'sankhya_receita_salvar' }], escolha: e })), ['pdf']);
-    assert.equal(menuEmTexto(st.menu), 'Para receber em pdf, responda *1*.'.replace('pdf', 'PDF'));
+    assert.deepEqual(chaves(montarMenu(st, { ...base, ferramentas: [{ nome: 'mge_relatorio_gerar', formato: 'imagem' }], escolha: e })), ['pdf', 'excel', 'salvar']);
+    e = resolverEscolha(st, { text: '3', dentroDaSessao }); assert.equal(e.chave, 'salvar'); assert.match(e.prompt, /^Sim, salve/);
+    assert.deepEqual(chaves(montarMenu(st, { ...base, ferramentas: [{ nome: 'sankhya_receita_salvar' }], escolha: e })), ['pdf', 'excel']);
+    assert.equal(menuEmTexto({ itens: st.menu.itens.slice(0, 1) }), 'Para receber em pdf, responda *1*.'.replace('pdf', 'PDF'));
     // número fora do menu, texto comum e menu vencido seguem como pergunta
     assert.equal(resolverEscolha(st, { text: '7', dentroDaSessao }), null);
     assert.equal(resolverEscolha(st, { text: '1 nota', dentroDaSessao }), null);
@@ -103,7 +104,7 @@ assert.match(corrigir(`a;${DE}b}`), /c\.enquete=\{criadores/); assert.throws(() 
     const diz = (de, message) => a.onEvent({ event: 'messages.upsert', data: { key: { id: `I${++n}`, fromMe: false, remoteJid: `${de}@s.whatsapp.net` }, message } });
     const A = '556291230001'; const B = '556291230002';
     await diz(A, { conversation: 'vendas do mês' });
-    assert.match(sent[0][1], /1\. Ver em gráfico\n2\. Receber em PDF\n3\. Salvar este relatório/);
+    assert.match(sent[0][1], /1\. Ver em gráfico\n2\. Receber em PDF\n3\. Receber em Excel\n4\. Salvar este relatório/);
     await diz(B, { conversation: '1' }); assert.equal(prompts[1], '1', 'o menu de uma pessoa não vale para outra');
     ferramentas = [{ nome: 'mge_relatorio_gerar', formato: 'pdf' }];
     await diz(A, { conversation: '2' }); assert.match(prompts[2], /em PDF/); assert.doesNotMatch(sent.at(-1)[1], /Receber em PDF/);
@@ -122,11 +123,11 @@ assert.match(corrigir(`a;${DE}b}`), /c\.enquete=\{criadores/); assert.throws(() 
     const ev = (de, message, extra = {}) => a.onEvent({ event: 'messages.upsert', data: { key: { id: `I${++n}`, fromMe: false, remoteJid: `${de}@s.whatsapp.net` }, message, ...extra } });
     const toque = (de, p, opcoes, votante = `${de.slice(-3)}@lid`) => ev(de, { pollUpdateMessage: { pollCreationMessageKey: { id: p.id }, vote: votar({ ...p, criador: botLid, votante, opcoes }) } }, { enquete: { criadores: [`${eu}@s.whatsapp.net`, '777:4@lid'], votantes: [`${de.slice(-3)}@lid`] } });
     await ev(A, { conversation: 'vendas' });
-    assert.deepEqual(polls[0].values, ['Ver em gráfico', 'Receber em PDF', 'Salvar este relatório']); assert.equal(polls[0].selectableCount, 1);
+    assert.deepEqual(polls[0].values, ['Ver em gráfico', 'Receber em PDF', 'Receber em Excel', 'Salvar este relatório']); assert.equal(polls[0].selectableCount, 1);
     assert.doesNotMatch(sent[0], /Responda com o número/, 'as opções vão só na enquete');
     await toque(A, polls[0], []); assert.equal(prompts.length, 1); assert.equal(sent.length, 1, 'desmarcar não responde');
     await toque(B, polls[0], ['Ver em gráfico']); assert.equal(prompts.length, 1, 'voto de outra pessoa'); assert.ok(sent.at(-1).includes(MENU_VENCIDO));
-    await toque(A, polls[0], ['Ver em gráfico'], '000@lid'); assert.match(sent.at(-1), /Não consegui ler o seu toque[\s\S]*3\. Salvar/); assert.equal(prompts.length, 1);
+    await toque(A, polls[0], ['Ver em gráfico'], '000@lid'); assert.match(sent.at(-1), /Não consegui ler o seu toque[\s\S]*4\. Salvar/); assert.equal(prompts.length, 1);
     await toque(A, polls[0], ['Receber em PDF']); assert.match(prompts[1], /em PDF/);
     // caso real de 24/12: a pessoa toca várias vezes enquanto espera
     const antes = sent.length;

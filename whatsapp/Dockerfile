@@ -33,8 +33,9 @@ ENV NODE_ENV=production \
     WA_WHISPER_MODEL=/opt/whisper/modelo.bin
 # ca-certificates: raízes TLS do SO usadas pelo binário Go do Antigravity (agy);
 # ffmpeg: converte o áudio do WhatsApp (ogg/opus) e tira o áudio e um quadro do vídeo;
+# poppler-utils: texto e páginas de PDF recebido;
 # webp (webpmux): primeiro quadro de figurinha animada, que o ffmpeg do Debian não lê
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg webp \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg webp poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=whisper /out/ /opt/whisper/
 COPY --from=agy /out/agy /usr/local/bin/agy

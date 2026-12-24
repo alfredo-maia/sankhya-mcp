@@ -18,6 +18,7 @@ const MAX_ANTIGAS = 3;
 const PADRAO = {
     grafico: { rotulo: 'Ver em gráfico', prompt: 'Mostre esse mesmo relatório em gráfico (imagem), com os mesmos filtros.' },
     pdf: { rotulo: 'Receber em PDF', prompt: 'Mande esse mesmo relatório em PDF, com os mesmos filtros.' },
+    excel: { rotulo: 'Receber em Excel', prompt: 'Mande esse mesmo relatório em Excel, com os mesmos filtros.' },
     salvar: { rotulo: 'Salvar este relatório', prompt: 'Sim, salve esse relatório nos meus relatórios salvos, com os mesmos filtros.' },
 };
 const MARCA = /<opcoes(?:\s+pergunta="([^"]*)")?\s*>([\s\S]*?)<\/opcoes>/gi;
@@ -66,7 +67,8 @@ export function montarMenu(state, { modelo, ferramentas, texto, graficos, escolh
     const feitas = new Set(daSequencia ? state.menuFeitas ?? [] : []);
     if (escolha?.chave) feitas.add(escolha.chave);
     for (const f of usou('mge_relatorio_gerar')) {
-        if (f.formato !== 'pdf') feitas.add('grafico');
+        if (f.formato !== 'pdf' && f.formato !== 'excel') feitas.add('grafico');
+        if (f.formato === 'excel') feitas.add('excel');
         if (f.formato === 'pdf' || f.formato === 'ambos') feitas.add('pdf');
     }
     if (usou('sankhya_receita_ler').length || usou('sankhya_receita_salvar').length) feitas.add('salvar');
@@ -82,7 +84,7 @@ export function montarMenu(state, { modelo, ferramentas, texto, graficos, escolh
     let menu = null;
     if (modelo) menu = { padrao: false, pergunta: modelo.pergunta, itens: modelo.itens.map((rotulo) => ({ rotulo, prompt: `Escolhi: ${rotulo}` })) };
     else if ((daSequencia || ehRelatorio(ferramentas, texto)) && (repetido || (state.menuIgnorados ?? 0) < MAX_IGNORADOS)) {
-        const chaves = ['grafico', 'pdf', 'salvar'].filter((c) => !feitas.has(c) && (c === 'salvar' || graficos));
+        const chaves = ['grafico', 'pdf', 'excel', 'salvar'].filter((c) => !feitas.has(c) && (c === 'salvar' || graficos));
         const sugerir = repetido && chaves.includes('salvar');
         if (sugerir) { chaves.unshift(chaves.pop()); state.relatorios[0].sugerido = true; }
         if (chaves.length) menu = { padrao: true, pergunta: sugerir ? 'Você pede este relatório com frequência. Quer salvar para pedir só pelo nome?' : 'Quer mais alguma coisa com este relatório?', itens: chaves.map((chave) => ({ chave, ...PADRAO[chave] })) };

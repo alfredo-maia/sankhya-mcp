@@ -9,6 +9,7 @@ import { numero, valor, variacao } from './relatorio-desenho.js';
 export const MAX_BARRAS = 15;
 export const MAX_LINHAS_PDF = 300;
 const MAX_PONTOS = 400;
+const MAX_LINHAS_EXCEL = 20000;
 const MAX_COLUNAS_TEMPO = 31; // mais que isso não cabe legível: volta para linha
 const MAX_COLUNAS = 8;
 const MAX_SERIES = 4;
@@ -32,7 +33,7 @@ export function validarRelatorio(args) {
     if (pessoal) return e(`O relatório não pode mostrar dado pessoal (${pessoal.campo}). Use o código ou o nome.`);
     if (!textoCurto(args.titulo, 90)) return e('Informe o titulo do relatório.');
     const formato = args.formato ?? 'imagem';
-    if (!['imagem', 'pdf', 'ambos'].includes(formato)) return e('formato deve ser "imagem", "pdf" ou "ambos".');
+    if (!['imagem', 'pdf', 'ambos', 'excel'].includes(formato)) return e('formato deve ser "imagem", "pdf", "ambos" ou "excel".');
     if (args.unidade !== undefined && !['reais', 'numero'].includes(args.unidade)) return e('unidade deve ser "reais" ou "numero".');
     const outros = args.parametrosComparacao;
     if (outros !== undefined && (!Array.isArray(outros) || outros.length !== a.parameters.length || !outros.length)) {
@@ -240,10 +241,31 @@ export async function montarRelatorio(a, io, { marca = null, restrito = false, a
             a.meta ? `${a.rotuloMeta} informada na conversa: ${fmt(a.meta)}.` : null,
             a.filtros ? `Filtros informados: ${a.filtros}` : null,
             restrito ? 'Só entram os registros que o usuário desta consulta pode ver no Sankhya.' : null,
-            r.grupos.length > linhas.length ? `A tabela do PDF mostra os ${MAX_LINHAS_PDF} primeiros de ${numero(r.grupos.length)}; o total inclui todos.` : null,
+            a.formato !== 'excel' && r.grupos.length > linhas.length ? `A tabela do PDF mostra os ${MAX_LINHAS_PDF} primeiros de ${numero(r.grupos.length)}; o total inclui todos.` : null,
             `Fonte: Sankhya, consultado em ${quando}. ${numero(r.lidas)} registros lidos.`,
         ].filter(Boolean),
     };
+    /** As mesmas contas em abas, com números de verdade (não texto formatado) e todos os grupos. */
+    function planilhaDe() {
+        const tipo = !a.somar.length ? 'inteiro' : a.unidade === 'reais' ? 'reais' : 'numero'; const rotulo = a.somar.length ? a.rotuloValor : a.rotuloRegistros;
+        const parte = (v) => (semNegativo ? v / r.total : null); const comCodigo = a.agrupar.length === 2; const todos = r.grupos.slice(0, MAX_LINHAS_EXCEL);
+        const cortado = r.grupos.length > todos.length;
+        const abas = [{ nome: 'Resumo', colunas: [{ nome: 'Item', tipo: 'texto' }, { nome: 'Valor', tipo }], linhas: [
+            ['Relatório', a.titulo], ...(a.subtitulo ? [['Período', a.subtitulo]] : []), ...(a.somar.length ? [[rotulo, r.total]] : []), [a.rotuloRegistros, numero(r.contagem)],
+            ...(antes ? [[a.rotuloComparacao, antes.total], ['Variação', varTotal ?? 'sem base']] : []), ...(a.meta ? [[a.rotuloMeta, a.meta]] : []),
+            ...avisos.map((t) => ['Aviso', t]), ...(cortado ? [['Aviso', `A aba Dados traz as ${numero(todos.length)} maiores linhas de ${numero(r.grupos.length)}.`]] : []), ...rodape.map((t) => ['Observação', t])] }];
+        if (a.agrupar.length) abas.push({ nome: 'Dados',
+            colunas: [...(comCodigo ? [{ nome: 'Código', tipo: 'texto' }] : []), { nome: a.rotuloGrupo || 'Grupo', tipo: 'texto' }, ...(divisao ? series.map((s) => ({ nome: s, tipo })) : []), { nome: rotulo, tipo }, ...(a.somar.length ? [{ nome: a.rotuloRegistros, tipo: 'inteiro' }] : []),
+                ...(antes ? [{ nome: a.rotuloComparacao, tipo }] : []), ...(semNegativo ? [{ nome: '% do total', tipo: 'pct' }] : []), ...(abc ? [{ nome: 'Acumulado', tipo: 'pct' }, { nome: 'Classe', tipo: 'texto' }] : [])],
+            linhas: todos.map((g, i) => [...(comCodigo ? [g.chave[0] === '(vazio)' ? '' : maskPatterns(g.chave[0])] : []), nome(g), ...(divisao ? divisao.partesDe(g.chave) : []), g.valor, ...(a.somar.length ? [g.contagem] : []),
+                ...(antes ? [porChave.get(JSON.stringify(g.chave)) ?? 0] : []), ...(semNegativo ? [parte(g.valor)] : []), ...(abc ? [abc.itens[i].acumulado / 100, abc.itens[i].classe] : [])]),
+        });
+        if (serie.pontos.length) abas.push({ nome: 'Evolução', colunas: [{ nome: 'Período', tipo: 'texto' }, ...(divisao && !a.agrupar.length ? series.map((s) => ({ nome: s, tipo })) : []), { nome: rotulo, tipo }],
+            linhas: serie.pontos.map((p) => [p.rotulo, ...(divisao && !a.agrupar.length ? p.partes : []), p.valor]) });
+        for (const t of abas.slice(1)) t.total = t.colunas.map((c, i) => (i === (t.nome === 'Dados' && comCodigo ? 1 : 0) ? 'Total' : c.tipo === 'texto' || c.tipo === 'pct' ? null : arred(t.linhas.reduce((s, l) => s + l[i], 0))));
+        return abas;
+    }
+    const rodape = desenho.rodape ?? [];
     const resumo = {
         titulo: a.titulo, completo: r.completo, ...(avisos.length ? { avisos } : {}),
         total: r.total, registros: r.contagem,
@@ -254,5 +276,5 @@ export async function montarRelatorio(a, io, { marca = null, restrito = false, a
         ...(abc ? { abc: abc.classes.map((c) => ({ ...c, parte: `${numero(c.parte, 1)}%` })) } : {}),
         ...(a.meta ? { meta: { valor: a.meta, atingido: `${numero((r.total / a.meta) * 100, 1)}%`, falta: arred(Math.max(0, a.meta - r.total)) } } : {}),
     };
-    return { desenho, resumo };
+    return { desenho, resumo, planilha: a.formato === 'excel' ? planilhaDe() : null };
 }

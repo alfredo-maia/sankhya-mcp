@@ -12,6 +12,8 @@ import { DEFAULT_AGY_MODEL, criarFallbackState, executarComFallback } from './an
 import { recusaDaMidia, perguntaDaMidia, ecoDaFala } from './midia.js';
 import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria, registrarTurno } from './memoria.js';
 import { anotarParaRevisar, revisar, situacaoDaRevisao } from './revisao.js';
+import { historicoDoDocumento } from './documento.js';
+import { ArquivoIlegivel } from './planilha.js';
 import { mensagens } from './formato.js';
 import { enviarComMenu, extrairOpcoes, limparMenu, montarMenu, repetiuRelatorio, resolverEscolha } from './opcoes.js';
 import { comCitacao, comCorrecao, criarLotes, ehComandoParar, ehCorrecao, ehParar, iniciarAndamento } from './ritmo.js';
@@ -24,8 +26,10 @@ export const LINK_RESEND_MS = 2 * 60 * 1000;
 export const MAX_PROMPT_CHARS = 2000;
 /** Pergunta vinda de áudio ou vídeo (até 2 min de fala transcrita). */
 export const MAX_PROMPT_MIDIA_CHARS = 4000;
+/** Pergunta com arquivo: o texto já vem cortado por documento.js; aqui é só defesa. */
+export const MAX_PROMPT_ARQUIVO_CHARS = 30000;
 export const SEM_MIDIA_MSG = 'Ainda não consigo ouvir áudio nem ver vídeo, imagem ou figurinha por aqui. Mande sua pergunta por texto.';
-const NOME_MIDIA = { audio: 'ouvir o áudio', video: 'abrir o vídeo', imagem: 'abrir a imagem', figurinha: 'abrir a figurinha' };
+const NOME_MIDIA = { audio: 'ouvir o áudio', video: 'abrir o vídeo', imagem: 'abrir a imagem', figurinha: 'abrir a figurinha', documento: 'abrir o arquivo' };
 
 /**
  * number: { instance, phone, empresas }
@@ -170,15 +174,16 @@ export function createCompanyAssistant(number, deps) {
             let m;
             try { m = await deps.midia.processar(number.instance, r.data, r.midia); } catch (e) {
                 log('midia falhou', { ...mtag, tipo: r.midia.tipo, erro: e.message });
+                if (e instanceof ArquivoIlegivel) return reply(r.phone, e.message);
                 return reply(r.phone, `Não consegui ${NOME_MIDIA[r.midia.tipo]}. Tente de novo ou mande sua pergunta por texto.`);
             }
-            log('midia', { ...mtag, tipo: r.midia.tipo, segundos: r.midia.segundos ?? null, ms: now() - t1, falaChars: m.fala == null ? null : m.fala.length, imagens: m.imagens.length });
+            log('midia', { ...mtag, tipo: r.midia.tipo, segundos: r.midia.segundos ?? null, ms: now() - t1, falaChars: m.fala == null ? null : m.fala.length, imagens: m.imagens.length, ...(r.midia.formato ? { formato: r.midia.formato, chars: m.conteudo?.length ?? 0 } : {}) });
             if (m.fala === '' && !r.midia.legenda && !m.imagens.length) return reply(r.phone, 'Não ouvi fala nesse áudio. Pode repetir ou mandar por texto?');
-            prompt = perguntaDaMidia(r.midia, m).slice(0, MAX_PROMPT_MIDIA_CHARS); imagens = m.imagens; eco = ecoDaFala(m.fala);
+            prompt = perguntaDaMidia(r.midia, m).slice(0, r.midia.formato ? MAX_PROMPT_ARQUIVO_CHARS : MAX_PROMPT_MIDIA_CHARS); imagens = m.imagens; eco = ecoDaFala(m.fala);
         }
         if (!escolha) prompt = comCitacao(prompt, r.citacao);
         ativo.prompt = prompt; // antes da correção: correções seguidas não se acumulam
-        prompt = comCorrecao(prompt, r.anterior?.slice(0, MAX_PROMPT_CHARS));
+        prompt = comCorrecao(prompt, r.anterior?.slice(0, MAX_PROMPT_ARQUIVO_CHARS));
         // token da sessão (troca quando a pessoa entra de novo ou muda de empresa): conversa nova
         const mcpConfigPath = path.join(p.dir, 'mcp.json');
         if (p.token !== g.token) {
@@ -240,7 +245,7 @@ export function createCompanyAssistant(number, deps) {
             if (menu?.enquete) save(p); // id e chave do voto
             if (memoria !== null && !res.is_error) await aplicarOperacoes(deps, quem, operacoes, log, mtag);
             // histórico de conversas: depois da resposta enviada, sem esperar o portal
-            if (!res.is_error) registrarTurno(deps, quem, g, prompt, limpo, log, mtag);
+            if (!res.is_error) registrarTurno(deps, quem, g, r.midia?.formato ? historicoDoDocumento(r.midia) : prompt, limpo, log, mtag);
             Promise.resolve(onAnswered(number)).catch(() => {});
         } catch (e) {
             if (signal.aborted && !ativo.enviando) { log('interrompida', { ...mtag, ms: now() - t0 }); return; }
