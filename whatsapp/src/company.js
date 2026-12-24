@@ -16,7 +16,7 @@ import { anotarParaRevisar, revisar, situacaoDaRevisao } from './revisao.js';
 import { historicoDoDocumento } from './documento.js';
 import { ArquivoIlegivel } from './planilha.js';
 import { mensagens } from './formato.js';
-import { enviarComMenu, extrairOpcoes, limparMenu, montarMenu, repetiuRelatorio, resolverEscolha } from './opcoes.js';
+import { dicaDeFormatos, enviarComMenu, extrairOpcoes, limparMenu, montarMenu, repetiuRelatorio, resolverEscolha } from './opcoes.js';
 import { comCitacao, comCorrecao, criarLotes, ehComandoParar, ehCorrecao, ehParar, iniciarAndamento } from './ritmo.js';
 import { comandoVoz, extrairVoz } from './voz.js';
 import { mcpConfigFor, SESSION_TTL_MS, BURST_MAX, BURST_WINDOW_MS, BURST_PAUSE_MS } from './assistant.js';
@@ -38,6 +38,9 @@ const NOME_MIDIA = { audio: 'ouvir o áudio', video: 'abrir o vídeo', imagem: '
  * deps: { evolution, runClaude, log, dataDir, mcpUrl, model, maxPerDay, sender({instance, phone, switchCompany}),
  *         now, onAnswered, maxConcurrent, debug, midia? (criarProcessadorDeMidia) }
  */
+/** Medidas da resposta para o log (nunca o texto): é por elas que se confere se a conversa está fluida. */
+export const medidas = (t) => ({ chars: t.length, pergunta: /\?[\s_*]*$/.test(t), codigo: /\b(?:TIPMOV|STATUSNOTA|STATUSNFE|NUNOTA|DTNEG|DTFATUR|COD(?:EMP|PARC|VEND|PROD|TIPOPER)|VLRNOTA)\b/.test(t) });
+
 export function createCompanyAssistant(number, deps) {
     const { evolution, runClaude, runFallback = null, canRunFallback, antigravityModel = DEFAULT_AGY_MODEL,
         log, dataDir, mcpUrl, model = 'sonnet', now = () => Date.now(), onAnswered = () => {} } = deps;
@@ -188,7 +191,7 @@ export function createCompanyAssistant(number, deps) {
             let menu = null;
             if (now() - state.lastAt >= SESSION_TTL_MS) {
                 limparMenu(state); state.sessionId = provider === 'antigravity' ? null : res.session_id ?? null; state.fallbackSessionId = provider === 'antigravity' ? res.session_id ?? null : null; state.lastAt = now();
-                menu = montarMenu(state, { modelo: null, ferramentas: res.ferramentas, texto: limpo, graficos: g.graficos === true });
+                menu = montarMenu(state, { modelo: null, ferramentas: res.ferramentas });
             }
             if (a.alerta && !a.repetir) state.agenda = (state.agenda ?? []).filter((x) => x.id !== a.id);
             save(p);
@@ -314,11 +317,12 @@ export function createCompanyAssistant(number, deps) {
             const aprende = g.memoria === true && !res.is_error;
             if (aprende && provider !== 'antigravity' && state.sessionId) anotarParaRevisar(state, { sessionId: state.sessionId, phone: r.phone, clientId: g.clientId });
             const repetido = aprende && !escolha && repetiuRelatorio(state, res.ferramentas, { dia: today, clientId: g.clientId });
-            const menu = res.is_error ? null : proposta && !proposta.erro ? menuDeConfirmacao(state, { ...proposta, phone: r.phone }, g.clientId) : montarMenu(state, { repetido, modelo, ferramentas: res.ferramentas, texto: limpo, graficos: g.graficos === true, escolha });
+            const menu = res.is_error ? null : proposta && !proposta.erro ? menuDeConfirmacao(state, { ...proposta, phone: r.phone }, g.clientId) : montarMenu(state, { repetido, modelo, ferramentas: res.ferramentas, escolha });
+            const dica = menu ? '' : dicaDeFormatos(state, { ferramentas: res.ferramentas, texto: limpo, graficos: g.graficos === true, erro: !!res.is_error });
             save(p);
-            log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou, erro: !!res.is_error, provedor: provider, escolheu: escolha ? escolha.chave ?? 'item' : null, opcoes: menu?.itens.length ?? 0 });
+            log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou, erro: !!res.is_error, provedor: provider, escolheu: escolha ? escolha.chave ?? 'item' : null, opcoes: menu?.itens.length ?? 0, menu: menu?.motivo ?? null, ...medidas(limpo) });
             if (res.is_error && !jaLogouErro) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
-            const texto = res.is_error ? limpo : `${eco}${limpo}`;
+            const texto = res.is_error ? limpo : `${eco}${limpo}${dica ? `\n\n${dica}` : ''}`;
             const enviarTexto = (t) => reply(r.phone, t);
             await enviarComMenu({ menu, texto, enviarTexto, log: (m, x) => log(m, { ...tag, ...x }),
                 enviar: (t) => (deps.anexos && !res.is_error ? deps.anexos.responder(number.instance, r.phone, t, enviarTexto) : enviarTexto(t)),
@@ -327,7 +331,7 @@ export function createCompanyAssistant(number, deps) {
             if (deps.voz && !res.is_error && (state.voz || pediu)) await deps.voz.falar(number.instance, r.phone, limpo);
             if (memoria !== null && !res.is_error) await aplicarOperacoes(deps, quem, operacoes, log, mtag);
             // histórico de conversas: depois da resposta enviada, sem esperar o portal
-            if (!res.is_error) registrarTurno(deps, quem, g, r.midia?.formato ? historicoDoDocumento(r.midia) : prompt, limpo, log, mtag);
+            if (!res.is_error) registrarTurno(deps, quem, g, r.midia?.formato ? historicoDoDocumento(r.midia) : prompt, limpo || menu?.pergunta || '', log, mtag);
             Promise.resolve(onAnswered(number)).catch(() => {});
         } catch (e) {
             if (signal.aborted && !ativo.enviando) { log('interrompida', { ...mtag, ms: now() - t0 }); return; }

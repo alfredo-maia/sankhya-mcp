@@ -1,7 +1,8 @@
-// Opções no fim da resposta (gráfico, PDF, salvar relatório, ou os itens que a IA achou).
-// Quem decide oferecer gráfico, PDF e salvar é o serviço, pelas ferramentas que a resposta usou:
-// não depende de a IA lembrar. No número da empresa as opções vão como enquete (a pessoa toca), como
-// faz o Hermes; o número digitado também vale. O menu que vale é sempre o da última resposta.
+// Opções que a pessoa escolhe tocando. A enquete só aparece quando a conversa precisa de uma escolha:
+// itens que a IA achou, formato de um arquivo pedido sem formato, ou confirmação de agendamento
+// (agenda.js). Resposta com número NÃO leva enquete: até 24/12/2026 levava, por regra do serviço, e a
+// conversa ficou repetitiva. No número da empresa vai como enquete, como faz o Hermes; o número
+// digitado também vale. O menu que vale é sempre o da última resposta.
 //
 // Fora da API oficial, o WhatsApp recusa a lista nativa e os botões não abrem no WhatsApp Web
 // (testado em 24/12/2026). O voto chega cifrado: a chave vem na resposta do envio e fica só no
@@ -10,28 +11,24 @@ import { createDecipheriv, createHash, createHmac } from 'node:crypto';
 
 export const MAX_OPCOES = 10;
 export const MAX_ROTULO = 60;
-/** Relatórios seguidos em que a pessoa não usou o menu: depois disso, só na próxima conversa. */
-export const MAX_IGNORADOS = 5;
 /** Enquetes anteriores do mesmo relatório que ainda aceitam toque. */
 const MAX_ANTIGAS = 3;
 
-const PADRAO = {
-    grafico: { rotulo: 'Ver em gráfico', prompt: 'Mostre esse mesmo relatório em gráfico (imagem), com os mesmos filtros.' },
-    pdf: { rotulo: 'Receber em PDF', prompt: 'Mande esse mesmo relatório em PDF, com os mesmos filtros.' },
-    excel: { rotulo: 'Receber em Excel', prompt: 'Mande esse mesmo relatório em Excel, com os mesmos filtros.' },
-    salvar: { rotulo: 'Salvar este relatório', prompt: 'Sim, salve esse relatório nos meus relatórios salvos, com os mesmos filtros.' },
-};
+const SALVAR = { chave: 'salvar', rotulo: 'Salvar este relatório', prompt: 'Sim, salve esse relatório nos meus relatórios salvos, com os mesmos filtros.' };
 const MARCA = /<opcoes(?:\s+pergunta="([^"]*)")?\s*>([\s\S]*?)<\/opcoes>/gi;
 const limpa = (t, max) => String(t ?? '').replace(/[<>*_~`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 
 /** Tira da resposta a marca <opcoes>A | B</opcoes>. Menos de 2 itens = sem menu. */
 export function extrairOpcoes(texto) {
     let modelo = null;
-    const limpo = String(texto ?? '').replace(MARCA, (_, pergunta, corpo) => {
+    let limpo = String(texto ?? '').replace(MARCA, (_, pergunta, corpo) => {
         const itens = [...new Set(corpo.split(/[|\n]/).map((x) => limpa(x, MAX_ROTULO)).filter(Boolean))].slice(0, MAX_OPCOES);
         if (!modelo && itens.length >= 2) modelo = { pergunta: limpa(pergunta, 120) || 'Qual destas opções?', itens };
         return '';
     }).replace(/<\/?opcoes[^>]*>/gi, '').replace(/\n{3,}/g, '\n\n').trim();
+    // a resposta termina com a própria pergunta: ela vira o título da enquete, em vez de sair duas vezes
+    const fim = modelo ? /(?:^|\n)([^\n]{1,200}\?)[*_]*$/.exec(limpo) : null;
+    if (fim) { modelo.pergunta = limpa(fim[1], 200); limpo = limpo.slice(0, fim.index).trim(); }
     return { limpo, modelo };
 }
 
@@ -57,44 +54,37 @@ export function repetiuRelatorio(state, ferramentas, { dia, clientId }) {
     return r.dias.length >= DIAS_PARA_SUGERIR && !r.sugerido;
 }
 
+/** Uma vez por pessoa, no primeiro relatório: sem o menu, ela precisa saber que pode pedir. */
+export const DICA_FORMATOS = '_Se precisar, peça em gráfico, PDF ou Excel._';
+export function dicaDeFormatos(state, { ferramentas, texto, graficos, erro = false }) {
+    if (state.dicaFormatos || state.menuFeitas || !graficos || erro) return ''; // menuFeitas: já viu o menu antigo
+    if ((ferramentas ?? []).some((f) => f.nome === 'mge_relatorio_gerar')) { state.dicaFormatos = true; return ''; } // já sabe
+    if (!ehRelatorio(ferramentas, texto)) return '';
+    state.dicaFormatos = true; return DICA_FORMATOS;
+}
+
 /**
- * Menu para a resposta que acabou de sair; guarda em state.menu (null = sem menu).
+ * Menu para a resposta que acabou de sair; guarda em state.menu (null = sem menu, o normal).
  * `escolha` é o que resolverEscolha devolveu, quando a pergunta veio do menu anterior.
+ * `repetido`: o mesmo relatório em dias diferentes; sugere salvar em uma linha, uma vez por relatório.
  */
-export function montarMenu(state, { modelo, ferramentas, texto, graficos, escolha = null, repetido = false }) {
-    const usou = (nome) => (ferramentas ?? []).filter((f) => f.nome === nome);
-    const daSequencia = Boolean(escolha?.chave);
-    const feitas = new Set(daSequencia ? state.menuFeitas ?? [] : []);
-    if (escolha?.chave) feitas.add(escolha.chave);
-    for (const f of usou('mge_relatorio_gerar')) {
-        if (f.formato !== 'pdf' && f.formato !== 'excel') feitas.add('grafico');
-        if (f.formato === 'excel') feitas.add('excel');
-        if (f.formato === 'pdf' || f.formato === 'ambos') feitas.add('pdf');
-    }
-    if (usou('sankhya_receita_ler').length || usou('sankhya_receita_salvar').length) feitas.add('salvar');
-    // relatório novo com o menu anterior sem uso conta como ignorado
-    if (escolha) state.menuIgnorados = 0;
-    else if (state.menu?.padrao) state.menuIgnorados = (state.menuIgnorados ?? 0) + 1;
-    // as enquetes do mesmo relatório continuam na tela: outra opção delas ainda vale (sem repetir a usada)
+export function montarMenu(state, { modelo, ferramentas, escolha = null, repetido = false }) {
+    // as enquetes do mesmo assunto continuam na tela: outra opção delas ainda vale (sem repetir a usada)
     const antigas = escolha ? [state.menu, ...(state.menusAntigos ?? [])].filter((m) => m?.enquete) : [];
     for (const m of antigas) if (m.enquete.id === escolha.pollId) m.usados = [...(m.usados ?? []), escolha.rotulo];
     state.menusAntigos = antigas.slice(0, MAX_ANTIGAS);
-    state.menu = null; state.menuFeitas = [...feitas];
-
-    let menu = null;
-    if (modelo) menu = { padrao: false, pergunta: modelo.pergunta, itens: modelo.itens.map((rotulo) => ({ rotulo, prompt: `Escolhi: ${rotulo}` })) };
-    else if ((daSequencia || ehRelatorio(ferramentas, texto)) && (repetido || (state.menuIgnorados ?? 0) < MAX_IGNORADOS)) {
-        const chaves = ['grafico', 'pdf', 'excel', 'salvar'].filter((c) => !feitas.has(c) && (c === 'salvar' || graficos));
-        const sugerir = repetido && chaves.includes('salvar');
-        if (sugerir) { chaves.unshift(chaves.pop()); state.relatorios[0].sugerido = true; }
-        if (chaves.length) menu = { padrao: true, pergunta: sugerir ? 'Você pede este relatório com frequência. Quer salvar para pedir só pelo nome?' : 'Quer mais alguma coisa com este relatório?', itens: chaves.map((chave) => ({ chave, ...PADRAO[chave] })) };
+    state.menu = null;
+    const jaSalvo = (ferramentas ?? []).some((f) => f.nome === 'sankhya_receita_ler' || f.nome === 'sankhya_receita_salvar');
+    if (modelo) state.menu = { motivo: 'escolha', pergunta: modelo.pergunta, itens: modelo.itens.map((rotulo) => ({ rotulo, prompt: `Escolhi: ${rotulo}` })) };
+    else if (repetido && !jaSalvo) {
+        state.relatorios[0].sugerido = true;
+        state.menu = { motivo: 'salvar', pergunta: 'Você pede este relatório com frequência. Para salvar e pedir só pelo nome, responda *1*.', itens: [{ ...SALVAR }] };
     }
-    if (menu) state.menu = menu;
     return state.menu;
 }
 
-/** Nova conversa: esquece o menu e volta a oferecer. */
-export function limparMenu(state) { state.menu = null; state.menuFeitas = []; state.menuIgnorados = 0; state.menusAntigos = []; }
+/** Nova conversa: esquece o menu. */
+export function limparMenu(state) { state.menu = null; state.menusAntigos = []; }
 
 export const MENU_VENCIDO = 'Essas opções são de uma resposta anterior. Peça o relatório de novo, por favor.';
 
@@ -161,7 +151,7 @@ export function resolverEscolha(state, { text, voto = null, dentroDaSessao }) {
         if (!votos.length) return { ignorar: true };
         const item = dela.itens.find((x) => sha(x.rotulo) === votos[0]);
         if (!item) return avisar(MENU_VENCIDO);
-        if (dela.usados?.includes(item.rotulo) || (item.chave && state.menuFeitas?.includes(item.chave))) return { ignorar: true };
+        if (dela.usados?.includes(item.rotulo)) return { ignorar: true };
         return { prompt: item.prompt, chave: item.chave, rotulo: item.rotulo, pollId: voto.pollId, ...(item.acao ? { acao: item.acao } : {}) };
     }
     const n = /^\s*(\d{1,2})\s*[.)]?\s*$/.exec(String(text ?? ''));
@@ -171,7 +161,7 @@ export function resolverEscolha(state, { text, voto = null, dentroDaSessao }) {
 
 /** Menu em texto, para o fim da própria resposta. */
 export function menuEmTexto(menu) {
-    if (menu.itens.length === 1) return `Para ${menu.itens[0].rotulo.replace(/^./, (c) => c.toLowerCase())}, responda *1*.`;
+    if (menu.itens.length === 1) return `_${menu.pergunta}_`;
     return `*${menu.pergunta}*\n${menu.itens.map((x, i) => `${i + 1}. ${x.rotulo}`).join('\n')}\n_Responda com o número._`;
 }
 
@@ -191,8 +181,8 @@ export function enqueteDe(envio) {
  */
 export async function enviarComMenu({ menu, texto, enviar, enviarTexto, enviarEnquete = null, log = () => {} }) {
     if (!menu) return enviar(texto);
-    if (!enviarEnquete || menu.itens.length < 2) return enviar(`${texto}\n\n${menuEmTexto(menu)}`);
-    await enviar(texto);
+    if (!enviarEnquete || menu.itens.length < 2) return enviar(`${texto}\n\n${menuEmTexto(menu)}`.trim());
+    if (texto.trim()) await enviar(texto);
     try {
         menu.enquete = enqueteDe(await enviarEnquete({ name: menu.pergunta, selectableCount: 1, values: menu.itens.map((x) => x.rotulo) }));
         if (!menu.enquete.segredo) throw new Error('sem a chave do voto');

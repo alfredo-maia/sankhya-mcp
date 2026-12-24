@@ -81,7 +81,7 @@ export function extrairAgenda(texto, { agora, tz }) {
 /** Menu de confirmação (o mesmo mecanismo da enquete). */
 export function menuDeConfirmacao(state, proposta, clientId) {
     state.agendaPendente = { ...proposta, clientId };
-    state.menu = { padrao: false, pergunta: 'Confirma o agendamento?', itens: [{ rotulo: 'Confirmar', acao: 'agendar' }, { rotulo: 'Não agendar', acao: 'desistir' }] };
+    state.menu = { motivo: 'agendar', pergunta: 'Confirma o agendamento?', itens: [{ rotulo: 'Confirmar', acao: 'agendar' }, { rotulo: 'Não agendar', acao: 'desistir' }] };
     state.menusAntigos = [];
     return state.menu;
 }
