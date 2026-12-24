@@ -1,5 +1,5 @@
-// Assistente Sankhya no WhatsApp. Sempre reativo: não há agendamento nem envio por iniciativa
-// própria. Dois modos:
+// Assistente Sankhya no WhatsApp. Só escreve primeiro no que a própria pessoa
+// agendou e confirmou (agenda.js). Dois modos:
 //  - número pessoal: só responde ao dono, no chat dele consigo mesmo (vínculo da aba Conectar);
 //  - número da empresa: responde a quem o portal liberar (telefone cadastrado + "Permite WhatsApp");
 //    quem ainda não entrou com o usuário do Sankhya recebe o link de login.
@@ -87,7 +87,7 @@ const manager = createLinkManager({
     makeCompany: (n) => createCompanyAssistant(n, { evolution, runClaude: cfg.hasClaude ? runClaude : null, runFallback, canRunFallback,
         antigravityModel: cfg.antigravityModel, fallbackState, log, dataDir: cfg.dataDir, mcpUrl: cfg.mcpUrl,
         model: cfg.model, maxPerDay: cfg.maxPerDay, debug: cfg.debug, tz: cfg.tz, sender, anexos, memoria, opcoes: cfg.opcoes, midia,
-        agruparMs: cfg.agruparMs, avisoMs: cfg.avisoMs, revisarMs: cfg.revisarMs,
+        agruparMs: cfg.agruparMs, avisoMs: cfg.avisoMs, revisarMs: cfg.revisarMs, agendaMs: cfg.agendaMs,
         onAnswered: (x) => reportStatus(x.instance, { messageAt: true }) }),
     log,
 });

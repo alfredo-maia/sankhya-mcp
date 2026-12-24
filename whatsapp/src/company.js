@@ -7,10 +7,11 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { REPLY_MARK, canonNumber, classifyIncoming, loginText, maskPhone } from './filter.js';
-import { claudeArgs, entradaDoClaude, replyTextOf, errorKindOf } from './claude.js';
+import { DEFAULT_TZ, claudeArgs, entradaDoClaude, replyTextOf, errorKindOf } from './claude.js';
 import { DEFAULT_AGY_MODEL, criarFallbackState, executarComFallback } from './antigravity.js';
 import { recusaDaMidia, perguntaDaMidia, ecoDaFala } from './midia.js';
 import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria, registrarTurno } from './memoria.js';
+import { comandoAgenda, confirmarAgenda, extrairAgenda, menuDeConfirmacao, promptDaAgenda, respostaDoAlerta, resumoDaProposta, descreverQuando, vencidas } from './agenda.js';
 import { anotarParaRevisar, revisar, situacaoDaRevisao } from './revisao.js';
 import { historicoDoDocumento } from './documento.js';
 import { ArquivoIlegivel } from './planilha.js';
@@ -41,6 +42,8 @@ export function createCompanyAssistant(number, deps) {
         log, dataDir, mcpUrl, model = 'sonnet', now = () => Date.now(), onAnswered = () => {} } = deps;
     if (typeof deps.sender !== 'function') throw new Error('número da empresa sem consulta ao portal (sender)');
     const fallbackState = deps.fallbackState ?? (runFallback ? criarFallbackState({ claudeCooldownMs: deps.claudeCooldownMs, now }) : null);
+    const tz = deps.tz ?? DEFAULT_TZ;
+    const comAgenda = deps.agendaMs > 0;
     const maxConcurrent = deps.maxConcurrent ?? 3;
     const base = path.join(dataDir, number.instance);
     mkdirSync(base, { recursive: true, mode: 0o700 });
@@ -118,6 +121,7 @@ export function createCompanyAssistant(number, deps) {
         try { g = await gate(r.phone, canon); } catch (e) { log('portal indisponivel', { ...tag, erro: e.message }); return; }
         if (!g || g.state === 'ignore') { log('ignorada', { ...tag, fone: maskPhone(r.phone), motivo: g?.reason ?? 'sem-resposta' }); return; }
         const p = person(canon);
+        if (r.agenda) return rodarAgendado(p, r, g);
         if (burst(p, r.phone)) return;
         // voltou a escrever: a revisão da conversa anterior para antes de qualquer outra coisa
         if (p.revisao) { p.revisao.ctl.abort(); await p.revisao.fim; }
@@ -137,6 +141,74 @@ export function createCompanyAssistant(number, deps) {
         try { return await answer(p, r, g, ativo); } finally { ativo.andamento?.fim(); p.ativo = null; }
     }
 
+    /** Config do MCP com o token da sessão; token novo (outro login ou empresa) = conversa nova. */
+    function sessaoDoMcp(p, g) {
+        const arq = path.join(p.dir, 'mcp.json');
+        if (p.token !== g.token) {
+            writeFileSync(arq, JSON.stringify(mcpConfigFor({ clientId: g.clientId, token: g.token }, mcpUrl)), { mode: 0o600 });
+            if (p.token) { p.state.sessionId = null; p.state.fallbackSessionId = null; }
+            p.token = g.token;
+        }
+        return arq;
+    }
+
+    /** Hora marcada: consulta como a pessoa e envia. Conversa em andamento não é tocada. */
+    async function rodarAgendado(p, r, g) {
+        const a = r.agenda; const { state } = p; const atag = { ...tag, fone: maskPhone(r.phone), alerta: a.alerta };
+        const atual = (state.agenda ?? []).find((x) => x.id === a.id);
+        if (!atual && !a.quando.data) return; // cancelada enquanto esperava
+        if (g.state === 'login') {
+            log('agendamento sem login', atag);
+            if (atual?.avisouLogin) return; // um aviso basta até ela entrar de novo
+            if (atual) { atual.avisouLogin = true; save(p); }
+            await reply(r.phone, `Não enviei o que estava agendado ("${a.pedido}"): o seu acesso ao Sankhya venceu.`);
+            return sendLogin(p, r.phone, g, true);
+        }
+        if (g.state !== 'ok') return;
+        if (g.clientId !== a.clientId) { log('agendamento de outra empresa', atag); return; }
+        if (atual) delete atual.avisouLogin;
+        if (p.token && p.token !== g.token) limparMenu(state);
+        const mcpConfigPath = sessaoDoMcp(p, g); const quem = { instance: number.instance, phone: r.phone }; const t0 = now(); const prompt = promptDaAgenda(a);
+        const falhou = () => reply(r.phone, `Não consegui consultar agora o que estava agendado: ${a.pedido}`);
+        try {
+            const memoria = await lerMemoria(deps, quem, g, log, atag);
+            const base_ = { prompt, link: { empresa: g.empresa, ownerName: g.ownerName }, mcpConfigPath, now: new Date(now()), tz: deps.tz, memoria, glossario: g.glossario ?? null, historico: false, graficos: g.graficos === true };
+            const { res, provider } = await slot(() => executarComFallback({
+                runPrimary: runClaude ? () => runClaude(claudeArgs({ ...base_, model }), { cwd: p.dir }) : null,
+                runFallback: runFallback ? () => runFallback({ ...base_, model: antigravityModel }, { cwd: p.dir }) : null,
+                canRunFallback, fallbackState, log, tag }));
+            const bruto = replyTextOf(res); const situacao = res.is_error ? 'falhou' : a.alerta ? respostaDoAlerta(bruto) : 'avisar';
+            log('agendamento rodou', { ...atag, ms: now() - t0, situacao, provedor: provider });
+            if (situacao === 'nada') return;
+            if (situacao === 'falhou') return await falhou();
+            const { limpo } = extrairOpcoes(extrairAgenda(extrairMarcas(bruto).limpo, { agora: now(), tz }).limpo);
+            // sem conversa em andamento, a pessoa pode responder a este relatório ("e por vendedor?")
+            let menu = null;
+            if (now() - state.lastAt >= SESSION_TTL_MS) {
+                limparMenu(state); state.sessionId = provider === 'antigravity' ? null : res.session_id ?? null; state.fallbackSessionId = provider === 'antigravity' ? res.session_id ?? null : null; state.lastAt = now();
+                menu = montarMenu(state, { modelo: null, ferramentas: res.ferramentas, texto: limpo, graficos: g.graficos === true });
+            }
+            if (a.alerta && !a.repetir) state.agenda = (state.agenda ?? []).filter((x) => x.id !== a.id);
+            save(p);
+            const texto = `_${a.alerta ? `Alerta${a.repetir ? '' : ' (encerrado depois deste aviso)'}` : 'Agendado'}: ${descreverQuando(a.quando)}_\n\n${limpo}`; const enviarTexto = (t) => reply(r.phone, t);
+            await enviarComMenu({ menu, texto, enviarTexto, log: (m, x) => log(m, { ...tag, ...x }), enviar: (t) => (deps.anexos ? deps.anexos.responder(number.instance, r.phone, t, enviarTexto) : enviarTexto(t)),
+                enviarEnquete: deps.opcoes === 'enquete' ? (e) => evolution.sendPoll(number.instance, r.phone, e) : null });
+            if (menu?.enquete) save(p);
+            registrarTurno(deps, quem, g, `[Agendado] ${a.pedido}`, limpo, log, atag);
+        } catch (e) { log('agendamento falhou', { ...atag, erro: String(e?.message ?? e).slice(0, 120) }); await falhou(); }
+    }
+
+    /** Procura o que venceu e põe na fila de cada pessoa. */
+    async function verificarAgendas() {
+        const filas = [];
+        for (const p of people.values()) {
+            if (!p.state.agenda?.some((a) => a.proxima <= now())) continue;
+            const lista = vencidas(p.state, now(), tz); save(p);
+            for (const agenda of lista) filas.push(enfileirar(p.canon, { phone: agenda.phone, text: '', agenda }));
+        }
+        await Promise.all(filas);
+    }
+
     async function answer(p, r, g, ativo) {
         const { state } = p;
         const today = new Date(now()).toISOString().slice(0, 10);
@@ -151,6 +223,7 @@ export function createCompanyAssistant(number, deps) {
             state.sessionId = null; state.fallbackSessionId = null; state.revisar = null; state.relatorios = []; limparMenu(state); save(p);
             return reply(r.phone, await esquecerMemoria(deps, quem, g, log, mtag));
         }
+        if (comAgenda) { const t = comandoAgenda(state, r.text, tz); if (t) { save(p); return reply(r.phone, t); } }
         if (r.midia) {
             const recusa = recusaDaMidia(r.midia) ?? (deps.midia ? null : SEM_MIDIA_MSG);
             if (recusa) { log('midia recusada', { ...mtag, tipo: r.midia.nome ?? r.midia.tipo, segundos: r.midia.segundos ?? null }); return reply(r.phone, recusa); }
@@ -162,6 +235,7 @@ export function createCompanyAssistant(number, deps) {
             voto: r.voto ? { ...r.voto, criadores: [...r.voto.criadores, `${number.phone}@s.whatsapp.net`] } : null });
         if (escolha?.ignorar) return undefined;
         if (escolha?.aviso) { save(p); log('opcao nao usada', { ...mtag, motivo: escolha.ilegivel ? 'voto-ilegivel' : 'vencida' }); return reply(r.phone, escolha.aviso); }
+        if (escolha?.acao) { const t = confirmarAgenda(state, escolha.acao, { agora: now(), tz, clientId: g.clientId }); save(p); log('agendamento', { ...mtag, acao: escolha.acao, total: state.agenda?.length ?? 0 }); return reply(r.phone, t); }
         const max = g.maxPerDay ?? deps.maxPerDay ?? 60;
         if (state.count >= max) return reply(r.phone, `Limite de ${max} perguntas por dia atingido. Volte amanhã.`);
         state.count++; save(p);
@@ -185,12 +259,7 @@ export function createCompanyAssistant(number, deps) {
         ativo.prompt = prompt; // antes da correção: correções seguidas não se acumulam
         prompt = comCorrecao(prompt, r.anterior?.slice(0, MAX_PROMPT_ARQUIVO_CHARS));
         // token da sessão (troca quando a pessoa entra de novo ou muda de empresa): conversa nova
-        const mcpConfigPath = path.join(p.dir, 'mcp.json');
-        if (p.token !== g.token) {
-            writeFileSync(mcpConfigPath, JSON.stringify(mcpConfigFor({ clientId: g.clientId, token: g.token }, mcpUrl)), { mode: 0o600 });
-            if (p.token) { state.sessionId = null; state.fallbackSessionId = null; }
-            p.token = g.token;
-        }
+        const mcpConfigPath = sessaoDoMcp(p, g);
         const primaryResumeId = state.sessionId && dentroDaSessao ? state.sessionId : null;
         const fallbackResumeId = state.fallbackSessionId && dentroDaSessao ? state.fallbackSessionId : null;
         const memoria = await lerMemoria(deps, quem, g, log, mtag);
@@ -207,6 +276,7 @@ export function createCompanyAssistant(number, deps) {
                 historico: g.memoria === true,
                 // relatórios em imagem e PDF: opt-in por empresa
                 graficos: g.graficos === true,
+                agenda: comAgenda ? state.agenda ?? [] : null,
             };
             const { res, provider, retomou, jaLogouErro } = await slot(() => { if (signal.aborted) throw new Error('interrompida'); return executarComFallback({
                 runPrimary: runClaude ? (resumeId) => runClaude(claudeArgs({ ...baseParams, model, resumeId }),
@@ -229,11 +299,16 @@ export function createCompanyAssistant(number, deps) {
             }
             state.lastAt = now();
             const { limpo: semMarcas, operacoes } = extrairMarcas(replyTextOf(res));
-            const { limpo, modelo } = extrairOpcoes(semMarcas);
+            const { limpo: semAgenda, proposta, cancelar } = comAgenda ? extrairAgenda(semMarcas, { agora: now(), tz }) : { limpo: semMarcas, cancelar: [] };
+            const { limpo: semOpcoes, modelo } = extrairOpcoes(semAgenda);
+            const antes = state.agenda?.length ?? 0;
+            if (cancelar.length && !res.is_error) state.agenda = (state.agenda ?? []).filter((a) => !cancelar.includes(a.id));
+            const canceladas = antes - (state.agenda?.length ?? 0);
+            const limpo = [semOpcoes, proposta?.erro ?? (proposta ? resumoDaProposta(proposta, tz) : ''), canceladas > 0 ? '_Agendamento cancelado._' : ''].filter(Boolean).join('\n\n');
             const aprende = g.memoria === true && !res.is_error;
             if (aprende && provider !== 'antigravity' && state.sessionId) anotarParaRevisar(state, { sessionId: state.sessionId, phone: r.phone, clientId: g.clientId });
             const repetido = aprende && !escolha && repetiuRelatorio(state, res.ferramentas, { dia: today, clientId: g.clientId });
-            const menu = res.is_error ? null : montarMenu(state, { repetido, modelo, ferramentas: res.ferramentas, texto: limpo, graficos: g.graficos === true, escolha });
+            const menu = res.is_error ? null : proposta && !proposta.erro ? menuDeConfirmacao(state, { ...proposta, phone: r.phone }, g.clientId) : montarMenu(state, { repetido, modelo, ferramentas: res.ferramentas, texto: limpo, graficos: g.graficos === true, escolha });
             save(p);
             log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou, erro: !!res.is_error, provedor: provider, escolheu: escolha ? escolha.chave ?? 'item' : null, opcoes: menu?.itens.length ?? 0 });
             if (res.is_error && !jaLogouErro) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
@@ -275,13 +350,20 @@ export function createCompanyAssistant(number, deps) {
         }
     }
     let relogio = null;
-    if (deps.revisarMs > 0) {
-        // conversas que terminaram com o serviço reiniciando
+    if (deps.revisarMs > 0 || comAgenda) {
+        // conversas que terminaram e agendamentos que venceram com o serviço reiniciando
         for (const canon of readdirSync(base)) if (/^\d{8,15}$/.test(canon) && existsSync(path.join(base, canon, 'state.json'))) person(canon);
+    }
+    let relogioAgenda = null;
+    if (comAgenda) {
+        relogioAgenda = setInterval(() => { verificarAgendas().catch((e) => log('agenda falhou', { ...tag, erro: e.message })); }, deps.agendaMs);
+        relogioAgenda.unref();
+    }
+    if (deps.revisarMs > 0) {
         relogio = setInterval(() => { revisarConversas().catch((e) => log('revisao falhou', { ...tag, erro: e.message })); }, deps.revisarMs);
         relogio.unref();
     }
-    const close = () => { clearInterval(relogio); for (const p of people.values()) p.revisao?.ctl.abort(); };
+    const close = () => { clearInterval(relogio); clearInterval(relogioAgenda); for (const p of people.values()) p.revisao?.ctl.abort(); };
 
     /** Recebe um evento do Evolution; devolve a promessa do atendimento daquela pessoa (para testes). */
     function onEvent(body) {
@@ -312,5 +394,5 @@ export function createCompanyAssistant(number, deps) {
         return q;
     }
 
-    return { onEvent, sentIds, people, revisarConversas, close };
+    return { onEvent, sentIds, people, revisarConversas, verificarAgendas, close };
 }
