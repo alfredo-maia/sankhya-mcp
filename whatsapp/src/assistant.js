@@ -114,7 +114,7 @@ export function createAssistant(link, deps) {
             state.lastAt = now();
             const { limpo: semMarcas, operacoes } = extrairMarcas(replyTextOf(r));
             const { limpo: texto, modelo } = extrairOpcoes(semMarcas);
-            const menu = r.is_error ? null : montarMenu(state, { modelo, ferramentas: r.ferramentas, texto, graficos: g.graficos === true, escolha });
+            const menu = r.is_error ? null : montarMenu(state, { modelo, ferramentas: r.ferramentas, escolha });
             save();
             log('resposta', { ...tag, ms: now() - t0, turnos: r.num_turns, retomou, erro: !!r.is_error, provedor: provider });
             if (r.is_error && !jaLogouErro) log('erro do claude', { ...tag, motivo: errorKindOf(r) });
@@ -122,7 +122,7 @@ export function createAssistant(link, deps) {
             await enviarComMenu({ menu, texto, enviarTexto: reply, enviar: (t) => (deps.anexos && !r.is_error ? deps.anexos.responder(link.instance, replyTo(), t, reply) : reply(t)) });
             if (memoria !== null && !r.is_error) await aplicarOperacoes(deps, quem, operacoes, log, tag);
             // histórico de conversas: depois da resposta enviada, sem esperar o portal
-            if (!r.is_error) registrarTurno(deps, quem, g, prompt, texto, log, tag);
+            if (!r.is_error) registrarTurno(deps, quem, g, prompt, texto || menu?.pergunta || '', log, tag);
             Promise.resolve(onAnswered(link)).catch(() => {});
         } catch (e) {
             log('falha', { ...tag, erro: e.message });

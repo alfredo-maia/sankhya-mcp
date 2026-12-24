@@ -91,7 +91,7 @@ const rel = (x = {}) => ({ rootEntity: 'CabecalhoNota', agruparPor: ['CODVEND'],
     for (let i = 0; i < 4; i++) await t.diz(A, `rel ${i}`); assert.ok(!sugeriu());
     t.agora += DIA; await t.diz(A, 'rel'); assert.ok(!sugeriu());
     t.agora += DIA; await t.diz(B, 'rel'); assert.ok(!sugeriu(), 'a contagem é de cada pessoa');
-    await t.diz(A, 'rel'); assert.ok(sugeriu()); assert.match(t.sent.at(-1), /1\. Salvar este relatório/);
+    await t.diz(A, 'rel'); assert.ok(sugeriu()); assert.match(t.sent.at(-1), /com frequência.*responda \*1\*/);
     t.agora += DIA; await t.diz(A, 'rel'); assert.ok(!sugeriu(), 'não insiste');
 }
 console.log('whatsapp-revisao: ok');

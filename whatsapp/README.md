@@ -167,3 +167,22 @@ O mesmo relatório pedido em 3 dias diferentes faz o menu sugerir salvar, uma ve
 ## Resposta em áudio
 - Só para quem pede: "me responde em áudio" vale para aquela resposta; `/voz ligar` e `/voz desligar` valem para todas.
 - O texto vai sempre junto. A voz é gerada no servidor (Piper, voz "faber"), até uns 50 segundos por resposta.
+
+## Conversa fluida: critérios de aceite
+A enquete só aparece quando a conversa precisa de uma escolha: cliente ou nota entre vários, formato de um arquivo
+pedido sem formato, confirmação de agendamento. As regras de escrita seguem a skill humanizer.
+
+| | Critério | Meta |
+|---|---|---|
+| C1 | Enquete depois de número, lista, arquivo ou conversa | 0 |
+| C2 | Enquete quando falta uma escolha | todas |
+| C3 | Pergunta de um número: até 200 caracteres, com o número certo | todas |
+| C4 | Arquivo pedido: enviado, com texto de até 160 caracteres | todas |
+| C5 | Resposta que termina em pergunta sem precisar | 0 |
+| C6 | Código interno (TIPMOV...) ou linha de filtros por hábito | 0 |
+| C7 | Pedido com várias partes: todas respondidas, ou dito o que faltou | todas |
+| C8 | Lista com todos os itens e valores certos | todas |
+
+Régua: `tests/regua-conversa/` (`extrair.mjs`, `rodar.mjs`, `medir.mjs`), com a IA real e um ERP fictício. Usa a cota da
+IA, por isso não roda no CI. Em produção, `producao.mjs` mede pelo log: enquetes em até 10% das respostas, perguntas no
+fim em até 20%, código interno em 0% e tamanho mediano de até 250 caracteres, em pelo menos 30 respostas.
