@@ -69,6 +69,9 @@ export function loadConfig(env = process.env) {
         revisarMs: Number(env.WA_REVISAR_MS ?? 60000),
         // relatórios agendados e alertas: de quanto em quanto tempo olha o relógio (0 desliga)
         agendaMs: Number(env.WA_AGENDA_MS ?? 30000),
+        // resposta em áudio (Piper, no servidor); sem o modelo, fica indisponível
+        vozModelo: env.WA_VOZ_MODELO || '',
+        vozPython: env.WA_VOZ_PYTHON || 'python3',
         midiaThreads: Number(env.WA_MIDIA_THREADS || 3),
     };
     if (!cfg.evolutionKey) throw new Error('EVOLUTION_API_KEY não definido.');

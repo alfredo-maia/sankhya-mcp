@@ -25,19 +25,35 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
  && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /out
 
+# Voz das respostas em áudio (Piper, GPL-3, rodado como programa à parte; voz "faber", CC0): o texto não sai do servidor.
+FROM debian:bookworm-slim AS voz
+ARG PIPER_VERSION=1.9.2
+ARG VOZ_URL=https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir --only-binary=:all: --target /out/py piper-tts==${PIPER_VERSION} \
+ && curl -fsSL -o /out/voz.onnx ${VOZ_URL} && curl -fsSL -o /out/voz.onnx.json ${VOZ_URL}.json \
+ && echo "75e913eb463db0b6ac7ddf68d3e4c9ac19ace36dc3b710a81039b448352b8ffc  /out/voz.onnx" | sha256sum -c - \
+ && echo "6b6801319e5a70aa4d75c63343515f55d1cd671ecd1ac511586bc16216812261  /out/voz.onnx.json" | sha256sum -c -
+
 FROM node:${NODE_VERSION}
 ENV NODE_ENV=production \
     DISABLE_AUTOUPDATER=1 \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
     WA_WHISPER_BIN=/opt/whisper/whisper-cli \
-    WA_WHISPER_MODEL=/opt/whisper/modelo.bin
+    WA_WHISPER_MODEL=/opt/whisper/modelo.bin \
+    WA_VOZ_MODELO=/opt/voz/voz.onnx \
+    PYTHONPATH=/opt/voz/py \
+    PYTHONDONTWRITEBYTECODE=1
 # ca-certificates: raízes TLS do SO usadas pelo binário Go do Antigravity (agy);
 # ffmpeg: converte o áudio do WhatsApp (ogg/opus) e tira o áudio e um quadro do vídeo;
 # poppler-utils: texto e páginas de PDF recebido;
+# python3: roda o Piper (voz);
 # webp (webpmux): primeiro quadro de figurinha animada, que o ffmpeg do Debian não lê
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg webp poppler-utils \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg webp poppler-utils python3 \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=whisper /out/ /opt/whisper/
+COPY --from=voz /out/ /opt/voz/
 COPY --from=agy /out/agy /usr/local/bin/agy
 ARG CLAUDE_CODE_VERSION=2.1.333
 RUN npm install -g --no-audit --no-fund @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
