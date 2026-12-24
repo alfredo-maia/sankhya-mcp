@@ -153,6 +153,8 @@ export interface SecurityFeature {
   oauthOnly?: boolean;
   /** false = desliga a trava de permissões do Sankhya no MCP normal; ausente = ligada. */
   erpPermissions?: boolean;
+  /** 'observar' = anota na auditoria o que a Central de Certificações filtraria; ausente = desligada. */
+  centralCertificacao?: 'desligada' | 'observar';
 }
 /** Recursos opt-in por cliente. Ausente/null = tudo desligado. */
 export interface FeaturesConfig {

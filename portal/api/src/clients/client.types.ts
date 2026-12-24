@@ -183,6 +183,11 @@ export interface SecurityFeature {
    * ausente = ligada. O canal WhatsApp aplica a trava sempre, seja qual for este valor.
    */
   erpPermissions?: boolean;
+  /**
+   * Central de Certificações (regras de linha do Sankhya, issue #161). 'observar' = o gateway anota na
+   * auditoria o que seria filtrado, sem mudar a resposta. Ausente = desligada.
+   */
+  centralCertificacao?: 'observar';
 }
 
 export const DEFAULT_SESSION_HOURS = 8;

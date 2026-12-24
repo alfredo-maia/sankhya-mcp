@@ -51,7 +51,9 @@ import { checkPerm } from './core/perm-guard.js';
 import { criarIdentidadeGateway, RECUSA_WHATSAPP_GATEWAY, textoIntegracao } from './core/gateway-identity.js';
 import { criarVinculo, textoComLink } from './core/erp-vinculo.js';
 const vinculoErp = criarVinculo();
-import { criarFontePermissoes } from './core/sankhya-perm-source.js';
+import { criarFontePermissoes, linhasDaConsulta } from './core/sankhya-perm-source.js';
+import { criarFonteCertificacao } from './core/central-certificacao-source.js';
+import { observarCentral, observavel } from './core/central-certificacao-observar.js';
 
 // Dados de permissão por cliente, compartilhados entre as sessões (o cache vive na fonte:
 // dicionário 10 min, usuário e TDDPER 60 s). A consulta usa o upstream da sessão que pediu.
@@ -59,6 +61,14 @@ const PERM_SOURCES = new Map();
 function permSourceFor(clientId, callQuery) {
     let e = PERM_SOURCES.get(clientId);
     if (!e) { e = { call: callQuery }; e.fonte = criarFontePermissoes((sql) => e.call(sql)); PERM_SOURCES.set(clientId, e); }
+    e.call = callQuery;
+    return e.fonte;
+}
+// Regras da Central de Certificações por empresa (só com a observação ligada), com cache curto.
+const CERT_SOURCES = new Map();
+function certSourceFor(clientId, callQuery) {
+    let e = CERT_SOURCES.get(clientId);
+    if (!e) { e = { call: callQuery }; e.fonte = criarFonteCertificacao(async (sql) => linhasDaConsulta(await e.call(sql))); CERT_SOURCES.set(clientId, e); }
     e.call = callQuery;
     return e.fonte;
 }
@@ -329,12 +339,16 @@ async function auditedCall(ctx, request, handle) {
         if (!token) return;
         const ms = Date.now() - t0;
         const clientId = ctx.currentClientId?.() || undefined;
+        // Central de Certificações em observação: a resposta já saiu; aqui só completa a auditoria.
+        const observada = outcome === 'ok' ? ctx.observarCentral?.(name, args) : null;
         const integracao = await Promise.resolve(ctx.integracao?.()).catch(() => null);
+        const certificacao = await observada;
         callPortalInternal('/internal/tool-call', {
             ...(kind === 'oauth' ? { oauthToken: token } : { agentToken: token }),
             clientId,
             // modo API Gateway: usuário do Sankhya que executou a chamada
             ...(integracao ? { integracaoCodUsu: integracao.codUsu } : {}),
+            ...(certificacao ? { certificacao } : {}),
             tool: name.slice(0, 80),
             outcome,
             detail: detail ? String(detail).slice(0, 400) : undefined,
@@ -470,6 +484,22 @@ async function buildMcpServerFor(ctx) {
             return checkPerm(name, args, { codUsu: v.codUsu, canal, fonte });
         }
         return v?.url ? textoComLink(v) : negado;
+    };
+    // Observação da Central de Certificações (features.security.centralCertificacao = 'observar'):
+    // promessa com o resumo para a auditoria, ou null. A empresa e o processo ativos são lidos já na
+    // chamada, antes de qualquer espera: a pessoa pode trocar de empresa em seguida.
+    ctx.observarCentral = (name, args) => {
+        try {
+            if (!observavel(name) || ctx.currentFeatures()?.security?.centralCertificacao !== 'observar') return null;
+            const key = ctx.currentClientId();
+            const upstream = ctx.mode === 'multi' ? ctx.router.activeUpstream() : ctx._upstream;
+            if (!key || !upstream) return null;
+            const consulta = (sql) => upstream.callTool({ name: 'mge_dbexplorer_query', arguments: { sql } });
+            const gateway = acessoAtivo()?.profile?.apiType === 'gateway';
+            const codUsu = gateway ? Promise.resolve(ctx.integracao()).then((i) => i?.codUsu ?? null, () => null) : ctx.currentErpPerm()?.codUsu ?? null;
+            return observarCentral({ name, args, codUsu: () => codUsu, fonte: certSourceFor(key, consulta),
+                tabelaDaEntidade: (e) => permSourceFor(key, consulta).tabelaDaEntidade(e) });
+        } catch { return null; }
     };
     ctx.setErpCodUsu = (codUsu) => {
         if (ctx.mode === 'multi') ctx.router.setActiveErpCodUsu?.(codUsu);

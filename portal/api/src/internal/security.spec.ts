@@ -114,6 +114,17 @@ describe('Segurança de acesso por empresa (F4)', () => {
     expect((await internal.resolve(fixed, clientId)).erpPermissions).toBe(true);
   });
 
+  it('Central de Certificações: desligada por padrão; observar chega ao gateway e não mexe na trava', async () => {
+    const fixed = (await tokens.create({ userId: adminId, name: 'cli' })).plaintext;
+    const modo = async () => (await internal.resolve(fixed, clientId)).features?.security?.centralCertificacao;
+    expect(await modo()).toBeUndefined();
+    await setSecurity({ centralCertificacao: 'observar' });
+    expect(await modo()).toBe('observar');
+    expect((await internal.resolve(fixed, clientId)).erpPermissions).toBe(true);
+    await setSecurity({ centralCertificacao: 'desligada' });
+    expect(await modo()).toBeUndefined();
+  });
+
   it('token amplo (todas as empresas) respeita o prazo menor de cada empresa', async () => {
     await setSecurity({ sessionHours: 2 });
     const t0 = Date.now();

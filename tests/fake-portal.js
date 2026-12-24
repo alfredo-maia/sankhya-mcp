@@ -56,6 +56,7 @@ export async function startFakePortal(state) {
                     apiType: c.apiType || 'legacy', databaseType: c.databaseType ?? null, access,
                     activator: c.activator ?? null,
                     ...(c.glossario ? { glossario: c.glossario } : {}),
+                    ...(c.features ? { features: c.features } : {}),
                     ...(c.erpPermissions ? { erpPermissions: true } : {}),
                     ...(Number.isInteger(c.erpCodUsu) ? { erpCodUsu: c.erpCodUsu } : {}),
                     ...(state.allowedTools?.[dto.agentToken] ? { allowedTools: state.allowedTools[dto.agentToken], maskPersonalData: true } : {}),

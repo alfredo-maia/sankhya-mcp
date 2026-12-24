@@ -111,6 +111,10 @@ export class ToolCallDto extends MyClientsDto {
   @Min(0)
   integracaoCodUsu?: number;
 
+  @IsOptional()
+  @IsObject()
+  certificacao?: Record<string, unknown>;
+
   @IsIn(['ok', 'erro', 'recusa'])
   outcome!: 'ok' | 'erro' | 'recusa';
 

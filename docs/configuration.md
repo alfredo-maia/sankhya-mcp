@@ -127,3 +127,16 @@ A ponte DMEXE precisa estar instalada e executar a linguagem do banco correspond
 Para ativação gerenciada de JAR em SQL Server, instale o [ativador 1.1.1](../erp-activator/artifacts/1.1.1/README.md); a trava JDBC anterior era exclusiva do Oracle. A preparação bloqueia o upload gerenciado se o componente não declarar compatibilidade. A correção XML de botões/eventos no Oracle não exige substituir um ativador 1.1.0.
 
 A suíte automatizada verifica geração e fluxo com ERP simulado. O caminho SQL Server ainda exige homologação em um banco real; não trate um dry-run como prova de execução.
+
+## Central de Certificações (observação)
+
+A Central de Certificações do Sankhya limita as linhas que cada usuário vê (empresa, centro de resultado, natureza, parceiro, produto, TOP e outras). O MCP ainda não aplica essas regras nas consultas (issue #161).
+
+No portal, em Integrações > empresa > Segurança, "Observar, sem filtrar" anota na auditoria de cada consulta o que seria filtrado (`certificacao` no registro da chamada):
+
+- `status`: `filtraria`, `sem-regra` ou `nao-conferido` (com `motivo`);
+- `tabelas`: nomes das tabelas e das instâncias. Nenhum código, valor ou linha é gravado.
+
+A observação roda depois da resposta, espera no máximo 5 segundos e nunca altera o resultado. Ela lê `TGFCER`, `TGFREG`, `TGFITR` e `TSIPAR` do cliente, com cache de 1 minuto para as regras e 10 para os parâmetros. O padrão é desligada.
+
+O cálculo segue o fonte da 4.14 e o da 4.35/4.36. Em outra versão (`TSIPAR.SANWCOREVER`), o registro sai como `versao-nao-confirmada`.

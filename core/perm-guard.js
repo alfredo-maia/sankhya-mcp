@@ -34,6 +34,8 @@ const T = {
     menu: 'br.com.sankhya.core.cfg.MenuSistema',
     dashboard: 'br.com.sankhya.core.cfg.DashboardBuilder',
     gadget: 'br.com.sankhya.core.cfg.GadgetBuilder',
+    // conferida no data-domains da 4.36 (tabelas TGFREG e TGFITR)
+    certificacoes: 'br.com.sankhya.com.avan.cert.centraldeCertificacoes',
     kardex: 'br.com.sankhya.mgecom.relatorios.kardex',
     consultaProdutos: ['br.com.sankhya.com.cons.consultaProdutos', 'br.com.sankhya.ConsultaProdutosWeb'],
 };
@@ -71,6 +73,7 @@ export const TELAS_DA_FERRAMENTA = Object.freeze({
     mge_modulo_status_deploy: [[T.moduloJava], 'Módulo Java'],
     mge_modulo_status_ativador: [[T.moduloJava], 'Módulo Java'],
     mge_modulo_listar_deploys: [[T.moduloJava], 'Módulo Java'],
+    mge_certificacao_regras: [[T.certificacoes], 'Central de Certificações'],
     mge_menu_listar_pastas: [[T.menu], 'Menu do Sistema'],
     mge_menu_localizar_lancador: [[T.menu], 'Menu do Sistema'],
     mge_dashboard_get_layout: [[T.dashboard, T.gadget], 'Construtor de Dashboards'],

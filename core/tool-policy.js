@@ -57,6 +57,7 @@ export const READ_TOOLS = new Set([
     "mge_modulo_descompilar_jar",
     "mge_modulo_ler_classe",
     "mge_modulo_buscar_codigo",
+    "mge_certificacao_regras",
     "mge_modulo_status_deploy",
     "mge_modulo_status_ativador",
     "mge_modulo_listar_deploys",

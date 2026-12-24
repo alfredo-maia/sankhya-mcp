@@ -195,6 +195,7 @@ interface FeatureForm {
   secSessionHours: string;
   secOauthOnly: boolean;
   secErpPermissions: boolean;
+  secCentral: 'desligada' | 'observar';
 }
 
 function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
@@ -218,6 +219,7 @@ function formFrom(f: FeaturesConfig | null | undefined): FeatureForm {
     secSessionHours: num(f?.security?.sessionHours),
     secOauthOnly: f?.security?.oauthOnly ?? false,
     secErpPermissions: f?.security?.erpPermissions !== false,
+    secCentral: f?.security?.centralCertificacao === 'observar' ? 'observar' : 'desligada',
   };
 }
 
@@ -265,6 +267,7 @@ function featuresFrom(form: FeatureForm): FeaturesConfig {
       sessionHours: numOrNull(form.secSessionHours),
       oauthOnly: form.secOauthOnly,
       erpPermissions: form.secErpPermissions,
+      centralCertificacao: form.secCentral,
     },
   };
 }
@@ -857,6 +860,19 @@ export function Integracoes() {
                         >
                           <option value="sim">Aplicar (padrão)</option>
                           <option value="nao">Não aplicar no MCP</option>
+                        </select>
+                      </Field>
+                      <Field
+                        label="Central de Certificações do Sankhya"
+                        hint="Regras que limitam as linhas que cada usuário vê, como empresa e centro de resultado. Observar anota na auditoria o que seria filtrado. As respostas não mudam."
+                      >
+                        <select
+                          value={form.secCentral}
+                          onChange={(e) => set('secCentral', e.target.value === 'observar' ? 'observar' : 'desligada')}
+                          {...stylex.props(ui.input)}
+                        >
+                          <option value="desligada">Desligada (padrão)</option>
+                          <option value="observar">Observar, sem filtrar</option>
                         </select>
                       </Field>
                     </div>
