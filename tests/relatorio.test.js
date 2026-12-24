@@ -1,6 +1,7 @@
 // Relatório em imagem e PDF (mge_relatorio_gerar): os números saem da leitura do ERP, somam com o
 // total, e as travas do gateway tratam a ferramenta como o mge_crud_resumir.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { montarRelatorio, serieNoTempo, validarRelatorio } from '../core/relatorio.js';
 import { caber, corDaMarca, desenharImagem, desenharPdf, logoValida, valor, variacao } from '../core/relatorio-desenho.js';
 import { checkChannel, compileAllowed } from '../core/channel-guard.js';
@@ -105,4 +106,5 @@ assert.equal(checkChannel('mge_relatorio_gerar', { ...BASE, filtros: 'empresa 1;
 assert.match(checkChannel('mge_relatorio_gerar', { ...BASE, criteriaExpression: 'EXISTS (SELECT 1 FROM TSIUSU)' }, canal), /RECUSADO/);
 assert.match(checkChannel('mge_relatorio_gerar', { ...BASE, criteriaExpression: "this.CGC_CPF LIKE '1%'" }, canal), /dado pessoal/);
 assert.match(String(await checkBlocked('mge_relatorio_gerar', { ...BASE, rootEntity: 'Usuario' }, compileBlocked(['TSIUSU']), { tableOfEntity: async () => 'TSIUSU' })), /TSIUSU/);
+assert.match(readFileSync(new URL('../index.js', import.meta.url), 'utf8'), /\.\.\.relatorioTools,/, 'ferramenta registrada no servidor');
 console.log('relatorio: ok');

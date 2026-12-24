@@ -53,6 +53,7 @@ const allTools = [
     ...dashboardGadgetTools,
     ...dbexplorerCrudTools,
     ...crudResumoTools,
+    ...relatorioTools,
     ...segundaViaTools,
     ...certificacaoTools,
     ...vendasTools,

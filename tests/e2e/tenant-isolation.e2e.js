@@ -274,7 +274,9 @@ try {
         try {
             const novo = await connect(TW, cZapi.id);
             assert.ok((await novo.listTools()).tools.some((t) => t.name === 'mge_relatorio_gerar'), 'listado com a chave');
-            assert.doesNotMatch(text(await pedir(novo)), /não estão ligados/);
+            // o ERP falso não entende o loadRecords: o pedido tem de chegar à ferramenta (erro dela ou resultado), sem recusa do gateway
+            const g = text(await pedir(novo));
+            assert.doesNotMatch(g, /RECUSADO|Unknown tool|desconhecida/i, g); assert.match(g, /Relatório não gerado|registros|ARQUIVO/, g);
         } finally { await api('PATCH', `/clients/${cZapi.id}`, { features: { whatsapp: { enabled: true } } }, adm); }
     });
     check('WhatsApp: histórico de conversas só no canal; a pessoa sai do token (sem a memória avisa; com ela, acha)', async () => {
