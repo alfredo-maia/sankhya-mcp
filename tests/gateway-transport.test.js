@@ -173,4 +173,32 @@ await assert.rejects(() => getSession(), /modo API Gateway/);
     assert.equal(posts.length, 0, 'usuário e senha não saem do processo');
 }
 
+// 12. loadRecords sem offsetPage: o MCP pagina pelo Gateway e devolve tudo junto (#143)
+{
+    reset();
+    onService = (u, body) => {
+        const n = Number(/offsetPage="(\d+)"/.exec(String(body))?.[1]);
+        const ids = n === 0 ? Array.from({ length: 50 }, (_, i) => i + 1) : [51, 52];
+        return { data: `<serviceResponse status="1"><responseBody><entities total="${ids.length}" hasMoreResult="${n === 0}" offsetPage="${n}"><metadata/>${ids.map((i) => `<entity><f0>${i}</f0></entity>`).join('')}</entities></responseBody></serviceResponse>` };
+    };
+    const r = await callXml('CRUDServiceProvider.loadRecords', '<serviceRequest><requestBody><dataSet rootEntity="Parceiro"><criteria><expression>1=1</expression></criteria></dataSet></requestBody></serviceRequest>');
+    assert.equal(posts.length, 2);
+    assert.match(String(posts[0].body), /<dataSet offsetPage="0" rootEntity="Parceiro">/);
+    assert.match(r.data, /<entities total="52">/);
+    assert.equal((r.data.match(/<entity>/g) || []).length, 52);
+}
+
+// 13. ferramentas de leitura que dependem de sessão recusam antes de chamar o ERP
+{
+    reset();
+    const { default: telas } = await import('../tools/construtor-telas.js');
+    const exportar = telas.find((t) => t.definition.name === 'mge_tela_exportar_entidade');
+    await assert.rejects(() => exportar.handler({ nuInstancia: 2 }), /modo API Gateway/);
+    const { default: logs } = await import('../tools/servidor-log.js');
+    const log = logs.find((t) => t.definition.name === 'mge_servidor_log');
+    const r = await log.handler({ contem: 'Exception' });
+    assert.match(JSON.stringify(r), /modo API Gateway/);
+    assert.equal(posts.length, 0, 'nada foi enviado ao ERP');
+}
+
 console.log('gateway-transport: OK');

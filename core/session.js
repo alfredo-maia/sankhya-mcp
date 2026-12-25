@@ -24,7 +24,8 @@ import { isGatewayTransport } from "./gateway.js";
 // (callJson/callXml) passam pelo Gateway. Upload, download de arquivo e log do
 // servidor dependem da sessão do login legado e recusam com motivo claro.
 export const GATEWAY_SEM_SESSAO = 'Esta operação precisa da sessão do login legado (JSESSIONID), que não existe no modo API Gateway. '
-    + 'Use as ferramentas de consulta e cadastro; esta ainda não funciona pelo Gateway (issue #143).';
+    + 'Pelo API Gateway funcionam as consultas e cadastros; envio e download de arquivo (JAR, DANFE em PDF, exportar/importar tela), '
+    + 'log do servidor e login manual só funcionam em cliente cadastrado com login legado.';
 
 let cachedSession = null; // { jsessionid, obtainedAt }
 let sessionMutex = null; // Promise guard to avoid parallel logins racing
