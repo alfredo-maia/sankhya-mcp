@@ -2,9 +2,9 @@
 
 Cada circuito comprova uma ferramenta ou um pilar no próprio projeto. Rode o comando e relate o resultado da sua execução, não o publicado. Comando geral: `npm run circuits -- <ID>`.
 
-- **FER-ASTRO** · Astro: páginas estáticas e JavaScript só nas ilhas — `npm run circuits -- FER-ASTRO`
-- **FER-SHADCN** · shadcn/ui: código copiado com ficha, hash e uso real — `npm run circuits -- FER-SHADCN`
-- **FER-RADIX** · Radix UI: foco preso, Esc e foco devolvido — `npm run circuits -- FER-RADIX`
+- **FER-VITE** · Vite e React: páginas estáticas e JavaScript só nas partes interativas — `npm run circuits -- FER-VITE`
+- **FER-ASTRYX** · Astryx: pacote íntegro, tema inventariado e uso no site inteiro — `npm run circuits -- FER-ASTRYX`
+- **FER-DIALOGO** · Diálogos do Astryx: foco preso, Esc e foco devolvido — `npm run circuits -- FER-DIALOGO`
 - **FER-TAILWIND** · Tailwind CSS: tokens da identidade e CSS final — `npm run circuits -- FER-TAILWIND`
 - **FER-LUCIDE** · Lucide: ícones locais, tree-shaking e aria-hidden — `npm run circuits -- FER-LUCIDE`
 - **FER-STORYBOOK** · Storybook: histórias construídas e axe em cada uma — `npm run circuits -- FER-STORYBOOK`

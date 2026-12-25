@@ -4,8 +4,8 @@ Escolha pelo problema da tela. Primeiro procure um componente no projeto. Se fal
 
 ## Adotadas no portal
 - **Situação:** adotada
-- **Ferramentas:** HTML nativo, Astro, shadcn/ui, Radix UI, Tailwind CSS, Lucide, Storybook, axe-core, Playwright
-- **Uso:** Neste portal, use Astro com HTML nativo, shadcn/ui sobre Radix UI, Tailwind CSS e Lucide para ícones. Revise os estados no Storybook e teste com axe-core e Playwright. Em outros projetos React compatíveis, prefira a mesma base. As provas estão nos circuitos FER-ASTRO, FER-SHADCN, FER-RADIX, FER-TAILWIND, FER-LUCIDE, FER-STORYBOOK e FER-AXE.
+- **Ferramentas:** Astryx (Meta), HTML nativo, Tailwind CSS, Lucide, Storybook, axe-core, Playwright, Vite
+- **Uso:** Comece pelo Astryx, o design system da Meta, com o tema guia-seguro. Use HTML nativo quando ele resolver, Tailwind CSS para ajustes e Lucide para ícones. Revise os estados no Storybook e teste com axe-core e Playwright. Em outros projetos React compatíveis, prefira a mesma base. O Vite só monta as páginas deste portal: em outros projetos, mantenha a ferramenta que já existe. As provas estão nos circuitos FER-ASTRYX, FER-DIALOGO, FER-TAILWIND, FER-LUCIDE, FER-STORYBOOK, FER-AXE e FER-VITE.
 
 ## Adoção pontual: microinterações
 - **Situação:** adotada
