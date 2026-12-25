@@ -15,3 +15,12 @@ docker-compose*.yml
 .claude
 .impeccable
 whatsapp
+
+# regras e ferramentas de desenvolvimento: não vão para a imagem
+.agents
+.codex
+.ai-memory.toml
+AGENTS.md
+CLAUDE.md
+projeto.toml
+esteira
