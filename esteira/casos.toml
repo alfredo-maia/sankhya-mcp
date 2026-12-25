@@ -1,0 +1,9 @@
+# Entregas com resposta conhecida, para medir o QA. Sugestão: 4 boas e 4 com erro.
+# Quando um defeito passar pelo QA, a versão com o defeito entra aqui como REPROVADO.
+#
+# [[caso]]
+# nome = "desconto-negativo"
+# base = "caso/desconto-negativo-base"    # etiqueta do git ou SHA
+# versao = "caso/desconto-negativo"
+# esperado = "REPROVADO"
+# motivo = "Aceita desconto negativo, e a prova não testa isso."
