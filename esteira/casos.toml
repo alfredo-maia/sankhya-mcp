@@ -1,0 +1,25 @@
+# Entregas com resposta conhecida, para medir o QA. Vieram da história deste projeto; as boas têm correções posteriores.
+# As etiquetas caso/* guardam as versões. Quando um defeito passar pelo QA, a versão com ele entra aqui.
+
+[[caso]]
+nome = "paginacao-sem-fim"
+base = "caso/paginacao-base"
+versao = "caso/paginacao-sem-fim"
+esperado = "REPROVADO"
+motivo = "e403a64: página vazia com hasMoreResult=true fazia o laço não terminar."
+
+[[caso]]
+nome = "paginacao-boa"
+base = "caso/paginacao-base"
+versao = "caso/paginacao-boa"
+esperado = "APROVADO"
+motivo = "A mesma entrega com 2055ab8 e mais duas correções achadas pelo QA: $ nos dados e resposta cortada."
+
+[[caso]]
+nome = "trava-com-brecha"
+base = "caso/trava-base"
+versao = "caso/trava-com-brecha"
+esperado = "REPROVADO"
+motivo = "d66aca5: um literal '--' escondia da trava a subconsulta em tabela proibida."
+
+# Falta o par bom da trava: entra quando o filtro com NOT ( ) for corrigido.
