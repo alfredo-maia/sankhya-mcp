@@ -4,6 +4,8 @@ const BASE = (import.meta.env.VITE_API_BASE as string) || '/api';
 const TOKEN_KEY = 'smcp_jwt';
 
 export type Role = 'admin' | 'operador' | 'leitor';
+import type { SecurityFeature } from './seguranca';
+export type { SecurityFeature };
 export type ApiType = 'legacy' | 'legacy_token' | 'gateway';
 
 /** Nome do modo de acesso para a tela. */
@@ -146,17 +148,6 @@ export interface ClientBranding {
   iconDataUrl: string | null;
   source: string | null;
   updatedAt?: string;
-}
-/** Segurança de acesso da empresa. */
-export interface SecurityFeature {
-  /** Horas que um login de agente (OAuth) vale; null = padrão (8). */
-  sessionHours?: number | null;
-  /** true = recusa token fixo (smcp_); só agentes conectados por login. */
-  oauthOnly?: boolean;
-  /** false = desliga a trava de permissões do Sankhya no MCP normal; ausente = ligada. */
-  erpPermissions?: boolean;
-  /** 'observar' = anota na auditoria o que a Central de Certificações filtraria; ausente = desligada. */
-  centralCertificacao?: 'desligada' | 'observar' | 'aplicar';
 }
 /** Recursos opt-in por cliente. Ausente/null = tudo desligado. */
 export interface FeaturesConfig {
