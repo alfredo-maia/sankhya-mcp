@@ -65,8 +65,8 @@ function semComentarios(t) {
         r = r.slice(m[0].length);
     }
 }
-/** Antes do caminho: início, "(" ou AND/OR. */
-const INICIO = /(?:^|\(|\b(?:AND|OR))\s*$/i;
+/** Palavra ou sinal que pode vir logo antes do caminho: início (''), "(" ou AND/OR. */
+const INICIO = /^(?:|\(|AND|OR)$/i;
 
 /**
  * Acha os predicados sobre caminho de ligação fora de literais, aspas duplas e subconsultas.
@@ -78,17 +78,23 @@ const INICIO = /(?:^|\(|\b(?:AND|OR))\s*$/i;
 export function predicadosDeLigacao(expr) {
     const s = String(expr ?? '');
     const out = [];
+    // NOT (Ligacao.CAMPO ...): a subconsulta negada traria também as linhas sem a ligação. "grupos" guarda,
+    // para cada "(" aberto, se ele está dentro de uma negação; "anterior" ignora espaços e comentários.
+    const grupos = [];
+    let anterior = '';
     let i = 0;
     while (i < s.length) {
         const c = s[i];
-        if (c === "'" || c === '"') { i = fimAspas(s, i) + 1; continue; }
+        if (c === "'" || c === '"') { i = fimAspas(s, i) + 1; anterior = c; continue; }
         if (c === '-' && s[i + 1] === '-') { const k = s.indexOf('\n', i); i = k < 0 ? s.length : k + 1; continue; }
         if (c === '/' && s[i + 1] === '*') { const k = s.indexOf('*/', i + 2); i = k < 0 ? s.length : k + 2; continue; }
         if (c === '(' && /^\(\s*select\b/i.test(s.slice(i, i + 30))) {
             // subconsulta escrita pela pessoa: fica como está (as tabelas dela passam pela trava)
             const j = fechaParenteses(s, i);
-            i = j < 0 ? s.length : j + 1; continue;
+            i = j < 0 ? s.length : j + 1; anterior = ')'; continue;
         }
+        if (c === '(') grupos.push(grupos.at(-1) || /^NOT$/i.test(anterior));
+        else if (c === ')') grupos.pop();
         const antes = i > 0 ? s[i - 1] : '';
         if (/[A-Za-z_]/.test(c) && !IDENT.test(antes) && antes !== '.') {
             const m = CAMINHO.exec(s.slice(i));
@@ -103,7 +109,7 @@ export function predicadosDeLigacao(expr) {
                     const caminho = comThis ? partes.slice(1) : partes;
                     const campo = caminho.pop();
                     const p = PREDICADO.exec(depois);
-                    const okAntes = INICIO.test(s.slice(0, i));
+                    const okAntes = INICIO.test(anterior) && !grupos.at(-1);
                     const okDepois = p && FIM.test(semComentarios(depois.slice(p[0].length)));
                     const fim = i + m[0].length + (okDepois ? p[0].length : 0);
                     out.push({
@@ -112,10 +118,11 @@ export function predicadosDeLigacao(expr) {
                         trecho: s.slice(i, okDepois ? fim : Math.min(s.length, i + m[0].length + 40)).trim(),
                     });
                 }
-                i += m[0].length; continue;
+                i += m[0].length; anterior = m[0]; continue;
             }
         }
-        if (IDENT.test(c)) { let j = i; while (j < s.length && IDENT.test(s[j])) j++; i = j; continue; }
+        if (IDENT.test(c)) { let j = i; while (j < s.length && IDENT.test(s[j])) j++; anterior = s.slice(i, j); i = j; continue; }
+        if (/\S/.test(c)) anterior = c;
         i++;
     }
     return out;
