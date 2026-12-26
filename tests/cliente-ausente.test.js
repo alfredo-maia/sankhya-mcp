@@ -11,6 +11,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { startFakePortal } from './fake-portal.js';
+import { GUIAS } from '../core/guias.js';
 
 const TOKEN = 'smcp_cliente-ausente-test-only', CANAL = 'smcp_cliente-ausente-canal-test-only';
 const erp = { baseUrl: 'http://127.0.0.1:9/mge', databaseType: 'oracle' };
@@ -65,11 +66,23 @@ const provas = {
         state.tokens[TOKEN] = { 'id-prod': 'write', 'id-homolog': 'read' };
         assert.doesNotMatch((await chamar('mge_dbexplorer_query', SQL)).texto, /Nota/);
         state.tokens[TOKEN] = antes;
+        // O mesmo vale na gravação com nome errado, já com cliente ativo.
+        const grava = await sessao();
+        await grava('sankhya_selecionar_cliente', { cliente: 'id-prod' });
+        state.tokens[TOKEN] = { 'id-prod': 'write', 'id-homolog': 'read' };
+        const errada = await grava('mge_dmexe', { sql: 'UPDATE AD_X SET A = 1', cliente: 'Outro nome' });
+        assert.match(errada.texto, /escrita: cliente "Outro nome" não encontrado/);
+        assert.match(errada.texto, /id=id-homolog/);
+        assert.doesNotMatch(errada.texto, /Nota/, 'concessão retirada não aparece');
+        // Perdeu a concessão do cliente ativo: a gravação diz isso e não acontece.
+        state.tokens[TOKEN] = { 'id-homolog': 'read' };
+        assert.match((await grava('mge_dmexe', { sql: 'UPDATE AD_X SET A = 1', cliente: 'id-prod' })).texto, /concessão para Loja não existe mais/);
+        state.tokens[TOKEN] = antes;
         // A auditoria registra a recusa sem copiar a lista de empresas.
         await chamar('sankhya_selecionar_cliente', { cliente: 'Errado' });
         await chamar('sankhya_selecionar_cliente', { cliente: 'Nota' });
         await chamar('mge_dmexe', { sql: 'UPDATE AD_X SET A = 1', cliente: 'Errado' });
-        const recusas = () => auditadas().filter((d) => d.outcome === 'recusa');
+        const recusas = () => auditadas().filter((d) => d.outcome === 'recusa' && !/Outro nome|não existe mais/.test(d.detail));
         for (let i = 0; i < 100 && recusas().length < 4; i++) await new Promise((ok) => setTimeout(ok, 20));
         assert.deepEqual(recusas().map((d) => d.detail.match(/nenhum cliente selecionado|escrita: cliente "Errado" não encontrado|cliente "Errado" não encontrado/)?.[0]).sort(),
             ['cliente "Errado" não encontrado', 'escrita: cliente "Errado" não encontrado', 'nenhum cliente selecionado', 'nenhum cliente selecionado']);
@@ -100,9 +113,17 @@ const provas = {
         assert.match(estado.texto, /nenhum cliente selecionado/);
         assert.match(estado.texto, /ERP não foi consultado/);
         trazLista(estado.texto);
-        const guia = await chamar('mge_guia', { tema: 'campos' });
-        assert.equal(guia.erro, false, guia.texto);
-        assert.ok(guia.texto.length > 500);
+        for (const tema of ['campos', 'telas']) {
+            const guia = await chamar('mge_guia', { tema });
+            assert.equal(guia.erro, false, guia.texto);
+            assert.ok(guia.texto.startsWith(GUIAS[tema]), `o guia entregue é o de ${tema}, inteiro`); // pode vir uma DICA_MCP depois
+        }
+        assert.match((await chamar('mge_guia')).texto, /^# Guias do MCP Sankhya/);
+        // Com cliente escolhido, o estado volta a vir do ERP (aqui fora do ar de propósito).
+        await chamar('sankhya_selecionar_cliente', { cliente: 'id-homolog' });
+        const comCliente = await chamar('mge_session_status');
+        assert.doesNotMatch(comCliente.texto, /ERP não foi consultado|nenhum cliente/);
+        assert.match(comCliente.texto, /Loja/);
     },
     async trava() {
         const chamar = await sessao();

@@ -262,9 +262,14 @@ export function createClientRouter({ identity, who, ensureChild, identify = asyn
             return blocked(SEM_CLIENTE + await comoEscolher(), `RESULTADO=BLOQUEADO; ${SEM_CLIENTE}`);
         },
 
-        // Estado da sessão antes da escolha: é resposta, não erro, e não toca no ERP.
-        async semClienteText() {
-            return `Sessão aberta, ${SEM_CLIENTE} O ERP não foi consultado.${await comoEscolher()}`;
+        // O que responde antes da escolha, porque não consulta o ERP. null = exige cliente.
+        // O guia é o mesmo texto para qualquer cliente, então sai do filho de catálogo.
+        async respostaSemCliente(name, args) {
+            if (active) return null;
+            if (name === 'mge_session_status') {
+                return { content: [{ type: 'text', text: `Sessão aberta, ${SEM_CLIENTE} O ERP não foi consultado.${await comoEscolher()}` }] };
+            }
+            return name === 'mge_guia' ? (await this.catalogChild())?.callTool({ name, arguments: args }) ?? null : null;
         },
 
         async listClientsText() {
@@ -300,6 +305,12 @@ export function createClientRouter({ identity, who, ensureChild, identify = asyn
                     'escrita sem cliente selecionado. Use sankhya_selecionar_cliente antes de gravar.',
                 );
             }
+            // ACL fresca antes de tudo: concessão revogada na sessão não grava nem aparece nas opções.
+            const fresh = await refreshClients();
+            const cur = fresh.find((c) => c.clientId === active.item.clientId);
+            if (!cur) {
+                return blocked(`concessão para ${active.item.name} não existe mais.`);
+            }
             const { item, error, lista } = resolveRef(clienteArg);
             if (error) return blocked(`escrita: ${error}${lista}`, `RESULTADO=BLOQUEADO; escrita: ${error}`);
             if (item.clientId !== active.item.clientId) {
@@ -307,12 +318,6 @@ export function createClientRouter({ identity, who, ensureChild, identify = asyn
                     `alvo da escrita (${item.name}) ≠ sessão ativa (${active.item.name}). ` +
                         `Selecione o cliente certo com sankhya_selecionar_cliente antes de gravar.`,
                 );
-            }
-            // ACL fresca: concessão pode ter sido revogada/rebaixada na sessão.
-            const fresh = await refreshClients();
-            const cur = fresh.find((c) => c.clientId === active.item.clientId);
-            if (!cur) {
-                return blocked(`concessão para ${active.item.name} não existe mais.`);
             }
             if (cur.access !== 'write') {
                 return blocked(
