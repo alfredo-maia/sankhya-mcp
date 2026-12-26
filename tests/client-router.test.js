@@ -93,7 +93,7 @@ try {
         const { router } = await newRouter();
         await router.init();
         assert.equal(router.activeUpstream(), null, 'multi não auto-seleciona');
-        const act = router.requireActive();
+        const act = await router.requireActive();
         assert.equal(act.ok, false, 'sem cliente -> requireActive bloqueia');
     }
 

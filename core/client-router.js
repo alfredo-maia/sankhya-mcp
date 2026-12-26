@@ -77,7 +77,10 @@ export function injectClienteArg(def) {
     };
 }
 
-const blocked = (text) => ({ ok: false, text: `RESULTADO=BLOQUEADO; ${text}` });
+// `resumo` é o que vai para a auditoria quando o texto traz a lista de empresas.
+const blocked = (text, resumo) => ({ ok: false, text: `RESULTADO=BLOQUEADO; ${text}`, ...(resumo ? { resumo } : {}) });
+const SEM_CLIENTE = 'nenhum cliente selecionado nesta sessão.';
+const MAX_OPCOES = 40;
 
 /**
  * Cria o roteador da sessão.
@@ -106,10 +109,33 @@ export function createClientRouter({ identity, who, ensureChild, identify = asyn
             : resolveViaPortalClient(identity.agentToken, clientId);
     }
 
+    function linhaDe(c) {
+        const mark = active && active.item.clientId === c.clientId ? '→ ' : '  ';
+        const prod = c.isProduction ? ' ⚠PROD' : '';
+        const ro = c.tokenReadOnly ? ' (token só de leitura)' : '';
+        return `${mark}${c.name} — ${c.environment} · acesso ${c.access}${ro} · id=${c.clientId}${prod}`;
+    }
+
+    // Opções para uma recusa. Credencial com lista fechada de ferramentas só as vê se puder listar.
+    function opcoes(lista = clients) {
+        const permitidas = Array.isArray(who.allowedTools) ? who.allowedTools : null;
+        if (!lista.length || (permitidas && !permitidas.includes(ROUTING_TOOLS.list))) return '';
+        const resto = lista.length > MAX_OPCOES ? `\n  … e mais ${lista.length - MAX_OPCOES}; veja todos em ${ROUTING_TOOLS.list}` : '';
+        return `\nClientes disponíveis:\n${lista.slice(0, MAX_OPCOES).map(linhaDe).join('\n')}${resto}`;
+    }
+
+    // A escolha é sempre da pessoa: aqui só se mostra o que falta para ela acontecer.
+    async function comoEscolher() {
+        const lista = await refreshClients().then(() => opcoes(), () => '');
+        return ' A escolha se perde após um tempo parado ou quando o MCP é atualizado.' + (lista
+            ? `${lista}\nSelecione com ${ROUTING_TOOLS.select}, pelo id. Se o pedido não diz a empresa ou o ambiente, pergunte à pessoa; não escolha por ela.`
+            : ` Use ${ROUTING_TOOLS.list} e ${ROUTING_TOOLS.select} antes de operar.`);
+    }
+
     // nome EXATO ou clientId; empate/substring nunca auto-resolve.
     function resolveRef(ref) {
         const s = String(ref || '').trim();
-        if (!s) return { error: 'informe o cliente (nome exato ou clientId).' };
+        if (!s) return { error: 'informe o cliente (nome exato ou clientId).', lista: opcoes() };
         const byId = clients.filter((c) => c.clientId === s);
         if (byId.length === 1) return { item: byId[0] };
         const byName = clients.filter(
@@ -118,13 +144,10 @@ export function createClientRouter({ identity, who, ensureChild, identify = asyn
         if (byName.length === 1) return { item: byName[0] };
         if (byName.length > 1) {
             return {
-                error: `nome ambíguo "${s}"; use o clientId. Opções: ${byName
-                    .map((c) => `${c.name} (${c.clientId})`)
-                    .join('; ')}.`,
+                error: `nome ambíguo "${s}"; use o clientId.`, lista: opcoes(byName),
             };
         }
-        const disp = clients.map((c) => c.name).join(', ') || '(nenhum)';
-        return { error: `cliente "${s}" não encontrado ou sem acesso. Disponíveis: ${disp}.` };
+        return { error: `cliente "${s}" não encontrado ou sem acesso.`, lista: opcoes() };
     }
 
     function cardFor(item, agentAccess) {
@@ -234,13 +257,14 @@ export function createClientRouter({ identity, who, ensureChild, identify = asyn
             return who.maskPersonalData === true || Array.isArray(who.allowedTools) || active?.agentAccess?.maskPersonalData === true;
         },
 
-        requireActive() {
-            if (!active) {
-                return blocked(
-                    'nenhum cliente selecionado nesta sessão. Use sankhya_listar_clientes e sankhya_selecionar_cliente antes de operar.',
-                );
-            }
-            return { ok: true };
+        async requireActive() {
+            if (active) return { ok: true };
+            return blocked(SEM_CLIENTE + await comoEscolher(), `RESULTADO=BLOQUEADO; ${SEM_CLIENTE}`);
+        },
+
+        // Estado da sessão antes da escolha: é resposta, não erro, e não toca no ERP.
+        async semClienteText() {
+            return `Sessão aberta, ${SEM_CLIENTE} O ERP não foi consultado.${await comoEscolher()}`;
         },
 
         async listClientsText() {
@@ -248,12 +272,7 @@ export function createClientRouter({ identity, who, ensureChild, identify = asyn
             if (clients.length === 0) {
                 return 'Você não tem nenhum cliente liberado. Peça a um admin para conceder acesso.';
             }
-            const lines = clients.map((c) => {
-                const mark = active && active.item.clientId === c.clientId ? '→ ' : '  ';
-                const prod = c.isProduction ? ' ⚠PROD' : '';
-                const ro = c.tokenReadOnly ? ' (token só de leitura)' : '';
-                return `${mark}${c.name} — ${c.environment} · acesso ${c.access}${ro} · id=${c.clientId}${prod}`;
-            });
+            const lines = clients.map(linhaDe);
             const head = active
                 ? `Cliente ativo: ${active.item.name}.`
                 : 'Nenhum cliente selecionado. Use sankhya_selecionar_cliente.';
@@ -262,8 +281,8 @@ export function createClientRouter({ identity, who, ensureChild, identify = asyn
 
         async selectClient(ref) {
             await refreshClients(); // ACL fresca antes de ativar
-            const { item, error } = resolveRef(ref);
-            if (error) return blocked(error);
+            const { item, error, lista } = resolveRef(ref);
+            if (error) return blocked(error + lista, `RESULTADO=BLOQUEADO; ${error}`);
             try {
                 const a = await doSelect(item);
                 await identify(a.agentAccess, a.upstream);
@@ -281,8 +300,8 @@ export function createClientRouter({ identity, who, ensureChild, identify = asyn
                     'escrita sem cliente selecionado. Use sankhya_selecionar_cliente antes de gravar.',
                 );
             }
-            const { item, error } = resolveRef(clienteArg);
-            if (error) return blocked(`escrita: ${error}`);
+            const { item, error, lista } = resolveRef(clienteArg);
+            if (error) return blocked(`escrita: ${error}${lista}`, `RESULTADO=BLOQUEADO; escrita: ${error}`);
             if (item.clientId !== active.item.clientId) {
                 return blocked(
                     `alvo da escrita (${item.name}) ≠ sessão ativa (${active.item.name}). ` +
