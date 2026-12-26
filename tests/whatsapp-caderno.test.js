@@ -30,6 +30,10 @@ assert.equal(sai(uso({ ...sub, rootEntity: 'Financeiro' }, RECUSA, true), uso(bo
 // 3) recusa por acesso nunca vira caminho, nem com outra falha no meio
 for (const t of ['RECUSADO: o usuário do Sankhya desta pessoa não tem acesso de consulta à tela', 'Consulta recusada: este acesso tem tabelas protegidas.']) {
     assert.deepEqual(sai(uso(sub, t, true), uso(bom, OK)).certos, []); assert.deepEqual(sai(uso(sub, t, true), uso(sub, RECUSA, true), uso(bom, OK)).certos, []); }
+for (const negativa of ['RECUSADO: pelo WhatsApp não é possível filtrar por dado pessoal', 'RECUSADO: X não aparece em nenhuma tela do Sankhya; só o SUP pode consultar.']) {
+    const r = sai(uso({ ...bom, criteriaExpression: 'this.OUTRO = ?' }, negativa, true), uso(bom, OK));
+    assert.deepEqual([r.certos, r.errados], [[], []]);
+}
 // 4) mesmos campos falham e funcionam: o erro era do valor; não aprende nem descarta
 { const r = sai(uso(bom, 'campo inválido', true), uso(bom, OK)); assert.deepEqual([r.certos, r.errados], [[], []]); }
 assert.equal(resultadoDoClaude([uso(sub, RECUSA, true), uso(bom, OK), JSON.stringify({ type: 'result', result: 'x' })].join('\n')).caminhos.certos.length, 1);

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsDefined, IsIn, IsString, IsUUID, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsObject, IsIn, IsString, IsUUID, Matches, MaxLength, ValidateNested } from 'class-validator';
 import { InternalGuard } from '../internal/internal.guard';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -24,7 +24,7 @@ export class WaCadernoCaminhoDto {
   @IsIn(['subconsulta', 'campo']) motivo!: CadernoMotivo;
 }
 export class WaCadernoAnotarDto extends WaCadernoLerDto {
-  @IsDefined() @ValidateNested() @Type(() => WaCadernoCaminhoDto) caminho!: WaCadernoCaminhoDto;
+  @IsObject() @ValidateNested() @Type(() => WaCadernoCaminhoDto) caminho!: WaCadernoCaminhoDto;
 }
 export class WaCadernoDescartarDto extends WaCadernoLerDto {
   @IsUUID() id!: string;

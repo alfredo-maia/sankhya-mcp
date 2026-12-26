@@ -51,7 +51,9 @@ export function caminhosDaResposta(out) {
                 const input = chamadas.get(b.tool_use_id); const caminho = caminhoDe(input); const t = textoDe(b.content); const ent = String(input.rootEntity ?? '');
                 if (b.is_error) {
                     falhas++;
-                    if (ACESSO.test(t)) falhou.set(ent, 'acesso');
+                    // Só a recusa conhecida do filtro pode ensinar. Outras recusas preservam o caderno.
+                    const filtro = /RECUSADO: pelo WhatsApp o filtro não pode ter subconsulta/i.test(t);
+                    if (ACESSO.test(t) || (/RECUSADO:/i.test(t) && !filtro)) falhou.set(ent, 'acesso');
                     else if (!PASSAGEIRA.test(t) && falhou.get(ent) !== 'acesso') {
                         falhou.set(ent, /subconsulta/i.test(t) ? 'subconsulta' : 'campo');
                         if (caminho) errados.push(caminho);
@@ -88,7 +90,7 @@ export async function aprenderCaminhos(deps, quem, g, itens, caminhos, log, tag)
     if (g?.memoria !== true || !deps.caderno || !caminhos) return;
     const base = { ...quem, empresa: g.clientId }; const conhecidos = new Map(itens.map((i) => [chaveDe(i), i])); const vistos = new Set();
     try {
-        for (const e of caminhos.errados) { const i = conhecidos.get(chaveDe(e)); if (i) { await deps.caderno.descartar({ ...base, id: i.id }); log('caminho descartado', tag); } }
+        for (const e of caminhos.errados) { const i = conhecidos.get(chaveDe(e)); if (i && (await deps.caderno.descartar({ ...base, id: i.id }))?.apagado) log('caminho descartado', tag); }
         for (const c of caminhos.certos) {
             const k = chaveDe(c); if (vistos.has(k) || (!c.motivo && !conhecidos.has(k)) || vistos.size >= 3) continue;
             vistos.add(k);
