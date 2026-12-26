@@ -418,6 +418,26 @@ try {
         await assert.rejects(api('GET', '/me/consultas'), /401/);
     });
 
+    check('medição de dados pessoais: liga, conta e desliga só na empresa escolhida, sem expor números a outra', async () => {
+        const seguranca = async (id) => (await api('GET', `/clients/${id}`, null, adm)).features?.security ?? null;
+        const outras = { oauthOnly: false, erpPermissions: true, centralCertificacao: 'desligada', sessionHours: 6 };
+        const resumo = async (jwt, id) => (await api('GET', `/me/consultas/dados-pessoais?empresa=${id}`, null, jwt)).empresas[0];
+        const ler = async () => { const c = await connect(TZ, cZapi.id); const r = await c.callTool({ name: 'mge_crud_find', arguments: { entityName: 'Parceiro', fields: ['NOMEPARC'] } }); assert.match(text(r), /CLIENTE ZAPI/); await new Promise((ok) => setTimeout(ok, 500)); };
+        const antesSocial = await seguranca(cSocial.id);
+        await ler(); assert.equal(await resumo(adm, cZapi.id), undefined, 'desligada não conta');
+        await api('PATCH', `/clients/${cZapi.id}`, { features: { security: { ...outras, dadosPessoais: 'observar' } } }, adm);
+        assert.equal((await seguranca(cZapi.id)).sessionHours, 6); assert.deepEqual(await seguranca(cSocial.id), antesSocial, 'a outra empresa não muda');
+        await ler();
+        const r = await resumo(adm, cZapi.id);
+        assert.ok(r.chamadasMedidas >= 1 && r.comuns.CPF_CNPJ >= 1 && r.comuns.NOME >= 1, JSON.stringify(r));
+        assert.doesNotMatch(JSON.stringify(r), /52998224725|CLIENTE|joao/, 'só números');
+        assert.equal((await resumo(jZapi, cZapi.id)).chamadasMedidas, r.chamadasMedidas);
+        await assert.rejects(resumo(jSocial, cZapi.id), /404/);
+        await assert.rejects(api('PATCH', `/clients/${cZapi.id}`, { features: { security: { ...outras, dadosPessoais: 'desligada' } } }, jZapi), /403/);
+        await api('PATCH', `/clients/${cZapi.id}`, { features: { security: { ...outras, dadosPessoais: 'desligada' } } }, adm);
+        await ler(); assert.equal((await resumo(adm, cZapi.id)).chamadasMedidas, r.chamadasMedidas, 'desligada para de contar e guarda o histórico');
+    });
+
     let failed = 0;
     for (const [name, fn] of results) {
         try { await fn(); console.log(`  ✓ ${name}`); } catch (e) { failed++; console.log(`  ✗ ${name}\n      ${e.message.split('\n')[0]}`); }

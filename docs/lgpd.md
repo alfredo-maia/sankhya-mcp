@@ -38,9 +38,9 @@ A máscara não cobre nome nem razão social. Os agentes recebem a orientação 
 
 A medição é por empresa e vem desligada. Ela **não muda a resposta**: conta quantos valores de cada categoria foram entregues e envia só números à auditoria. Nenhum nome, documento ou nome de campo é guardado por ela.
 
-1. Ligue em `features.security.dadosPessoais = "observar"`, pela API do portal (`PATCH /clients/<id>`). Envie também as outras opções de `features`, porque o cadastro é regravado. Ainda não há tela.
+1. No portal, como administrador, abra **Integrações / Recursos**, a empresa e a aba **Dados pessoais**. Ligue e salve. A mudança vale a partir da próxima conexão: quem já está conectado só passa a contar, ou deixa de contar, ao reconectar.
 2. Use o MCP normalmente por alguns dias.
-3. Consulte `GET /me/consultas/dados-pessoais?empresa=<id>&de=AAAA-MM-DD&ate=AAAA-MM-DD`. Cada pessoa vê só o próprio alcance; o admin vê todas as empresas.
+3. Veja os números na mesma aba, por 24 horas, 7 ou 30 dias. Pela API: `GET /me/consultas/dados-pessoais?empresa=<id>&de=AAAA-MM-DD&ate=AAAA-MM-DD`. Cada pessoa vê só o próprio alcance; o admin vê todas as empresas.
 
 | Campo | Significado |
 |---|---|
