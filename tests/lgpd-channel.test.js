@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { MASK, isPersonalField, maskPatterns, maskText, maskResult } from '../core/lgpd-mask.js';
 import { compileAllowed, checkChannel } from '../core/channel-guard.js';
 import { entityTableLookup } from '../core/table-guard.js';
+import { criarResumo, lerCampo } from '../core/crud-paging.js';
 
 // nomes de campo
 for (const f of ['CGC_CPF', 'Parceiro_CGC_CPF', 'EMAIL', 'EMAILNFE', 'TELEFONE', 'FAX', 'CEP', 'NUMEND', 'DTNASC', 'IDENTINSCESTAD', 'AD_CPFRESP', 'Contato_CELULAR', 'RG', 'SALARIOBASE']) {
@@ -51,6 +52,18 @@ const js = JSON.parse(maskText(JSON.stringify({ responseBody: {
 assert.equal(js.responseBody.entity.CGC_CPF.$, MASK);
 assert.equal(js.responseBody.entity.NOMEPARC.$, 'JOSE');
 assert.deepEqual(js.responseBody.rows, [[1, MASK], [2, null]]);
+
+// resumo (mge_crud_resumir): a chave vem como foi pedida, com ligação e período
+const pedidos = ['Parceiro.TELEFONE', 'Parceiro.CEP', 'Parceiro.Contato.CELULAR', 'DTNASC:ano', 'Parceiro.NOMEPARC', 'Parceiro.Cidade.NOMECID', 'DTNEG:mes'].map(lerCampo);
+const resumo = criarResumo(pedidos, [lerCampo('VLRNOTA')]);
+resumo.add([{ Parceiro_TELEFONE: '1132654321', Parceiro_CEP: '13083970', Parceiro_Contato_CELULAR: '11987650000', DTNASC: '05/03/1987', Parceiro_NOMEPARC: 'LOJA A', Parceiro_Cidade_NOMECID: 'CAMPINAS', DTNEG: '10/12/2026', VLRNOTA: '150' }]);
+const claro = JSON.stringify(resumo.resultado('VLRNOTA', 30));
+for (const v of ['1132654321', '13083970', '11987650000', '1987']) assert.ok(claro.includes(v), `o caso precisa conter ${v}`);
+const g = JSON.parse(maskText(claro)).grupos[0];
+for (const k of ['Parceiro.TELEFONE', 'Parceiro.CEP', 'Parceiro.Contato.CELULAR', 'DTNASC:ano']) assert.equal(g.grupo[k], MASK, k);
+assert.equal(g.grupo['Parceiro.NOMEPARC'], 'LOJA A'); assert.equal(g.grupo['Parceiro.Cidade.NOMECID'], 'CAMPINAS');
+assert.match(g.grupo['DTNEG:mes'], /12\/2026/); assert.equal(g.soma.VLRNOTA, 150); assert.equal(g.contagem, 1);
+for (const f of ['Parceiro.CODCID', 'Produto.PRECO', 'DTNEG:ano', 'a.b', '']) assert.ok(!isPersonalField(f), f);
 
 // resultado MCP: só texto sai; cópia estruturada (sem máscara) é descartada
 const r = maskResult({ content: [{ type: 'text', text: '<EMAIL>a@b.co</EMAIL>' }, { type: 'resource', resource: { text: 'a@b.co' } }], structuredContent: { EMAIL: 'a@b.co' } });
