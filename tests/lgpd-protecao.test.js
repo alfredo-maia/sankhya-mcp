@@ -1,0 +1,84 @@
+// Máscara e bloqueio por empresa (core/protecao-dados.js). Só dados fictícios.
+import assert from 'node:assert/strict';
+import { BLOQUEADO, MASK, maskText, medirTexto, regraDe } from '../core/lgpd-mask.js';
+import { comProtecao, recusaDaProtecao, sqlRenomeiaPessoal } from '../core/protecao-dados.js';
+
+// ── SQL que troca o nome do campo pessoal ──
+const escapa = [
+    'SELECT TELEFONE AS X FROM TGFPAR', 'SELECT TELEFONE X FROM TGFPAR', 'select p.telefone "contato" from TGFPAR p',
+    "SELECT NOMEPARC || ' ' || TELEFONE FROM TGFPAR", 'SELECT A || TELEFONE FROM TGFPAR', 'SELECT MAX(TELEFONE) FROM TGFPAR', 'SELECT SUBSTR(CGC_CPF,1,11) DOC1 FROM TGFPAR',
+    'SELECT X FROM (SELECT TELEFONE X FROM TGFPAR)', 'SELECT X FROM (SELECT Y X FROM (SELECT EMAIL Y FROM TGFPAR))',
+    'SELECT NOMEPARC FROM TGFPAR UNION ALL SELECT TELEFONE FROM TGFPAR', 'SELECT TELEFONE FROM A UNION SELECT NOMEPARC FROM B',
+    'WITH T AS (SELECT TELEFONE X FROM TGFPAR) SELECT X FROM T', 'WITH T(X) AS (SELECT TELEFONE FROM TGFPAR) SELECT X FROM T',
+    'SELECT X FROM (SELECT TELEFONE FROM TGFPAR) AS T(X)', 'SELECT (SELECT TELEFONE FROM TGFPAR WHERE CODPARC = 1) AS X FROM DUAL',
+    'SELECT CODPARC, /* nada */ TELEFONE -- fim\n AS X FROM TGFPAR', 'SELECT DISTINCT TELEFONE AS X FROM TGFPAR', 'SELECT TOP 10 [TELEFONE] AS X FROM TGFPAR',
+    'SELECT CASE WHEN 1=1 THEN EMAIL END FROM TGFPAR', 'SELECT NVL(TELEFONE, 0) FROM TGFPAR', "SELECT LISTAGG(EMAIL, ',') WITHIN GROUP (ORDER BY EMAIL) LISTA FROM TGFPAR",
+    'SELECT T.X FROM TGFCAB C JOIN (SELECT CODPARC, TELEFONE X FROM TGFPAR) T ON T.CODPARC = C.CODPARC', '(SELECT TELEFONE X FROM TGFPAR)',
+    'SELECT V FROM (SELECT TELEFONE, EMAIL FROM TGFPAR) UNPIVOT (V FOR C IN (TELEFONE, EMAIL))', 'SELECT T.V FROM TGFPAR CROSS APPLY (SELECT TELEFONE V) T', 'SELECT CASE WHEN TELEFONE IS NULL THEN 1 END SEMFONE FROM TGFPAR',
+];
+for (const q of escapa) assert.equal(sqlRenomeiaPessoal(q), true, `devia recusar: ${q}`);
+const passa = [
+    'SELECT CODPARC, TELEFONE FROM TGFPAR', 'SELECT P.TELEFONE, P.EMAIL FROM TGFPAR P WHERE P.CGC_CPF = 1', 'SELECT * FROM TGFPAR', 'SELECT TELEFONE AS FONE FROM TGFPAR',
+    'SELECT COUNT(DISTINCT EMAIL) QTD FROM TGFPAR', 'SELECT COUNT(TELEFONE) FROM TGFPAR', "SELECT NOMEPARC X FROM TGFPAR WHERE EMAIL LIKE '%a%'",
+    'SELECT TELEFONE FROM (SELECT TELEFONE FROM TGFPAR)', 'SELECT * FROM (SELECT P.*, ROWNUM RN FROM TGFPAR P) WHERE RN < 10',
+    'SELECT C.NUNOTA N FROM TGFCAB C WHERE C.CODPARC IN (SELECT CODPARC FROM TGFPAR WHERE TELEFONE IS NOT NULL)', 'SELECT SUM(VLRNOTA) TOTAL FROM TGFCAB GROUP BY CODPARC',
+    "SELECT 'TELEFONE' ROTULO, NUNOTA N FROM TGFCAB", '(SELECT MAX(NUNOTA) M FROM TGFCAB)', 'SELECT (SELECT NOMEPARC FROM TGFPAR WHERE CGC_CPF = 1) NOME FROM DUAL',
+    'WITH T AS (SELECT CODPARC, TELEFONE FROM TGFPAR) SELECT CODPARC C, TELEFONE FROM T', 'SELECT NOMEPARC FROM A UNION SELECT NOMEPARC FROM B', '',
+];
+for (const q of passa) assert.equal(sqlRenomeiaPessoal(q), false, `não devia recusar: ${q}`);
+
+// ── recusas ──
+const nada = { mascarar: false, bloquear: false }; const mask = { mascarar: true, bloquear: false }; const bloq = { mascarar: false, bloquear: true };
+const q = (sql) => ['mge_dbexplorer_query', { sql }];
+assert.equal(recusaDaProtecao(...q('SELECT TELEFONE X FROM TGFPAR'), nada), null, 'desligada não muda nada');
+assert.match(recusaDaProtecao(...q('SELECT TELEFONE X FROM TGFPAR'), mask), /outro nome/);
+for (const payload of [JSON.stringify({ requestBody: { sql: 'SELECT TELEFONE X FROM TGFPAR' } }), '<serviceRequest><requestBody><sql>SELECT TELEFONE X FROM TGFPAR</sql></requestBody></serviceRequest>', '<r><sql><![CDATA[SELECT TELEFONE X FROM TGFPAR]]></sql></r>']) {
+    assert.match(recusaDaProtecao('mge_generic_raw_service', { serviceName: 'DbExplorerSP.executeQuery', payload }, mask), /outro nome/, payload);
+}
+for (const [n, a] of [q('SELECT CODCID10 X FROM TFPOCO'), q('SELECT NOMEFUNC FROM TFPFUN WHERE CODSIND = 3'), ['mge_crud_find', { entityName: 'Funcionario', fields: ['NOMEFUNC', 'RACACOR'] }],
+    ['mge_crud_resumir', { rootEntity: 'Funcionario', agruparPor: ['Sindicato.CODSIND'] }], ['mge_crud_find', { entityName: 'F', fields: ['A'], criterioFields: { PCD: 'S' } }]]) {
+    assert.match(recusaDaProtecao(n, a, bloq), /sensível/); assert.equal(recusaDaProtecao(n, a, mask), null);
+}
+assert.equal(recusaDaProtecao(...q("SELECT CODPARC FROM TGFPAR WHERE NOMEPARC LIKE '%SINDICATO%'"), bloq), null, 'valor procurado não é campo');
+assert.equal(recusaDaProtecao('mge_crud_find', { entityName: 'Parceiro', fields: ['NOMECID', 'CODCID'] }, bloq), null, 'cidade não é CID');
+assert.equal(recusaDaProtecao('mge_relatorio_gerar', { titulo: 'Afastamento do ponto', rootEntity: 'X' }, bloq), null);
+assert.equal(recusaDaProtecao('mge_dd_criar_campo', { nomeCampo: 'AD_RACA' }, bloq), null, 'dicionário não é cadastro de pessoa');
+for (const p of [mask, bloq]) assert.match(recusaDaProtecao(...q("SELECT DBMS_XMLGEN.GETXML('SELECT TELE'||'FONE X FROM TGFPAR') A FROM DUAL"), p), /dentro de um texto/);
+// a máscara nunca é gravada por cima do dado, nem com a proteção já desligada
+for (const m of [MASK, BLOQUEADO]) {
+    for (const [n, a] of [['mge_generic_raw_service', { payload: `{"TELEFONE":{"$":"${m}"}}` }], ['mge_dmexe', { plsql: `BEGIN UPDATE TGFPAR SET EMAIL='${m}'; END;` }]]) assert.match(recusaDaProtecao(n, a, nada), /Nada foi enviado/);
+}
+assert.equal(recusaDaProtecao(...q(`SELECT 1 FROM DUAL WHERE 'x' = '${MASK}'`), nada), null, 'leitura não grava');
+
+// ── resposta ──
+const tudo = regraDe({ mascarar: true, bloquear: true });
+const linha = JSON.parse(maskText(JSON.stringify({ fieldsMetadata: [{ name: 'NOMEFUNC' }, { name: 'TELEFONE' }, { name: 'CODCID10' }, { name: 'SALARIO' }], rows: [['ANA', '1132654321', 'F32', 5000], ['RUI', null, null, 0]] }), tudo)).rows;
+assert.deepEqual(linha, [['ANA', MASK, BLOQUEADO, MASK], ['RUI', null, null, MASK]]);
+const soBloq = maskText('<e><CGC_CPF>52998224725</CGC_CPF><RACACOR>2</RACACOR><OBS>a@b.com</OBS></e>', regraDe({ bloquear: true }));
+assert.equal(soBloq, `<e><CGC_CPF>52998224725</CGC_CPF><RACACOR>${BLOQUEADO}</RACACOR><OBS>a@b.com</OBS></e>`, 'só o bloqueio não mascara o comum');
+// serviço genérico: JSON posicional, XML dentro de JSON e XML como texto JSON
+const pos = { entities: { metadata: { fields: { field: [{ name: 'CODPARC' }, { name: 'Parceiro_TELEFONE' }] } }, entity: [{ f0: { $: '1' }, f1: { $: '1132654321' } }] } };
+const xml = '<r><metadata><fields><field name="CODPARC"/><field name="TELEFONE"/></fields></metadata><entity><f0>1</f0><f1>1132654321</f1></entity></r>';
+for (const t of [JSON.stringify(pos), JSON.stringify({ data: xml }), JSON.stringify(xml), xml, JSON.stringify({ corpo: JSON.stringify(pos) })]) {
+    const m = maskText(t, tudo); assert.ok(!m.includes('1132654321') && m.includes(MASK) && m.includes('CODPARC'), t);
+}
+assert.deepEqual(medirTexto(JSON.stringify([{ CODCID10: BLOQUEADO, TELEFONE: MASK, NOMEPARC: 'ANA' }])), { comuns: { NOME: 1 }, sensiveis: {} }, 'protegido não conta como entregue');
+// texto longo não trava o gateway
+for (const [n, t] of Object.entries({ hex: 'A1'.repeat(300_000), arrobas: 'a@'.repeat(200_000), tags: '<a '.repeat(150_000), cdata: '<a><![CDATA['.repeat(50_000), campos: '<field '.repeat(80_000), f0: `<field name="TELEFONE"/>${'<f0>'.repeat(60_000)}` })) {
+    for (const x of [t, JSON.stringify({ x: t })]) { const i = Date.now(); maskText(x, tudo); assert.ok(Date.now() - i < 1500, `${n}: ${Date.now() - i} ms`); }
+}
+{ const i = Date.now(); sqlRenomeiaPessoal(`SELECT ${'('.repeat(3000)}TELEFONE${')'.repeat(3000)} X FROM T`); sqlRenomeiaPessoal(`SELECT ${'A '.repeat(40_000)}`); sqlRenomeiaPessoal(`${'(SELECT '.repeat(8000)}`); assert.ok(Date.now() - i < 1500, `SQL: ${Date.now() - i} ms`); }
+
+// ── envoltório: troca de empresa no meio usa a proteção mais forte; recusa do gateway passa intacta ──
+const recusas = new WeakSet(); const recusar = (t) => { const r = { isError: true, content: [{ type: 'text', text: t }] }; recusas.add(r); return r; };
+const ctx = (security, canal = false) => ({ currentFeatures: () => ({ security }), maskOn: () => canal });
+const res = () => ({ content: [{ type: 'text', text: '{"TELEFONE":"1132654321","RACACOR":2}' }], structuredContent: { TELEFONE: '1132654321' } });
+const chama = (c, name = 'mge_crud_find', fn = async () => res()) => comProtecao(c, { params: { name, arguments: {} } }, fn, recusar, recusas);
+assert.deepEqual(await chama(ctx({})), res(), 'desligada: resposta idêntica');
+const r1 = await chama(ctx({ mascararDados: true, bloquearSensiveis: true })); assert.deepEqual(JSON.parse(r1.content[0].text), { TELEFONE: MASK, RACACOR: BLOQUEADO }); assert.equal(r1.structuredContent, undefined);
+assert.deepEqual(JSON.parse((await chama(ctx({}, true))).content[0].text), { TELEFONE: MASK, RACACOR: 2 }, 'WhatsApp mascara sempre');
+for (const [de, para] of [[{ mascararDados: true }, {}], [{}, { mascararDados: true }]]) { let s = de; const r = await chama({ currentFeatures: () => ({ security: s }), maskOn: () => false }, 'mge_crud_find', async () => { s = para; return res(); }); assert.ok(!r.content[0].text.includes('1132654321')); }
+assert.deepEqual(await chama(ctx({ mascararDados: true }), 'mge_modulo_ler_classe'), res(), 'código-fonte não é alterado');
+assert.ok(!(await chama(ctx({ mascararDados: true }), 'mge_ferramenta_nova')).content[0].text.includes('1132654321'), 'ferramenta nova nasce protegida');
+const rec = recusar('telefone 11987650000'); assert.equal(await chama(ctx({ mascararDados: true }), 'mge_crud_find', async () => rec), rec);
+console.log('lgpd-protecao: ok');

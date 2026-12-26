@@ -88,6 +88,13 @@ export function dicaMedicao(ligada: boolean, salva: boolean): string {
     : 'Depois de salvar, a contagem para a partir da próxima conexão de cada agente. Os números já guardados continuam.';
 }
 
+/** Aviso abaixo da proteção: ligar não alcança quem já está conectado. */
+export function avisoProtecao(mudou: boolean): string {
+  return mudou
+    ? 'Depois de salvar, peça às pessoas para reconectarem o agente: quem já está conectado continua como antes até reconectar.'
+    : 'Vale para todas as pessoas da empresa. Uma mudança só alcança quem já está conectado quando a pessoa reconecta.';
+}
+
 export type Periodo = '1' | '7' | '30';
 
 /** Filtro das últimas 24 horas, 7 ou 30 dias. */

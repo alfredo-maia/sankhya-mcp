@@ -27,12 +27,40 @@ Este texto orienta o desenvolvimento e não substitui parecer jurídico.
 
 ## O que o MCP faz hoje
 
-| Canal | Máscara de dados pessoais | Tabelas protegidas | Medição |
-|---|---|---|---|
-| WhatsApp | Sim: `core/lgpd-mask.js` | Sim: usuários, folha, contas bancárias e parâmetros, por padrão | Opcional |
-| Demais agentes | **Não** | **Não**; vale a permissão de tela do usuário no Sankhya, quando ligada | Opcional |
+| Canal | Máscara de dados pessoais | Bloqueio de dados sensíveis | Tabelas protegidas | Medição |
+|---|---|---|---|---|
+| WhatsApp | Sempre | Por empresa | Sim: usuários, folha, contas bancárias e parâmetros, por padrão | Por empresa |
+| Demais agentes | Por empresa, desligada por padrão | Por empresa, desligado por padrão | **Não**; vale a permissão de tela do usuário no Sankhya, quando ligada | Por empresa |
 
-A máscara não cobre nome nem razão social. Os agentes recebem a orientação de consultar só o necessário (`mge_guia tema="dados-pessoais"`), mas orientação não é trava.
+Os agentes recebem a orientação de consultar só o necessário (`mge_guia tema="dados-pessoais"`), mas orientação não é trava.
+
+## Como proteger
+
+No portal, como administrador: **Integrações / Recursos**, a empresa, aba **Dados pessoais**. As duas opções são independentes. **Quem já está conectado continua como antes até reconectar** ou selecionar a empresa de novo.
+
+| Opção | O que faz |
+|---|---|
+| Mascarar dados pessoais | CPF, CNPJ, RG, telefone, e-mail, endereço, nascimento e salário chegam como `[protegido]` |
+| Bloquear dados sensíveis | Saúde, sindicato, raça, religião, biometria e política chegam como `[bloqueado]`, e o pedido que cita um desses campos é recusado |
+
+A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.js`.
+
+- **SQL que troca o nome é recusado.** `SELECT TELEFONE AS X` voltaria sem ser reconhecido. O agente usa o nome original ou `COUNT`. Filtrar por dado pessoal no `WHERE` é permitido.
+- **A máscara nunca é gravada.** Gravação com `[protegido]` ou `[bloqueado]` nos argumentos é recusada, mesmo com a proteção já desligada.
+- **Ferramenta nova nasce protegida.** Só dicionário, telas, menus, código-fonte e ajuda ficam de fora, porque não trazem cadastro de pessoa.
+- **Troca de empresa durante a chamada:** vale a proteção mais forte das duas.
+
+### O que a proteção não cobre
+
+- **Nome e razão social.** Continuam aparecendo.
+- **PDF, imagem, planilha e XML de nota** gerados pelo MCP: o arquivo sai completo pelo link.
+- **Campo com nome fora do padrão**, como um `AD_CONTATO2` com telefone sem formatação, ou uma *view* que já renomeou o campo. Telefone, e-mail e CPF/CNPJ válidos ainda são reconhecidos pelo formato; os demais, não.
+- **Doença ou sindicato escrito em texto livre.**
+- **Dedução por filtro.** Quem pergunta "existe parceiro com este CPF?" recebe a resposta.
+- **Código executado no banco** por `mge_dmexe`, que pode copiar o dado para outro campo. Ele exige acesso de escrita.
+- **O que a pessoa cola ou anexa na conversa**, que não passa pelo MCP.
+
+É uma redução de risco, não anonimização.
 
 ## Como medir
 
@@ -53,6 +81,8 @@ A medição é por empresa e vem desligada. Ela **não muda a resposta**: conta 
 
 Dois indicadores para acompanhar: `comDadoSensivel` deve ficar em **zero**, e `comDadoPessoal ÷ chamadasMedidas` deve **cair**. O zero só vale com `chamadasParciais` também em zero.
 
+A medição conta **depois** da proteção: o que virou `[protegido]` ou `[bloqueado]` não foi entregue e não entra na conta.
+
 ## Limites da medição
 
 - Zero não prova ausência. Uma doença escrita em texto livre não é percebida.
@@ -64,6 +94,6 @@ Dois indicadores para acompanhar: `comDadoSensivel` deve ficar em **zero**, e `c
 - Se a pessoa troca de empresa durante a chamada, ela não é medida.
 - Arquivos, prints e textos colados na conversa não passam pelo MCP e não são medidos.
 
-## Próxima etapa
+## Próximas etapas
 
-Mascarar dados pessoais e bloquear dados sensíveis para todos os agentes, por empresa. A decisão depende dos números da medição. Acompanhe na [issue #187](https://github.com/alfredo-maia/sankhya-mcp/issues/187).
+Opção para nome e razão social, e conferência dos nomes de campos sensíveis no dicionário de cada cliente. Histórico: issues [#187](https://github.com/alfredo-maia/sankhya-mcp/issues/187), [#191](https://github.com/alfredo-maia/sankhya-mcp/issues/191) e [#194](https://github.com/alfredo-maia/sankhya-mcp/issues/194).

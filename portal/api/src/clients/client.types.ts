@@ -192,6 +192,22 @@ export interface SecurityFeature {
   centralCertificacao?: 'observar' | 'aplicar';
   /** Medição de dados pessoais entregues à IA (docs/lgpd.md): só conta, não muda a resposta. Ausente = desligada. */
   dadosPessoais?: 'observar';
+  /** Troca CPF, telefone, e-mail, endereço e salário por [protegido] para todos os agentes. Ausente = desligada. */
+  mascararDados?: true;
+  /** Não entrega dado sensível (saúde, sindicato, raça, religião, biometria, política). Ausente = desligado. */
+  bloquearSensiveis?: true;
+}
+
+/** Opções de proteção de dados a gravar: campo ausente no pedido mantém o que estava. */
+export function opcoesDeDados(
+  novo: { dadosPessoais?: string; mascararDados?: boolean; bloquearSensiveis?: boolean },
+  antes: SecurityFeature | null | undefined,
+): Pick<SecurityFeature, 'dadosPessoais' | 'mascararDados' | 'bloquearSensiveis'> {
+  return {
+    ...((novo.dadosPessoais ?? antes?.dadosPessoais) === 'observar' ? { dadosPessoais: 'observar' as const } : {}),
+    ...((novo.mascararDados ?? antes?.mascararDados) === true ? { mascararDados: true as const } : {}),
+    ...((novo.bloquearSensiveis ?? antes?.bloquearSensiveis) === true ? { bloquearSensiveis: true as const } : {}),
+  };
 }
 
 export const DEFAULT_SESSION_HOURS = 8;
