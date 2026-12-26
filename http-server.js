@@ -315,10 +315,10 @@ async function sessionFor(req, res) {
 }
 
 // Recusas das travas do gateway (marcadas para a auditoria distinguir de erro do ERP).
-const REFUSALS = new WeakSet();
-function refuse(text) {
+const REFUSALS = new WeakMap(); // recusa -> texto da auditoria (sem a lista de empresas)
+function refuse(text, resumo = text) {
     const r = { isError: true, content: [{ type: 'text', text }] };
-    REFUSALS.add(r);
+    REFUSALS.set(r, resumo);
     return r;
 }
 
@@ -381,7 +381,7 @@ async function auditedCall(ctx, request, handle) {
     };
     try {
         const result = await handle(request);
-        if (REFUSALS.has(result)) send('recusa', result.content?.[0]?.text, null);
+        if (REFUSALS.has(result)) send('recusa', REFUSALS.get(result), null);
         else if (result?.isError) send('erro', result.content?.map((c) => c.text || '').join(' ').slice(0, 400), null);
         else send('ok', null, result);
         return result;
@@ -774,17 +774,19 @@ async function buildMcpServerFor(ctx) {
                     ? glossarioBlock(ctx.currentGlossario()) + await receitasBlock(ctx.identity, ctx.currentClientId())
                         + await memoryBriefingBlock(ctx, ctx.currentClientId())
                     : '';
-                return r.ok ? textResult(r.text + brief) : refuse(r.text);
+                return r.ok ? textResult(r.text + brief) : refuse(r.text, r.resumo);
             }
-            const act = router.requireActive();
-            if (!act.ok) return refuse(act.text);
+            const antes = await router.respostaSemCliente(name, args);
+            if (antes) return antes;
+            const act = await router.requireActive();
+            if (!act.ok) return refuse(act.text, act.resumo);
             if (name === 'mge_mobile_login' && Object.keys(args).filter((k) => k !== 'cliente').length) {
                 return refuse('Use somente as credenciais já configuradas; não informe usuário/senha nos argumentos.');
             }
             const trocas = ctx.trocas ?? 0;
             if (!READ_TOOLS.has(name)) {
                 const chk = await router.assertWriteTarget(args.cliente);
-                if (!chk.ok) return refuse(chk.text);
+                if (!chk.ok) return refuse(chk.text, chk.resumo);
             }
             let { cliente, ...fwd } = args; // remove o eco de roteamento antes de encaminhar
             const refusedMulti = await ctx.guardTables(name, fwd, router.activeUpstream());
