@@ -29,6 +29,23 @@ assert.deepEqual(medidaPara(on, r), { dadosPessoais: { comuns: { NOME: 1, CPF_CN
 assert.doesNotMatch(JSON.stringify(medidaPara(on, r)), /ANA|529|NOMEPARC/);
 for (const f of [null, undefined, {}, { security: {} }]) assert.deepEqual(medidaPara(f, r), {});
 assert.deepEqual(medidaPara(on, null), {});
+// formatos das ferramentas: ligação com ponto (resumir), JSON posicional do serviço genérico, segunda via e relatório
+assert.deepEqual(medirTexto(JSON.stringify({ grupos: [
+    { grupo: { 'Parceiro.NOMEPARC': 'ANA', 'Parceiro.EMAIL': 'x', 'Produto.DESCRPROD': 'CIMENTO' }, registros: 3 },
+    { grupo: { 'Funcionario.CODSIND': 4, 'Funcionario.RACACOR': 2, 'Funcionario.CODCID10': 'F32' }, registros: 1 }] })),
+{ comuns: { NOME: 1, EMAIL: 1 }, sensiveis: { SINDICATO: 1, RACA_ETNIA: 1, SAUDE: 1 } });
+const campos = { fields: { field: [{ name: 'CODPARC' }, { name: 'Parceiro.NOMEPARC' }, { name: 'CGC_CPF' }] } };
+for (const entity of [{ f0: { $: '1' }, f1: { $: 'ANA' }, f2: { $: '52998224725' } }, [{ f0: { $: '1' }, f1: { $: 'ANA' }, f2: { $: '52998224725' } }, { f0: { $: '2' }, f1: {}, f2: { $: '' } }]]) {
+    assert.deepEqual(medirTexto(JSON.stringify({ entities: { total: '2', metadata: campos, entity } })), { comuns: { NOME: 1, CPF_CNPJ: 1 }, sensiveis: {} });
+}
+assert.deepEqual(medirTexto(JSON.stringify({ titulos: [{ nuFin: 1, parceiro: 'ANA', valor: 10 }, { nuFin: 2, parceiro: null }] })), { comuns: { NOME: 1 }, sensiveis: {} });
+const rel = { content: [{ type: 'text', text: JSON.stringify({ titulo: 'Top', ranking: [{ nome: 'ANA', valor: 9 }, { nome: 'RUI', valor: 5 }] }) }] };
+assert.deepEqual(medidaPara(on, rel, { agruparPor: ['CODPARC', 'Parceiro.NOMEPARC'] }).dadosPessoais.comuns, { NOME: 2 });
+assert.deepEqual(medidaPara(on, rel, { agruparPor: ['CODPROD', 'Produto.DESCRPROD'] }).dadosPessoais.comuns, {}, 'ranking de produto não é dado pessoal');
+// texto longo sem quebra (binário em hexadecimal, tags sem fim): custo proporcional ao tamanho
+for (const [nome, longo] of Object.entries({ hex: 'A1'.repeat(500_000), arrobas: 'a@'.repeat(300_000), pontos: 'a.'.repeat(300_000), tags: '<a '.repeat(200_000), cdata: '<a><![CDATA['.repeat(60_000), campos: '<field '.repeat(100_000), espacos: `a${' '.repeat(500_000)}` })) {
+    for (const t of [longo, JSON.stringify({ x: longo })]) { const i = Date.now(); medirTexto(t); assert.ok(Date.now() - i < 1000, `${nome}: ${Date.now() - i} ms`); }
+}
 // resultado enorme: conta o começo, avisa e não trava
 const t = Date.now();
 const g = medirTexto('<e>' + '<EMAIL>a@b.com</EMAIL>'.repeat(150_000) + '</e>');

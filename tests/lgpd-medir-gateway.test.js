@@ -16,8 +16,10 @@ const erp = http.createServer((req, res) => {
     req.on('end', () => {
         res.setHeader('content-type', 'application/json');
         if (/MobileLoginSP\.login/.test(req.url)) return res.end(JSON.stringify({ status: '1', responseBody: { jsessionid: { $: 'S1' } } }));
+        const emp = req.url.split('/')[1];
         const parc = /FROM TGFPAR/.test(JSON.parse(corpo || '{}').requestBody?.sql ?? '');
-        return res.end(JSON.stringify({ status: '1', responseBody: parc
+        const fim = (o) => (emp.startsWith('troca') && parc ? setTimeout(() => res.end(o), 700) : res.end(o));
+        return fim(JSON.stringify({ status: '1', responseBody: parc
             ? { fieldsMetadata: [{ name: 'CODPARC' }, { name: 'NOMEPARC' }, { name: 'CGC_CPF' }], rows: [[1, 'ANA FICTICIA', '52998224725'], [2, 'RUI FICTICIO', null]] }
             : { fieldsMetadata: [{ name: 'X' }], rows: [] } }));
     });
@@ -25,7 +27,7 @@ const erp = http.createServer((req, res) => {
 erp.listen(0, '127.0.0.1'); await once(erp, 'listening');
 const cli = (id, features) => ({ name: id, environment: 'producao', baseUrl: `http://127.0.0.1:${erp.address().port}/${id}`, databaseType: 'oracle', ...(features ? { features } : {}) });
 const TOKEN = 'smcp_lgpd-medir-test-only';
-const portal = await startFakePortal({ clients: { desligada: cli('desligada'), ligada: cli('ligada', { security: { dadosPessoais: 'observar' } }) }, tokens: { [TOKEN]: { desligada: 'read', ligada: 'read' } } });
+const portal = await startFakePortal({ clients: { desligada: cli('desligada'), ligada: cli('ligada', { security: { dadosPessoais: 'observar' } }), trocaon: cli('trocaon', { security: { dadosPessoais: 'observar' } }), trocaoff: cli('trocaoff') }, tokens: { [TOKEN]: { desligada: 'read', ligada: 'read', trocaon: 'read', trocaoff: 'read' } } });
 const dir = mkdtempSync(path.join(tmpdir(), 'lgpd-gateway-'));
 const livre = http.createServer().listen(0, '127.0.0.1'); await once(livre, 'listening');
 const porta = livre.address().port; await new Promise((r) => livre.close(r));
@@ -51,6 +53,20 @@ try {
     assert.equal('dadosPessoais' in auditoria('desligada'), false);
     assert.deepEqual(auditoria('ligada').dadosPessoais, { comuns: { NOME: 2, CPF_CNPJ: 1 }, sensiveis: {} });
     assert.doesNotMatch(JSON.stringify(auditoria('ligada')), /FICTICI|52998224725/, 'nenhum valor na auditoria');
+    // trocar de cliente durante a chamada: os números nunca entram na empresa errada
+    const m = new Client({ name: 'lgpd-troca', version: '1' }); abertos.push(m);
+    await m.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${porta}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } } }));
+    const sel = (cliente) => m.callTool({ name: 'sankhya_selecionar_cliente', arguments: { cliente } });
+    for (const [de, para] of [['trocaoff', 'trocaon'], ['trocaon', 'trocaoff']]) {
+        await sel(de);
+        const feitas = () => portal.calls.filter((c) => c.path === '/internal/tool-call' && c.dto.tool === 'mge_dbexplorer_query').length;
+        const antes = feitas();
+        const voo = m.callTool({ name: 'mge_dbexplorer_query', arguments: { sql: 'SELECT NOMEPARC FROM TGFPAR' } });
+        await new Promise((r) => setTimeout(r, 300)); await sel(para); await voo;
+        await ate(() => feitas() > antes, 5000, 'chamada da troca não auditada');
+    }
+    const trocadas = portal.calls.filter((c) => c.path === '/internal/tool-call' && /^troca/.test(c.dto.clientId ?? '') && c.dto.tool === 'mge_dbexplorer_query');
+    assert.equal(trocadas.length, 2); assert.ok(trocadas.every((c) => !('dadosPessoais' in c.dto)), 'troca no meio: não mede');
     console.log('lgpd-medir-gateway: ok');
 } catch (e) { console.error(stderr.slice(-3000)); throw e; } finally {
     for (const c of abertos) await c.close().catch(() => {});

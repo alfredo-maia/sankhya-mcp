@@ -44,7 +44,7 @@ A medição é por empresa e vem desligada. Ela **não muda a resposta**: conta 
 
 | Campo | Significado |
 |---|---|
-| `chamadasMedidas` | Chamadas feitas com a medição ligada |
+| `chamadasMedidas` | Chamadas com resposta normal, feitas com a medição ligada. Erros e recusas não são medidos |
 | `comDadoPessoal` | Quantas entregaram dado pessoal, inclusive sensível |
 | `comDadoSensivel` | Quantas entregaram dado sensível |
 | `comuns`, `sensiveis` | Total de valores por categoria |
@@ -57,6 +57,10 @@ Dois indicadores para acompanhar: `comDadoSensivel` deve ficar em **zero**, e `c
 - Zero não prova ausência. Uma doença escrita em texto livre não é percebida.
 - Os nomes de campos sensíveis são genéricos. Confira o dicionário de cada cliente.
 - `CGC_CPF` guarda CPF e CNPJ; os dois entram na mesma categoria.
+- Número de 11 ou 14 dígitos que passe na conferência de CPF ou CNPJ é contado, mesmo sendo outro código.
+- PDF, imagem e planilha gerados pelo MCP não são lidos; só o texto da resposta é contado.
+- Resposta acima de 2 milhões de caracteres é contada só em parte, e pelo formato.
+- Se a pessoa troca de empresa durante a chamada, ela não é medida.
 - Arquivos, prints e textos colados na conversa não passam pelo MCP e não são medidos.
 
 ## Próxima etapa

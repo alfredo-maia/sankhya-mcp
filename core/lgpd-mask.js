@@ -147,16 +147,25 @@ const SENSIVEIS = [
     ['POLITICA', /PARTIDOPOLIT|OPINIAOPOLIT/i],
 ];
 const MAX_MEDIDO = 2_000_000;
+// Expressões próprias da medição: custo proporcional ao texto, mesmo com milhares de caracteres sem quebra
+// (binário em hexadecimal). A medição roda na linha de execução do gateway, que atende todas as empresas.
+const M_EMAIL = /(?<![\w.%+-])[\w.%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}/g;
+const M_CAMPOS = /<field\b[^<>]*?\bname\s*=\s*"([^"]*)"/gi;
+const M_ELEMENTO = /<([A-Za-z_][\w$]*)(?:\s[^<>]*)?>(<!\[CDATA\[(?:(?!<!\[CDATA\[)[\s\S])*?\]\]>|[^<]*)<\/\1>/g;
+const M_ATRIBUTO = /(?<![\w$])([A-Za-z_][\w$]*)\s*=\s*"([^"]*)"/g;
 
 function categoria(nome) {
-    const n = String(nome ?? '').trim();
+    const n = String(nome ?? '').trim().split('.').pop(); // Parceiro.NOMEPARC → NOMEPARC
     for (const [cat, re] of SENSIVEIS) if (re.test(n)) return ['sensiveis', cat];
     for (const [cat, re] of COMUNS) if (re.test(n)) return ['comuns', cat];
     return isPersonalField(n) ? ['comuns', 'OUTROS'] : null;
 }
 
-/** @returns {{comuns:Object<string,number>, sensiveis:Object<string,number>, parcial?:true}} */
-export function medirTexto(text) {
+/**
+ * @param doRanking categoria da chave `nome` do relatório (depende do campo agrupado), ou null
+ * @returns {{comuns:Object<string,number>, sensiveis:Object<string,number>, parcial?:true}}
+ */
+export function medirTexto(text, doRanking = null) {
     const m = { comuns: {}, sensiveis: {} };
     const soma = (grupo, cat, n = 1) => { if (n) m[grupo][cat] = (m[grupo][cat] ?? 0) + n; };
     const vazio = (v) => v === null || v === undefined || String(v).trim() === '' || String(v).includes(MASK);
@@ -164,7 +173,7 @@ export function medirTexto(text) {
     function solto(t) {
         let s = String(t);
         const tira = (cat, re, vale = () => true) => { s = s.replace(re, (x) => { if (!vale(x)) return x; soma('comuns', cat); return ' '; }); };
-        tira('EMAIL', EMAIL);
+        tira('EMAIL', M_EMAIL);
         tira('CPF_CNPJ', CNPJ_FMT); tira('CPF_CNPJ', CPF_FMT);
         tira('TELEFONE', PHONE_FMT);
         tira('CPF_CNPJ', RAW_DOC, (x) => validCpf(x) || validCnpj(x));
@@ -175,35 +184,40 @@ export function medirTexto(text) {
         else if (!vazio(v)) soma(...cat);
     }
     function xml(t) {
-        const nomes = [...t.matchAll(/<field\b[^>]*?\bname\s*=\s*"([^"]*)"/gi)].map((x) => x[1]);
-        const resto = t.replace(/<([A-Za-z_][\w$]*)(?:\s[^>]*)?>(<!\[CDATA\[[\s\S]*?\]\]>|[^<]*)<\/\1>/g, (_, tag, corpo) => {
+        const nomes = [...t.matchAll(M_CAMPOS)].map((x) => x[1]);
+        const resto = t.replace(M_ELEMENTO, (_, tag, corpo) => {
             const pos = /^f(\d+)$/.exec(tag);
             const cat = categoria(pos && nomes.length ? nomes[Number(pos[1])] : tag);
             const v = corpo.replace(/^<!\[CDATA\[|\]\]>$/g, '');
             if (cat) campo(cat, v); else solto(v);
             return ' ';
-        }).replace(/\b([A-Za-z_][\w$]*)\s*=\s*"([^"]*)"/g, (_, nome, v) => {
+        }).replace(M_ATRIBUTO, (_, nome, v) => {
             const cat = categoria(nome);
             if (cat) campo(cat, v); else solto(v);
             return ' ';
         });
         solto(resto);
     }
-    function json(v) {
+    // `nomes`: campos do JSON posicional do Sankhya (metadata.fields.field → f0, f1...)
+    function json(v, nomes = null) {
         if (typeof v === 'string') { if (/^\s*</.test(v)) xml(v); else solto(v); return; }
         if (typeof v === 'number') { solto(v); return; }
-        if (Array.isArray(v)) { v.forEach(json); return; }
+        if (Array.isArray(v)) { v.forEach((x) => json(x, nomes)); return; }
         if (!v || typeof v !== 'object') return;
+        const meta = v.metadata?.fields?.field;
+        const pos = meta ? [meta].flat().map((f) => f?.name) : nomes;
         const cats = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => categoria(f?.name)) : null;
         for (const [k, x] of Object.entries(v)) {
-            const cat = categoria(k);
+            if (k === 'metadata' && meta) continue;
+            const f = pos && /^f(\d+)$/.exec(k);
+            const cat = k === 'parceiro' ? ['comuns', 'NOME'] : k === 'nome' && doRanking ? doRanking : categoria(f ? pos[Number(f[1])] : k);
             if (cat) campo(cat, x);
             else if (k === 'rows' && cats && Array.isArray(x)) {
                 for (const linha of x) {
                     if (Array.isArray(linha)) linha.forEach((c, i) => (cats[i] ? campo(cats[i], c) : json(c)));
                     else json(linha);
                 }
-            } else json(x);
+            } else json(x, pos);
         }
     }
 
@@ -217,16 +231,24 @@ export function medirTexto(text) {
 }
 
 /** Trecho da auditoria com a medição, ou {} (desligada, sem resultado ou falha): nunca atrapalha a chamada. */
-export function medidaPara(features, result) {
+export function medidaPara(features, result, args) {
     if (features?.security?.dadosPessoais !== 'observar' || !Array.isArray(result?.content)) return {};
     try {
+        const doRanking = categoria([args?.agruparPor ?? []].flat().at(-1));
         const total = { comuns: {}, sensiveis: {} };
         for (const c of result.content) {
             if (c?.type !== 'text') continue;
-            const m = medirTexto(c.text);
+            const m = medirTexto(c.text, doRanking);
             for (const g of ['comuns', 'sensiveis']) for (const [k, n] of Object.entries(m[g])) total[g][k] = (total[g][k] ?? 0) + n;
             if (m.parcial) total.parcial = true;
         }
         return { dadosPessoais: total };
     } catch { return {}; }
+}
+
+/** O mesmo, depois de liberar a resposta da ferramenta para quem pediu. */
+export async function medirDepois(features, result, args) {
+    if (features?.security?.dadosPessoais !== 'observar' || !result) return {};
+    await new Promise((r) => setImmediate(r));
+    return medidaPara(features, result, args);
 }

@@ -82,7 +82,7 @@ function certSourceFor(clientId, callQuery, banco = null) {
 }
 // O que a Central fez em cada chamada (vai para a auditoria), pelo objeto da requisição.
 const CENTRAL_DA_CHAMADA = new WeakMap();
-import { maskResult, medidaPara } from './core/lgpd-mask.js';
+import { maskResult, medirDepois } from './core/lgpd-mask.js';
 import { baseDoGateway, criarArquivos } from './core/arquivos.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
@@ -344,7 +344,7 @@ export function countRows(result) {
 }
 
 async function auditedCall(ctx, request, handle) {
-    const t0 = Date.now();
+    const t0 = Date.now(); const empresa0 = ctx.currentClientId?.(); const recursos = ctx.currentFeatures?.();
     const name = String(request.params?.name || '');
     const { cliente: _eco, ...rawArgs } = request.params?.arguments || {};
     // relatórios salvos: a auditoria por chamada leva só o resumo (o conteúdo fica no portal)
@@ -357,17 +357,18 @@ async function auditedCall(ctx, request, handle) {
         const { kind, token } = ctx.identity || {};
         if (!token) return;
         const ms = Date.now() - t0;
-        const clientId = ctx.currentClientId?.() || undefined; const recursos = ctx.currentFeatures?.();
+        const clientId = ctx.currentClientId?.() || undefined;
         // Central de Certificações em observação: a resposta já saiu; aqui só completa a auditoria.
         const observada = CENTRAL_DA_CHAMADA.get(request) ?? (outcome === 'ok' ? ctx.observarCentral?.(name, args) : outcome === 'recusa' ? ctx.observarLiberacao?.(name, args) : null);
         const integracao = await Promise.resolve(ctx.integracao?.()).catch(() => null);
-        const certificacao = await observada;
+        const certificacao = await observada; const medida = await medirDepois(empresa0 === ctx.currentClientId?.() && recursos, result, args);
+        // Dados pessoais (docs/lgpd.md): conta depois de a resposta sair; se a empresa mudou no meio, não conta.
         callPortalInternal('/internal/tool-call', {
             ...(kind === 'oauth' ? { oauthToken: token } : { agentToken: token }),
             clientId,
             // modo API Gateway: usuário do Sankhya que executou a chamada
             ...(integracao ? { integracaoCodUsu: integracao.codUsu } : {}),
-            ...(certificacao ? { certificacao } : {}), ...medidaPara(recursos, result),
+            ...(certificacao ? { certificacao } : {}), ...medida,
             tool: name.slice(0, 80),
             outcome,
             detail: detail ? String(detail).slice(0, 400) : undefined,

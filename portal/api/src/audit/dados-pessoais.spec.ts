@@ -18,6 +18,7 @@ describe('dados pessoais entregues à IA (#187)', () => {
   let clients: ClientsService;
   let calls: ToolCallsService;
   let svc: ConsultasService;
+  let grants: GrantsService;
   let ana: string;
   let admin: string;
   let A: string;
@@ -32,7 +33,7 @@ describe('dados pessoais entregues à IA (#187)', () => {
     const vault = new VaultService();
     clients = new ClientsService(store, vault, new VpnService(store, new VaultService()));
     const users = new UsersService(store);
-    const grants = new GrantsService(store);
+    grants = new GrantsService(store);
     calls = new ToolCallsService(store, vault);
     svc = new ConsultasService(users, grants, clients, calls, new AuditService(store));
     const mk = async (name: string) =>
@@ -79,6 +80,12 @@ describe('dados pessoais entregues à IA (#187)', () => {
     const alfa = { clientId: A, clientName: 'alfa', chamadasMedidas: 3, comDadoPessoal: 2, comDadoSensivel: 1, comuns: { NOME: 3, CPF_CNPJ: 1 }, sensiveis: { SAUDE: 4 } };
     expect(await svc.dadosPessoais(ana, {})).toEqual({ empresas: [alfa], chamadasLidas: 4, haMais: false });
     await expect(svc.dadosPessoais(ana, { empresa: B })).rejects.toBeInstanceOf(NotFoundException);
+    // acesso retirado: nem os números das próprias chamadas antigas aparecem
+    const acesso = await grants.upsert(ana, B, 'read');
+    await chamada(ana, B, { comuns: { NOME: 5 }, sensiveis: {} });
+    expect((await svc.dadosPessoais(ana, {})).empresas).toHaveLength(2);
+    await grants.remove(acesso.id);
+    expect((await svc.dadosPessoais(ana, {})).empresas).toEqual([alfa]);
     expect((await svc.dadosPessoais(admin, {})).empresas.map((e) => e.clientName).sort()).toEqual(['alfa', 'beta']);
   });
 });

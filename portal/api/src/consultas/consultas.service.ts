@@ -172,7 +172,7 @@ export class ConsultasService {
     const found = await this.buscar(sc, f, MAX_RESUMO);
     const lidas = found.slice(0, MAX_RESUMO);
     const nomes = new Map((await this.clients.list()).map((c) => [c.id, c.name]));
-    const empresas = somarPorEmpresa(lidas).map((r) => ({ ...r, clientName: r.clientId ? (nomes.get(r.clientId) ?? 'empresa removida') : null }));
+    const empresas = somarPorEmpresa(lidas.filter((r) => sc.isAdmin || (r.clientId !== null && sc.clientIds!.has(r.clientId)))).map((r) => ({ ...r, clientName: r.clientId ? (nomes.get(r.clientId) ?? 'empresa removida') : null }));
     await this.audit.log({ actorUserId: sc.requester.id, tokenId: null, clientId: f.empresa ?? null, action: 'consultas.dados-pessoais', result: 'ok', detail: `empresas=${empresas.length}` });
     return { empresas, chamadasLidas: lidas.length, haMais: found.length > MAX_RESUMO };
   }
