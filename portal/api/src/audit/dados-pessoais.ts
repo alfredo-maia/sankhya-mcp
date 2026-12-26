@@ -27,6 +27,8 @@ export interface ResumoDados {
   chamadasMedidas: number;
   comDadoPessoal: number;
   comDadoSensivel: number;
+  /** Resultados grandes demais, contados só em parte: com algum aqui, zero não quer dizer ausência. */
+  chamadasParciais: number;
   comuns: Record<string, number>;
   sensiveis: Record<string, number>;
 }
@@ -36,9 +38,10 @@ export function somarPorEmpresa(rows: { clientId: string | null; dadosPessoais?:
   const por = new Map<string | null, ResumoDados>();
   for (const { clientId, dadosPessoais: d } of rows) {
     if (!d) continue;
-    const r = por.get(clientId) ?? { clientId, chamadasMedidas: 0, comDadoPessoal: 0, comDadoSensivel: 0, comuns: {}, sensiveis: {} };
+    const r = por.get(clientId) ?? { clientId, chamadasMedidas: 0, comDadoPessoal: 0, comDadoSensivel: 0, chamadasParciais: 0, comuns: {}, sensiveis: {} };
     por.set(clientId, r);
     r.chamadasMedidas++;
+    if (d.parcial) r.chamadasParciais++;
     const sensivel = Object.keys(d.sensiveis).length > 0;
     if (sensivel) r.comDadoSensivel++;
     if (sensivel || Object.keys(d.comuns).length > 0) r.comDadoPessoal++;

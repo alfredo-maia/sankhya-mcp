@@ -146,7 +146,8 @@ const SENSIVEIS = [
     ['BIOMETRIA', /BIOMETR/i],
     ['POLITICA', /PARTIDOPOLIT|OPINIAOPOLIT/i],
 ];
-const MAX_MEDIDO = 2_000_000;
+const MAX_MEDIDO = 2_000_000; // texto e XML: conta o começo
+const MAX_JSON = 8_000_000; // JSON cortado perde o nome dos campos: é lido inteiro até aqui
 // Expressões próprias da medição: custo proporcional ao texto, mesmo com milhares de caracteres sem quebra
 // (binário em hexadecimal). A medição roda na linha de execução do gateway, que atende todas as empresas.
 const M_EMAIL = /(?<![\w.%+-])[\w.%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}/g;
@@ -156,16 +157,18 @@ const M_ATRIBUTO = /(?<![\w$])([A-Za-z_][\w$]*)\s*=\s*"([^"]*)"/g;
 
 function categoria(nome) {
     const n = String(nome ?? '').trim().split('.').pop(); // Parceiro.NOMEPARC → NOMEPARC
+    if (n.length > 128) return null; // maior que qualquer nome do Oracle
     for (const [cat, re] of SENSIVEIS) if (re.test(n)) return ['sensiveis', cat];
     for (const [cat, re] of COMUNS) if (re.test(n)) return ['comuns', cat];
     return isPersonalField(n) ? ['comuns', 'OUTROS'] : null;
 }
 
 /**
- * @param doRanking categoria da chave `nome` do relatório (depende do campo agrupado), ou null
+ * @param relatorio categoria da chave `nome` em `ranking` e em `divisao` (depende dos campos pedidos)
  * @returns {{comuns:Object<string,number>, sensiveis:Object<string,number>, parcial?:true}}
  */
-export function medirTexto(text, doRanking = null) {
+export function medirTexto(text, relatorio = {}) {
+    let doNome = relatorio.ranking;
     const m = { comuns: {}, sensiveis: {} };
     const soma = (grupo, cat, n = 1) => { if (n) m[grupo][cat] = (m[grupo][cat] ?? 0) + n; };
     const vazio = (v) => v === null || v === undefined || String(v).trim() === '' || String(v).includes(MASK);
@@ -210,22 +213,23 @@ export function medirTexto(text, doRanking = null) {
         for (const [k, x] of Object.entries(v)) {
             if (k === 'metadata' && meta) continue;
             const f = pos && /^f(\d+)$/.exec(k);
-            const cat = k === 'parceiro' ? ['comuns', 'NOME'] : k === 'nome' && doRanking ? doRanking : categoria(f ? pos[Number(f[1])] : k);
+            const cat = k === 'parceiro' ? ['comuns', 'NOME'] : k === 'nome' && doNome ? doNome : categoria(f ? pos[Number(f[1])] : k);
             if (cat) campo(cat, x);
             else if (k === 'rows' && cats && Array.isArray(x)) {
                 for (const linha of x) {
                     if (Array.isArray(linha)) linha.forEach((c, i) => (cats[i] ? campo(cats[i], c) : json(c)));
                     else json(linha);
                 }
-            } else json(x, pos);
+            } else if (k === 'divisao') { doNome = relatorio.divisao; json(x, pos); doNome = relatorio.ranking; }
+            else json(x, pos);
         }
     }
 
     let t = String(text ?? '').trim();
-    if (t.length > MAX_MEDIDO) { t = t.slice(0, MAX_MEDIDO); m.parcial = true; }
-    if (/^[{[]/.test(t)) {
+    if (t.length <= MAX_JSON && /^[{[]/.test(t)) {
         try { json(JSON.parse(t)); return m; } catch { /* não é JSON: segue como texto */ }
     }
+    if (t.length > MAX_MEDIDO) { t = t.slice(0, MAX_MEDIDO); m.parcial = true; }
     xml(t);
     return m;
 }
@@ -234,11 +238,11 @@ export function medirTexto(text, doRanking = null) {
 export function medidaPara(features, result, args) {
     if (features?.security?.dadosPessoais !== 'observar' || !Array.isArray(result?.content)) return {};
     try {
-        const doRanking = categoria([args?.agruparPor ?? []].flat().at(-1));
+        const relatorio = { ranking: categoria([args?.agruparPor ?? []].flat().at(-1)), divisao: categoria(args?.empilharPor) };
         const total = { comuns: {}, sensiveis: {} };
         for (const c of result.content) {
             if (c?.type !== 'text') continue;
-            const m = medirTexto(c.text, doRanking);
+            const m = medirTexto(c.text, relatorio);
             for (const g of ['comuns', 'sensiveis']) for (const [k, n] of Object.entries(m[g])) total[g][k] = (total[g][k] ?? 0) + n;
             if (m.parcial) total.parcial = true;
         }

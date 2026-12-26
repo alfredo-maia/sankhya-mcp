@@ -50,6 +50,18 @@ for (const [nome, longo] of Object.entries({ hex: 'A1'.repeat(500_000), arrobas:
 const t = Date.now();
 const g = medirTexto('<e>' + '<EMAIL>a@b.com</EMAIL>'.repeat(150_000) + '</e>');
 assert.ok(g.parcial === true && g.comuns.EMAIL > 80_000 && Date.now() - t < 3000, `${Date.now() - t} ms`);
+// JSON grande (SELECT amplo): os campos continuam contados pelo nome, sem corte
+const tabela = (n, extra) => JSON.stringify({ responseBody: { fieldsMetadata: [{ name: 'NOMEFUNC' }, { name: 'CODCID10' }, { name: 'OBS' }], rows: Array.from({ length: n }, () => ['ANA', 'F32', extra]) } });
+const amplo = tabela(5000, 'x'.repeat(560)); assert.ok(amplo.length > 2_500_000);
+assert.deepEqual(medirTexto(amplo), { comuns: { NOME: 5000 }, sensiveis: { SAUDE: 5000 } });
+// acima do teto do JSON não dá para contar pelo campo: sempre avisa
+const i2 = Date.now(); assert.equal(medirTexto(tabela(5000, 'x'.repeat(1800))).parcial, true); assert.ok(Date.now() - i2 < 1000);
+// relatório com divisão por cor: a lista `divisao` segue o empilharPor, não o ranking
+const dois = { content: [{ type: 'text', text: JSON.stringify({ ranking: [{ nome: 'A', valor: 1 }, { nome: 'B', valor: 2 }, { nome: 'C', valor: 3 }], divisao: [{ nome: 'D', valor: 1 }, { nome: 'E', valor: 2 }] }) }] };
+assert.deepEqual(medidaPara(on, dois, { agruparPor: ['Produto.DESCRPROD'], empilharPor: 'Parceiro.NOMEPARC' }).dadosPessoais.comuns, { NOME: 2 });
+assert.deepEqual(medidaPara(on, dois, { agruparPor: ['Parceiro.NOMEPARC'], empilharPor: 'Produto.DESCRPROD' }).dadosPessoais.comuns, { NOME: 3 });
+// nome de tag absurdo não custa caro
+const i3 = Date.now(); const tag = 'CPF_'.repeat(50_000); medirTexto(`<${tag}>1</${tag}>`); assert.ok(Date.now() - i3 < 1000, `tag: ${Date.now() - i3} ms`);
 // os agentes recebem a regra
 assert.match(GUIAS['dados-pessoais'] ?? '', /art\. 5º, II/); assert.match(JSON.stringify(guiaIndex()), /dados-pessoais/);
 assert.match(SERVER_INSTRUCTIONS, /tema="dados-pessoais"/);

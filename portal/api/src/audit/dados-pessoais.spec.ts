@@ -11,7 +11,7 @@ import { GrantsService } from '../grants/grants.service';
 import { ConsultasService } from '../consultas/consultas.service';
 import { AuditService } from './audit.service';
 import { ToolCallsService } from './tool-calls.service';
-import { medidaLimpa } from './dados-pessoais';
+import { medidaLimpa, somarPorEmpresa } from './dados-pessoais';
 
 describe('dados pessoais entregues à IA (#187)', () => {
   let dir: string;
@@ -77,7 +77,7 @@ describe('dados pessoais entregues à IA (#187)', () => {
     await chamada(ana, A, { comuns: {}, sensiveis: {} });
     await chamada(ana, A);
     await chamada(admin, B, { comuns: { EMAIL: 9 }, sensiveis: {} });
-    const alfa = { clientId: A, clientName: 'alfa', chamadasMedidas: 3, comDadoPessoal: 2, comDadoSensivel: 1, comuns: { NOME: 3, CPF_CNPJ: 1 }, sensiveis: { SAUDE: 4 } };
+    const alfa = { clientId: A, clientName: 'alfa', chamadasMedidas: 3, comDadoPessoal: 2, comDadoSensivel: 1, chamadasParciais: 0, comuns: { NOME: 3, CPF_CNPJ: 1 }, sensiveis: { SAUDE: 4 } };
     expect(await svc.dadosPessoais(ana, {})).toEqual({ empresas: [alfa], chamadasLidas: 4, haMais: false });
     await expect(svc.dadosPessoais(ana, { empresa: B })).rejects.toBeInstanceOf(NotFoundException);
     // acesso retirado: nem os números das próprias chamadas antigas aparecem
@@ -87,5 +87,11 @@ describe('dados pessoais entregues à IA (#187)', () => {
     await grants.remove(acesso.id);
     expect((await svc.dadosPessoais(ana, {})).empresas).toEqual([alfa]);
     expect((await svc.dadosPessoais(admin, {})).empresas.map((e) => e.clientName).sort()).toEqual(['alfa', 'beta']);
+  });
+
+  it('AC-03: resultado contado só em parte aparece no resumo', () => {
+    const m = medidaLimpa({ comuns: {}, sensiveis: {}, parcial: true });
+    const [r] = somarPorEmpresa([{ clientId: 'a', dadosPessoais: m }, { clientId: 'a', dadosPessoais: medidaLimpa({ comuns: { NOME: 1 } }) }]);
+    expect(r).toMatchObject({ chamadasMedidas: 2, chamadasParciais: 1, comDadoSensivel: 0 });
   });
 });

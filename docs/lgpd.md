@@ -47,10 +47,11 @@ A medição é por empresa e vem desligada. Ela **não muda a resposta**: conta 
 | `chamadasMedidas` | Chamadas com resposta normal, feitas com a medição ligada. Erros e recusas não são medidos |
 | `comDadoPessoal` | Quantas entregaram dado pessoal, inclusive sensível |
 | `comDadoSensivel` | Quantas entregaram dado sensível |
+| `chamadasParciais` | Quantas eram grandes demais e foram contadas só em parte |
 | `comuns`, `sensiveis` | Total de valores por categoria |
 | `haMais` | O período tem mais de 999 chamadas; reduza o intervalo |
 
-Dois indicadores para acompanhar: `comDadoSensivel` deve ficar em **zero**, e `comDadoPessoal ÷ chamadasMedidas` deve **cair**.
+Dois indicadores para acompanhar: `comDadoSensivel` deve ficar em **zero**, e `comDadoPessoal ÷ chamadasMedidas` deve **cair**. O zero só vale com `chamadasParciais` também em zero.
 
 ## Limites da medição
 
@@ -59,7 +60,7 @@ Dois indicadores para acompanhar: `comDadoSensivel` deve ficar em **zero**, e `c
 - `CGC_CPF` guarda CPF e CNPJ; os dois entram na mesma categoria.
 - Número de 11 ou 14 dígitos que passe na conferência de CPF ou CNPJ é contado, mesmo sendo outro código.
 - PDF, imagem e planilha gerados pelo MCP não são lidos; só o texto da resposta é contado.
-- Resposta acima de 2 milhões de caracteres é contada só em parte, e pelo formato.
+- XML ou texto acima de 2 milhões de caracteres: só o começo é contado. JSON acima de 8 milhões: os campos **não são reconhecidos pelo nome**, então dado sensível pode aparecer como zero. Os dois casos entram em `chamadasParciais`.
 - Se a pessoa troca de empresa durante a chamada, ela não é medida.
 - Arquivos, prints e textos colados na conversa não passam pelo MCP e não são medidos.
 

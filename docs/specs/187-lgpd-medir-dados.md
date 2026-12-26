@@ -24,5 +24,5 @@ A auditoria aceita só categorias conhecidas e números inteiros. A opção é p
 - Os nomes de campos sensíveis são genéricos e precisam ser conferidos no dicionário de cada cliente.
 - CPF e CNPJ dividem a categoria, porque o Sankhya usa o mesmo campo (`CGC_CPF`).
 - O resumo soma até 999 chamadas por consulta e avisa quando houver mais.
-- PDF, imagem e planilha gerados, erros e recusas não são medidos. Resposta acima de 2 milhões de caracteres é contada em parte.
+- PDF, imagem e planilha gerados, erros e recusas não são medidos. XML ou texto acima de 2 milhões de caracteres é contado só no começo. JSON acima de 8 milhões não é contado pelo nome do campo, e o dado sensível pode sair como zero. O resumo mostra quantas chamadas ficaram assim em `chamadasParciais`.
 - Sem tela nesta etapa: a opção é ligada pela API do portal.
