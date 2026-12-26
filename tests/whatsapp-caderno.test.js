@@ -38,13 +38,13 @@ assert.equal(cadernoPrompt([]), ''); assert.equal(cadernoPrompt(null), ''); asse
 { const a = claudeArgs({ prompt: 'x', link: {}, mcpConfigPath: 'm', caderno: [{ id: '1', ...LICAO, motivo: 'subconsulta' }] }); assert.match(a[a.indexOf('--system-prompt') + 1], /• ItemNota \| filtrar por: this\.CabecalhoNota\.CODEMP.*SELECT é sempre recusada/); }
 // 6) na conversa: aprende, reaproveita, descarta; portal fora não atrapalha a resposta
 {
-    let itens = []; let caminhos = { certos: [{ ...LICAO, motivo: 'subconsulta' }], errados: [] }; let memoria = true; let fora = false; let agora = Date.UTC(2026, 11, 1); const ops = []; const sent = []; const prompts = []; const logs = [];
+    let gravado = true; let itens = []; let caminhos = { certos: [{ ...LICAO, motivo: 'subconsulta' }], errados: [] }; let memoria = true; let fora = false; let agora = Date.UTC(2026, 11, 1); const ops = []; const sent = []; const prompts = []; const logs = [];
     const op = (o, r) => async (q) => { if (fora) throw new Error('portal fora'); ops.push([o, q]); return r(); };
     const a = createCompanyAssistant({ instance: 'snkia-n-1', phone: '556299990000', empresas: [{}] }, {
         evolution: { sendText: async (i, t, x) => { sent.push(x); return { key: { id: `R${sent.length}` } }; }, presence: async () => ({}) },
         runClaude: async (args) => { prompts.push(args[args.indexOf('--system-prompt') + 1]); return { result: 'ok', session_id: 's', caminhos }; },
         sender: async () => ({ state: 'ok', token: 'smcp_x', clientId: 'emp', empresa: 'Z', maxPerDay: 99, memoria }),
-        caderno: { ler: op('ler', () => ({ itens })), anotar: op('anotar', () => ({ novo: true })), descartar: op('descartar', () => ({ apagado: true })) },
+        caderno: { ler: op('ler', () => ({ itens })), anotar: op('anotar', () => ({ gravado, novo: gravado })), descartar: op('descartar', () => ({ apagado: true })) },
         log: (m, x) => logs.push([m, x]), dataDir: mkdtempSync(path.join(tmpdir(), 'wa-cad-')), mcpUrl: 'u', now: () => agora });
     const diz = async (t) => { ops.length = 0; agora += 5 * 60_000; await a.onEvent({ event: 'messages.upsert', data: { key: { id: `M${++n}`, fromMe: false, remoteJid: '556291230001@s.whatsapp.net' }, message: { conversation: t } } }); return ops.filter(([o]) => o !== 'ler'); };
     let r = await diz('um'); assert.equal(r[0][0], 'anotar'); assert.deepEqual([r[0][1].empresa, r[0][1].caminho], ['emp', { ...LICAO, motivo: 'subconsulta' }]);
@@ -53,5 +53,9 @@ assert.equal(cadernoPrompt([]), ''); assert.equal(cadernoPrompt(null), ''); asse
     caminhos = { certos: [], errados: [LICAO] }; r = await diz('três'); assert.deepEqual([r[0][0], r[0][1].id], ['descartar', 'i1']);
     fora = true; assert.equal((await diz('quatro')).length, 0); assert.equal(sent.length, 4);
     fora = false; memoria = false; await diz('cinco'); assert.equal(ops.length, 0, 'memória desligada'); assert.ok(!JSON.stringify(logs).includes('ItemNota'));
+    memoria = true;
+    caminhos = { certos: [LICAO], errados: [] };
+    gravado = false; const antes = logs.length; await diz('troca');
+    assert.ok(!logs.slice(antes).some(([msg]) => msg === 'caminho reusado'));
 }
 console.log('whatsapp-caderno: ok');

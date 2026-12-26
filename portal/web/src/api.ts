@@ -227,20 +227,6 @@ export interface GlossarioItem {
   definicao: string;
 }
 
-/** Campos de consulta que o assistente do WhatsApp aprendeu na empresa (aba "Aprendizados"). */
-export interface CadernoItem {
-  id: string;
-  entidade: string;
-  filtrar: string[];
-  agrupar: string[];
-  somar: string[];
-  /** O que tinha falhado antes. */
-  motivo: 'subconsulta' | 'campo';
-  usos: number;
-  criadoEm: string;
-  ultimoUso: string;
-}
-
 /** Relatório salvo de uma empresa, como a aba "Relatórios salvos" mostra (sem passos nem observações). */
 export interface ReceitaAdmin {
   id: string;
@@ -608,7 +594,7 @@ export interface ConsultasFilter {
   ate?: string;
 }
 
-async function req<T>(
+export async function req<T>(
   method: string,
   path: string,
   body?: unknown,
@@ -731,9 +717,6 @@ export const api = {
   listReceitas: (clientId: string) => req<ReceitaAdmin[]>('GET', `/clients/${clientId}/receitas`),
   deleteReceita: (clientId: string, id: string) =>
     req<{ apagada: true }>('DELETE', `/clients/${clientId}/receitas/${id}`),
-  listCaderno: (clientId: string) => req<CadernoItem[]>('GET', `/clients/${clientId}/caderno`),
-  deleteCaderno: (clientId: string, id: string) =>
-    req<{ apagado: true }>('DELETE', `/clients/${clientId}/caderno/${id}`),
   testClient: (id: string) => req<TestResult>('POST', `/clients/${id}/test`),
   clientTests: (id: string) => req<TestHistory>('GET', `/clients/${id}/tests`),
 

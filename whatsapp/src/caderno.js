@@ -93,7 +93,7 @@ export async function aprenderCaminhos(deps, quem, g, itens, caminhos, log, tag)
             const k = chaveDe(c); if (vistos.has(k) || (!c.motivo && !conhecidos.has(k)) || vistos.size >= 3) continue;
             vistos.add(k);
             const r = await deps.caderno.anotar({ ...base, caminho: { ...c, motivo: c.motivo ?? conhecidos.get(k).motivo } });
-            log(r?.novo ? 'caminho aprendido' : 'caminho reusado', { ...tag, motivo: c.motivo ?? null });
+            if (r?.gravado) log(r.novo ? 'caminho aprendido' : 'caminho reusado', { ...tag, motivo: c.motivo ?? null });
         }
     } catch (e) { log('caderno nao gravado', { ...tag, erro: String(e?.message ?? e).slice(0, 120) }); }
 }

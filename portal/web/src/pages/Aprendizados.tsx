@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
-import { api, ApiError, type CadernoItem } from '../api';
+import { ApiError } from '../api';
+import { caderno, type CadernoItem } from '../caderno';
 import { Alert, ConfirmDialog, LoadError, Section, Skeleton, ui } from '../ui';
 
 const MOBILE = '@media (max-width: 640px)';
@@ -29,10 +30,6 @@ const s = stylex.create({
 const quando = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) : 'nunca';
 
-/**
- * Aba "Relatórios salvos" da página da empresa: os procedimentos de consulta que as pessoas e os
- * agentes salvaram (pelo WhatsApp ou pelo MCP). Só leitura + apagar; o conteúdo não aparece aqui.
- */
 const partes = (r: CadernoItem) =>
   [r.filtrar.length && `Filtra por ${r.filtrar.join(', ')}`, r.agrupar.length && `Agrupa por ${r.agrupar.join(', ')}`, r.somar.length && `Soma ${r.somar.join(', ')}`].filter(
     (x): x is string => !!x,
@@ -49,7 +46,7 @@ export function Aprendizados({ clientId }: { clientId: string }) {
   const load = useCallback(async () => {
     setLoadErr(null);
     try {
-      setItens(await api.listCaderno(clientId));
+      setItens(await caderno.listCaderno(clientId));
     } catch (e) {
       setLoadErr(e instanceof ApiError ? e.message : 'Não foi possível carregar os aprendizados.');
     }
@@ -65,7 +62,7 @@ export function Aprendizados({ clientId }: { clientId: string }) {
     setBusy(true);
     setErr(null);
     try {
-      await api.deleteCaderno(clientId, apagar.id);
+      await caderno.deleteCaderno(clientId, apagar.id);
       setNotice('Aprendizado apagado.');
       setApagar(null);
       await load();
