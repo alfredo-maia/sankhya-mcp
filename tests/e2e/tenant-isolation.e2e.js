@@ -438,6 +438,22 @@ try {
         await ler(); assert.equal((await resumo(adm, cZapi.id)).chamadasMedidas, r.chamadasMedidas, 'desligada para de contar e guarda o histórico');
     });
 
+    check('proteção de dados: mascara e bloqueia só na empresa que ligou', async () => {
+        const seguranca = { oauthOnly: false, erpPermissions: true, centralCertificacao: 'desligada', sessionHours: 6, dadosPessoais: 'desligada' };
+        const salvar = (o, jwt = adm) => api('PATCH', `/clients/${cZapi.id}`, { features: { security: { ...seguranca, ...o } } }, jwt);
+        const pedir = async (tk, id, fields) => { const c = await connect(tk, id); return text(await c.callTool({ name: 'mge_crud_find', arguments: { entityName: 'Parceiro', fields } })); };
+        assert.match(await pedir(TZ, cZapi.id, ['NOMEPARC']), /52998224725/, 'desligada: completo');
+        await assert.rejects(salvar({ mascararDados: true, bloquearSensiveis: true }, jZapi), /403/);
+        await salvar({ mascararDados: true, bloquearSensiveis: true });
+        const r = await pedir(TZ, cZapi.id, ['NOMEPARC']);
+        assert.match(r, /CLIENTE ZAPI/); assert.match(r, /\[protegido\]/); assert.doesNotMatch(r, /52998224725/);
+        assert.match(await pedir(TZ, cZapi.id, ['CODSIND']), /RECUSADO: CODSIND/);
+        assert.doesNotMatch(await pedir(TS, cSocial.id, ['NOMEPARC']), /\[protegido\]/, 'a outra empresa não muda');
+        assert.doesNotMatch(await pedir(TS, cSocial.id, ['CODSIND']), /RECUSADO: CODSIND/);
+        await salvar({ mascararDados: false, bloquearSensiveis: false });
+        assert.match(await pedir(TZ, cZapi.id, ['NOMEPARC']), /52998224725/);
+    });
+
     let failed = 0;
     for (const [name, fn] of results) {
         try { await fn(); console.log(`  ✓ ${name}`); } catch (e) { failed++; console.log(`  ✗ ${name}\n      ${e.message.split('\n')[0]}`); }

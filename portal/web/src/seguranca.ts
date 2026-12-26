@@ -12,6 +12,10 @@ export interface SecurityFeature {
   centralCertificacao?: 'desligada' | 'observar' | 'aplicar';
   /** 'observar' = conta os dados pessoais entregues à IA; ausente = desligada. */
   dadosPessoais?: 'desligada' | 'observar';
+  /** Troca CPF, telefone, e-mail, endereço e salário por [protegido]; ausente = desligada. */
+  mascararDados?: boolean;
+  /** Não entrega dado sensível à IA; ausente = desligado. */
+  bloquearSensiveis?: boolean;
 }
 
 /** Campos de segurança no formulário da empresa (Integrações). */
@@ -23,6 +27,8 @@ export interface SegurancaForm {
   secCentral: 'desligada' | 'observar' | 'aplicar';
   /** Medição de dados pessoais entregues à IA. */
   secDados: boolean;
+  secMascarar: boolean;
+  secBloquear: boolean;
 }
 
 export const dadosLigados = (f: FeaturesConfig | null | undefined) => f?.security?.dadosPessoais === 'observar';
@@ -35,6 +41,8 @@ export function segurancaDoCadastro(f: FeaturesConfig | null | undefined): Segur
     secErpPermissions: x?.erpPermissions !== false,
     secCentral: x?.centralCertificacao ?? 'desligada',
     secDados: dadosLigados(f),
+    secMascarar: x?.mascararDados === true,
+    secBloquear: x?.bloquearSensiveis === true,
   };
 }
 
@@ -47,5 +55,7 @@ export function segurancaParaSalvar(form: SegurancaForm): SecurityFeature {
     centralCertificacao: form.secCentral,
     // sempre explícito: ausente, a API mantém o que estava e não daria para desligar
     dadosPessoais: form.secDados ? 'observar' : 'desligada',
+    mascararDados: form.secMascarar,
+    bloquearSensiveis: form.secBloquear,
   };
 }

@@ -1,20 +1,21 @@
 // Lógica da aba "Dados pessoais" do portal (o Node 24 lê o TypeScript direto).
 import assert from 'node:assert/strict';
-import { avisos, dicaMedicao, filtro, linhas, percentual, semMedicao } from '../portal/web/src/dados-pessoais.ts';
+import { avisoProtecao, avisos, dicaMedicao, filtro, linhas, percentual, semMedicao } from '../portal/web/src/dados-pessoais.ts';
 import { dadosLigados, segurancaDoCadastro, segurancaParaSalvar } from '../portal/web/src/seguranca.ts';
 
 // salvar sem mexer mantém as outras opções; ligar e desligar mudam só a medição
 const cadastro = { security: { sessionHours: 12, oauthOnly: true, erpPermissions: false, centralCertificacao: 'observar' } };
+const semProtecao = { mascararDados: false, bloquearSensiveis: false };
 const form = segurancaDoCadastro(cadastro);
 assert.equal(form.secDados, false);
-assert.deepEqual(segurancaParaSalvar(form), { ...cadastro.security, dadosPessoais: 'desligada' });
+assert.deepEqual(segurancaParaSalvar(form), { ...cadastro.security, dadosPessoais: 'desligada', ...semProtecao });
 const ligado = segurancaParaSalvar({ ...form, secDados: true });
-assert.deepEqual(ligado, { ...cadastro.security, dadosPessoais: 'observar' });
+assert.deepEqual(ligado, { ...cadastro.security, dadosPessoais: 'observar', ...semProtecao });
 assert.equal(segurancaDoCadastro({ security: ligado }).secDados, true);
 assert.equal(segurancaParaSalvar({ ...segurancaDoCadastro({ security: ligado }), secDados: false }).dadosPessoais, 'desligada', 'desligar vai explícito');
 for (const vazio of [null, undefined, {}, { security: null }]) {
     assert.equal(dadosLigados(vazio), false);
-    assert.deepEqual(segurancaParaSalvar(segurancaDoCadastro(vazio)), { sessionHours: null, oauthOnly: false, erpPermissions: true, centralCertificacao: 'desligada', dadosPessoais: 'desligada' });
+    assert.deepEqual(segurancaParaSalvar(segurancaDoCadastro(vazio)), { sessionHours: null, oauthOnly: false, erpPermissions: true, centralCertificacao: 'desligada', dadosPessoais: 'desligada', ...semProtecao });
 }
 
 // sensível primeiro, depois do maior para o menor; zero não aparece e categoria nova não some
@@ -33,4 +34,12 @@ assert.equal(semMedicao(inteiro, true), 'Nenhuma consulta medida neste período.
 assert.equal(avisos(cortado, { ...r, chamadasParciais: 2 }).length, 2); assert.match(avisos(inteiro, { ...r, chamadasParciais: 1 })[0], /^Uma consulta/);
 // a mudança só vale para conexões novas, e a tela diz isso
 for (const [a, b] of [[true, true], [true, false], [false, true], [false, false]]) assert.match(dicaMedicao(a, b), /reconecta|próxima conexão/);
+// proteção: cada botão muda só a própria opção, volta do cadastro e desligar vai explícito
+for (const [campo, opcao] of [['secMascarar', 'mascararDados'], ['secBloquear', 'bloquearSensiveis']]) {
+    const salvo = segurancaParaSalvar({ ...form, [campo]: true });
+    assert.deepEqual(salvo, { ...segurancaParaSalvar(form), [opcao]: true });
+    assert.equal(segurancaDoCadastro({ security: salvo })[campo], true);
+    assert.equal(segurancaParaSalvar({ ...segurancaDoCadastro({ security: salvo }), [campo]: false })[opcao], false);
+}
+for (const mudou of [true, false]) assert.match(avisoProtecao(mudou), /reconecta/);
 console.log('portal-dados-pessoais: ok');

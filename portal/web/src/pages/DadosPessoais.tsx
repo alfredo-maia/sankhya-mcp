@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
-import { ApiError, req } from '../api';
-import { avisos, dicaMedicao, filtro, linhas, percentual, semMedicao, type Periodo, type RespostaDados } from '../dados-pessoais';
+import { ApiError, req, type FeaturesConfig } from '../api';
+import { avisoProtecao, avisos, dicaMedicao, filtro, linhas, percentual, semMedicao, type Periodo, type RespostaDados } from '../dados-pessoais';
+import { segurancaDoCadastro, type SegurancaForm } from '../seguranca';
 import { Alert, Badge, Button, Field, LoadError, Section, Segmented, Skeleton, Switch, ui } from '../ui';
 
 const MOBILE = '@media (max-width: 640px)';
@@ -29,21 +30,25 @@ const PERIODOS: { id: Periodo; label: string }[] = [
 const n = (v: number) => v.toLocaleString('pt-BR');
 
 /**
- * Aba "Dados pessoais" da empresa: liga a medição (salva com o resto do cadastro) e mostra
- * quanto dado pessoal o MCP entregou à IA. Só categorias e números.
+ * Aba "Dados pessoais" da empresa: liga a proteção e a medição (salvas com o resto do cadastro) e
+ * mostra quanto dado pessoal o MCP entregou à IA. Só categorias e números.
  */
 export function DadosPessoais({
   clientId,
-  ligada,
-  salva,
+  form,
+  features,
   onChange,
 }: {
   clientId: string;
-  ligada: boolean;
+  form: SegurancaForm;
   /** Como está no cadastro, antes de salvar a mudança. */
-  salva: boolean;
-  onChange: (v: boolean) => void;
+  features: FeaturesConfig | null | undefined;
+  onChange: (p: Partial<SegurancaForm>) => void;
 }) {
+  const cadastro = segurancaDoCadastro(features);
+  const ligada = form.secDados;
+  const salva = cadastro.secDados;
+  const mudouProtecao = form.secMascarar !== cadastro.secMascarar || form.secBloquear !== cadastro.secBloquear;
   const [periodo, setPeriodo] = useState<Periodo>('7');
   const [dados, setDados] = useState<RespostaDados | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
@@ -75,14 +80,39 @@ export function DadosPessoais({
   return (
     <>
       <Section
+        title="Proteção"
+        desc="O que o MCP esconde antes de responder aos agentes de IA, como Claude, Codex e Cursor. Nome, razão social, PDF, planilha e o que a pessoa cola na conversa não são protegidos."
+      >
+        <div {...stylex.props(s.coluna)}>
+          <Field
+            label="Mascarar dados pessoais"
+            hint="CPF, CNPJ, telefone, e-mail, endereço e salário chegam como [protegido]. O agente não consegue ler nem conferir esses dados. No WhatsApp já é sempre assim."
+          >
+            <Switch checked={form.secMascarar} onChange={(v) => onChange({ secMascarar: v })} on="Ligada" off="Desligada" />
+          </Field>
+          <Field
+            label="Bloquear dados sensíveis"
+            hint="Saúde, sindicato, raça, religião, biometria e política. O pedido que cita um desses campos é recusado. Vale também no WhatsApp."
+          >
+            <Switch checked={form.secBloquear} onChange={(v) => onChange({ secBloquear: v })} on="Ligado" off="Desligado" />
+          </Field>
+          {mudouProtecao ? (
+            <Alert kind="warn">{avisoProtecao(true)}</Alert>
+          ) : (
+            <span {...stylex.props(ui.muted)}>{avisoProtecao(false)}</span>
+          )}
+        </div>
+      </Section>
+      <Section
+        divider
         title="Medição de dados pessoais"
-        desc="Conta quantos dados pessoais, como CPF, nome, salário e saúde, o MCP entrega aos agentes de IA desta empresa. Guarda só números, nunca o valor. Não esconde nem bloqueia nada, e as respostas continuam iguais."
+        desc="Conta quantos dados pessoais, como CPF, nome, salário e saúde, o MCP entrega aos agentes de IA desta empresa. Guarda só números, nunca o valor. O que a proteção esconde não entra na conta."
       >
         <Field
           label="Medição"
           hint={dicaMedicao(ligada, salva)}
         >
-          <Switch checked={ligada} onChange={onChange} on="Ligada" off="Desligada" />
+          <Switch checked={ligada} onChange={(v) => onChange({ secDados: v })} on="Ligada" off="Desligada" />
         </Field>
       </Section>
       <Section title="O que foi entregue à IA" divider>

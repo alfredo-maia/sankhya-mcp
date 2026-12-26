@@ -343,7 +343,12 @@ O que você consulta por aqui é enviado ao fornecedor da IA. Peça só o necess
 - Liste os campos: nunca SELECT * em parceiro, contato, funcionário ou usuário.
 - Prefira código (CODPARC, CODFUNC), contagem e soma. Traga nome ou documento só se a pessoa pediu.
 - Não consulte dado sensível para explorar, testar ou dar exemplo. Se for indispensável, confirme antes a finalidade com a pessoa.
-- Não copie dado pessoal para código, arquivo, issue, commit, log ou memória. Em exemplo, use dado fictício.`;
+- Não copie dado pessoal para código, arquivo, issue, commit, log ou memória. Em exemplo, use dado fictício.
+
+## Quando a empresa protege os dados
+- [protegido] e [bloqueado] são o texto da máscara, não o valor. Nunca grave, compare ou some esse texto; diga à pessoa que o dado é protegido.
+- SQL: traga o campo pessoal com o nome original, sem apelido nem expressão, ou use COUNT. Filtrar no WHERE é permitido.
+- Campo sensível é recusado. Não tente por outro campo ou serviço: a consulta é feita no próprio Sankhya.`;
 
 export const TEMAS = Object.keys(T);
 export const GUIAS = {

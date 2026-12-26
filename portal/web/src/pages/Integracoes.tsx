@@ -39,7 +39,7 @@ import { TABS, isTab, type CompanyTab } from './companyTabs';
 import { Aprendizados } from './Aprendizados';
 import { DadosPessoais } from './DadosPessoais';
 import { SegurancaEmpresa } from './SegurancaEmpresa';
-import { dadosLigados, segurancaDoCadastro, segurancaParaSalvar, type SegurancaForm } from '../seguranca';
+import { segurancaDoCadastro, segurancaParaSalvar, type SegurancaForm } from '../seguranca';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
@@ -808,7 +808,7 @@ export function Integracoes() {
                 </>
               )}
               {tab === 'dados-pessoais' && (
-                <DadosPessoais key={editing.id} clientId={editing.id} ligada={form.secDados} salva={dadosLigados(editing.features)} onChange={(v) => set('secDados', v)} />
+                <DadosPessoais key={editing.id} clientId={editing.id} form={form} features={editing.features} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />
               )}
               {tab === 'seguranca' && <SegurancaEmpresa form={form} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />}
             </div>

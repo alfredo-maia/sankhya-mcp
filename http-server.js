@@ -82,7 +82,8 @@ function certSourceFor(clientId, callQuery, banco = null) {
 }
 // O que a Central fez em cada chamada (vai para a auditoria), pelo objeto da requisição.
 const CENTRAL_DA_CHAMADA = new WeakMap();
-import { maskResult, medirDepois } from './core/lgpd-mask.js';
+import { medirDepois } from './core/lgpd-mask.js';
+import { comProtecao } from './core/protecao-dados.js';
 import { baseDoGateway, criarArquivos } from './core/arquivos.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
@@ -834,12 +835,11 @@ async function buildMcpServerFor(ctx) {
     // Auditoria por chamada: toda saída (ok, erro do ERP ou recusa de uma trava) vira um
     // registro no portal, ligado ao usuário do token. Não atrasa a resposta.
     // Canal WhatsApp: dados pessoais saem mascarados (LGPD), qualquer que seja a ferramenta.
-    const handleMasked = async (request) => {
-        // arquivo vira link ANTES da máscara (a máscara só deixa passar texto)
-        const result = arquivos.substituir(await handleCall(request), baseDoGateway());
-        // recusa é texto do próprio gateway (e precisa continuar marcada como recusa)
-        return ctx.maskOn() && !REFUSALS.has(result) ? maskResult(result) : result;
-    };
+    // Demais agentes: conforme as opções da empresa (core/protecao-dados.js).
+    // Arquivo vira link ANTES da máscara (a máscara só deixa passar texto); recusa é texto do próprio
+    // gateway e precisa continuar marcada como recusa.
+    const handleMasked = (request) => comProtecao(ctx, request,
+        async (r) => arquivos.substituir(await handleCall(r), baseDoGateway()), refuse, REFUSALS);
     server.setRequestHandler(CallToolRequestSchema, (request) => auditedCall(ctx, request, handleMasked));
 
     return server;

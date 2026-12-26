@@ -71,6 +71,23 @@ describe('dados pessoais entregues à IA (#187)', () => {
     expect(await modo()).toBeUndefined();
   });
 
+  it('proteção: desligada por padrão; ausente mantém, false desliga e uma opção não mexe na outra', async () => {
+    const sec = async () => (await clients.findRecord(A))!.features?.security ?? {};
+    const salvar = (security: object) => clients.update(A, { features: { security } } as any);
+    expect(await sec()).not.toHaveProperty('mascararDados');
+    await salvar({ mascararDados: true, bloquearSensiveis: true });
+    await salvar({ oauthOnly: true });
+    expect(await sec()).toMatchObject({ mascararDados: true, bloquearSensiveis: true, oauthOnly: true });
+    // atualizar só outro recurso não desliga a proteção
+    await clients.update(A, { features: { memory: { enabled: true } } } as any);
+    expect(await sec()).toMatchObject({ mascararDados: true, bloquearSensiveis: true });
+    await salvar({ mascararDados: false });
+    expect(await sec()).not.toHaveProperty('mascararDados');
+    expect(await sec()).toMatchObject({ bloquearSensiveis: true });
+    await salvar({ bloquearSensiveis: false });
+    expect(await sec()).not.toHaveProperty('bloquearSensiveis');
+  });
+
   it('resumo: soma por empresa e respeita o alcance de quem pede', async () => {
     await chamada(ana, A, { comuns: { NOME: 2, CPF_CNPJ: 1 }, sensiveis: {} });
     await chamada(ana, A, { comuns: { NOME: 1 }, sensiveis: { SAUDE: 4 } });
