@@ -50,9 +50,45 @@ A regressão aceita `"42"`/`"1"` como equivalentes aos números `42`/`1`, exerci
 
 O comando mostra o diretório temporário com os logs individuais e `results.json`. Para escolher outro diretório, defina `SANKHYA_TEST_REPORT_DIR` no ambiente do comando.
 
+### Java 17 sem trocar o Java 8 da máquina
+
+Quem desenvolve para o Sankhya costuma ter o Java 8 como padrão. Mantenha-o assim e use o 17 só no comando dos testes:
+
+```bash
+JDK17=/caminho/para/jdk-17
+JAVA_HOME="$JDK17" PATH="$JDK17/bin:$PATH" npm test
+```
+
+Evite `export` no terminal em que você compila para o ERP: uma classe gerada pelo Java 17 em modo padrão não abre no Java 8 (`UnsupportedClassVersionError`). Confira com `javac -version`.
+
+## Validar a entrega pela SPEC
+
+Toda entrega tem uma SPEC em `docs/specs/<issue>-<assunto>.md`, no formato do [contrato](specs/CONTRATO.md). O validador parte do commit, acha a SPEC e roda a prova de cada critério:
+
+```bash
+python3 .github/esteira/contrato.py conferir origin/main   # a SPEC é válida?
+python3 .github/esteira/contrato.py provar origin/main     # roda as provas e mostra o resultado em JSON
+```
+
+- Um commit da entrega precisa terminar com a linha `Spec: docs/specs/<arquivo>.md`.
+- A pasta não pode ter mudanças fora do commit.
+- O comando `provar` termina com código zero mesmo quando uma prova falha. Leia o campo `passou` de cada uma.
+- O workflow do GitHub ainda não chama este validador. Rode-o antes de abrir o PR.
+
+| Etapa | Quem faz |
+|---|---|
+| 1. Issue e SPEC | Quem pede e quem implementa |
+| 2. Código e testes, com `conferir` e `provar` | Quem implementa |
+| 3. PR e CI verde | GitHub |
+| 4. Parecer sobre o SHA exato | QA independente (`dm_qualidade`); quem implementou não aprova |
+| 5. Merge, que publica em produção | Só com autorização da pessoa responsável |
+| 6. Validação em uso e fechamento da issue | Pessoa responsável |
+
 ## Testes automáticos no GitHub
 
-O workflow [Testes MCP](../.github/workflows/tests.yml) executa `npm ci` e `npm test` em PRs, em pushes para `main` e por acionamento manual. Usa Node 24, Java 17 e Python 3 do runner Ubuntu. Não recebe segredos ou credenciais do ERP, não instala o ativador e não publica nem implanta mudanças.
+O workflow [CI/CD](../.github/workflows/ci-cd.yml) roda em PRs, em pushes para `main` e por acionamento manual, com Node 24 e Java 17. Ele executa a suíte do MCP, os testes e o build do portal (com Postgres descartável) e o isolamento entre empresas. Os testes não recebem credenciais do ERP.
+
+**No `main`, depois dos testes, o job `deploy` publica em produção.** Em PR, ele não roda.
 
 Se uma regressão falhar, a verificação do PR falha. Os relatórios e logs dos testes simulados ficam disponíveis como artefato do workflow por sete dias. Exigir esse check para permitir merge depende da proteção de branch do repositório; o workflow não altera essa política.
 
