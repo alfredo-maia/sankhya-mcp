@@ -1,0 +1,5 @@
+# Perguntas que a memória do projeto precisa responder. Sugestão: 10.
+#
+# [[pergunta]]
+# texto = "Quem confirma o pedido no ERP?"
+# pagina = "decisions/pedido-confirmado-pela-empresa.md"

@@ -1,0 +1,24 @@
+# Configuração da esteira. Vale a versão do ramo principal, não a do PR.
+versao_kit = "1.0.0"
+repositorio = "alfredo-maia/sankhya-mcp"
+dono = "alfredo-maia"        # quem autoriza entregas; os pareceres do QA saem no nome desta conta
+ramo = "main"
+
+[ci]
+workflow = "ci-cd.yml"
+
+[fila]
+tipo = "nenhuma"        # propria: a do kit | nativa: a do GitHub | nenhuma: merge feito pela pessoa responsável
+etiqueta = "fila"
+limite_minutos = 40
+
+[qa]
+imagem = "sankhya-mcp-qa"    # precisa ter python3, git e o que as provas usam
+dependencias = ["node_modules", "portal/api/node_modules", "portal/web/node_modules"]
+provas_minutos = 10
+revisor_minutos = 15
+reprovacoes = 2          # depois disso, só com a decisão da pessoa responsável
+
+[memoria]
+workspace = "default"
+projeto = "alfredo-maia-sankhya-mcp"

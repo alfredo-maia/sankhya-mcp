@@ -37,13 +37,43 @@ function comPagina(xmlBody, n) {
         .replace(/<limit>\s*\d+\s*<\/limit>/, '');
 }
 
-// <entity>...</entity>, sem se perder com "</entity>" dentro de CDATA
-const ENTIDADE = /<entity>(?:<!\[CDATA\[[\s\S]*?\]\]>|[^<]+|<(?!\/entity>))*<\/entity>/g;
-const entidades = (s) => [...String(s).matchAll(ENTIDADE)].map((m) => m[0]);
+/** Fim de uma resposta inteira. Vazia ou cortada em qualquer ponto não termina assim. */
+const COMPLETA = /(?:<\/serviceResponse>|<serviceResponse\b[^>]*\/>)$/;
+const INCOMPLETA = 'O Gateway devolveu uma resposta incompleta. Repita a consulta.';
+
+/**
+ * Trechos [início, fim] de cada <entity>...</entity>, sem se perder com "</entity>" dentro de CDATA.
+ * Leitura direta, sem expressão regular: a resposta cortada no meio da linha travava o processo (#180).
+ */
+function trechos(s) {
+    const out = [];
+    let i = s.indexOf('<entity>');
+    while (i >= 0) {
+        let j = i;
+        let fim = s.indexOf('</entity>', j);
+        for (let cdata = s.indexOf('<![CDATA[', j); cdata >= 0 && cdata < fim; cdata = s.indexOf('<![CDATA[', j)) {
+            j = s.indexOf(']]>', cdata);
+            if (j < 0) throw new Error(INCOMPLETA);
+            fim = s.indexOf('</entity>', j);
+        }
+        if (fim < 0) throw new Error(INCOMPLETA);
+        fim += '</entity>'.length;
+        out.push([i, fim]);
+        i = s.indexOf('<entity>', fim);
+    }
+    return out;
+}
+
+function semLinhas(s) {
+    let out = '';
+    let de = 0;
+    for (const [ini, fim] of trechos(s)) { out += s.slice(de, ini); de = fim; }
+    return out + s.slice(de);
+}
 
 /**
  * Busca as páginas com fetchPage(xml) → string da resposta e devolve uma resposta só.
- * Erro do Sankhya numa página (status diferente de 1) volta como veio.
+ * Erro do Sankhya numa página (status diferente de 1) volta como veio; página cortada vira erro.
  */
 export async function paginarLoadRecords(xmlBody, fetchPage) {
     const max = teto(xmlBody);
@@ -58,7 +88,8 @@ export async function paginarLoadRecords(xmlBody, fetchPage) {
         const status = /<serviceResponse\b[^>]*\bstatus="(\d+)"/.exec(resp)?.[1];
         if (status !== undefined && status !== '1') return resp;
         if (primeira === null) primeira = resp;
-        const desta = entidades(resp);
+        if (!COMPLETA.test(resp.trimEnd())) throw new Error(INCOMPLETA);
+        const desta = trechos(resp).map(([ini, fim]) => resp.slice(ini, fim));
         linhas.push(...desta);
         const head = /<entities\b([^>]*)>/.exec(resp)?.[1] ?? '';
         const mais = /\bhasMoreResult="true"/.test(head);
@@ -69,11 +100,12 @@ export async function paginarLoadRecords(xmlBody, fetchPage) {
     if (!/<entities\b/.test(primeira)) return primeira;
     // cabeçalho como o do legado: total das linhas juntas, sem os atributos de página
     const attrs = ` total="${finais.length}"${cortado ? ` limitedResultSize="${max}"` : ''}`;
-    const semEntidades = primeira.replace(ENTIDADE, '');
+    const semEntidades = semLinhas(primeira);
+    // função no replace: os dados entram como texto, sem interpretar $', $& e parecidos (#179)
     if (/<entities\b[^>]*\/>/.test(semEntidades)) {
-        return semEntidades.replace(/<entities\b[^>]*\/>/, `<entities${attrs}>${finais.join('')}</entities>`);
+        return semEntidades.replace(/<entities\b[^>]*\/>/, () => `<entities${attrs}>${finais.join('')}</entities>`);
     }
     return semEntidades
         .replace(/<entities\b[^>]*>/, `<entities${attrs}>`)
-        .replace(/<\/entities>/, `${finais.join('')}</entities>`);
+        .replace(/<\/entities>/, () => `${finais.join('')}</entities>`);
 }
