@@ -13,8 +13,9 @@ export const MASK = '[protegido]';
 
 const PERSONAL = /(?:^|_)(?:CGC_CPF|CPF\w*|CNPJ\w*|IDENTINSCESTAD|INSCEST\w*|RG|EMAIL\w*|TELEFONE\w*|TEL\d*|FONE\w*|CELULAR\w*|FAX\w*|CEP|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO|DTNASC|NOMEMAE|NOMEPAI|PIS\w*|CTPS\w*|CNH\w*|SALARIO\w*|CHAVEPIX)$/i;
 
+/** Vale o nome final: Parceiro.TELEFONE e DTNASC:ano (resumo do crud) são TELEFONE e DTNASC. */
 export function isPersonalField(name) {
-    return PERSONAL.test(String(name ?? '').trim());
+    return PERSONAL.test(String(name ?? '').trim().replace(/:(?:dia|mes|ano)$/i, '').split('.').pop());
 }
 
 const digits = (s) => s.replace(/\D/g, '');

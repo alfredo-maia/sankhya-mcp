@@ -40,6 +40,10 @@ const gerar = (args, dados = DADOS, op) => { const a = validarRelatorio(args); a
 const erro = (x) => validarRelatorio({ ...BASE, ...x }).erro;
 assert.match(erro({ titulo: ' ' }), /titulo/);
 assert.match(erro({ agruparPor: ['Parceiro.CGC_CPF'] }), /dado pessoal/);
+// campo de ligação sem "_" no nome também é recusado: agrupar, somar e dividir
+assert.match(erro({ agruparPor: ['Parceiro.TELEFONE'] }), /dado pessoal/);
+assert.match(erro({ agruparPor: ['CODPARC'], somar: ['Funcionario.SALARIO'] }), /dado pessoal/);
+assert.match(erro({ agruparPor: ['CODPARC'], empilharPor: 'Parceiro.CEP' }), /dado pessoal/);
 assert.match(erro({ somar: ['VLRNOTA', 'VLRFRETE'] }), /um campo só/);
 assert.match(erro({ evolucaoPor: 'DTNEG' }), /evolucaoPor/);
 assert.match(erro({ evolucaoPor: 'Cabecalho.DTNEG:mes' }), /própria entidade/, 'ligação aqui passaria sem a conferência de tela');
