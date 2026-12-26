@@ -13,12 +13,21 @@
 export const MASK = '[protegido]';
 export const BLOQUEADO = '[bloqueado]';
 
-const PERSONAL = /(?:^|_)(?:CGC_CPF|CPF\w*|CNPJ\w*|IDENTINSCESTAD|INSCEST\w*|RG|EMAIL\w*|TELEFONE\w*|TEL\d*|FONE\w*|CELULAR\w*|FAX\w*|CEP|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO|DTNASC|NOMEMAE|NOMEPAI|PIS\w*|CTPS\w*|CNH\w*|SALARIO\w*|CHAVEPIX)$/i;
+const PERSONAL = /(?:^|_)(?:CGC_CPF|CPF\w*|CNPJ\w*|IDENTINSCESTAD|INSCEST\w*|RG|EMAIL\w*|TELEFONE\w*|TEL\d*|FONE\w*|CELULAR\w*|FAX\w*|CEP|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO|DTNASC|NOMEMAE|NOMEPAI|PIS|PIS_?PASEP|NUMPIS|CTPS\w*|CNH\w*|SALARIO\w*|CHAVEPIX)$/i;
 
 /** Vale o nome final: Parceiro.TELEFONE e DTNASC:ano (resumo do crud) são TELEFONE e DTNASC. */
 export function isPersonalField(name) {
-    return PERSONAL.test(String(name ?? '').trim().replace(/:(?:dia|mes|ano)$/i, '').split('.').pop());
+    const n = String(name ?? '');
+    if (n.length > 256) return false; // maior que qualquer nome do Oracle; a expressão seria lenta
+    const campo = n.trim().replace(/:(?:dia|mes|ano)$/i, '').split('.').pop();
+    return PERSONAL.test(campo) && !IMPOSTO.test(campo);
 }
+
+// VLR_PIS e ALIQ_PIS são imposto, não o número do trabalhador
+const IMPOSTO = /^(?:VLR|VL|VALOR|ALIQ|BASE|BC|PERC|CST|TOT|TOTAL|SOMA)\w*_PIS$/i;
+const NUMERO_PIS = /^\s*(?:\d{9,11}|\d{3}\.\d{5}\.\d{2}-\d)\s*$/;
+/** A coluna PIS pode ser o imposto (1650.5) ou o número do trabalhador (11 dígitos): decide pelo valor. */
+const ehImposto = (nome, v) => /(?:^|[._])PIS$/i.test(String(nome ?? '')) && typeof v !== 'object' && !NUMERO_PIS.test(String(v));
 
 const digits = (s) => s.replace(/\D/g, '');
 
@@ -48,7 +57,7 @@ function validCnpj(d) {
 const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const CPF_FMT = /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g;
 const CNPJ_FMT = /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g;
-const PHONE_FMT = /(?:\+?55\s?)?\(?\b\d{2}\)?\s?9?\d{4}-\d{4}\b/g;
+const PHONE_FMT = /(?:\+?55\s?)?\(?\b[1-9][1-9]\)?\s?9?\d{4}-\d{4}\b/g;
 const RAW_DOC = /(?<![\d.,/-])\d{11}(?:\d{3})?(?![\d.,/-])/g;
 
 /** Padrões pessoais num texto livre. */
@@ -64,68 +73,103 @@ export function maskPatterns(text) {
 // Regra: `campo(nome)` diz o texto que entra no lugar do valor (ou null); `padroes` liga a 2ª camada.
 const PESSOAL = { campo: (n) => (isPersonalField(n) ? MASK : null), padroes: true };
 
-/** Regra para as opções da empresa. Campo sensível tem prioridade sobre o pessoal. */
-export function regraDe({ mascarar, bloquear }) {
-    return { campo: (n) => (bloquear && isSensitiveField(n) ? BLOQUEADO : mascarar && isPersonalField(n) ? MASK : null), padroes: !!mascarar };
+/**
+ * Regra para as opções da empresa. Campo sensível tem prioridade sobre o pessoal.
+ * `listas` (serviço genérico): campos pedidos, para a resposta que traz só a posição ([["1","1132654321"]]).
+ */
+export function regraDe({ mascarar, bloquear }, listas = null) {
+    return { campo: (n) => (bloquear && isSensitiveField(n) ? BLOQUEADO : mascarar && isPersonalField(n) ? MASK : null), padroes: !!mascarar, listas, padrao: mascarar ? MASK : BLOQUEADO };
 }
 
-const trocar = (v, marca) => (v === null || v === undefined || v === '' ? v : marca);
+const trocar = (v, marca, nome) => (v === null || v === undefined || v === '' || (marca === MASK && ehImposto(nome, v)) ? v : marca);
 
-function trocarTudo(v, marca) {
-    if (Array.isArray(v)) return v.map((x) => trocarTudo(x, marca));
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, trocarTudo(x, marca)]));
-    return trocar(v, marca);
+function trocarTudo(v, marca, nome) {
+    if (Array.isArray(v)) return v.map((x) => trocarTudo(x, marca, nome));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, trocarTudo(x, marca, nome)]));
+    return trocar(v, marca, nome);
 }
+
+/** Linha sem nome de coluna: usa a lista pedida do mesmo tamanho; sem lista, nada passa. */
+function linhaPosicional(row, regra) {
+    const listas = regra.listas.filter((l) => l.length === row.length);
+    if (!listas.length) return trocarTudo(row, regra.padrao);
+    return row.map((c, i) => {
+        const nome = listas.map((l) => l[i]).find((n) => regra.campo(n));
+        return nome ? trocarTudo(c, regra.campo(nome), nome) : maskJson(c, regra);
+    });
+}
+
+const NOME_DO_PAR = ['name', 'nome', 'fieldName', 'campo'];
+const VALOR_DO_PAR = new Set(['value', 'valor', '$', 'content']);
 
 // `nomes`: campos do JSON posicional do Sankhya (metadata.fields.field → f0, f1...)
 function maskJson(v, regra, nomes = null) {
     if (typeof v === 'string') return maskTexto(v, regra);
-    if (Array.isArray(v)) return v.map((x) => maskJson(x, regra, nomes));
+    if (typeof v === 'number') return regra.padroes && Number.isInteger(v) && maskPatterns(v) === MASK ? MASK : v;
+    if (Array.isArray(v)) return v.map((x) => (regra.listas && Array.isArray(x) ? linhaPosicional(x, regra) : maskJson(x, regra, nomes)));
     if (!v || typeof v !== 'object') return v;
     // DbExplorer: fieldsMetadata + rows (posicional)
-    const colunas = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => regra.campo(f?.name)) : null;
+    const colunas = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => f?.name) : null;
     const meta = v.metadata?.fields?.field;
     const pos = meta ? [meta].flat().map((f) => f?.name) : nomes;
+    // {name: 'TELEFONE', value: '...'}
+    const par = NOME_DO_PAR.map((k) => v[k]).find((n) => typeof n === 'string' && regra.campo(n));
     const out = {};
     for (const [k, x] of Object.entries(v)) {
         const f = pos && /^f(\d+)$/.exec(k);
-        const marca = regra.campo(f ? pos[Number(f[1])] : k);
-        if (marca) out[k] = trocarTudo(x, marca);
+        const nome = f ? pos[Number(f[1])] : par && VALOR_DO_PAR.has(k) ? par : k;
+        const marca = regra.campo(nome);
+        if (marca) out[k] = trocarTudo(x, marca, nome);
         else if (k === 'rows' && colunas && Array.isArray(x)) {
-            out[k] = x.map((row) => (Array.isArray(row) ? row.map((c, i) => (colunas[i] ? trocarTudo(c, colunas[i]) : maskJson(c, regra))) : maskJson(row, regra)));
+            out[k] = x.map((row) => (Array.isArray(row) ? row.map((c, i) => (regra.campo(colunas[i]) ? trocarTudo(c, regra.campo(colunas[i]), colunas[i]) : maskJson(c, regra))) : maskJson(row, regra)));
         } else out[k] = maskJson(x, regra, pos);
     }
     return out;
 }
 
-const CDATA_EMPTY = /^\s*(?:<!\[CDATA\[\s*\]\]>)?\s*$/;
+const semCdata = (body) => { const t = body.trim(); return t.startsWith('<![CDATA[') && t.endsWith(']]>') ? t.slice(9, -3).trim() : t; };
 
 function maskXml(xml, regra) {
     let s = xml;
+    const troca = (nome, body) => {
+        const marca = regra.campo(nome); const valor = marca && semCdata(body);
+        return valor ? trocar(valor, marca, nome) === valor ? null : marca : null;
+    };
     // metadata posicional: <field name="X"/> na ordem → <f0>, <f1>...
     const names = [...s.matchAll(/<field\b[^<>]*?\bname\s*=\s*"([^"]*)"/gi)].map((m) => m[1]);
     names.forEach((n, i) => {
-        const marca = regra.campo(n);
-        if (!marca) return;
-        s = s.replace(new RegExp(`<f${i}(\\s[^<>]*)?>((?:(?!<f${i}[\\s>])[\\s\\S])*?)</f${i}>`, 'g'), (m, attrs = '', body) =>
-            CDATA_EMPTY.test(body) ? m : `<f${i}${attrs}>${marca}</f${i}>`);
+        if (!regra.campo(n)) return;
+        s = s.replace(new RegExp(`<f${i}(\\s[^<>]*)?>((?:(?!<f${i}[\\s>])[\\s\\S])*?)</f${i}>`, 'g'), (m, attrs = '', body) => {
+            const marca = troca(n, body);
+            return marca ? `<f${i}${attrs}>${marca}</f${i}>` : m;
+        });
     });
     // elemento com o nome do campo (inclusive de ligação: Parceiro_CGC_CPF)
     s = s.replace(/<([A-Za-z_][\w$]*)(\s[^<>]*)?>((?:(?!<[A-Za-z_/])[\s\S])*?|<!\[CDATA\[(?:(?!<!\[CDATA\[)[\s\S])*?\]\]>)<\/\1>/g, (m, tag, attrs = '', body) => {
-        const marca = regra.campo(tag);
-        return marca && !CDATA_EMPTY.test(body) ? `<${tag}${attrs}>${marca}</${tag}>` : m;
+        const marca = troca(tag, body);
+        return marca ? `<${tag}${attrs}>${marca}</${tag}>` : m;
     });
     // atributo com o nome do campo
-    s = s.replace(/(?<![\w$])([A-Za-z_][\w$]*)\s*=\s*"([^"]*)"/g, (m, attr, val) => {
-        const marca = regra.campo(attr);
-        return marca && val !== '' ? `${attr}="${marca}"` : m;
+    s = s.replace(/(?<![\w$])([A-Za-z_][\w$]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g, (m, attr, dupla, simples) => {
+        const marca = troca(attr, dupla ?? simples);
+        return marca ? `${attr}=${dupla === undefined ? `'${marca}'` : `"${marca}"`}` : m;
+    });
+    // JSON no meio do texto, inteiro ou cortado (mensagem de erro)
+    s = s.replace(/(\\?")([A-Za-z_][\w$.]{0,127})\1(\s*:\s*(?:\{\s*\\?"\$\\?"\s*:\s*)?)("(?:[^"\\]|\\.)*"|\\"[^"\\]*\\"|-?\d[\d.eE+-]*)/g, (m, asp, nome, meio, valor) => {
+        const marca = troca(nome, valor.replace(/\\?"/g, ''));
+        return marca ? `${asp}${nome}${asp}${meio}${asp}${marca}${asp}` : m;
     });
     return regra.padroes ? maskPatterns(s) : s;
 }
 
-/** Texto dentro de JSON: pode ser XML ou outro JSON (serviço genérico). */
+/** Texto dentro de JSON: pode ser XML ou outro JSON (serviço genérico). Sem nada a esconder, volta igual. */
 function maskTexto(t, regra) {
-    if (/^\s*[{[]/.test(t)) { try { return JSON.stringify(maskJson(JSON.parse(t), regra)); } catch { /* texto comum */ } }
+    if (/^\s*[{[]/.test(t)) {
+        try {
+            const v = JSON.parse(t); const m = JSON.stringify(maskJson(v, regra));
+            return m === JSON.stringify(v) ? t : m;
+        } catch { /* texto comum */ }
+    }
     return maskXml(t, regra);
 }
 

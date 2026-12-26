@@ -78,6 +78,9 @@ describe('dados pessoais entregues à IA (#187)', () => {
     await salvar({ mascararDados: true, bloquearSensiveis: true });
     await salvar({ oauthOnly: true });
     expect(await sec()).toMatchObject({ mascararDados: true, bloquearSensiveis: true, oauthOnly: true });
+    // atualizar só outro recurso não desliga a proteção
+    await clients.update(A, { features: { memory: { enabled: true } } } as any);
+    expect(await sec()).toMatchObject({ mascararDados: true, bloquearSensiveis: true });
     await salvar({ mascararDados: false });
     expect(await sec()).not.toHaveProperty('mascararDados');
     expect(await sec()).toMatchObject({ bloquearSensiveis: true });

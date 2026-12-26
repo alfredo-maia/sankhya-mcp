@@ -12,7 +12,9 @@ import { READ_TOOLS } from './tool-policy.js';
 // quebraria. Ferramenta nova fica fora desta lista, ou seja, protegida.
 const SEM_CADASTRO = /^(?:mge_(?:dd|tela|menu|modulo|aag)_|mge_guia$|sankhya_ajuda_)/;
 const PALAVRA = /[A-Za-z_][\w$#]*/g;
-const SO_TEXTO = /^(?:titulo|subtitulo|filtros|rotulo\w*)$/; // aparecem no relatório, não consultam nada
+const SO_TEXTO = /^(?:titulo|subtitulo|filtros|rotulo\w*|cliente|value|valor)$/; // texto do relatório, roteamento e valor procurado
+// {NOMEPARC: 'SINDICATO RURAL'}: a chave é o campo e o texto é valor. Chave de SQL ou expressão não entra aqui.
+const CHAVE_DE_CAMPO = /^(?!.*(?:SQL|EXPR|CRITER|FILTR|WHERE|QUERY|CAMPO|FIELD|LIST))[A-Z][A-Z0-9_]*$/;
 
 /** O que vale agora nesta sessão. */
 export function protecaoDe(ctx) {
@@ -21,17 +23,72 @@ export function protecaoDe(ctx) {
     return { canal, mascarar: canal || s?.mascararDados === true, bloquear: s?.bloquearSensiveis === true };
 }
 
-function textos(v, out = []) {
-    if (typeof v === 'string') out.push(v);
-    else if (Array.isArray(v)) v.forEach((x) => textos(x, out));
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!SO_TEXTO.test(k)) { out.push(k); textos(x, out); }
+const desescapar = (t) => t.replace(/&(?:lt|gt|quot|apos|#\d{1,7}|#x[\da-f]{1,6});/gi, (m) => {
+    const fixo = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" }[m.toLowerCase()];
+    const n = fixo ? 0 : /^&#x/i.test(m) ? parseInt(m.slice(3), 16) : Number(m.slice(2, -1));
+    return fixo ?? (n <= 0x10ffff ? String.fromCodePoint(n) : m);
+}).replace(/&amp;/gi, '&');
+
+/** Payload do serviço genérico aberto: JSON vira objeto; XML vira a lista de textos e de marcas. */
+function abrir(payload) {
+    const p = String(payload ?? '');
+    try { return JSON.parse(p); } catch { /* XML */ }
+    let s = ''; let i = 0;
+    for (;;) { // CDATA vira texto comum
+        const a = p.indexOf('<![CDATA[', i); const f = a < 0 ? -1 : p.indexOf(']]>', a);
+        if (f < 0) { s += p.slice(i); break; }
+        s += p.slice(i, a) + p.slice(a + 9, f).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); i = f + 3;
+    }
+    const marcas = []; let campo = '';
+    const partes = s.split(/(<[/?!]?[A-Za-z_][^<>]*>)/);
+    partes.forEach((t, i) => {
+        if (i % 2) { marcas.push(desescapar(t.slice(1, -1).replace(/["'=/]/g, ' '))); campo = /^<([\w$.]+)/.exec(t)?.[1] ?? ''; }
+        else if (t.trim()) marcas.push(CHAVE_DE_CAMPO.test(campo) ? { $valor: desescapar(t) } : desescapar(t));
+    });
+    return marcas;
+}
+
+const argumentos = (name, args) => (name === 'mge_generic_raw_service' ? { ...args, payload: abrir(args?.payload) } : args);
+
+/** Todos os textos e chaves; com `soNomes`, sem os que são valor de campo. */
+function textos(v, soNomes, chave = '', out = []) {
+    if (typeof v === 'string') { if (!soNomes || !CHAVE_DE_CAMPO.test(chave)) out.push(v); }
+    else if (Array.isArray(v)) v.forEach((x) => textos(x, soNomes, chave, out));
+    else if (v && typeof v === 'object') {
+        for (const [k, x] of Object.entries(v)) {
+            if (soNomes && (SO_TEXTO.test(k) || k === '$valor')) continue;
+            out.push(k); textos(x, soNomes, k === '$' ? chave : k, out);
+        }
+    }
     return out;
 }
 
-/** Sem comentários nem textos entre aspas simples; com aspas sobrando, o texto fica (na dúvida, confere tudo). */
-function semLiterais(t) {
-    const s = t.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
-    return (s.match(/'/g)?.length ?? 0) % 2 ? s : s.replace(/'[^']*'/g, "''");
+const FECHA = { '[': ']', '(': ')', '{': '}', '<': '>' };
+/**
+ * SQL sem textos entre aspas simples; nome entre aspas duplas ou colchetes vira nome simples. Lê da
+ * esquerda para a direita, como o banco: ' -- ' dentro de um texto não é comentário.
+ */
+function limpar(sql, comComentarios = false) {
+    let out = ''; let i = 0;
+    const ate = (fim, de) => { const f = sql.indexOf(fim, de); return f < 0 ? sql.length : f; };
+    while (i < sql.length) {
+        const c = sql[i]; const par = sql.substr(i, 2);
+        if (par === '--' || par === '/*') {
+            const f = ate(par === '--' ? '\n' : '*/', i + 2);
+            out += comComentarios ? ` ${sql.slice(i + 2, f)} ` : ' '; i = f + (par === '--' ? 0 : 2);
+        } else if (/^n?q'/i.test(sql.substr(i, 3)) && !/[\w$#]/.test(sql[i - 1] ?? '')) {
+            const a = sql.indexOf("'", i) + 1; const d = sql[a] ?? '';
+            out += "''"; i = ate(`${FECHA[d] ?? d}'`, a + 1) + 2;
+        } else if (c === "'") {
+            const f = sql.indexOf("'", i + 1);
+            if (f < 0) { out += ' '; i++; } else { out += "''"; i = f + 1; } // aspa sobrando: confere o resto
+        } else if (c === '"' || c === '[') {
+            const f = ate(c === '"' ? '"' : ']', i + 1);
+            const nome = sql.slice(i + 1, f); // com espaço ou acento, a máscara não reconheceria: vira X0
+            out += (sql[i - 1] === '.' ? '' : ' ') + (comComentarios || /^[\w$#]+$/.test(nome) ? nome : 'X0') + (sql[f + 1] === '.' ? '' : ' '); i = f + 1;
+        } else { out += c; i++; }
+    }
+    return out;
 }
 
 /** Pedaços de `s` no nível de fora dos parênteses, cortados por `sep` (regex com a flag y). */
@@ -50,76 +107,97 @@ function cortar(s, sep) {
     return out;
 }
 
+const fimDoParentese = (s, i) => { let nivel = 0; for (; i < s.length; i++) { if (s[i] === '(') nivel++; else if (s[i] === ')' && --nivel === 0) return i; } return s.length; };
+
 /** Troca cada subconsulta de `s` por `fn(resultado da análise)`. */
 function subconsultas(s, prof, fn) {
     let out = '';
     for (let i = 0; i < s.length; i++) {
         if (s[i] !== '(' || !/^\(\s*(?:\(\s*)*(?:SELECT|WITH)\b/i.test(s.slice(i, i + 200))) { out += s[i]; continue; }
-        let nivel = 0; let f = i;
-        for (; f < s.length; f++) { if (s[f] === '(') nivel++; else if (s[f] === ')' && --nivel === 0) break; }
+        const f = fimDoParentese(s, i);
         out += `(${fn(analisar(s.slice(i + 1, f), prof + 1))})`;
         i = f;
     }
     return out;
 }
 
+/** Tira o que usa o campo sem devolver o valor: COUNT(...), OVER (...), EXISTS (...) e IS NULL. */
+function semUsoInterno(s) {
+    const re = /\b(?:COUNT|OVER|EXISTS)\s*\(/iy; let out = '';
+    for (let i = 0; i < s.length; i++) {
+        re.lastIndex = i; const m = re.exec(s);
+        if (m) { out += ' 0 '; i = fimDoParentese(s, i + m[0].length - 1); } else out += s[i];
+    }
+    return out.replace(/(?<![\w$#.])[\w$#.]{1,200}\s{1,50}IS\s{1,50}(?:NOT\s{1,50})?NULL\b/gi, '0=0');
+}
+
 /** Nome com que a coluna sai: apelido, ou o próprio campo quando é só ele. */
 function nomeDeSaida(item) {
     const t = item.trim();
-    const so = /^(?:[\w$#]+\.)*([\w$#]+)$/.exec(t);
+    const so = /^(?:[\w$#]+\s*\.\s*)*([\w$#]+)$/.exec(t);
     if (so) return so[1];
-    const ap = /^([\s\S]*?[\w$#)'])\s*(?:\bAS\s+|\s|(?<=[)']))([A-Za-z_][\w$#]*)$/i.exec(t);
-    return ap && !/^END$/i.test(ap[2]) ? ap[2] : null;
+    const ap = /([\w$#)'])(\s*)(\bAS\s+)?([A-Za-z_][\w$#]*)$/i.exec(t.slice(-300));
+    return ap && (ap[2] || ap[3] || /[)']/.test(ap[1])) && !/^(?:END|NULL)$/i.test(ap[4]) ? ap[4] : null;
 }
 
-/** {pessoal: devolve campo pessoal com nome reconhecível; escapa: devolve com outro nome}. */
+const temPessoal = (s) => (s.match(PALAVRA) ?? []).some((w) => isPersonalField(w));
+// apelido com lista de colunas: (SELECT ...) T(A, B). Palavras que podem vir antes de parêntese não são apelido.
+const COM_COLUNAS = /(?:\)|[\w$#]\s)\s{0,50}(?:AS\s{1,50})?(?!(?:ON|USING|AND|OR|NOT|IN|JOIN|APPLY|WHERE|AS|WITH|FROM|BY|LIKE|BETWEEN)\b)[A-Za-z_][\w$#]{0,127}\s{0,50}\(\s*[\w$#]+(?:\s*,\s*[\w$#]+)*\s*\)/i;
+
+/**
+ * {pessoais: posição e nome das colunas pessoais, nomes, estrela: tem SELECT *, escapa: devolve dado
+ * pessoal com nome que a máscara não reconhece}.
+ */
 function analisar(sql, prof = 0) {
-    const r = { pessoal: false, escapa: false };
-    if (prof > 20) return { pessoal: true, escapa: true };
+    const r = { nomes: [], pessoais: [], estrela: false, escapa: false };
+    if (prof > 20) return { ...r, escapa: true };
     let s = sql.trim();
-    while (/^\(/.test(s) && /\)$/.test(s) && cortar(s, /(?!)/y).length === 1 && fechaNoFim(s)) s = s.slice(1, -1).trim();
+    while (s.startsWith('(') && fimDoParentese(s, 0) === s.length - 1) s = s.slice(1, -1).trim();
     if (/^WITH\b/i.test(s)) {
-        const partes = cortar(s, /\bSELECT\b/iy);
-        const comLista = /[\w$#]\s*\([^()]*\)\s*AS\s*$/i;
-        let antes = '';
-        subconsultas(partes[0], prof, (x) => { r.escapa ||= x.escapa; r.cte ||= x.pessoal; return 'X'; });
-        for (const p of partes[0].split(/\(\s*(?=SELECT\b|WITH\b)/i)) { antes = p; if (comLista.test(antes) && r.cte) r.escapa = true; }
-        s = s.slice(partes[0].length);
+        const [cabeca] = cortar(s, /\bSELECT\b/iy); let abre = false;
+        subconsultas(cabeca, prof, (x) => { r.escapa ||= x.escapa; abre ||= x.estrela || x.pessoais.length > 0; return 'X'; });
+        if (abre && /[\w$#]\s*\([^()]*\)\s*AS\s*\(/i.test(cabeca)) r.escapa = true;
+        s = s.slice(cabeca.length);
     }
-    const blocos = cortar(s, /\b(?:UNION(?:\s+ALL)?|INTERSECT|MINUS|EXCEPT)\b/iy);
-    for (const b of blocos) {
-        const m = /^\s*\(?\s*SELECT\b/i.exec(b);
-        if (!m) { if (/^\s*\(/.test(b)) { const x = analisar(b, prof + 1); r.pessoal ||= x.pessoal; r.escapa ||= x.escapa; } continue; }
-        const [lista, ...resto] = cortar(b.slice(m[0].length), /\bFROM\b/iy);
-        for (const bruto of cortar(lista.replace(/^\s*(?:DISTINCT|UNIQUE|ALL)\b/i, '').replace(/^\s*TOP\s*\(?\s*\d+\s*\)?/i, ''), /,/y)) {
-            const item = subconsultas(bruto, prof, (x) => (x.pessoal || x.escapa ? 'CGC_CPF' : 'X'));
-            const semContagem = item.replace(/\bCOUNT\s*\([^()]*\)/gi, '0');
-            if (!(semContagem.match(PALAVRA) ?? []).some((w) => isPersonalField(w))) continue;
-            if (isPersonalField(nomeDeSaida(item))) r.pessoal = true; else r.escapa = true;
-        }
-        // tabela derivada no FROM: o que ela renomeia chega à consulta de fora
-        const [de] = cortar(resto.join(' FROM '), /\b(?:WHERE|GROUP\s+BY|ORDER\s+BY|HAVING|CONNECT\s+BY)\b/iy);
-        subconsultas(de, prof, (x) => { r.escapa ||= x.escapa; r.derivada ||= x.pessoal; return 'X'; });
-        if (r.derivada && /\)\s*(?:AS\s+)?[\w$#]+\s*\(\s*[\w$#]+(?:\s*,\s*[\w$#]+)*\s*\)/i.test(de)) r.escapa = true;
-    }
-    // união: o nome da coluna vem do primeiro SELECT
-    if (blocos.length > 1 && r.pessoal) r.escapa = true;
+    const blocos = cortar(s, /\b(?:UNION(?:\s+ALL)?|INTERSECT|MINUS|EXCEPT)\b/iy).map((b) => bloco(b, prof));
+    r.nomes = blocos[0].nomes; r.pessoais = blocos[0].pessoais;
+    r.estrela = blocos.some((b) => b.estrela);
+    // união: o nome da coluna vem do primeiro SELECT; com * não dá para saber a posição
+    r.escapa ||= blocos.some((b) => b.escapa) || (blocos.length > 1 && (r.estrela || blocos.some((b) => b.pessoais.some((i) => !isPersonalField(r.nomes[i])))));
     return r;
 }
 
-function fechaNoFim(s) {
-    let nivel = 0;
-    for (let i = 0; i < s.length; i++) { if (s[i] === '(') nivel++; else if (s[i] === ')' && --nivel === 0) return i === s.length - 1; }
-    return false;
+function bloco(b, prof) {
+    const r = { nomes: [], pessoais: [], estrela: false, escapa: false };
+    const m = /^\s*SELECT\b/i.exec(b);
+    if (!m) return /^\s*\(/.test(b) ? analisar(b.trim().slice(0, fimDoParentese(b.trim(), 0) + 1), prof + 1) : r;
+    const [lista, ...resto] = cortar(b.slice(m[0].length), /\bFROM\b/iy);
+    const itens = cortar(lista.replace(/^\s*(?:DISTINCT|UNIQUE|ALL)\b/i, '').replace(/^\s*TOP\s*\(?\s*\d+\s*\)?/i, ''), /,/y);
+    itens.forEach((bruto, i) => {
+        if (/^\s*(?:[\w$#]+\s*\.\s*)*\*\s*$/.test(bruto)) { r.estrela = true; r.nomes.push(null); return; }
+        const item = subconsultas(semUsoInterno(bruto), prof, (x) => { r.escapa ||= x.escapa; return x.pessoais.length || x.estrela ? 'CGC_CPF' : 'X'; });
+        const nome = nomeDeSaida(item);
+        r.nomes.push(nome);
+        if (!temPessoal(item)) return;
+        r.pessoais.push(i);
+        if (!isPersonalField(nome)) r.escapa = true;
+    });
+    const [de] = cortar(resto.join(' FROM '), /\b(?:WHERE|GROUP\s+BY|ORDER\s+BY|HAVING|CONNECT\s+BY)\b/iy);
+    let abre = false;
+    const fonte = subconsultas(de, prof, (x) => { r.escapa ||= x.escapa; abre ||= x.estrela || x.pessoais.length > 0; return 'X'; });
+    if ((abre || temPessoal(fonte)) && COM_COLUNAS.test(fonte)) r.escapa = true;
+    return r;
 }
+
+// Transformam coluna em outra coluna: com campo pessoal por perto, não dá para seguir o nome.
+const REMODELA = /\b(?:UNPIVOT|PIVOT|MODEL|MATCH_RECOGNIZE|VALUES|TABLE|JSON_TABLE|STRING_SPLIT|OPENJSON)\b/i;
 
 /** O SQL devolve dado pessoal com um nome que a máscara não reconheceria? */
 export function sqlRenomeiaPessoal(texto) {
-    const s = semLiterais(String(texto ?? '')).replace(/["`[\]]/g, '');
+    const s = limpar(String(texto ?? ''));
     const i = s.search(/\b(?:WITH|SELECT)\b/i);
     if (i < 0) return false;
-    // UNPIVOT transforma colunas em linhas, com outro nome; texto grande demais não é analisado
-    if (s.length > 100_000 || /\bUNPIVOT\b/i.test(s)) return (s.match(PALAVRA) ?? []).some((w) => isPersonalField(w));
+    if (s.length > 100_000 || REMODELA.test(s)) return temPessoal(s); // grande demais para analisar
     return analisar(s.slice(i).replace(/;\s*$/, '')).escapa;
 }
 
@@ -128,25 +206,42 @@ const SQL_EM_TEXTO = /\b(?:DBMS_XMLGEN|DBMS_XMLQUERY|DBMS_SQL|XMLQUERY|XMLTABLE|
 
 /** Textos com SQL nesta chamada. */
 function sqls(name, args) {
-    if (name === 'mge_dbexplorer_query') return [args?.sql];
-    if (name !== 'mge_generic_raw_service' || !/\bselect\b/i.test(args?.payload ?? '')) return [];
-    try { return textos(JSON.parse(args.payload)).filter((t) => /\bselect\b/i.test(t)); } catch { /* XML */ }
-    return String(args.payload).split(/<!\[CDATA\[|\]\]>|<[^<>]*>/).filter((t) => /\bselect\b/i.test(t));
+    if (name === 'mge_dbexplorer_query') return [String(args?.sql ?? '')];
+    if (name !== 'mge_generic_raw_service') return [];
+    return textos(args.payload).filter((t) => /\bselect\b/i.test(t));
 }
 
+/** Listas de campos pedidas ao serviço genérico, para a resposta que só traz a posição. */
+function listasPedidas(payload) {
+    const out = [];
+    (function andar(v) {
+        if (!v || typeof v !== 'object') return;
+        for (const [k, x] of Object.entries(v)) {
+            if (/^fields?$/i.test(k) && Array.isArray(x)) out.push(x.map((f) => String(f?.name ?? f?.fieldName ?? f ?? '')));
+            andar(x);
+        }
+    }(payload));
+    return out;
+}
+
+// [protegido] aparece até no meio de um texto; [bloqueado] só substitui o valor inteiro
+const temMarca = (t) => t.includes(MASK) || t.trim() === BLOQUEADO || t.includes(`'${BLOQUEADO}'`) || t.includes(`"${BLOQUEADO}"`) || t.includes(`>${BLOQUEADO}<`);
+
 /** @returns null (pode seguir) | texto da recusa */
-export function recusaDaProtecao(name, args, prot) {
+export function recusaDaProtecao(name, brutos, prot) {
+    if (!/^mge_/.test(name)) return null; // roteamento, memória, receitas e ajuda não consultam o ERP
+    const args = argumentos(name, brutos);
     // gravar o texto da máscara apagaria o dado verdadeiro; vale mesmo com a proteção já desligada
-    if (/^mge_/.test(name) && !READ_TOOLS.has(name) && textos(args).some((t) => t.includes(MASK) || t.includes(BLOQUEADO))) {
+    if (!READ_TOOLS.has(name) && textos(args).some(temMarca)) {
         return `RECUSADO: os argumentos têm ${MASK} ou ${BLOQUEADO}, que é o texto da máscara e não o dado. Nada foi enviado. Tire esse campo da gravação ou peça o valor verdadeiro à pessoa.`;
     }
-    if (SEM_CADASTRO.test(name)) return null;
-    if ((prot.mascarar || prot.bloquear) && sqls(name, args).some((t) => SQL_EM_TEXTO.test(t))) {
+    if (SEM_CADASTRO.test(name) || !(prot.mascarar || prot.bloquear)) return null;
+    if (sqls(name, args).some((t) => SQL_EM_TEXTO.test(t))) {
         return 'RECUSADO: este SQL usa uma função que executa outro SQL dentro de um texto, e a proteção de dados desta empresa não consegue conferi-lo. Escreva a consulta diretamente.';
     }
     if (prot.bloquear) {
-        for (const t of textos(args)) {
-            const campo = (semLiterais(t).match(PALAVRA) ?? []).find((w) => isSensitiveField(w));
+        for (const t of textos(args, true)) {
+            const campo = (limpar(t, true).match(PALAVRA) ?? []).find((w) => isSensitiveField(w));
             if (campo) return `RECUSADO: ${campo.toUpperCase()} é dado pessoal sensível (LGPD, art. 5º, II), e esta empresa não o envia à IA. Não tente por outro campo ou serviço. Diga à pessoa para consultar no próprio Sankhya.`;
         }
     }
@@ -167,5 +262,5 @@ export async function comProtecao(ctx, request, chamar, recusar, recusas) {
     const canal = antes.canal || depois.canal;
     const prot = { mascarar: antes.mascarar || depois.mascarar, bloquear: antes.bloquear || depois.bloquear };
     if (recusas.has(result) || !(prot.mascarar || prot.bloquear) || (!canal && SEM_CADASTRO.test(name))) return result;
-    return maskResult(result, regraDe(prot));
+    return maskResult(result, regraDe(prot, name === 'mge_generic_raw_service' ? listasPedidas(argumentos(name, args ?? {}).payload) : null));
 }

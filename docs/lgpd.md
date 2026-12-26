@@ -45,9 +45,11 @@ No portal, como administrador: **Integrações / Recursos**, a empresa, aba **Da
 
 A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.js`.
 
-- **SQL que troca o nome é recusado.** `SELECT TELEFONE AS X` voltaria sem ser reconhecido. O agente usa o nome original ou `COUNT`. Filtrar por dado pessoal no `WHERE` é permitido.
+- **SQL que troca o nome é recusado**, inclusive em união, subconsulta, `PIVOT` e lista de colunas (`T(A, B)`). `SELECT TELEFONE AS X` voltaria sem ser reconhecido. O agente usa o nome original ou `COUNT`. Filtrar por dado pessoal no `WHERE` é permitido.
 - **A máscara nunca é gravada.** Gravação com `[protegido]` ou `[bloqueado]` nos argumentos é recusada, mesmo com a proteção já desligada.
 - **Ferramenta nova nasce protegida.** Só dicionário, telas, menus, código-fonte e ajuda ficam de fora, porque não trazem cadastro de pessoa.
+- **Serviço genérico que responde só por posição:** vale a lista de campos pedida. Sem a lista, a linha inteira é escondida.
+- **`PIS`:** só o número do trabalhador (11 dígitos) é escondido; o valor do imposto aparece.
 - **Troca de empresa durante a chamada:** vale a proteção mais forte das duas.
 
 ### O que a proteção não cobre
@@ -56,6 +58,7 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
 - **PDF, imagem, planilha e XML de nota** gerados pelo MCP: o arquivo sai completo pelo link.
 - **Campo com nome fora do padrão**, como um `AD_CONTATO2` com telefone sem formatação, ou uma *view* que já renomeou o campo. Telefone, e-mail e CPF/CNPJ válidos ainda são reconhecidos pelo formato; os demais, não.
 - **Doença ou sindicato escrito em texto livre.**
+- **Função própria do banco** que devolva o dado, ou que receba um SQL em texto.
 - **Dedução por filtro.** Quem pergunta "existe parceiro com este CPF?" recebe a resposta.
 - **Código executado no banco** por `mge_dmexe`, que pode copiar o dado para outro campo. Ele exige acesso de escrita.
 - **O que a pessoa cola ou anexa na conversa**, que não passa pelo MCP.

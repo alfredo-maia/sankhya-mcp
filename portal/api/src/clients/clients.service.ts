@@ -234,8 +234,8 @@ export class ClientsService {
       if (dto.whatsapp.graficos !== undefined) out.whatsapp.graficos = !!dto.whatsapp.graficos;
     }
     // segurança de acesso: prazo da sessão por login e "só login"
-    if (dto.security === null) out.security = null;
-    else if (dto.security !== undefined) {
+    if (dto.security == null) out.security = dto.security === null ? null : prev?.security; // ausente mantém
+    else {
       // proteção de dados: ausente mantém o que estava; a tela envia sempre
       out.security = { oauthOnly: !!dto.security.oauthOnly, ...opcoesDeDados(dto.security, prev?.security) };
       if (dto.security.sessionHours !== undefined)

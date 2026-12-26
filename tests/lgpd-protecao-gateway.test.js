@@ -51,7 +51,7 @@ try {
         assert.match(r.t, /ANA FICTICIA/, id); assert.equal(r.t.includes('52998224725'), !!cpf, id); assert.equal(r.t.includes('F32'), !!cid, id);
         assert.equal(r.t.includes('[protegido]'), !cpf); assert.equal(r.t.includes('[bloqueado]'), !cid);
         const antes = enviados.length;
-        assert.equal((await sql(c, 'SELECT CGC_CPF X FROM TGFPAR')).erro, !cpf, id); assert.equal((await sql(c, 'SELECT CODCID10 FROM TGFPAR')).erro, !cid, id);
+        assert.equal((await sql(c, "SELECT NOMEPARC || ' -- ' A, CGC_CPF X FROM TGFPAR")).erro, !cpf, id); assert.equal((await sql(c, 'SELECT CODCID10 FROM TGFPAR')).erro, !cid, id);
         assert.equal(enviados.length - antes, cpf + cid, `${id}: recusa não chega ao ERP`);
         const n = enviados.length;
         const g = await c.callTool({ name: 'mge_dmexe', arguments: { plsql: "BEGIN UPDATE TGFPAR SET EMAIL='[protegido]'; END;", confirm: true } });
