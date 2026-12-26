@@ -19,6 +19,12 @@ export class ConsultasController {
     return this.consultas.team(user.sub);
   }
 
+  /** Dados pessoais entregues à IA, por empresa (docs/lgpd.md). */
+  @Get('dados-pessoais')
+  dadosPessoais(@CurrentUser() user: AuthUser, @Query('empresa') empresa?: string, @Query('de') de?: string, @Query('ate') ate?: string) {
+    return this.consultas.dadosPessoais(user.sub, { empresa, de, ate });
+  }
+
   @Get()
   list(
     @CurrentUser() user: AuthUser,

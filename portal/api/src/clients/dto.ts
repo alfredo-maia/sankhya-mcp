@@ -124,6 +124,7 @@ export class SecurityFeatureDto {
   @IsOptional() @IsBoolean() oauthOnly?: boolean;
   @IsOptional() @IsBoolean() erpPermissions?: boolean;
   @IsOptional() @IsIn(['desligada', 'observar', 'aplicar']) centralCertificacao?: 'desligada' | 'observar' | 'aplicar';
+  @IsOptional() @IsIn(['desligada', 'observar']) dadosPessoais?: 'desligada' | 'observar';
 }
 
 export class FeaturesDto {

@@ -12,7 +12,8 @@ export const SERVER_INSTRUCTIONS = `MCP do ERP Sankhya (MGE). Regras:
 - Tabela, campo, lista de opções, propriedade de campo e ligação de TELA se fazem pelo Construtor de Telas (ferramentas mge_dd_* e mge_tela_*), nunca por DDL no mge_dmexe: o Sankhya grava o Dicionário de Dados e executa ele mesmo o CREATE/ALTER TABLE. Tabela criada por DDL fica fora do dicionário (JapeFactory não a enxerga); para corrigir use mge_tela_registrar_tabela_existente.
 - Antes de criar ou mudar tela, campo, opção, propriedade, ligação, botão ou evento, chame mge_guia com o tema: telas, campos, opcoes, propriedades, ligacoes, botoes-eventos, filtros-pesquisa, tabela-ddl, view, exportar-importar. Sem tema, mge_guia lista os guias.
 - Botão de ação que abre pop-up (Sim/Não, Confirmar): mge_executar_botao_acao devolve confirmacaoPendente; leia a mensagem e reexecute com os mesmos argumentos + respostasConfirmacao (detalhes: mge_guia botoes-eventos).
-- Módulo Java e JAR (inclusive upload recusado com 413): mge_guia tema="modulos"; detalhes do envio: tema="upload-jar". Corpo de saveRecord: mge_guia tema="save-record".`;
+- Módulo Java e JAR (inclusive upload recusado com 413): mge_guia tema="modulos"; detalhes do envio: tema="upload-jar". Corpo de saveRecord: mge_guia tema="save-record".
+- Dados pessoais (LGPD): consulte só os campos necessários e evite dado sensível (saúde, sindicato, raça, religião, biometria). Regras: mge_guia tema="dados-pessoais".`;
 
 const T = {};
 
@@ -326,6 +327,23 @@ Depende da chave da empresa no portal (Integrações > Segurança):
 - Desligada ou Observar: as consultas NÃO aplicam a Central. O SQL livre não passa por ela no Sankhya, e a leitura de cadastro usa as regras da conta de integração, não as da pessoa. Um total pode incluir empresas que a pessoa não vê na tela: avise quando isso importar.
 - Aplicar: SQL e leitura de cadastro já vêm filtrados pelas regras da pessoa, e a resposta termina com um AVISO. Totais valem só para o que ela pode ver: diga isso. Não acrescente o filtro à mão.
 Em Aplicar, para quem tem regra: consulte tabelas (não visões nem funções do cliente), direto no FROM/JOIN, e use mge_crud_load_records em vez de mge_crud_find.`;
+
+T["dados-pessoais"] = `# Dados pessoais e sensíveis (LGPD)
+
+O que você consulta por aqui é enviado ao fornecedor da IA. Peça só o necessário.
+
+## O que é
+- Dado pessoal (art. 5º, I): informação de pessoa natural identificada ou identificável. Ex.: nome, CPF, RG, e-mail, telefone, endereço, salário.
+- Dado pessoal SENSÍVEL (art. 5º, II): origem racial ou étnica, convicção religiosa, opinião política, filiação a sindicato ou a organização
+  de caráter religioso, filosófico ou político, saúde ou vida sexual, dado genético ou biométrico, quando vinculado a uma pessoa natural.
+- Dado que REVELA algo sensível segue a mesma regra (art. 11, § 1º). Ex.: desconto sindical na folha.
+- CNPJ e razão social são de empresa, mas podem ser sigilosos e, em MEI, identificam a pessoa.
+
+## Como agir
+- Liste os campos: nunca SELECT * em parceiro, contato, funcionário ou usuário.
+- Prefira código (CODPARC, CODFUNC), contagem e soma. Traga nome ou documento só se a pessoa pediu.
+- Não consulte dado sensível para explorar, testar ou dar exemplo. Se for indispensável, confirme antes a finalidade com a pessoa.
+- Não copie dado pessoal para código, arquivo, issue, commit, log ou memória. Em exemplo, use dado fictício.`;
 
 export const TEMAS = Object.keys(T);
 export const GUIAS = {

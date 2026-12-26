@@ -4,6 +4,7 @@ import { GrantsService } from '../grants/grants.service';
 import { ClientsService } from '../clients/clients.service';
 import { AuditService } from '../audit/audit.service';
 import { ToolCallRecord, ToolCallsService } from '../audit/tool-calls.service';
+import { ResumoDados, somarPorEmpresa } from '../audit/dados-pessoais';
 import type { Cargo, UserRecord } from '../users/user.types';
 
 /** Pessoa que o pedinte pode acompanhar na aba Consultas. */
@@ -60,6 +61,9 @@ interface Scope {
   clientIds: Set<string> | null;
   members: Map<string, UserRecord>;
 }
+
+/** O banco devolve até 1.000 por consulta; um fica de sobra para saber se há mais. */
+const MAX_RESUMO = 999;
 
 const ISO = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/;
 
@@ -130,14 +134,13 @@ export class ConsultasService {
     return { members, empresas, admin: sc.isAdmin };
   }
 
-  async list(requesterId: string, f: ConsultasFilter): Promise<{ rows: ConsultaRow[]; nextBefore: string | null }> {
-    const sc = await this.scope(requesterId);
+  /** Busca dentro do alcance de quem pede; traz um registro além do limite para saber se há mais. */
+  private async buscar(sc: Scope, f: ConsultasFilter, limit: number): Promise<ToolCallRecord[]> {
     for (const d of [f.de, f.ate]) if (d && !ISO.test(d)) throw new BadRequestException('data inválida (use AAAA-MM-DD)');
     if (f.canal && f.canal !== 'mcp' && f.canal !== 'whatsapp') throw new BadRequestException('canal inválido');
     // fora do alcance = "não existe" (não revela se a pessoa ou a empresa existem)
     if (f.usuario && !sc.members.has(f.usuario)) throw new NotFoundException('usuário não encontrado');
     if (f.empresa && sc.clientIds && !sc.clientIds.has(f.empresa)) throw new NotFoundException('empresa não encontrada');
-    const limit = Math.min(Math.max(Math.trunc(f.limit ?? 100) || 100, 1), 500);
     const to = f.ate ? (f.ate.length === 10 ? `${f.ate}T23:59:59.999Z` : f.ate) : undefined;
     const from = f.de ? (f.de.length === 10 ? `${f.de}T00:00:00.000Z` : f.de) : undefined;
     const userIds = f.usuario ? [f.usuario] : [...sc.members.keys()];
@@ -158,9 +161,26 @@ export class ConsultasService {
       found = [...a, ...b].sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
     }
     // defesa extra: nada fora do alcance passa, mesmo que a consulta ao banco erre
-    found = found.filter(
+    return found.filter(
       (r) => sc.members.has(r.userId) && (sc.isAdmin || r.userId === sc.requester.id || (r.clientId !== null && sc.clientIds!.has(r.clientId))),
     );
+  }
+
+  /** Quanto dado pessoal o MCP entregou à IA, por empresa. Só números; soma as chamadas mais recentes do período. */
+  async dadosPessoais(requesterId: string, f: ConsultasFilter): Promise<{ empresas: (ResumoDados & { clientName: string | null })[]; chamadasLidas: number; haMais: boolean }> {
+    const sc = await this.scope(requesterId);
+    const found = await this.buscar(sc, f, MAX_RESUMO);
+    const lidas = found.slice(0, MAX_RESUMO);
+    const nomes = new Map((await this.clients.list()).map((c) => [c.id, c.name]));
+    const empresas = somarPorEmpresa(lidas.filter((r) => sc.isAdmin || (r.clientId !== null && sc.clientIds!.has(r.clientId)))).map((r) => ({ ...r, clientName: r.clientId ? (nomes.get(r.clientId) ?? 'empresa removida') : null }));
+    await this.audit.log({ actorUserId: sc.requester.id, tokenId: null, clientId: f.empresa ?? null, action: 'consultas.dados-pessoais', result: 'ok', detail: `empresas=${empresas.length}` });
+    return { empresas, chamadasLidas: lidas.length, haMais: found.length > MAX_RESUMO };
+  }
+
+  async list(requesterId: string, f: ConsultasFilter): Promise<{ rows: ConsultaRow[]; nextBefore: string | null }> {
+    const sc = await this.scope(requesterId);
+    const limit = Math.min(Math.max(Math.trunc(f.limit ?? 100) || 100, 1), 500);
+    const found = await this.buscar(sc, f, limit);
     const page = found.slice(0, limit);
     const byId = new Map((await this.clients.list()).map((c) => [c.id, c]));
     const rows = page.map<ConsultaRow>((r) => ({
