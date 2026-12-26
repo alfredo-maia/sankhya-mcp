@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
 import { ApiError, req } from '../api';
-import { filtro, linhas, percentual, type Periodo, type RespostaDados } from '../dados-pessoais';
+import { avisos, dicaMedicao, filtro, linhas, percentual, semMedicao, type Periodo, type RespostaDados } from '../dados-pessoais';
 import { Alert, Badge, Button, Field, LoadError, Section, Segmented, Skeleton, Switch, ui } from '../ui';
 
 const MOBILE = '@media (max-width: 640px)';
@@ -80,7 +80,7 @@ export function DadosPessoais({
       >
         <Field
           label="Medição"
-          hint={ligada === salva ? 'Vale para todas as pessoas da empresa, inclusive no WhatsApp.' : ligada ? 'A contagem começa depois de salvar.' : 'A contagem para depois de salvar. Os números já guardados continuam aqui.'}
+          hint={dicaMedicao(ligada, salva)}
         >
           <Switch checked={ligada} onChange={onChange} on="Ligada" off="Desligada" />
         </Field>
@@ -101,23 +101,19 @@ export function DadosPessoais({
               ))}
             </div>
           )}
+          {dados &&
+            avisos(dados, r).map((a) => (
+              <Alert key={a} kind="warn" live={false}>
+                {a}
+              </Alert>
+            ))}
           {dados && !r && (
             <span {...stylex.props(ui.muted)} role="status">
-              {salva ? 'Nenhuma consulta medida neste período.' : 'Nenhuma consulta medida neste período. Ligue a medição e salve para começar.'}
+              {semMedicao(dados, salva)}
             </span>
           )}
           {dados && r && (
             <>
-              {dados.haMais && (
-                <Alert kind="warn" live={false}>
-                  O período tem consultas demais: os números abaixo somam só as {n(dados.chamadasLidas)} mais recentes. Escolha um período menor.
-                </Alert>
-              )}
-              {r.chamadasParciais > 0 && (
-                <Alert kind="warn" live={false}>
-                  {r.chamadasParciais === 1 ? 'Uma consulta era grande demais e foi contada' : `${n(r.chamadasParciais)} consultas eram grandes demais e foram contadas`} só em parte. Pode haver mais dados do que aparece aqui.
-                </Alert>
-              )}
               <dl {...stylex.props(s.fatos)}>
                 <dt {...stylex.props(s.fato)}>Consultas medidas</dt>
                 <dd {...stylex.props(s.fato, s.valor)}>{n(r.chamadasMedidas)}</dd>

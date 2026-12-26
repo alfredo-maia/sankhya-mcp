@@ -236,7 +236,7 @@ export class ClientsService {
     // segurança de acesso: prazo da sessão por login e "só login"
     if (dto.security === null) out.security = null;
     else if (dto.security !== undefined) {
-      // dadosPessoais: ausente mantém o que estava (a tela de segurança ainda não envia este campo)
+      // dadosPessoais: ausente mantém o que estava; a tela envia sempre
       out.security = { oauthOnly: !!dto.security.oauthOnly, ...((dto.security.dadosPessoais ?? prev?.security?.dadosPessoais) === 'observar' ? { dadosPessoais: 'observar' as const } : {}) };
       if (dto.security.sessionHours !== undefined)
         out.security.sessionHours = dto.security.sessionHours;
