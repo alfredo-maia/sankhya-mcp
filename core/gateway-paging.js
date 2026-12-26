@@ -37,6 +37,8 @@ function comPagina(xmlBody, n) {
         .replace(/<limit>\s*\d+\s*<\/limit>/, '');
 }
 
+/** Fim de uma resposta inteira. Vazia ou cortada em qualquer ponto não termina assim. */
+const COMPLETA = /(?:<\/serviceResponse>|<serviceResponse\b[^>]*\/>)$/;
 const INCOMPLETA = 'O Gateway devolveu uma resposta incompleta. Repita a consulta.';
 
 /**
@@ -86,7 +88,7 @@ export async function paginarLoadRecords(xmlBody, fetchPage) {
         const status = /<serviceResponse\b[^>]*\bstatus="(\d+)"/.exec(resp)?.[1];
         if (status !== undefined && status !== '1') return resp;
         if (primeira === null) primeira = resp;
-        if (/<serviceResponse\b/.test(resp) && !/(?:<\/serviceResponse>|<serviceResponse\b[^>]*\/>)$/.test(resp.trimEnd())) throw new Error(INCOMPLETA);
+        if (!COMPLETA.test(resp.trimEnd())) throw new Error(INCOMPLETA);
         const desta = trechos(resp).map(([ini, fim]) => resp.slice(ini, fim));
         linhas.push(...desta);
         const head = /<entities\b([^>]*)>/.exec(resp)?.[1] ?? '';

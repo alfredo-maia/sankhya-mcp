@@ -8,7 +8,7 @@ Campos com `$'`, `$&`, `` $` `` e `$$`, dentro ou fora de CDATA, chegam intactos
 **Prova:** `node tests/gateway-resposta.test.js sinais`
 
 ### AC-02: resposta cortada vira erro em menos de 1 segundo
-Vale para o corte no meio de uma linha, dentro ou fora de CDATA, entre duas linhas, antes da primeira linha e em qualquer página. O erro diz que a resposta veio incompleta e pede para repetir a consulta. Nenhuma linha parcial é devolvida.
+Vale para o corte no meio de uma linha, dentro ou fora de CDATA, entre duas linhas, antes da primeira linha, no começo da resposta (até vazia) e em qualquer página. O erro diz que a resposta veio incompleta e pede para repetir a consulta. Nenhuma linha parcial é devolvida.
 
 **Prova:** `node tests/gateway-resposta.test.js cortada`
 

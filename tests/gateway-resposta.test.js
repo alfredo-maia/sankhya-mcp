@@ -46,6 +46,14 @@ const casos = {
                 assert.ok(performance.now() - t < 1000, `${nome}, ${onde}: demorou`);
             }
         }
+        // o corte em cada posição da resposta, da vazia até faltar o último caractere
+        const inteira = pagina([linha('a'), linha('<![CDATA[b</entity>]]>')]).replace('<entities', '<metadata><fields><field name="X"/></fields></metadata><entities');
+        for (let k = 0; k < inteira.length; k++) {
+            const cortada = inteira.slice(0, k);
+            await assert.rejects(ler(cortada), /resposta incompleta/, `1ª página cortada em ${k}: ${cortada.slice(-30)}`);
+            await assert.rejects(ler(cheia, cortada), /resposta incompleta/, `2ª página cortada em ${k}: ${cortada.slice(-30)}`);
+        }
+        assert.match(await ler(cheia, inteira), /<entities total="52">/);
     },
 };
 
