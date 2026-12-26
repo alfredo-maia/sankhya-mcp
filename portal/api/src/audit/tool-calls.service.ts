@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { StoreService } from '../store/store.service';
 import { VaultService } from '../vault/vault.service';
+import { DadosMedidos, medidaLimpa } from './dados-pessoais';
 
 export const TOOL_CALLS = 'tool_calls';
 
@@ -28,6 +29,8 @@ export interface ToolCallRecord {
   integracaoCodUsu?: number | null;
   /** Observação da Central de Certificações (issue #161): o que seria filtrado; ausente = não observada. */
   certificacao?: CertificacaoObservada;
+  /** Dados pessoais entregues à IA, em números; ausente = não medido. */
+  dadosPessoais?: DadosMedidos;
 }
 
 /** Observar: filtraria, liberaria, nao-conferido. Aplicar: filtrada, recusada. Nos dois: sem-regra. */
@@ -87,6 +90,7 @@ export interface ToolCallInput {
   sessionId?: string | null;
   integracaoCodUsu?: number | null;
   certificacao?: unknown;
+  dadosPessoais?: unknown;
 }
 
 const MAX_ARGS = 4000;
@@ -127,6 +131,8 @@ export class ToolCallsService {
     };
     const certificacao = certificacaoLimpa(input.certificacao);
     if (certificacao) rec.certificacao = certificacao;
+    const dadosPessoais = medidaLimpa(input.dadosPessoais);
+    if (dadosPessoais) rec.dadosPessoais = dadosPessoais;
     await this.store.append(TOOL_CALLS, rec);
     return rec;
   }

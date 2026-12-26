@@ -125,3 +125,108 @@ export function maskResult(result) {
             .map((c) => ({ ...c, text: maskText(c.text) })),
     };
 }
+
+// ── Medição (features.security.dadosPessoais = 'observar') ──
+// Conta o que chega à IA, por categoria. Só números saem daqui: nunca nome de campo nem valor.
+
+const COMUNS = [
+    ['CPF_CNPJ', /(?:^|_)(?:CGC_CPF|CPF\w*|CNPJ\w*)$/i],
+    ['NOME', /(?:^|_)(?:NOMEPARC|RAZAOSOCIAL|NOMECONTATO|NOMEFUNC|NOMEUSU|NOMEUSUCPLT)$/i],
+    ['EMAIL', /(?:^|_)EMAIL\w*$/i],
+    ['TELEFONE', /(?:^|_)(?:TELEFONE\w*|TEL\d*|FONE\w*|CELULAR\w*|FAX\w*)$/i],
+    ['ENDERECO', /(?:^|_)(?:CEP|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO)$/i],
+    ['SALARIO', /(?:^|_)SALARIO\w*$/i],
+];
+// Art. 5º, II, da LGPD. Radicais genéricos: o dicionário de cada cliente precisa ser conferido.
+const SENSIVEIS = [
+    ['SAUDE', /(?:^|_)(?:CID10|CODCID10|PCD)$|ATESTAD|DOENCA|DEFICIEN|GESTANTE|TIPOSANG|AFASTAMENTO/i],
+    ['SINDICATO', /SINDICA|SINDICAL|(?:^|_)CODSIND$/i],
+    ['RACA_ETNIA', /(?:^|_)(?:RACA|RACACOR|CORRACA|ETNIA)$/i],
+    ['RELIGIAO', /RELIGIAO/i],
+    ['BIOMETRIA', /BIOMETR/i],
+    ['POLITICA', /PARTIDOPOLIT|OPINIAOPOLIT/i],
+];
+const MAX_MEDIDO = 2_000_000;
+
+function categoria(nome) {
+    const n = String(nome ?? '').trim();
+    for (const [cat, re] of SENSIVEIS) if (re.test(n)) return ['sensiveis', cat];
+    for (const [cat, re] of COMUNS) if (re.test(n)) return ['comuns', cat];
+    return isPersonalField(n) ? ['comuns', 'OUTROS'] : null;
+}
+
+/** @returns {{comuns:Object<string,number>, sensiveis:Object<string,number>, parcial?:true}} */
+export function medirTexto(text) {
+    const m = { comuns: {}, sensiveis: {} };
+    const soma = (grupo, cat, n = 1) => { if (n) m[grupo][cat] = (m[grupo][cat] ?? 0) + n; };
+    const vazio = (v) => v === null || v === undefined || String(v).trim() === '' || String(v).includes(MASK);
+
+    function solto(t) {
+        let s = String(t);
+        const tira = (cat, re, vale = () => true) => { s = s.replace(re, (x) => { if (!vale(x)) return x; soma('comuns', cat); return ' '; }); };
+        tira('EMAIL', EMAIL);
+        tira('CPF_CNPJ', CNPJ_FMT); tira('CPF_CNPJ', CPF_FMT);
+        tira('TELEFONE', PHONE_FMT);
+        tira('CPF_CNPJ', RAW_DOC, (x) => validCpf(x) || validCnpj(x));
+    }
+    function campo(cat, v) {
+        if (Array.isArray(v)) v.forEach((x) => campo(cat, x));
+        else if (v && typeof v === 'object') Object.values(v).forEach((x) => campo(cat, x));
+        else if (!vazio(v)) soma(...cat);
+    }
+    function xml(t) {
+        const nomes = [...t.matchAll(/<field\b[^>]*?\bname\s*=\s*"([^"]*)"/gi)].map((x) => x[1]);
+        const resto = t.replace(/<([A-Za-z_][\w$]*)(?:\s[^>]*)?>(<!\[CDATA\[[\s\S]*?\]\]>|[^<]*)<\/\1>/g, (_, tag, corpo) => {
+            const pos = /^f(\d+)$/.exec(tag);
+            const cat = categoria(pos && nomes.length ? nomes[Number(pos[1])] : tag);
+            const v = corpo.replace(/^<!\[CDATA\[|\]\]>$/g, '');
+            if (cat) campo(cat, v); else solto(v);
+            return ' ';
+        }).replace(/\b([A-Za-z_][\w$]*)\s*=\s*"([^"]*)"/g, (_, nome, v) => {
+            const cat = categoria(nome);
+            if (cat) campo(cat, v); else solto(v);
+            return ' ';
+        });
+        solto(resto);
+    }
+    function json(v) {
+        if (typeof v === 'string') { if (/^\s*</.test(v)) xml(v); else solto(v); return; }
+        if (typeof v === 'number') { solto(v); return; }
+        if (Array.isArray(v)) { v.forEach(json); return; }
+        if (!v || typeof v !== 'object') return;
+        const cats = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => categoria(f?.name)) : null;
+        for (const [k, x] of Object.entries(v)) {
+            const cat = categoria(k);
+            if (cat) campo(cat, x);
+            else if (k === 'rows' && cats && Array.isArray(x)) {
+                for (const linha of x) {
+                    if (Array.isArray(linha)) linha.forEach((c, i) => (cats[i] ? campo(cats[i], c) : json(c)));
+                    else json(linha);
+                }
+            } else json(x);
+        }
+    }
+
+    let t = String(text ?? '').trim();
+    if (t.length > MAX_MEDIDO) { t = t.slice(0, MAX_MEDIDO); m.parcial = true; }
+    if (/^[{[]/.test(t)) {
+        try { json(JSON.parse(t)); return m; } catch { /* não é JSON: segue como texto */ }
+    }
+    xml(t);
+    return m;
+}
+
+/** Trecho da auditoria com a medição, ou {} (desligada, sem resultado ou falha): nunca atrapalha a chamada. */
+export function medidaPara(features, result) {
+    if (features?.security?.dadosPessoais !== 'observar' || !Array.isArray(result?.content)) return {};
+    try {
+        const total = { comuns: {}, sensiveis: {} };
+        for (const c of result.content) {
+            if (c?.type !== 'text') continue;
+            const m = medirTexto(c.text);
+            for (const g of ['comuns', 'sensiveis']) for (const [k, n] of Object.entries(m[g])) total[g][k] = (total[g][k] ?? 0) + n;
+            if (m.parcial) total.parcial = true;
+        }
+        return { dadosPessoais: total };
+    } catch { return {}; }
+}

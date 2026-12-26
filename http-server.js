@@ -82,7 +82,7 @@ function certSourceFor(clientId, callQuery, banco = null) {
 }
 // O que a Central fez em cada chamada (vai para a auditoria), pelo objeto da requisição.
 const CENTRAL_DA_CHAMADA = new WeakMap();
-import { maskResult } from './core/lgpd-mask.js';
+import { maskResult, medidaPara } from './core/lgpd-mask.js';
 import { baseDoGateway, criarArquivos } from './core/arquivos.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
@@ -357,7 +357,7 @@ async function auditedCall(ctx, request, handle) {
         const { kind, token } = ctx.identity || {};
         if (!token) return;
         const ms = Date.now() - t0;
-        const clientId = ctx.currentClientId?.() || undefined;
+        const clientId = ctx.currentClientId?.() || undefined; const recursos = ctx.currentFeatures?.();
         // Central de Certificações em observação: a resposta já saiu; aqui só completa a auditoria.
         const observada = CENTRAL_DA_CHAMADA.get(request) ?? (outcome === 'ok' ? ctx.observarCentral?.(name, args) : outcome === 'recusa' ? ctx.observarLiberacao?.(name, args) : null);
         const integracao = await Promise.resolve(ctx.integracao?.()).catch(() => null);
@@ -367,7 +367,7 @@ async function auditedCall(ctx, request, handle) {
             clientId,
             // modo API Gateway: usuário do Sankhya que executou a chamada
             ...(integracao ? { integracaoCodUsu: integracao.codUsu } : {}),
-            ...(certificacao ? { certificacao } : {}),
+            ...(certificacao ? { certificacao } : {}), ...medidaPara(recursos, result),
             tool: name.slice(0, 80),
             outcome,
             detail: detail ? String(detail).slice(0, 400) : undefined,

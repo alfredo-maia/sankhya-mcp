@@ -190,6 +190,8 @@ export interface SecurityFeature {
    * auditoria o que seria filtrado, sem mudar a resposta. Ausente = desligada.
    */
   centralCertificacao?: 'observar' | 'aplicar';
+  /** Medição de dados pessoais entregues à IA (docs/lgpd.md): só conta, não muda a resposta. Ausente = desligada. */
+  dadosPessoais?: 'observar';
 }
 
 export const DEFAULT_SESSION_HOURS = 8;

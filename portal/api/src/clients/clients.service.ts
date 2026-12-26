@@ -236,7 +236,8 @@ export class ClientsService {
     // segurança de acesso: prazo da sessão por login e "só login"
     if (dto.security === null) out.security = null;
     else if (dto.security !== undefined) {
-      out.security = { oauthOnly: !!dto.security.oauthOnly };
+      // dadosPessoais: ausente mantém o que estava (a tela de segurança ainda não envia este campo)
+      out.security = { oauthOnly: !!dto.security.oauthOnly, ...((dto.security.dadosPessoais ?? prev?.security?.dadosPessoais) === 'observar' ? { dadosPessoais: 'observar' as const } : {}) };
       if (dto.security.sessionHours !== undefined)
         out.security.sessionHours = dto.security.sessionHours;
       // trava de permissões do Sankhya: só guarda o desligamento; ausente = ligada

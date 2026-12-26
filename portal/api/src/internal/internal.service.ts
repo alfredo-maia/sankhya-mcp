@@ -147,7 +147,7 @@ export class InternalService {
     ms?: number;
     sessionId?: string;
     integracaoCodUsu?: number;
-    certificacao?: Record<string, unknown>;
+    certificacao?: Record<string, unknown>; dadosPessoais?: Record<string, unknown>;
   }): Promise<{ ok: true }> {
     let who: { userId: string; tokenId: string; via: 'agent-token' | 'oauth'; channel: 'mcp' | 'whatsapp' } | null = null;
     if (dto.agentToken) {
@@ -170,7 +170,7 @@ export class InternalService {
       ms: dto.ms ?? null,
       sessionId: dto.sessionId ?? null,
       integracaoCodUsu: dto.integracaoCodUsu ?? null,
-      certificacao: dto.certificacao,
+      certificacao: dto.certificacao, dadosPessoais: dto.dadosPessoais,
     });
     return { ok: true };
   }

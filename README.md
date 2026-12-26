@@ -55,6 +55,7 @@ Se a resposta tiver `gravadoNoBanco=true`, a gravação ocorreu. Não repita o u
 | Funcionamento interno do ativador ou build | [Referência do ativador](docs/activator-reference.md) |
 | Assistente no WhatsApp (Claude + fallback Antigravity) | [Assistente no WhatsApp](whatsapp/README.md) |
 | Estrutura do projeto | [Arquitetura](docs/architecture.md) |
+| Dados pessoais, LGPD e medição | [LGPD](docs/lgpd.md) |
 | Evidências e pendências | [Estado da entrega](docs/status.md), [testes](docs/testing.md) |
 | Alterar o projeto | [Contribuição](CONTRIBUTING.md) |
 

@@ -115,6 +115,11 @@ export class ToolCallDto extends MyClientsDto {
   @IsObject()
   certificacao?: Record<string, unknown>;
 
+  /** Contagem de dados pessoais por categoria (só números). */
+  @IsOptional()
+  @IsObject()
+  dadosPessoais?: Record<string, unknown>;
+
   @IsIn(['ok', 'erro', 'recusa'])
   outcome!: 'ok' | 'erro' | 'recusa';
 
