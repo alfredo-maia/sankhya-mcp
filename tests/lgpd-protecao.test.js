@@ -102,6 +102,16 @@ for (const [n, t] of Object.entries({ hex: 'A1'.repeat(300_000), arrobas: 'a@'.r
 }
 { const i = Date.now(); sqlRenomeiaPessoal(`SELECT ${'('.repeat(3000)}TELEFONE${')'.repeat(3000)} X FROM T`); sqlRenomeiaPessoal(`SELECT ${'A '.repeat(40_000)}`); sqlRenomeiaPessoal(`${'(SELECT '.repeat(8000)}`); sqlRenomeiaPessoal(`SELECT ${'CPF_'.repeat(120_000)}$ FROM T`); sqlRenomeiaPessoal(`SELECT ${'CPF_'.repeat(24_000)}$ FROM T`); sqlRenomeiaPessoal(`SELECT ${'A B '.repeat(24_000)} FROM ${'A '.repeat(5)}`); sqlRenomeiaPessoal(`SELECT ${'"'.repeat(90_000)}`); recusaDaProtecao('mge_generic_raw_service', { payload: '<a '.repeat(100_000) }, bloq); recusaDaProtecao('mge_generic_raw_service', { payload: '<![CDATA['.repeat(30_000) }, bloq); assert.ok(Date.now() - i < 1500, `SQL: ${Date.now() - i} ms`); }
 
+// nomes reais da folha, dos parceiros e das empresas (dicionário padrão do Sankhya)
+import { isPersonalField, isSensitiveField } from '../core/lgpd-mask.js';
+for (const n of ['SALBASE', 'SALBASEANT', 'SALBRUTO', 'SALLIQ', 'SALNOVO', 'SAL', 'VLRSALARIO', 'VLRSALBASE', 'MAIORSALARIO', 'RENDAMENSAL', 'PENSAOSALLIQUIDO', 'CGCCPF', 'NOVOCPF', 'NROCNH', 'NRREGCNH', 'NRCTPS', 'SERIECTPS', 'NROPASSAPORTE', 'IDENTIDADE', 'DTNASCTO', 'DTNASCRESP', 'NMMAENASCIMENTO', 'CEPENTREGA', 'CEPLOCTRAB', 'AD_WHATSAPP', 'Funcionario.SALBASE'])
+    assert.ok(isPersonalField(n), n);
+for (const n of ['RACAFUNCIONARIO', 'RACAETNIA', 'SITSIND', 'CODSIND', 'CONTRIBSIND', 'VLRCONTRIBSIND', 'CNPJSINDTRAB', 'CAUSAAFAST', 'CODAFAST', 'DTINIAFAST', 'CODEXAME', 'DESCREXAME', 'TIPDEFICIENCIA', 'QTDAFASTMATERNIDADE', 'INFBIOMDIG', 'IDENTIDADEGENERO', 'TIPACIDENTE'])
+    assert.ok(isSensitiveField(n), n);
+// parecidos que são do dia a dia e precisam continuar aparecendo
+for (const n of ['SALDO', 'SALDOANT', 'SALDOBCO', 'SALDODISP', 'VLRSALDO', 'FGTSSALDO', 'QTDSALDO', 'DHALTERACAO', 'OPERACAO', 'GERACAO', 'CODCID', 'NOMECID', 'CODCTABCO', 'IDENTIFICACAO', 'NUNOTA', 'CODPARC', 'DESCRPROD', 'VLRNOTA', 'CODTIPOPER', 'TITULO', 'ACESSOPDVSANG', 'LIMCREDMENSAL', 'SALA', 'SALVAR'])
+    assert.ok(!isPersonalField(n) && !isSensitiveField(n), n);
+
 // ── envoltório: troca de empresa no meio usa a proteção mais forte; recusa do gateway passa intacta ──
 const recusas = new WeakSet(); const recusar = (t) => { const r = { isError: true, content: [{ type: 'text', text: t }] }; recusas.add(r); return r; };
 const ctx = (security, canal = false) => ({ currentFeatures: () => ({ security }), maskOn: () => canal });

@@ -13,14 +13,16 @@
 export const MASK = '[protegido]';
 export const BLOQUEADO = '[bloqueado]';
 
-const PERSONAL = /(?:^|_)(?:CGC_CPF|CPF\w*|CNPJ\w*|IDENTINSCESTAD|INSCEST\w*|RG|EMAIL\w*|TELEFONE\w*|TEL\d*|FONE\w*|CELULAR\w*|FAX\w*|CEP|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO|DTNASC|NOMEMAE|NOMEPAI|PIS\w*|NUMPIS|CTPS\w*|CNH\w*|SALARIO\w*|CHAVEPIX)$/i;
+const PERSONAL = /(?:^|_)(?:CGC_?CPF|CPF\w*|NOVOCPF|CNPJ\w*|IDENTINSCESTAD|IDENTIDADE|INSCEST\w*|RG|EMAIL\w*|TELEFONE\w*|TEL\d*|WHATSAPP\w*|FONE\w*|CELULAR\w*|FAX\w*|CEP(?:ENTREGA|\w*TRAB\w*|RECEB|INSTENS|BRASIL)?|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO|DTNASC\w*|NOMEMAE|NOMEPAI|NM(?:MAE|PAI)\w*|PIS\w*|NUMPIS|(?:NR|SERIE)?CTPS\w*|(?:NRO|NRREG)?CNH\w*|NROPASSAPORTE|CHAVEPIX)$/i;
+// Salário com os nomes da folha (SALBASE, VLRSALARIO, SALLIQ). SALDO e SALDOANT não são salário.
+const SALARIO = /(?:^|_)(?:(?:VLR|VL|VR|MAIOR|MENOR|COMP)?SAL(?:ARIO|BASE|BRUTO|LIQ|NOVO|ANT|REF|PROFESSOR|AJUSTADO|CALCULADO)\w*|SAL|VLRSALDOSALARIO|PENSAOSAL\w*|PENSALIM|RENDAMENSAL)$/i;
 
 /** Vale o nome final: Parceiro.TELEFONE e DTNASC:ano (resumo do crud) são TELEFONE e DTNASC. */
 export function isPersonalField(name) {
     const n = String(name ?? '');
     if (n.length > 256) return false; // maior que qualquer nome do Oracle; a expressão seria lenta
     const campo = n.trim().replace(/:(?:dia|mes|ano)$/i, '').split('.').pop();
-    return PERSONAL.test(campo) && !IMPOSTO.test(campo);
+    return (PERSONAL.test(campo) || SALARIO.test(campo)) && !IMPOSTO.test(campo);
 }
 
 // VLR_PIS e PISCOFINS são imposto, não o número do trabalhador
@@ -207,20 +209,20 @@ export function maskResult(result, regra = PESSOAL) {
 // Conta o que chega à IA, por categoria. Só números saem daqui: nunca nome de campo nem valor.
 
 const COMUNS = [
-    ['CPF_CNPJ', /(?:^|_)(?:CGC_CPF|CPF\w*|CNPJ\w*)$/i],
+    ['CPF_CNPJ', /(?:^|_)(?:CGC_?CPF|NOVOCPF|CPF\w*|CNPJ\w*)$/i],
     ['NOME', /(?:^|_)(?:NOMEPARC|RAZAOSOCIAL|NOMECONTATO|NOMEFUNC|NOMEUSU|NOMEUSUCPLT)$/i],
     ['EMAIL', /(?:^|_)EMAIL\w*$/i],
     ['TELEFONE', /(?:^|_)(?:TELEFONE\w*|TEL\d*|FONE\w*|CELULAR\w*|FAX\w*)$/i],
-    ['ENDERECO', /(?:^|_)(?:CEP|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO)$/i],
-    ['SALARIO', /(?:^|_)SALARIO\w*$/i],
+    ['ENDERECO', /(?:^|_)(?:CEP(?:ENTREGA|\w*TRAB\w*|RECEB|INSTENS|BRASIL)?|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO)$/i],
+    ['SALARIO', SALARIO],
 ];
 // Art. 5º, II, da LGPD. Radicais genéricos: o dicionário de cada cliente precisa ser conferido.
 const SENSIVEIS = [
-    ['SAUDE', /(?:^|_)(?:CID10|CODCID10|PCD)$|ATESTAD|DOENCA|DEFICIEN|GESTANTE|TIPOSANG|AFASTAMENTO/i],
-    ['SINDICATO', /SINDICA|SINDICAL|(?:^|_)CODSIND$/i],
-    ['RACA_ETNIA', /(?:^|_)(?:RACA|RACACOR|CORRACA|ETNIA)$/i],
+    ['SAUDE', /(?:^|_)(?:CID10|CODCID10|PCD)$|ATESTAD|DOENCA|DEFICIEN|GESTANT|MATERNIDADE|TIPOSANG|AFAST|EXAME|TIPACIDENTE|IDENTIDADEGENERO/i], // saúde ou vida sexual
+    ['SINDICATO', /SINDICA|SIND$|SIND(?:IC|CAT|TRAB|PATRONAL)/i],
+    ['RACA_ETNIA', /(?:^|_)(?:RACA|RACACOR|RACAETNIA|RACAFUNCIONARIO|CORRACA|ETNIA)$/i],
     ['RELIGIAO', /RELIGIAO/i],
-    ['BIOMETRIA', /BIOMETR/i],
+    ['BIOMETRIA', /BIOM(?:ETR|DIG)/i],
     ['POLITICA', /PARTIDOPOLIT|OPINIAOPOLIT/i],
 ];
 const MAX_MEDIDO = 2_000_000; // texto e XML: conta o começo
