@@ -77,8 +77,8 @@ export function agySettings({ agyDir, parentDir = null, imgDir = null, useGemini
 }
 
 /** Prompt de sistema em AGENTS.md (mesmas regras do Claude + sem links file:// no WhatsApp). */
-export function agySystemPrompt(link, now = new Date(), tz = DEFAULT_TZ, memoria = null, glossario = null, historico = false, graficos = false, agenda = null, voz = false) {
-    return `${systemPrompt(link, now, tz, memoria, glossario, historico, graficos, agenda, voz)}
+export function agySystemPrompt(link, now = new Date(), tz = DEFAULT_TZ, memoria = null, glossario = null, historico = false, graficos = false, agenda = null, voz = false, caderno = null) {
+    return `${systemPrompt(link, now, tz, memoria, glossario, historico, graficos, agenda, voz, caderno)}
 - Nunca inclua links file://, caminhos de arquivo ou marcação de código na resposta.`;
 }
 
@@ -128,11 +128,11 @@ export function errorKindOfAntigravity(res) {
  */
 export function runAntigravity(params, { bin = 'agy', cwd, env = process.env, timeoutMs = 180000, tmpDir = os.tmpdir(), signal = null } = {}) {
     const { prompt, link, mcpConfigPath, model = DEFAULT_AGY_MODEL, resumeId = null, now = new Date(),
-        tz = DEFAULT_TZ, memoria = null, glossario = null, imagens = [], historico = false, graficos = false, agenda = null, voz = false } = params;
+        tz = DEFAULT_TZ, memoria = null, glossario = null, imagens = [], historico = false, graficos = false, agenda = null, voz = false, caderno = null } = params;
     const agyDir = path.join(cwd, 'agy');
     const agentsDir = path.join(agyDir, '.agents');
     mkdirSync(agentsDir, { recursive: true, mode: 0o700 });
-    writeFileSync(path.join(agyDir, 'AGENTS.md'), agySystemPrompt(link, now, tz, memoria, glossario, historico, graficos, agenda, voz), { mode: 0o600 });
+    writeFileSync(path.join(agyDir, 'AGENTS.md'), agySystemPrompt(link, now, tz, memoria, glossario, historico, graficos, agenda, voz, caderno), { mode: 0o600 });
     writeFileSync(path.join(agentsDir, 'mcp_config.json'), JSON.stringify(agyMcpConfigFromClaudeFile(mcpConfigPath)), { mode: 0o600 });
 
     let imgDir = null;

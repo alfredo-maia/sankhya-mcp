@@ -35,6 +35,8 @@ import { useLeaveGuard } from '../leave-guard';
 import { WaNumberPairing } from './WaNumberPairing';
 import { CompanyBrandingFields, emptyBranding, type BrandingForm } from './CompanyBrandingFields';
 import { ReceitasSalvas } from './ReceitasSalvas';
+import { TABS, isTab, type CompanyTab } from './companyTabs';
+import { Aprendizados } from './Aprendizados';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
@@ -292,17 +294,6 @@ function memorySummary(f: FeaturesConfig | null | undefined): string {
   if (m.briefing) on.push('briefing');
   return on.join(', ');
 }
-
-type CompanyTab = 'recursos' | 'glossario' | 'relatorios' | 'whatsapp' | 'pagina' | 'seguranca';
-const TABS: { id: CompanyTab; label: string }[] = [
-  { id: 'recursos', label: 'Recursos' },
-  { id: 'glossario', label: 'Glossário' },
-  { id: 'relatorios', label: 'Relatórios salvos' },
-  { id: 'whatsapp', label: 'WhatsApp' },
-  { id: 'pagina', label: 'Página da empresa' },
-  { id: 'seguranca', label: 'Segurança' },
-];
-const isTab = (v: string | undefined): v is CompanyTab => TABS.some((t) => t.id === v);
 
 /** "#/integracoes/<id>/<aba>" → { id, tab } (link direto para a empresa e a aba). */
 function companyFromHash(): { id: string | null; tab: CompanyTab } {
@@ -703,6 +694,7 @@ export function Integracoes() {
                 </Section>
               )}
               {tab === 'relatorios' && <ReceitasSalvas clientId={editing.id} />}
+              {tab === 'aprendizados' && <Aprendizados key={editing.id} clientId={editing.id} />}
               {tab === 'whatsapp' && (
                 <>
                   <Section

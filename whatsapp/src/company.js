@@ -12,6 +12,7 @@ import { DEFAULT_AGY_MODEL, criarFallbackState, executarComFallback } from './an
 import { recusaDaMidia, perguntaDaMidia, ecoDaFala } from './midia.js';
 import { ehEsquecer, esquecerMemoria, aplicarOperacoes, extrairMarcas, lerMemoria, registrarTurno } from './memoria.js';
 import { comandoAgenda, confirmarAgenda, extrairAgenda, menuDeConfirmacao, promptDaAgenda, respostaDoAlerta, resumoDaProposta, descreverQuando, vencidas } from './agenda.js';
+import { aprenderCaminhos, lerCaderno } from './caderno.js';
 import { anotarParaRevisar, revisar, situacaoDaRevisao } from './revisao.js';
 import { historicoDoDocumento } from './documento.js';
 import { ArquivoIlegivel } from './planilha.js';
@@ -175,8 +176,8 @@ export function createCompanyAssistant(number, deps) {
         const mcpConfigPath = sessaoDoMcp(p, g); const quem = { instance: number.instance, phone: r.phone }; const t0 = now(); const prompt = promptDaAgenda(a);
         const falhou = () => reply(r.phone, `Não consegui consultar agora o que estava agendado: ${a.pedido}`);
         try {
-            const memoria = await lerMemoria(deps, quem, g, log, atag);
-            const base_ = { prompt, link: { empresa: g.empresa, ownerName: g.ownerName }, mcpConfigPath, now: new Date(now()), tz: deps.tz, memoria, glossario: g.glossario ?? null, historico: false, graficos: g.graficos === true, voz: !!deps.voz };
+            const [memoria, caderno] = await Promise.all([lerMemoria(deps, quem, g, log, atag), lerCaderno(deps, quem, g, log, atag)]);
+            const base_ = { prompt, link: { empresa: g.empresa, ownerName: g.ownerName }, mcpConfigPath, now: new Date(now()), tz: deps.tz, memoria, glossario: g.glossario ?? null, historico: false, graficos: g.graficos === true, voz: !!deps.voz, caderno };
             const { res, provider } = await slot(() => executarComFallback({
                 runPrimary: runClaude ? () => runClaude(claudeArgs({ ...base_, model }), { cwd: p.dir }) : null,
                 runFallback: runFallback ? () => runFallback({ ...base_, model: antigravityModel }, { cwd: p.dir }) : null,
@@ -269,7 +270,7 @@ export function createCompanyAssistant(number, deps) {
         const mcpConfigPath = sessaoDoMcp(p, g);
         const primaryResumeId = state.sessionId && dentroDaSessao ? state.sessionId : null;
         const fallbackResumeId = state.fallbackSessionId && dentroDaSessao ? state.fallbackSessionId : null;
-        const memoria = await lerMemoria(deps, quem, g, log, mtag);
+        const [memoria, caderno] = await Promise.all([lerMemoria(deps, quem, g, log, mtag), lerCaderno(deps, quem, g, log, mtag)]);
         const { signal } = ativo.ctl;
         const t0 = now();
         try {
@@ -284,7 +285,7 @@ export function createCompanyAssistant(number, deps) {
                 // relatórios em imagem e PDF: opt-in por empresa
                 graficos: g.graficos === true,
                 agenda: comAgenda ? state.agenda ?? [] : null,
-                voz: !!deps.voz,
+                voz: !!deps.voz, caderno,
             };
             const { res, provider, retomou, jaLogouErro } = await slot(() => { if (signal.aborted) throw new Error('interrompida'); return executarComFallback({
                 runPrimary: runClaude ? (resumeId) => runClaude(claudeArgs({ ...baseParams, model, resumeId }),
@@ -320,7 +321,7 @@ export function createCompanyAssistant(number, deps) {
             const menu = res.is_error ? null : proposta && !proposta.erro ? menuDeConfirmacao(state, { ...proposta, phone: r.phone }, g.clientId) : montarMenu(state, { repetido, modelo, ferramentas: res.ferramentas, escolha });
             const dica = menu ? '' : dicaDeFormatos(state, { ferramentas: res.ferramentas, texto: limpo, graficos: g.graficos === true, erro: !!res.is_error });
             save(p);
-            log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, retomou, erro: !!res.is_error, provedor: provider, escolheu: escolha ? escolha.chave ?? 'item' : null, opcoes: menu?.itens.length ?? 0, menu: menu?.motivo ?? null, ...medidas(limpo) });
+            log('resposta', { ...tag, fone: maskPhone(r.phone), ms: now() - t0, turnos: res.num_turns, falhas: res.caminhos?.falhas ?? null, retomou, erro: !!res.is_error, provedor: provider, escolheu: escolha ? escolha.chave ?? 'item' : null, opcoes: menu?.itens.length ?? 0, menu: menu?.motivo ?? null, ...medidas(limpo) });
             if (res.is_error && !jaLogouErro) log('erro do claude', { ...tag, motivo: errorKindOf(res) });
             const texto = res.is_error ? limpo : `${eco}${limpo}${dica ? `\n\n${dica}` : ''}`;
             const enviarTexto = (t) => reply(r.phone, t);
@@ -330,6 +331,7 @@ export function createCompanyAssistant(number, deps) {
             if (menu?.enquete) save(p); // id e chave do voto
             if (deps.voz && !res.is_error && (state.voz || pediu)) await deps.voz.falar(number.instance, r.phone, limpo);
             if (memoria !== null && !res.is_error) await aplicarOperacoes(deps, quem, operacoes, log, mtag);
+            if (!res.is_error) await aprenderCaminhos(deps, quem, g, caderno, res.caminhos, log, mtag);
             // histórico de conversas: depois da resposta enviada, sem esperar o portal
             if (!res.is_error) registrarTurno(deps, quem, g, r.midia?.formato ? historicoDoDocumento(r.midia) : prompt, limpo || menu?.pergunta || '', log, mtag);
             Promise.resolve(onAnswered(number)).catch(() => {});

@@ -186,3 +186,13 @@ pedido sem formato, confirmação de agendamento. As regras de escrita seguem a 
 Régua: `tests/regua-conversa/` (`extrair.mjs`, `rodar.mjs`, `medir.mjs`), com a IA real e um ERP fictício. Usa a cota da
 IA, por isso não roda no CI. Em produção, `producao.mjs` mede pelo log: enquetes em até 10% das respostas, perguntas no
 fim em até 20%, código interno em 0% e tamanho mediano de até 250 caracteres, em pelo menos 30 respostas.
+
+## Caderno de aprendizados da empresa
+Quando uma consulta falha e outra da mesma entidade traz dados na mesma resposta, o serviço guarda os campos que
+funcionaram (`src/caderno.js`) e os mostra à IA nas próximas perguntas de qualquer pessoa daquela empresa.
+- O código tira os campos da própria chamada ao MCP. Texto da IA ou da pessoa, valores e condições nunca entram.
+- Recusa por falta de acesso ou tabela protegida nunca vira aprendizado. As travas de cada pessoa não mudam.
+- Até 20 por empresa; cheio, sai o menos usado. O que volta a falhar é descartado.
+- Vale com a memória do WhatsApp ligada (`features.whatsapp.memoria`). O admin vê e apaga na aba **Aprendizados**.
+
+Medição: `tests/regua-conversa/caderno.mjs` (IA real, ERP fictício). O log 'resposta' traz `falhas`, só a contagem.

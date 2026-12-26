@@ -11,6 +11,9 @@ function chama(n, a) {
   const t = JSON.stringify(a); const ag = JSON.stringify([a.agruparPor, a.evolucaoPor, a.agrupar]) ?? '';
   if (n === 'sankhya_receitas_listar') return { itens: [] };
   if (/find|load/.test(n)) { if (/Parceiro/i.test(t)) return { entidade: 'Parceiro', completo: true, quantidade: 3, linhas: [{ CODPARC: 101, NOMEPARC: 'DANIEL MARCELINO PIRES' }, { CODPARC: 102, NOMEPARC: 'DANIEL SOUZA COSTA' }, { CODPARC: 103, NOMEPARC: 'DANIELA FERREIRA ME' }] }; return { entidade: 'CabecalhoNota', completo: true, quantidade: 1, linhas: [{ NUNOTA: 1331467, NUMNOTA: 122062, DTNEG: '16/01/2024', VLRNOTA: 48.9, CODEMP: 10, STATUSNOTA: 'L' }] }; }
+  if (/\bSELECT\b/i.test(a.criteriaExpression ?? '')) throw new Error('RECUSADO: pelo WhatsApp o filtro não pode ter subconsulta, comando SQL ou comentário. Use só condições simples sobre os campos da entidade.');
+  // como no Sankhya: item não tem os campos da nota; chega neles pela ligação CabecalhoNota
+  if (a.rootEntity === 'ItemNota' && /this\.(?:DTNEG|TIPMOV|CODVEND|STATUSNOTA|DTFATUR)\b/i.test(a.criteriaExpression ?? '')) throw new Error('Resumo não concluído: O Sankhya recusou o filtro: campo inexistente na entidade ItemNota.');
   if (/CUSTO|MARGEM|LUCRO|CUSREP/i.test(t)) throw new Error('Sem acesso: o usuário não tem acesso a custo de produtos neste canal.');
   const semana = /21\/12/.test(t); const k = /DTNEG|DTFATUR|DTENTSAI/.test(ag) || a.evolucaoPor ? 'dia' : /GRUPO/i.test(ag) ? 'grupo' : /PROD/i.test(ag) ? 'prod' : /VEND/i.test(ag) ? 'vend' : /EMP/i.test(ag) ? 'emp' : null;
   const total = semana ? 471484.76 : 21215.55; const reg = semana ? 623 : 53;

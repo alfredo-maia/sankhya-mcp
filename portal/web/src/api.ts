@@ -594,7 +594,7 @@ export interface ConsultasFilter {
   ate?: string;
 }
 
-async function req<T>(
+export async function req<T>(
   method: string,
   path: string,
   body?: unknown,
