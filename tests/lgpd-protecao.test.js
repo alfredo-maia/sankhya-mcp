@@ -35,6 +35,7 @@ const passa = [
     'SELECT TELEFONE FROM A UNION SELECT NOMEPARC FROM B', 'SELECT CODPARC, EMAIL FROM TGFPAR UNION SELECT CODPARC, EMAIL FROM TGFCTT', "SELECT COUNT(DISTINCT NVL(TRIM(TELEFONE),'0')) N FROM TGFPAR",
     'SELECT SUM(CASE WHEN EMAIL IS NULL THEN 1 ELSE 0 END) SEMEMAIL FROM TGFPAR', "SELECT NVL(NOMEPARC,'x') N, ROW_NUMBER() OVER (ORDER BY SALARIO) RN FROM F",
     'SELECT CODEMP, SUM(VLRPIS) PIS, SUM(VLR_PIS) V FROM TGFDIN GROUP BY CODEMP', 'SELECT C.NUNOTA N FROM TGFCAB C JOIN TGFPAR P ON (P.CODPARC = C.CODPARC) JOIN F ON P.CGC_CPF = F.CPF', 'SELECT A.X N FROM A JOIN (SELECT CODPARC, TELEFONE FROM B) T USING (CODPARC)',
+    'SELECT C.NUNOTA FROM TGFCAB C (NOLOCK) JOIN TGFPAR P (NOLOCK) ON P.CGC_CPF = C.CGC_CPF', 'SELECT C.NUNOTA FROM TGFCAB C WITH (NOLOCK, READPAST) JOIN TGFPAR P ON P.CGC_CPF = C.CGC_CPF',
     'WITH N(I) AS (SELECT 1 FROM DUAL) SELECT I FROM N', "SELECT NOMEPARC || ' -- ' || NOMECID LOCAL FROM VPAR",
 ];
 for (const q of passa) assert.equal(sqlRenomeiaPessoal(q), false, `não devia recusar: ${q}`);
@@ -52,10 +53,10 @@ for (const [n, a] of [q('SELECT CODCID10 X FROM TFPOCO'), q('SELECT NOMEFUNC FRO
     assert.match(recusaDaProtecao(n, a, bloq), /sensível/); assert.equal(recusaDaProtecao(n, a, mask), null);
 }
 assert.match(recusaDaProtecao(...q("SELECT NOMEFUNC || ' -- ' || CODDEP LOCAL, CODCID10 MOTIVO FROM TFPOCO"), bloq), /CODCID10/);
-for (const payload of ['{"fields":["NOMEFUNC","\\u0043ODCID10"]}', '{"criteria":{"expression":{"$":"this.CODCID10 = 1"}}}', '<r><field name="RACACOR"/></r>', '<r><expression>this.PCD = 1</expression></r>', '<r><fieldset list="NOMEFUNC,CODSIND"/></r>']) assert.match(recusaDaProtecao('mge_generic_raw_service', { payload }, bloq), /sensível/, payload);
+for (const payload of ['{"fields":["NOMEFUNC","\\u0043ODCID10"]}', '{"criteria":{"expression":{"$":"this.CODCID10 = 1"}}}', '<r><field name="RACACOR"/></r>', '<r><expression>this.PCD = 1</expression></r>', '<r><fieldset list="NOMEFUNC,CODSIND"/></r>', '{"name":"SQL","value":"SELECT CODCID10 X FROM T"}', '{"SQL_X":"SELECT CODCID10 X FROM T"}']) assert.match(recusaDaProtecao('mge_generic_raw_service', { payload }, bloq), /sensível/, payload);
 // valor procurado, empresa escolhida e memória não são campo
 for (const [n, a] of [['sankhya_selecionar_cliente', { cliente: 'sindicato-rural' }], ['sankhya_memoria_lembrar', { texto: 'sindicato' }], ['mge_dmexe', { cliente: 'sindicato-rural', plsql: 'BEGIN NULL; END;' }],
-    ['mge_crud_find', { entityName: 'Parceiro', fields: ['CODPARC'], criterioFields: { NOMEPARC: 'SINDICATO RURAL' } }], ['mge_crud_load_records', { rootEntity: 'Parceiro', parameters: [{ value: '%SINDICATO%', type: 'S' }] }],
+    ['mge_crud_find', { entityName: 'Parceiro', fields: ['CODPARC'], criterioFields: { NOMEPARC: 'SINDICATO RURAL' } }], ['mge_crud_load_records', { rootEntity: 'Parceiro', parameters: [{ value: '%SINDICATO%', type: 'S' }] }], ['mge_generic_raw_service', { payload: '<r><parameter type="S">%SINDICATO%</parameter></r>' }], ['mge_generic_raw_service', { payload: '{"parameter":[{"$":"%SINDICATO%"}]}' }],
     ['mge_generic_raw_service', { payload: '{"NOMEPARC":{"$":"SINDICATO RURAL"}}' }], ['mge_generic_raw_service', { payload: '<r><DESCRPROD>LEITOR BIOMETRICO</DESCRPROD></r>' }]]) assert.equal(recusaDaProtecao(n, a, bloq), null, JSON.stringify(a));
 assert.equal(recusaDaProtecao(...q("SELECT CODPARC FROM TGFPAR WHERE NOMEPARC LIKE '%SINDICATO%'"), bloq), null, 'valor procurado não é campo');
 assert.equal(recusaDaProtecao('mge_crud_find', { entityName: 'Parceiro', fields: ['NOMECID', 'CODCID'] }, bloq), null, 'cidade não é CID');
@@ -66,7 +67,7 @@ for (const p of [mask, bloq]) assert.match(recusaDaProtecao(...q("SELECT DBMS_XM
 for (const m of [MASK, BLOQUEADO]) {
     for (const [n, a] of [['mge_generic_raw_service', { payload: `{"TELEFONE":{"$":"${m}"}}` }], ['mge_dmexe', { plsql: `BEGIN UPDATE TGFPAR SET EMAIL='${m}'; END;` }]]) assert.match(recusaDaProtecao(n, a, nada), /Nada foi enviado/);
 }
-for (const a of [{ titulo: MASK }, { payload: '{"T":"\\u005bprotegido]"}' }, { payload: '<r><T>[bloqueado]</T></r>' }, { payload: '{"OBS":"ligar em [protegido]"}' }]) assert.match(recusaDaProtecao('mge_generic_raw_service', a, nada), /Nada foi enviado/, JSON.stringify(a));
+for (const a of [{ titulo: MASK }, { payload: '{"T":"\\u005bprotegido]"}' }, { payload: '<r><T>[bloqueado]</T></r>' }, { payload: '{"OBS":"ligar em [protegido]"}' }, { payload: '<r><reg RACACOR="[bloqueado]"/></r>' }, { payload: "<r><reg RACACOR='[bloqueado]'/></r>" }, { plsql: "UPDATE T SET R=q'{[bloqueado]}'" }]) assert.match(recusaDaProtecao('mge_generic_raw_service', a, nada), /Nada foi enviado/, JSON.stringify(a));
 assert.equal(recusaDaProtecao('mge_dd_criar_campo', { descricao: 'Situação [bloqueado]' }, nada), null, 'texto comum com a palavra');
 assert.equal(recusaDaProtecao(...q(`SELECT 1 FROM DUAL WHERE 'x' = '${MASK}'`), nada), null, 'leitura não grava');
 
@@ -85,6 +86,10 @@ for (const t of [JSON.stringify(pos), JSON.stringify({ data: xml }), JSON.string
 assert.deepEqual(medirTexto(JSON.stringify([{ CODCID10: BLOQUEADO, TELEFONE: MASK, NOMEPARC: 'ANA' }])), { comuns: { NOME: 1 }, sensiveis: {} }, 'protegido não conta como entregue');
 // imposto PIS não é o número do trabalhador
 assert.deepEqual(JSON.parse(maskText(JSON.stringify({ fieldsMetadata: [{ name: 'PIS' }, { name: 'PIS' }, { name: 'VLR_PIS' }], rows: [[1650.5, '12056412547', 10]] }), tudo)).rows, [[1650.5, MASK, 10]]);
+for (const n of ['PIS', 'PISFUNC', 'PIS_FUNC', 'PISNIT', 'AD_PISFUNC', 'NUMPIS', 'PISPASEP']) {
+    for (const v of ['12056412540', 12056412540, '120.56412.54-0', '529.982.247-25', 1234567890]) for (const t of [JSON.stringify({ [n]: v }), `<e><${n}>${v}</${n}></e>`]) assert.ok(maskText(t).includes(MASK) && !maskText(t).includes(String(v)), t);
+    if (n !== 'NUMPIS') for (const v of [1650.5, '1650,50', '1.234.567,89', '-10.5', 0]) assert.ok(!maskText(JSON.stringify({ [n]: v })).includes(MASK), `${n} ${v}`);
+}
 // mensagem de erro com JSON, inteiro ou cortado; número que é CPF; par nome/valor; aspas simples
 for (const t of ['Erro ao executar x: {"registro":{"TELEFONE":"1132654321","SALARIO":5000}}', 'Erro: {"a":{"TELEFONE":{"$":"1132654321"},"b', '{"AD_DOC":52998224725}', '[{"name":"TELEFONE","value":"1132654321"}]', "<e TELEFONE='1132654321'/>", 'x {\\"TELEFONE\\":\\"1132654321\\"}']) {
     const m = maskText(t, tudo); assert.doesNotMatch(m, /1132654321|5000|52998224725/, t); assert.ok(m.includes(MASK));

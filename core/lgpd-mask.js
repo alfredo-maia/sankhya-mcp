@@ -13,7 +13,7 @@
 export const MASK = '[protegido]';
 export const BLOQUEADO = '[bloqueado]';
 
-const PERSONAL = /(?:^|_)(?:CGC_CPF|CPF\w*|CNPJ\w*|IDENTINSCESTAD|INSCEST\w*|RG|EMAIL\w*|TELEFONE\w*|TEL\d*|FONE\w*|CELULAR\w*|FAX\w*|CEP|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO|DTNASC|NOMEMAE|NOMEPAI|PIS|PIS_?PASEP|NUMPIS|CTPS\w*|CNH\w*|SALARIO\w*|CHAVEPIX)$/i;
+const PERSONAL = /(?:^|_)(?:CGC_CPF|CPF\w*|CNPJ\w*|IDENTINSCESTAD|INSCEST\w*|RG|EMAIL\w*|TELEFONE\w*|TEL\d*|FONE\w*|CELULAR\w*|FAX\w*|CEP|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO|DTNASC|NOMEMAE|NOMEPAI|PIS\w*|NUMPIS|CTPS\w*|CNH\w*|SALARIO\w*|CHAVEPIX)$/i;
 
 /** Vale o nome final: Parceiro.TELEFONE e DTNASC:ano (resumo do crud) são TELEFONE e DTNASC. */
 export function isPersonalField(name) {
@@ -23,11 +23,18 @@ export function isPersonalField(name) {
     return PERSONAL.test(campo) && !IMPOSTO.test(campo);
 }
 
-// VLR_PIS e ALIQ_PIS são imposto, não o número do trabalhador
-const IMPOSTO = /^(?:VLR|VL|VALOR|ALIQ|BASE|BC|PERC|CST|TOT|TOTAL|SOMA)\w*_PIS$/i;
-const NUMERO_PIS = /^\s*(?:\d{9,11}|\d{3}\.\d{5}\.\d{2}-\d)\s*$/;
-/** A coluna PIS pode ser o imposto (1650.5) ou o número do trabalhador (11 dígitos): decide pelo valor. */
-const ehImposto = (nome, v) => /(?:^|[._])PIS$/i.test(String(nome ?? '')) && typeof v !== 'object' && !NUMERO_PIS.test(String(v));
+// VLR_PIS e PISCOFINS são imposto, não o número do trabalhador
+const IMPOSTO = /^(?:(?:VLR|VL|VALOR|ALIQ|BASE|BC|PERC|CST|TOT|TOTAL|SOMA)\w*_PIS|PIS_?COFINS)$/i;
+const DECIMAL = /^\s*-?(?:\d+|\d{1,3}(?:[.,]\d{3})+)[.,]\d+\s*$/;
+/**
+ * A coluna PIS pode ser o imposto (1650.5) ou o número do trabalhador (11 dígitos; menos, se perdeu os
+ * zeros da frente). Só passa o que é claramente valor: decimal ou número curto. O resto é escondido.
+ */
+function ehImposto(nome, v) {
+    if (!/(?:^|[._])PIS\w*$/i.test(String(nome ?? '')) || typeof v === 'object') return false;
+    const t = String(v);
+    return t.length < 40 && (DECIMAL.test(t) || /^\s*-?\d{1,8}\s*$/.test(t));
+}
 
 const digits = (s) => s.replace(/\D/g, '');
 

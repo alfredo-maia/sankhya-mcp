@@ -12,7 +12,7 @@ import { READ_TOOLS } from './tool-policy.js';
 // quebraria. Ferramenta nova fica fora desta lista, ou seja, protegida.
 const SEM_CADASTRO = /^(?:mge_(?:dd|tela|menu|modulo|aag)_|mge_guia$|sankhya_ajuda_)/;
 const PALAVRA = /[A-Za-z_][\w$#]*/g;
-const SO_TEXTO = /^(?:titulo|subtitulo|filtros|rotulo\w*|cliente|value|valor)$/; // texto do relatório, roteamento e valor procurado
+const SO_TEXTO = /^(?:titulo|subtitulo|filtros|rotulo\w*|cliente|value|valor|parameter)$/; // texto do relatório, roteamento e valor procurado
 // {NOMEPARC: 'SINDICATO RURAL'}: a chave é o campo e o texto é valor. Chave de SQL ou expressão não entra aqui.
 const CHAVE_DE_CAMPO = /^(?!.*(?:SQL|EXPR|CRITER|FILTR|WHERE|QUERY|CAMPO|FIELD|LIST))[A-Z][A-Z0-9_]*$/;
 
@@ -43,20 +43,22 @@ function abrir(payload) {
     const partes = s.split(/(<[/?!]?[A-Za-z_][^<>]*>)/);
     partes.forEach((t, i) => {
         if (i % 2) { marcas.push(desescapar(t.slice(1, -1).replace(/["'=/]/g, ' '))); campo = /^<([\w$.]+)/.exec(t)?.[1] ?? ''; }
-        else if (t.trim()) marcas.push(CHAVE_DE_CAMPO.test(campo) ? { $valor: desescapar(t) } : desescapar(t));
+        else if (t.trim()) marcas.push(CHAVE_DE_CAMPO.test(campo) || campo === 'parameter' ? { $valor: desescapar(t) } : desescapar(t));
     });
     return marcas;
 }
 
 const argumentos = (name, args) => (name === 'mge_generic_raw_service' ? { ...args, payload: abrir(args?.payload) } : args);
 
+const pareceSql = (t) => /\bselect\b/i.test(t) && /\bfrom\b/i.test(t);
+
 /** Todos os textos e chaves; com `soNomes`, sem os que são valor de campo. */
 function textos(v, soNomes, chave = '', out = []) {
-    if (typeof v === 'string') { if (!soNomes || !CHAVE_DE_CAMPO.test(chave)) out.push(v); }
+    if (typeof v === 'string') { if (!soNomes || !CHAVE_DE_CAMPO.test(chave) || pareceSql(v)) out.push(v); }
     else if (Array.isArray(v)) v.forEach((x) => textos(x, soNomes, chave, out));
     else if (v && typeof v === 'object') {
         for (const [k, x] of Object.entries(v)) {
-            if (soNomes && (SO_TEXTO.test(k) || k === '$valor')) continue;
+            if (soNomes && (SO_TEXTO.test(k) || k === '$valor')) { out.push(...textos(x).filter(pareceSql)); continue; }
             out.push(k); textos(x, soNomes, k === '$' ? chave : k, out);
         }
     }
@@ -189,12 +191,15 @@ function bloco(b, prof) {
     return r;
 }
 
+// Dica de leitura do SQL Server, TGFPAR P (NOLOCK): não é lista de colunas.
+const DICA = /\(\s*(?:NOLOCK|READUNCOMMITTED|READPAST|UPDLOCK|ROWLOCK|HOLDLOCK|TABLOCK)(?:\s*,\s*(?:NOLOCK|READUNCOMMITTED|READPAST|UPDLOCK|ROWLOCK|HOLDLOCK|TABLOCK))*\s*\)/gi;
+
 // Transformam coluna em outra coluna: com campo pessoal por perto, não dá para seguir o nome.
 const REMODELA = /\b(?:UNPIVOT|PIVOT|MODEL|MATCH_RECOGNIZE|VALUES|TABLE|JSON_TABLE|STRING_SPLIT|OPENJSON)\b/i;
 
 /** O SQL devolve dado pessoal com um nome que a máscara não reconheceria? */
 export function sqlRenomeiaPessoal(texto) {
-    const s = limpar(String(texto ?? ''));
+    const s = limpar(String(texto ?? '')).replace(DICA, ' ');
     const i = s.search(/\b(?:WITH|SELECT)\b/i);
     if (i < 0) return false;
     if (s.length > 100_000 || REMODELA.test(s)) return temPessoal(s); // grande demais para analisar
@@ -225,14 +230,14 @@ function listasPedidas(payload) {
 }
 
 // [protegido] aparece até no meio de um texto; [bloqueado] só substitui o valor inteiro
-const temMarca = (t) => t.includes(MASK) || t.trim() === BLOQUEADO || t.includes(`'${BLOQUEADO}'`) || t.includes(`"${BLOQUEADO}"`) || t.includes(`>${BLOQUEADO}<`);
+const temMarca = (t) => t.includes(MASK) || t.trim() === BLOQUEADO || t.includes(`'${BLOQUEADO}'`) || t.includes(`"${BLOQUEADO}"`) || t.includes(`>${BLOQUEADO}<`) || /q'.\[bloqueado\].'/i.test(t);
 
 /** @returns null (pode seguir) | texto da recusa */
 export function recusaDaProtecao(name, brutos, prot) {
     if (!/^mge_/.test(name)) return null; // roteamento, memória, receitas e ajuda não consultam o ERP
     const args = argumentos(name, brutos);
     // gravar o texto da máscara apagaria o dado verdadeiro; vale mesmo com a proteção já desligada
-    if (!READ_TOOLS.has(name) && textos(args).some(temMarca)) {
+    if (!READ_TOOLS.has(name) && [...textos(brutos), ...textos(args)].some(temMarca)) {
         return `RECUSADO: os argumentos têm ${MASK} ou ${BLOQUEADO}, que é o texto da máscara e não o dado. Nada foi enviado. Tire esse campo da gravação ou peça o valor verdadeiro à pessoa.`;
     }
     if (SEM_CADASTRO.test(name) || !(prot.mascarar || prot.bloquear)) return null;
@@ -246,7 +251,7 @@ export function recusaDaProtecao(name, brutos, prot) {
         }
     }
     if (prot.mascarar && sqls(name, args).some(sqlRenomeiaPessoal)) {
-        return 'RECUSADO: este SQL devolve dado pessoal com outro nome (apelido, expressão ou união), e a proteção desta empresa não o reconheceria. Traga o campo com o nome original (ex.: SELECT CODPARC, TELEFONE), que sai mascarado, ou use COUNT. Filtrar por ele no WHERE é permitido.';
+        return 'RECUSADO: este SQL devolve dado pessoal com outro nome (apelido, expressão ou união), ou usa * em uma união, e a proteção desta empresa não o reconheceria. Traga o campo com o nome original (ex.: SELECT CODPARC, TELEFONE), que sai mascarado, ou use COUNT. Filtrar por ele no WHERE é permitido.';
     }
     return null;
 }

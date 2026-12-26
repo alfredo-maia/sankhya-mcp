@@ -49,8 +49,14 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
 - **A máscara nunca é gravada.** Gravação com `[protegido]` ou `[bloqueado]` nos argumentos é recusada, mesmo com a proteção já desligada.
 - **Ferramenta nova nasce protegida.** Só dicionário, telas, menus, código-fonte e ajuda ficam de fora, porque não trazem cadastro de pessoa.
 - **Serviço genérico que responde só por posição:** vale a lista de campos pedida. Sem a lista, a linha inteira é escondida.
-- **`PIS`:** só o número do trabalhador (11 dígitos) é escondido; o valor do imposto aparece.
+- **`PIS`:** o número do trabalhador é escondido; o valor do imposto (decimal ou número de até 8 dígitos) aparece. A medição não faz essa diferença e conta os dois.
 - **Troca de empresa durante a chamada:** vale a proteção mais forte das duas.
+
+### Consultas recusadas por cautela
+
+- União com `*`: liste as colunas.
+- Expressão sobre dado pessoal, como `LENGTH(CGC_CPF)` ou `CASE WHEN EMAIL LIKE '%@%'`. `COUNT` e `IS NULL` são aceitos.
+- Pedido que cita palavra de campo sensível, mesmo em comentário. Valor procurado, como o nome de um parceiro, não conta em `mge_crud_find` e `mge_crud_load_records`.
 
 ### O que a proteção não cobre
 
@@ -59,6 +65,7 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
 - **Campo com nome fora do padrão**, como um `AD_CONTATO2` com telefone sem formatação, ou uma *view* que já renomeou o campo. Telefone, e-mail e CPF/CNPJ válidos ainda são reconhecidos pelo formato; os demais, não.
 - **Doença ou sindicato escrito em texto livre.**
 - **Função própria do banco** que devolva o dado, ou que receba um SQL em texto.
+- **Só com o bloqueio ligado,** SQL que renomeia as colunas de um `SELECT *`, como `T(A, B)`, devolve o dado sensível com outro nome. Com a máscara também ligada, é recusado.
 - **Dedução por filtro.** Quem pergunta "existe parceiro com este CPF?" recebe a resposta.
 - **Código executado no banco** por `mge_dmexe`, que pode copiar o dado para outro campo. Ele exige acesso de escrita.
 - **O que a pessoa cola ou anexa na conversa**, que não passa pelo MCP.
