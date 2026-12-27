@@ -14,22 +14,27 @@ import { credentialTag } from './upstream-fingerprint.js';
 const ESPERAS_MIN = [30, 60, 120];
 const PASSAGEIRA = /licen.{1,2}a|simult.{1,2}ne/i;
 const naMemoria = new Map(); // só quando o arquivo não pôde ser gravado
+const filas = new Map(); // um login por vez em cada conta: o segundo já encontra a pausa do primeiro
 
 const arquivoDe = (c) => path.join(process.env.SANKHYA_LOGIN_PARADA_DIR || path.dirname(COOKIES_PATH),
     `login-${credentialTag(c.baseUrl, c.usuario, c.senha)}.json`);
 
 function lerParada(arq) {
+    const memoria = naMemoria.get(arq) ?? null;
     try {
         const p = JSON.parse(fs.readFileSync(arq, 'utf8'));
-        if (Number.isFinite(p?.ate) && Number.isInteger(p?.vezes)) return p;
-    } catch { /* sem arquivo ou ilegível: sem pausa */ }
-    return naMemoria.get(arq) ?? null;
+        if (Number.isFinite(p?.ate) && Number.isInteger(p?.vezes) && !(memoria?.ate > p.ate)) return p;
+    } catch { /* sem arquivo ou ilegível */ }
+    return memoria;
 }
 
 function gravarParada(arq, parada) {
     try {
         fs.mkdirSync(path.dirname(arq), { recursive: true, mode: 0o700 });
-        fs.writeFileSync(arq, JSON.stringify(parada), { mode: 0o600 });
+        // troca inteira: disco cheio no meio da gravação não apaga a pausa que já estava lá
+        const novo = `${arq}.${process.pid}`;
+        fs.writeFileSync(novo, JSON.stringify(parada), { mode: 0o600 });
+        fs.renameSync(novo, arq);
         naMemoria.delete(arq);
     } catch (e) {
         naMemoria.set(arq, parada);
@@ -61,8 +66,15 @@ function motivoDe(data, senha) {
  * @param {{baseUrl:string, usuario:string, senha:string, host?:string, manterConectado?:boolean}} c
  *   `host`: nó do cluster que recebe a chamada; a conta (e a pausa) é a mesma de baseUrl.
  */
-export async function entrarNoSankhya(c) {
+export function entrarNoSankhya(c) {
     const arq = arquivoDe(c);
+    const vez = (filas.get(arq) ?? Promise.resolve()).then(() => entrar(c, arq));
+    const fim = vez.catch(() => {}).then(() => { if (filas.get(arq) === fim) filas.delete(arq); });
+    filas.set(arq, fim);
+    return vez;
+}
+
+async function entrar(c, arq) {
     const parada = lerParada(arq);
     if (parada && parada.ate > Date.now()) throw erroPausado(c.usuario, parada);
 

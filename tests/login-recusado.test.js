@@ -34,6 +34,7 @@ const erp = createServer(async (req, res) => {
     if (modo === 'ok') return json({ status: '1', responseBody: { jsessionid: { $: 'S1' } } });
     if (modo === 'http500') return json({ erro: 'fora do ar' }, 500);
     if (modo === 'http401') return json({ erro: 'nao autorizado' }, 401);
+    if (modo === 'http403') return json({ erro: 'proibido' }, 403);
     if (modo === 'html') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<html>em manutencao</html>'); }
     return json({ status: '0', statusMessage: RECUSAS[modo] });
 });
@@ -73,7 +74,7 @@ const minutos = (e) => Math.round((e.ate - Date.now()) / 60000);
 
 const grupos = {
     async para() {
-        for (const m of ['senha', 'bloqueado', 'desconhecida', 'http401']) await cenario(m, async ({ abrir }) => {
+        for (const m of ['senha', 'bloqueado', 'desconhecida', 'http401', 'http403']) await cenario(m, async ({ abrir }) => {
             const p = await abrir();
             for (let i = 0; i < 4; i++) assert.equal((await p.sql()).isError, true);
             assert.equal((await p.chamar('mge_session_status')).isError, true);
@@ -90,6 +91,14 @@ const grupos = {
             const p = await abrir();
             await Promise.all([p.sql(), p.sql(), p.sql()]);
             assert.equal(logins.length, 1, 'chamadas ao mesmo tempo');
+        });
+        // login manual com a senha informada, junto com consultas
+        await cenario('senha', async ({ abrir }) => {
+            const p = await abrir();
+            const manual = () => p.chamar('mge_mobile_login', { nomusu: 'SERVICO', interno: SENHA });
+            const rs = await Promise.all([manual(), manual(), manual(), p.sql()]);
+            assert.ok(rs.every((r) => r.isError));
+            assert.equal(logins.length, 1, 'login manual ao mesmo tempo');
         });
     },
     async compartilha() {
@@ -134,6 +143,23 @@ const grupos = {
             const nova = await abrir({ SANKHYA_MGE_PASS: 'outra-senha' });
             assert.ok(!(await nova.sql()).isError, 'senha corrigida no portal vale na hora');
             assert.deepEqual(logins, [SENHA, 'outra-senha']);
+            for (const troca of [{ SANKHYA_MGE_USER: 'OUTRO' }, { SANKHYA_BASE_URL: URL_ERP.replace('127.0.0.1', 'localhost') }]) {
+                assert.ok(!(await (await abrir(troca)).sql()).isError, 'usuário ou endereço corrigido vale na hora');
+            }
+        });
+        // disco cheio ao renovar a pausa: vale a pausa da memória, não a do arquivo vencido
+        await cenario('senha', async ({ dir, abrir, vencer }) => {
+            await (await abrir()).sql();
+            vencer();
+            const env = { ...process.env, INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '', SANKHYA_TARGET: 'AGENT_ENV', SANKHYA_BASE_URL: URL_ERP,
+                SANKHYA_MGE_USER: 'SERVICO', SANKHYA_MGE_PASS: SENHA, SANKHYA_COOKIES_PATH: path.join(dir, 'c.json'), SANKHYA_LOG_PATH: path.join(dir, 'a.log'), SANKHYA_LOGIN_PARADA_DIR: dir };
+            await promisify(execFile)('node', ['--input-type=module', '-e', `import fs from 'node:fs';
+                const { entrarNoSankhya } = await import('./core/login-sankhya.js');
+                const grava = fs.writeFileSync;
+                fs.writeFileSync = (f, ...a) => { if (String(f).includes('login-')) throw new Error('ENOSPC'); return grava(f, ...a); };
+                for (let i = 0; i < 3; i++) await entrarNoSankhya({ baseUrl: '${URL_ERP}', usuario: 'SERVICO', senha: '${SENHA}' }).then(() => process.exit(9), () => {});
+                process.exit(0);`], { env });
+            assert.equal(logins.length, 2, 'uma tentativa depois do vencimento, e nenhuma a mais');
         });
     },
     async passageira() {
@@ -174,6 +200,14 @@ const grupos = {
             const r = await p.sql();
             assert.match(r.texto, /Senha \*\*\* inválida/);
             assert.doesNotMatch(r.texto + p.log() + JSON.stringify(estado()), new RegExp(SENHA));
+        });
+        // login que falhou sem ser pela senha: dá para tentar de novo, e ninguém é mandado conferir a senha
+        await cenario('licenca', async ({ abrir }) => {
+            const p = await abrir();
+            const fonte = criarFontePermissoes((sql) => p.chamar('mge_dbexplorer_query', { sql }));
+            const t = await checkPerm('mge_crud_find', { entityName: 'Parceiro' }, { codUsu: 51, canal: 'mcp', fonte });
+            assert.match(t, /tentar de novo em instantes/);
+            assert.doesNotMatch(t, /recusou o login|senha/);
         });
         // qualquer outra falha segue como antes
         const lento = async () => ({ isError: true, content: [{ type: 'text', text: 'timeout of 20000ms exceeded' }] });
