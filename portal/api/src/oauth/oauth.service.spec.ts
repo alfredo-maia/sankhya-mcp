@@ -322,14 +322,14 @@ describe('OauthService', () => {
     });
     afterEach(() => clock.mockRestore());
 
-    it('refresh não estende a sessão: passou de 8 h, pede login de novo', async () => {
+    it('refresh não estende a sessão: passou de 12 h, pede login de novo', async () => {
       const first = await login(oauth);
       expect(first.expires_in).toBe(3600);
-      at(7.5 * H);
+      at(11.5 * H);
       const mid = await refresh(oauth, first.refresh_token);
       // falta meia hora: o access novo não passa do fim da sessão
       expect(mid.expires_in).toBe(1800);
-      at(8 * H + 1000);
+      at(12 * H + 1000);
       expect(await oauth.verifyAccessToken(mid.access_token)).toBeNull();
       await expect(refresh(oauth, mid.refresh_token)).rejects.toMatchObject({
         response: { error: 'invalid_grant', error_description: expect.stringContaining('sessão expirou') },
@@ -370,7 +370,7 @@ describe('OauthService', () => {
       await expect(refresh(svc, first.refresh_token)).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('registro anterior à F4 (sem sessão) ganha sessão de 8 h no primeiro refresh', async () => {
+    it('registro anterior à F4 (sem sessão) ganha sessão de 12 h no primeiro refresh', async () => {
       const first = await login(oauth);
       await store.mutate<OauthTokenRecord, true>('oauth_tokens', (rows) => ({
         // como um registro antigo: sem sessão e com refresh de 30 dias
