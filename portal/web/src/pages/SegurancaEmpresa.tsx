@@ -1,6 +1,6 @@
 import * as stylex from '@stylexjs/stylex';
 import { space } from '../tokens.stylex';
-import type { SegurancaForm } from '../seguranca';
+import { SESSAO_PADRAO_HORAS, type SegurancaForm } from '../seguranca';
 import { Field, Input, Section, ui } from '../ui';
 
 const s = stylex.create({
@@ -32,7 +32,7 @@ export function SegurancaEmpresa({
       <div {...stylex.props(s.formGrid)}>
         <Field
           label="Duração do login do agente (horas)"
-          hint="Depois desse prazo o agente pede login de novo, mesmo em uso. Vazio usa o padrão (8 h). De 1 a 24."
+          hint={`Depois desse prazo o agente pede login de novo, mesmo em uso. Vazio usa o padrão (${SESSAO_PADRAO_HORAS} h). De 1 a 24.`}
         >
           <Input
             type="number"
@@ -41,7 +41,7 @@ export function SegurancaEmpresa({
             max={24}
             value={form.secSessionHours}
             onChange={(e) => onChange({ secSessionHours: e.target.value })}
-            placeholder="8"
+            placeholder={String(SESSAO_PADRAO_HORAS)}
           />
         </Field>
         <Field

@@ -136,13 +136,13 @@ describe('Segurança de acesso por empresa (F4)', () => {
     await expect(internal.resolveByOAuthForClient(pair.access_token, clientId)).resolves.toMatchObject({ clientId });
     expect((await internal.myClients(undefined, pair.access_token)).clients).toHaveLength(1);
 
-    // renova (sessão ampla = 8 h) e passa das 2 h da empresa: a empresa recusa e some da lista
+    // renova (sessão ampla = 12 h) e passa das 2 h da empresa: a empresa recusa e some da lista
     clock.mockReturnValue(t0 + 110 * 60_000);
     const renewed = await oauth.token({ grant_type: 'refresh_token', refresh_token: pair.refresh_token });
     clock.mockReturnValue(t0 + 2 * H + 1000);
     await expect(internal.resolveByOAuthForClient(renewed.access_token, clientId)).rejects.toBeInstanceOf(UnauthorizedException);
     expect((await internal.myClients(undefined, renewed.access_token)).clients).toHaveLength(0);
-    expect(sessionExpiredFor(new Date(t0).toISOString(), null, t0 + 2 * H + 1000)).toBe(false); // padrão 8 h
+    expect(sessionExpiredFor(new Date(t0).toISOString(), null, t0 + 2 * H + 1000)).toBe(false); // padrão 12 h
   });
 
   it('check: credencial válida passa; revogada ou com sessão vencida dá 401', async () => {
@@ -155,7 +155,7 @@ describe('Segurança de acesso por empresa (F4)', () => {
     const clock = jest.spyOn(Date, 'now').mockReturnValue(t0);
     const access = await oauthLogin(clientId);
     await expect(internal.check(undefined, access)).resolves.toMatchObject({ ok: true });
-    clock.mockReturnValue(t0 + 8 * H + 1000);
+    clock.mockReturnValue(t0 + 12 * H + 1000);
     await expect(internal.check(undefined, access)).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(internal.check()).rejects.toBeInstanceOf(UnauthorizedException);
   });

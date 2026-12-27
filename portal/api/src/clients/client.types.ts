@@ -176,7 +176,7 @@ export const WHATSAPP_DEFAULT_BLOCKED_TABLES = ['TSIUSU', 'TFP*', 'TSICTA', 'TSI
 
 /** Segurança de acesso por empresa. */
 export interface SecurityFeature {
-  /** Duração máxima da sessão de agente por login (OAuth), em horas. null/ausente = padrão (8). */
+  /** Duração máxima da sessão de agente por login (OAuth), em horas. null/ausente = padrão (12). */
   sessionHours?: number | null;
   /** true = só aceita agentes conectados por login (OAuth); tokens fixos smcp_ são recusados. */
   oauthOnly?: boolean;
@@ -210,10 +210,10 @@ export function opcoesDeDados(
   };
 }
 
-export const DEFAULT_SESSION_HOURS = 8;
+export const DEFAULT_SESSION_HOURS = 12;
 export const MAX_SESSION_HOURS = 24;
 
-/** Horas de sessão efetivas da empresa (padrão 8, entre 1 e 24). */
+/** Horas de sessão efetivas da empresa (padrão 12, entre 1 e 24). */
 export function sessionHoursOf(features: FeaturesConfig | null | undefined): number {
   const h = features?.security?.sessionHours;
   if (typeof h !== 'number' || !Number.isFinite(h)) return DEFAULT_SESSION_HOURS;

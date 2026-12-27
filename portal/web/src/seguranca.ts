@@ -1,8 +1,11 @@
 import type { FeaturesConfig } from './api';
 
+/** Horas do login do agente quando a empresa não escolhe; igual a DEFAULT_SESSION_HOURS do portal. */
+export const SESSAO_PADRAO_HORAS = 12;
+
 /** Segurança de acesso da empresa. */
 export interface SecurityFeature {
-  /** Horas que um login de agente (OAuth) vale; null = padrão (8). */
+  /** Horas que um login de agente (OAuth) vale; null = SESSAO_PADRAO_HORAS. */
   sessionHours?: number | null;
   /** true = recusa token fixo (smcp_); só agentes conectados por login. */
   oauthOnly?: boolean;
@@ -20,7 +23,7 @@ export interface SecurityFeature {
 
 /** Campos de segurança no formulário da empresa (Integrações). */
 export interface SegurancaForm {
-  /** Horas da sessão por login; vazio = padrão (8). */
+  /** Horas da sessão por login; vazio = SESSAO_PADRAO_HORAS. */
   secSessionHours: string;
   secOauthOnly: boolean;
   secErpPermissions: boolean;
