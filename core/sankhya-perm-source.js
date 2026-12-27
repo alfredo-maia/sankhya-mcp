@@ -6,6 +6,7 @@
 // dicionário do Sankhya, sempre entre aspas com '' escapado. Falha de leitura = erro: quem chama
 // NEGA (nunca libera por dúvida).
 import { readFileSync } from 'node:fs';
+import { falhaDeLogin, LoginRecusado } from './login-block.js';
 import { construirMapa, gruposDoUsuario, usuarioAtivo } from './sankhya-perm.js';
 
 const DOMINIOS = JSON.parse(readFileSync(new URL('./data/sankhya-data-domains-4.36.json', import.meta.url), 'utf8')).domains;
@@ -30,6 +31,7 @@ const lista = (vs) => vs.map(q).join(',');
 
 /** Linhas de uma resposta da ferramenta de consulta como objetos {COLUNA: valor}. Erro → exceção. */
 export function linhasDaConsulta(res) {
+    if (falhaDeLogin(res)) throw new LoginRecusado(res);
     if (res?.isError) throw new Error('consulta de permissões falhou');
     const text = (res?.content ?? []).map((c) => c.text ?? '').join('');
     let j;
