@@ -4,7 +4,7 @@
 
 Tudo o que o MCP responde a um agente vai para o fornecedor da IA (Claude, Codex, Cursor, Antigravity e outros). Esta página diz o que é dado pessoal, o que o MCP faz hoje e como medir.
 
-Este texto orienta o desenvolvimento e não substitui parecer jurídico.
+Este texto orienta o desenvolvimento e não substitui parecer jurídico. A lógica e as ferramentas estão em [Proteção de dados: passo a passo](protecao-dados-passo-a-passo.md).
 
 ## Definições da lei
 
@@ -61,6 +61,7 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
 ### O que a proteção não cobre
 
 - **Nome e razão social.** Continuam aparecendo.
+- **Conta bancária, título de eleitor e órgão emissor.** Ainda não são escondidos.
 - **PDF, imagem, planilha e XML de nota** gerados pelo MCP: o arquivo sai completo pelo link.
 - **Campo com nome fora do padrão**, como um `AD_CONTATO2` com telefone sem formatação, ou uma *view* que já renomeou o campo. Telefone, e-mail e CPF/CNPJ válidos ainda são reconhecidos pelo formato; os demais, não.
 - **Doença ou sindicato escrito em texto livre.**
