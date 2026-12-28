@@ -36,17 +36,18 @@ Os agentes recebem a orientação de consultar só o necessário (`mge_guia tema
 
 ## Senhas, tokens e chaves
 
-O Sankhya guarda senhas em campos comuns de tabela. O MCP **nunca as envia à IA, em nenhuma empresa**, mesmo com a máscara desligada. Não há opção para ligar ou desligar.
+O Sankhya guarda senhas em campos comuns de tabela. O MCP as esconde **em todas as empresas**, mesmo com a máscara desligada, com os limites abaixo. Não há opção para ligar ou desligar.
 
 - **O que é escondido:** campos de senha, token, chave de API, segredo e certificado, como `SENHASMTP`, `TOKENNFSE`, `CLIENTSECRET` e `SENCLIPIX`. `INTERNO` também: é a senha do usuário (`TSIUSU`) e a do certificado digital (`TSICDI`).
 - **O que continua aparecendo:** datas e quantidades sobre a senha (`DTULTIMASENHA`), indicador `S`/`N`, `CLIENTID`, chave de acesso da nota e `ID_INTERNO`.
-- **SQL que troca o nome é recusado**, como `INTERNO AS X`. União com `*` também, se citar uma tabela que guarda senha. Para saber se há senha, use `CASE WHEN SENHASMTP IS NULL THEN 'N' ELSE 'S' END TEM_SENHA`.
+- **SQL que troca o nome é recusado**, como `INTERNO AS X`. União com `*` de uma tabela que guarda senha também: liste as colunas. `LENGTH` e `NVL2` sobre a senha são recusados. Para saber se há senha, use `CASE WHEN SENHASMTP IS NULL THEN 'N' ELSE 'S' END TEM_SENHA`.
+- **SQL que executa outro SQL em um texto**, como `DBMS_XMLGEN`, é recusado se citar uma tabela com senhas ou se o texto for montado em partes.
 - **Relatório** agrupado ou somado por um desses campos é recusado.
-- **Parâmetros do sistema (`TSIPAR`):** o nome está em `CHAVE` e o valor, em `TEXTO`. `TEXTO` aparece quando a `CHAVE` vem junto ou é filtrada por um nome comum, e é escondido quando o parâmetro é de senha. Em resposta XML, só o filtro pela `CHAVE` conta.
+- **Parâmetros do sistema (`TSIPAR`):** o nome está em `CHAVE` e o valor, em `TEXTO`. `TEXTO` aparece quando a `CHAVE` vem junto, ou quando o filtro cita os parâmetros pelo nome (`CHAVE = 'X'` ou `CHAVE IN ('X', 'Y')`). `LIKE`, `OR`, `NOT`, junção e subconsulta não contam como esse filtro. Parâmetro de senha é sempre escondido. Em resposta XML, só o filtro conta, e um parâmetro de senha no pedido esconde os demais.
 
-A regra fica em `core/segredos.js`. Coluna própria chamada `INTERNO` com outro significado também sai escondida, exceto quando o valor é `S` ou `N`.
+A regra fica em `core/segredos.js`. Coluna própria chamada `INTERNO` com outro significado também sai escondida, exceto quando o valor é `S` ou `N`. `CERTIFICADO` só é escondido com 200 caracteres ou mais. No XML de um gadget, trecho como `token = "x"` também é trocado: não regrave esse texto.
 
-**O que isto não cobre:** senha em campo com nome fora do padrão (como `HASH` do acesso remoto ou senha de portaria em `NUMPORT`), em texto livre, em log do servidor, em código-fonte de módulo ou em ação agendada; código executado no banco por `mge_dmexe`; e dedução por filtro no `WHERE`. Se uma senha já foi enviada antes, esta trava não a recolhe: troque-a.
+**O que isto não cobre:** senha em campo com nome fora do padrão (como `HASH` do acesso remoto ou senha de portaria em `NUMPORT`), em texto livre, em log do servidor, em código-fonte de módulo ou em ação agendada; código executado no banco por `mge_dmexe`; XML escapado ou mensagem de erro cortada; função que renomeia a chave de um JSON (`REPLACE(JSON_OBJECT(*), ...)`); união com `*` de visão ou tabela própria fora da lista; e dedução por filtro no `WHERE`. Se uma senha já foi enviada antes, esta trava não a recolhe: troque-a.
 
 ## Como proteger
 

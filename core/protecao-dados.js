@@ -7,7 +7,7 @@
 
 import { BLOQUEADO, MASK, isPersonalField, isSensitiveField, maskResult, maskSegredos, regraDe } from './lgpd-mask.js';
 import { MINIMO_PESSOAS, citaFolha, semTotaisDeFolha } from './folha.js';
-import { TABELA_COM_SEGREDO, ehTextoDeParametro, isSecretField, leParametros } from './segredos.js';
+import { TABELA_COM_SEGREDO, apelidoEsconde, ehTextoDeParametro, isSecretField, leParametros } from './segredos.js';
 import { READ_TOOLS } from './tool-policy.js';
 
 // Dicionário, telas, código-fonte e ajuda: não devolvem cadastro de pessoa, e trocar trecho de código o
@@ -33,6 +33,7 @@ const desescapar = (t) => t.replace(/&(?:lt|gt|quot|apos|#\d{1,7}|#x[\da-f]{1,6}
 
 /** Payload do serviço genérico aberto: JSON vira objeto; XML vira a lista de textos e de marcas. */
 function abrir(payload) {
+    if (payload && typeof payload === 'object') return payload;
     const p = String(payload ?? '');
     try { return JSON.parse(p); } catch { /* XML */ }
     let s = ''; let i = 0;
@@ -144,8 +145,9 @@ function nomeDeSaida(item) {
     return ap && (ap[2] || ap[3] || /[)']/.test(ap[1])) && !/^(?:END|NULL)$/i.test(ap[4]) ? ap[4] : null;
 }
 
-// O que a análise do SQL procura. `estrela`: um SELECT * pode trazer o campo; `nome`: um campo do tipo.
-const PESSOAL = { eh: (n) => isPersonalField(n), estrela: true, nome: 'CGC_CPF' };
+// O que a análise do SQL procura. `nome`: um campo do tipo; `saida`: apelido que ainda seria escondido;
+// `tabela`: só o SELECT * de uma dessas tabelas pode trazer o campo (sem ela, qualquer *).
+const PESSOAL = { eh: (n) => isPersonalField(n), saida: (n) => isPersonalField(n), nome: 'CGC_CPF' };
 const tem = (s, alvo) => (s.match(PALAVRA) ?? []).some((w) => alvo.eh(w));
 // apelido com lista de colunas: (SELECT ...) T(A, B). Palavras que podem vir antes de parêntese não são apelido.
 const COM_COLUNAS = /(?:\)|[\w$#]\s)\s{0,50}(?:AS\s{1,50})?(?!(?:ON|USING|AND|OR|NOT|IN|JOIN|APPLY|WHERE|AS|WITH|FROM|BY|LIKE|BETWEEN)\b)[A-Za-z_][\w$#]{0,127}\s{0,50}\(\s*[\w$#]+(?:\s*,\s*[\w$#]+)*\s*\)/i;
@@ -163,13 +165,17 @@ function analisar(sql, alvo, prof = 0) {
         const [cabeca] = cortar(s, /\bSELECT\b/iy); let abre = false;
         subconsultas(cabeca, alvo, prof, (x) => { r.escapa ||= x.escapa; abre ||= x.estrela || x.pessoais.length > 0; return 'X'; });
         if (abre && /[\w$#]\s*\([^()]*\)\s*AS\s*\(/i.test(cabeca)) r.escapa = true;
+        if (abre && alvo.tabela) { // SELECT * FROM A, com A aberto no WITH
+            const nomes = new Set([...cabeca.matchAll(/([\w$#]+)\s*(?:\([^()]*\)\s*)?AS\s*\(/gi)].map((m) => m[1].toUpperCase()));
+            alvo = { ...alvo, abertos: new Set([...(alvo.abertos ?? []), ...nomes]) };
+        }
         s = s.slice(cabeca.length);
     }
     const blocos = cortar(s, /\b(?:UNION(?:\s+ALL)?|INTERSECT|MINUS|EXCEPT)\b/iy).map((b) => bloco(b, alvo, prof));
     r.nomes = blocos[0].nomes; r.pessoais = blocos[0].pessoais;
     r.estrela = blocos.some((b) => b.estrela);
     // união: o nome da coluna vem do primeiro SELECT; com * não dá para saber a posição
-    r.escapa ||= blocos.some((b) => b.escapa) || (blocos.length > 1 && (r.estrela || blocos.some((b) => b.pessoais.some((i) => !alvo.eh(r.nomes[i])))));
+    r.escapa ||= blocos.some((b) => b.escapa) || (blocos.length > 1 && (r.estrela || blocos.some((b) => b.pessoais.some((i) => !alvo.saida(r.nomes[i])))));
     return r;
 }
 
@@ -179,18 +185,22 @@ function bloco(b, alvo, prof) {
     if (!m) return /^\s*\(/.test(b) ? analisar(b.trim().slice(0, fimDoParentese(b.trim(), 0) + 1), alvo, prof + 1) : r;
     const [lista, ...resto] = cortar(b.slice(m[0].length), /\bFROM\b/iy);
     const itens = cortar(lista.replace(/^\s*(?:DISTINCT|UNIQUE|ALL)\b/i, '').replace(/^\s*TOP\s*\(?\s*\d+\s*\)?/i, ''), /,/y);
+    const donos = []; // de quem é cada *: A.* é A
     itens.forEach((bruto, i) => {
-        if (/^\s*(?:[\w$#]+\s*\.\s*)*\*\s*$/.test(bruto)) { r.estrela ||= alvo.estrela; r.nomes.push(null); return; }
+        if (/^\s*(?:[\w$#]+\s*\.\s*)*\*\s*$/.test(bruto)) { r.estrela = true; donos.push(/([\w$#]+)\s*\.\s*\*/.exec(bruto)?.[1]); r.nomes.push(null); return; }
         const item = subconsultas(semUsoInterno(bruto), alvo, prof, (x) => { r.escapa ||= x.escapa; return x.pessoais.length || x.estrela ? alvo.nome : 'X'; });
         const nome = nomeDeSaida(item);
         r.nomes.push(nome);
         if (!tem(item, alvo)) return;
         r.pessoais.push(i);
-        if (!alvo.eh(nome)) r.escapa = true;
+        if (!alvo.saida(nome) && !(alvo.eh(nome) && /^[\w$#.\s]*$/.test(item) && !/[\w$#]\s+[\w$#]/.test(item.trim()))) r.escapa = true;
     });
     const [de] = cortar(resto.join(' FROM '), /\b(?:WHERE|GROUP\s+BY|ORDER\s+BY|HAVING|CONNECT\s+BY)\b/iy);
     let abre = false;
     const fonte = subconsultas(de, alvo, prof, (x) => { r.escapa ||= x.escapa; abre ||= x.estrela || x.pessoais.length > 0; return 'X'; });
+    // A.* de uma subconsulta já conferida não traz as colunas da tabela ao lado
+    const deSub = new Set([...fonte.matchAll(/\(X\)\s*(?:AS\s+)?([\w$#]+)/gi)].map((x) => x[1].toUpperCase()));
+    if (r.estrela && alvo.tabela) r.estrela = abre || (alvo.tabela.test(fonte) && !donos.every((d) => d && deSub.has(d.toUpperCase()))) || (!!alvo.abertos && (fonte.match(PALAVRA) ?? []).some((w) => alvo.abertos.has(w.toUpperCase())));
     if ((abre || tem(fonte, alvo)) && COM_COLUNAS.test(fonte)) r.escapa = true;
     return r;
 }
@@ -217,17 +227,23 @@ export function sqlRenomeiaPessoal(texto, daFolha = false) {
 /** O SQL devolve senha, token ou chave com outro nome? `parametros`: o TEXTO da TSIPAR também conta. */
 export function sqlRenomeiaSegredo(texto, parametros = null) {
     const s = limpar(String(texto ?? '')).replace(DICA, ' ');
-    const alvo = { eh: (n) => isSecretField(n) || (parametros?.seguro === false && ehTextoDeParametro(n)), estrela: TABELA_COM_SEGREDO.test(s), nome: 'SENHA' };
+    const alvo = { eh: (n) => isSecretField(n) || (parametros?.seguro === false && ehTextoDeParametro(n)), nome: 'SENHA', tabela: TABELA_COM_SEGREDO };
+    alvo.saida = (n) => apelidoEsconde(n) || (parametros?.seguro === false && ehTextoDeParametro(n));
     const cita = tem(s, alvo);
-    if (!cita && !alvo.estrela) return false;
+    if (!cita && !alvo.tabela.test(s)) return false;
     const i = s.search(/\b(?:WITH|SELECT)\b/i);
     if (i < 0) return false;
-    if (s.length > 100_000 || REMODELA.test(s)) return cita || /(?<!\bCOUNT\s{0,9}\(\s{0,9})\*/i.test(s);
+    if (s.length > 100_000) return true;
+    if (cita && REMODELA.test(s)) return true; // PIVOT e parecidos só trocam o nome de coluna citada
     return analisar(s.slice(i).replace(/;\s*$/, ''), alvo).escapa;
 }
 
 // Executam um SQL escrito dentro de um texto, que não dá para conferir.
 const SQL_EM_TEXTO = /\b(?:DBMS_XMLGEN|DBMS_XMLQUERY|DBMS_SQL|XMLQUERY|XMLTABLE|DBURITYPE|SYS_DBURIGEN|OPENQUERY|OPENROWSET|OPENDATASOURCE)\b/i;
+
+// Os que valem em toda empresa: XMLTABLE e XMLQUERY só leem XML, salvo quando buscam tabela.
+const EXECUTA_TEXTO = /\b(?:DBMS_XMLGEN|DBMS_XMLQUERY|DBMS_SQL|DBURITYPE|SYS_DBURIGEN|OPENQUERY|OPENROWSET|OPENDATASOURCE)\b|oradb:|ora:view|fn:collection/i;
+const MONTA_TEXTO = /\|\||\b(?:CONCAT|N?CHR|REPLACE|TRANSLATE|REVERSE|UNISTR|UTL_\w+)\s{0,20}\(/i;
 
 /** Textos com SQL nesta chamada. */
 function sqls(name, args) {
@@ -252,7 +268,8 @@ function listasPedidas(payload) {
     (function andar(v) {
         if (!v || typeof v !== 'object') return;
         for (const [k, x] of Object.entries(v)) {
-            if (/^fields?$/i.test(k) && Array.isArray(x)) out.push(x.map((f) => String(f?.name ?? f?.fieldName ?? f ?? '')));
+            if (/^(?:fields?|list)$/i.test(k) && typeof x === 'string' && x.includes(',')) out.push(x.split(',').map((f) => f.trim()));
+            if (/^fields?$/i.test(k) && Array.isArray(x)) out.push(x.map((f) => String(f?.name ?? f?.fieldName ?? f?.$ ?? f ?? '')));
             andar(x);
         }
     }(payload));
@@ -266,12 +283,13 @@ const temMarca = (t) => t.includes(MASK) || t.trim() === BLOQUEADO || t.includes
 function recusaDeSegredo(name, args) {
     const termina = 'O MCP nunca envia senha, token ou chave à IA, em nenhuma empresa.';
     if (name === 'mge_relatorio_gerar') { // o resumo do relatório traz o valor com outro nome
-        const campo = [args?.agruparPor, args?.somar, args?.empilharPor, args?.evolucaoPor].flat().flatMap((c) => String(c ?? '').split(',')).find((c) => isSecretField(c.replace(/:\w+\s*$/, '')));
-        return campo ? `RECUSADO: ${campo.trim()} guarda senha, token ou chave. ${termina}` : null;
+        const texto = leParametros(name, textos(args), args)?.seguro === false;
+        const campo = [args?.agruparPor, args?.somar, args?.empilharPor, args?.evolucaoPor].flat().flatMap((c) => String(c ?? '').split(',')).find((c) => isSecretField(c) || (texto && ehTextoDeParametro(c.trim())));
+        return campo ? `RECUSADO: ${campo.trim()} guarda ou pode guardar senha, token ou chave. ${termina}` : null;
     }
     const lista = sqls(name, args); const parametros = lista.length ? leParametros(name, lista) : null;
-    if (lista.some((t) => SQL_EM_TEXTO.test(t) && (TABELA_COM_SEGREDO.test(t) || tem(t, { eh: isSecretField })))) {
-        return `RECUSADO: este SQL executa outro SQL dentro de um texto e cita uma tabela que guarda senhas. ${termina} Escreva a consulta diretamente.`;
+    if (lista.some((t) => EXECUTA_TEXTO.test(t) && (MONTA_TEXTO.test(t) || TABELA_COM_SEGREDO.test(t) || tem(t, { eh: isSecretField })))) {
+        return `RECUSADO: este SQL executa outro SQL dentro de um texto, que cita uma tabela com senhas ou é montado em partes. ${termina} Escreva a consulta diretamente.`;
     }
     if (!lista.some((t) => sqlRenomeiaSegredo(t, parametros))) return null;
     return `RECUSADO: este SQL pode devolver senha, token ou chave com outro nome (apelido, expressão ou união), ou usa * em uma união. ${termina} Liste só as colunas necessárias, sem esses campos. Para saber se há senha, use CASE WHEN campo IS NULL THEN 'N' ELSE 'S' END.${parametros ? ' Em TSIPAR, traga CHAVE e TEXTO com o nome original.' : ''}`;

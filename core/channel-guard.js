@@ -36,6 +36,9 @@ function texts(v, out = []) {
     return out;
 }
 
+const SENHA = 'RECUSADO: pelo WhatsApp não é possível filtrar por senha, token ou chave.';
+const chaves = (v) => (v && typeof v === 'object' ? [...(Array.isArray(v) ? [] : Object.keys(v)), ...Object.values(v).flatMap(chaves)] : []);
+
 /** Normaliza a lista do portal; null = sem lista (regras normais). */
 export function compileAllowed(list) {
     return Array.isArray(list) ? new Set(list.map(String)) : null;
@@ -53,12 +56,14 @@ export function checkChannel(name, args, allowed) {
     // Cada passo de receita, quando executado, passa de novo por esta trava com a ferramenta de verdade.
     if (PORTAL_TOOLS.has(name)) return null;
     const filterArgs = Object.entries(args || {}).filter(([k]) => !SELECTION_ARGS.has(k) && !(name === 'mge_relatorio_gerar' && TEXTOS_DO_RELATORIO.has(k))).map(([, v]) => v);
+    if (chaves(filterArgs).some(isSecretField)) return SENHA;
     for (const t of texts(filterArgs)) {
         if (SQL_ESCAPE.test(t)) {
             return 'RECUSADO: pelo WhatsApp o filtro não pode ter subconsulta, comando SQL ou comentário. Use só condições simples sobre os campos da entidade.';
         }
+        // '%CONSUMO INTERNO%' é valor procurado; INTERNO = ? é filtro pela senha
+        if (/[=<>]|\b(?:LIKE|IN|IS|BETWEEN)\b/i.test(t) && (t.replace(/'[^']*'/g, ' ').match(WORD) ?? []).some(isSecretField)) return SENHA;
         for (const w of t.match(WORD) ?? []) {
-            if (isSecretField(w)) return 'RECUSADO: pelo WhatsApp não é possível consultar nem filtrar por senha, token ou chave.';
             if (isPersonalField(w.split('.').pop())) {
                 return `RECUSADO: pelo WhatsApp não é possível filtrar por dado pessoal (${w.split('.').pop().toUpperCase()}).`;
             }

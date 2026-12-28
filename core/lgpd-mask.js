@@ -97,30 +97,31 @@ export function regraDe({ mascarar, bloquear }, listas = null, daFolha = false, 
     const segredo = (n) => isSecretField(n) || (parametros?.seguro === false && ehTextoDeParametro(n));
     const campo = (n) => (segredo(n) ? MASK : bloquear && isSensitiveField(n, daFolha) ? BLOQUEADO : mascarar && isPersonalField(n, daFolha) ? MASK : null);
     // linha da TSIPAR com a CHAVE junto: ela diz se o TEXTO é senha
-    const daLinha = parametros && ((chave) => regraDe({ mascarar, bloquear }, listas, daFolha, { seguro: !parametroSecreto(chave) }));
+    const daLinha = parametros?.linha ? (chave) => regraDe({ mascarar, bloquear }, listas, daFolha, { seguro: !parametroSecreto(chave) }) : null;
     return { campo, padroes: !!mascarar, listas, padrao: mascarar || !bloquear ? MASK : BLOQUEADO, daLinha };
 }
 
 const trocar = (v, marca, nome) => (v === null || v === undefined || v === '' || (marca === MASK && (ehImposto(nome, v) || (isSecretField(nome) && naoEhSegredo(nome, v)))) ? v : marca);
 
-function trocarTudo(v, marca, nome) {
-    if (Array.isArray(v)) return v.map((x) => trocarTudo(x, marca, nome));
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, trocarTudo(x, marca, nome)]));
-    return trocar(v, marca, nome);
+function trocarTudo(v, marca, nome, regra) {
+    if (Array.isArray(v)) return v.map((x) => trocarTudo(x, marca, nome, regra));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, trocarTudo(x, marca, nome, regra)]));
+    // CERTIFICADO: '529.982.247-25' não é certificado, mas ainda pode ser CPF
+    return v !== null && v !== undefined && isSecretField(nome) && naoEhSegredo(nome, v) ? maskJson(v, regra) : trocar(v, marca, nome);
 }
 
 /** Linha sem nome de coluna: usa a lista pedida do mesmo tamanho; sem lista, nada passa. */
 function linhaPosicional(row, regra) {
     const listas = regra.listas.filter((l) => l.length === row.length);
-    if (!listas.length) return trocarTudo(row, regra.padrao);
+    if (!listas.length) return trocarTudo(row, regra.padrao, null, regra);
     return row.map((c, i) => {
         const nome = listas.map((l) => l[i]).find((n) => regra.campo(n));
-        return nome ? trocarTudo(c, regra.campo(nome), nome) : maskJson(c, regra);
+        return nome ? trocarTudo(c, regra.campo(nome), nome, regra) : maskJson(c, regra);
     });
 }
 
-const NOME_DO_PAR = ['name', 'nome', 'fieldName', 'campo'];
-const VALOR_DO_PAR = new Set(['value', 'valor', '$', 'content']);
+const NOME_DO_PAR = ['name', 'nome', 'fieldName', 'campo', 'chave', 'key'];
+const VALOR_DO_PAR = new Set(['value', 'valor', '$', 'content', 'conteudo', 'text']);
 
 // `nomes`: campos do JSON posicional do Sankhya (metadata.fields.field → f0, f1...)
 function maskJson(v, regra, nomes = null) {
@@ -140,13 +141,13 @@ function maskJson(v, regra, nomes = null) {
         const f = pos && /^f(\d+)$/.exec(k);
         const nome = f ? pos[Number(f[1])] : par && VALOR_DO_PAR.has(k) ? par : k;
         const marca = regra.campo(nome);
-        if (marca) out[k] = trocarTudo(x, marca, nome);
+        if (marca) out[k] = trocarTudo(x, marca, nome, regra);
         else if (k === 'rows' && colunas && Array.isArray(x)) {
             const iChave = regra.daLinha ? colunas.findIndex((c) => /^CHAVE$/i.test(c)) : -1;
             out[k] = x.map((row) => {
                 if (!Array.isArray(row)) return maskJson(row, regra);
                 const r = iChave < 0 ? regra : regra.daLinha(row[iChave]);
-                return row.map((c, i) => (r.campo(colunas[i]) ? trocarTudo(c, r.campo(colunas[i]), colunas[i]) : maskJson(c, r)));
+                return row.map((c, i) => (r.campo(colunas[i]) ? trocarTudo(c, r.campo(colunas[i]), colunas[i], r) : maskJson(c, r)));
             });
         } else out[k] = maskJson(x, regra, pos);
     }
@@ -174,6 +175,13 @@ function maskXml(xml, regra) {
     s = s.replace(/<([A-Za-z_][\w$]*)(\s[^<>]*)?>((?:(?!<[A-Za-z_/])[\s\S])*?|<!\[CDATA\[(?:(?!<!\[CDATA\[)[\s\S])*?\]\]>)<\/\1>/g, (m, tag, attrs = '', body) => {
         const marca = troca(tag, body);
         return marca ? `<${tag}${attrs}>${marca}</${tag}>` : m;
+    });
+    // <campo nome="SENHA">v</campo>, <field name="SENHA" value="v"/>, <SENHA><value>v</value></SENHA>
+    s = s.replace(/<((?:\w{1,64}:)?)([A-Za-z_][\w$]{0,127})(\s[^<>]*)?>(\s*(?:<(?:value|valor)>\s*)?)(<!\[CDATA\[(?:(?!<!\[CDATA\[)[^\]])*\]\]>|[^<]*)/g, (m, ns, tag, attrs = '', meio, valor) => {
+        const nome = isSecretField(tag) ? tag : /(?:^|\s)(?:name|nome|campo|chave|fieldName)\s*=\s*"([^"]{1,128})"/i.exec(attrs)?.[1];
+        if (!nome || !isSecretField(nome)) return m;
+        const novos = attrs.replace(/((?:^|\s)(?:value|valor)\s*=\s*")([^"]*)"/gi, (a, antes, v) => (troca(nome, v) ? `${antes}${MASK}"` : a));
+        return `<${ns}${tag}${novos}>${meio}${troca(nome, valor) ? MASK : valor}`;
     });
     // atributo com o nome do campo
     s = s.replace(/(?<![\w$])([A-Za-z_][\w$]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g, (m, attr, dupla, simples) => {
@@ -225,8 +233,9 @@ export function maskResult(result, regra = PESSOAL) {
 /** Empresa sem proteção ligada: esconde só senha, token e chave. Sem nenhum, a resposta volta igual. */
 export function maskSegredos(result, listas, parametros) {
     if (!Array.isArray(result?.content)) return result;
-    const pedidas = listas?.some((l) => l.some(isSecretField)) ? listas : null;
-    const regra = regraDe({}, pedidas, false, parametros); const nada = { campo: () => null, padroes: false };
+    const regraBase = regraDe({}, null, false, parametros);
+    const pedidas = listas?.some((l) => l.some((n) => regraBase.campo(n))) ? listas : null;
+    const regra = { ...regraBase, listas: pedidas }; const nada = { campo: () => null, padroes: false };
     let mudou = false;
     const content = result.content.map((c) => {
         if (c?.type !== 'text' || !(pedidas || parametros || temPista(c.text))) return c;
@@ -234,7 +243,8 @@ export function maskSegredos(result, listas, parametros) {
         if (text === maskText(c.text, nada)) return c;
         mudou = true; return { ...c, text };
     });
-    if (!mudou) return result;
+    const copia = result.structuredContent && JSON.stringify(result.structuredContent);
+    if (!mudou && !(copia && temPista(copia) && maskText(copia, regra) !== maskText(copia, nada))) return result;
     const { structuredContent, ...rest } = result; // cópia estruturada sairia com a senha
     return { ...rest, content };
 }
