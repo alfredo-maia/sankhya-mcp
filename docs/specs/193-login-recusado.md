@@ -25,7 +25,7 @@ Licenças esgotadas, HTTP 500 e página de manutenção não são recusa da senh
 **Prova:** `node tests/login-recusado.test.js passageira`
 
 ### AC-05: a mensagem conta a causa
-O erro traz a resposta do Sankhya, até que horas está pausado, o que conferir e a ordem de não repetir. As conferências de acesso dizem que o login foi recusado, sem mostrar o usuário de serviço. A senha não aparece em mensagem nem em log. As outras falhas de conferência continuam como antes.
+O erro traz a resposta do Sankhya, até que horas está pausado, o que conferir e a ordem de não repetir. As conferências de acesso dizem que o login foi recusado, sem mostrar o usuário de serviço. A senha não aparece em mensagem nem em log, mesmo que o Sankhya a repita na resposta: no erro HTTP do servidor sai só o código. Erro do servidor e queda de rede não travam a sessão do agente. As outras falhas de conferência continuam como antes.
 
 **Prova:** `node tests/login-recusado.test.js motivo`
 

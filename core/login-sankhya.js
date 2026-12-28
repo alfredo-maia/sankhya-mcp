@@ -56,8 +56,9 @@ const erroPausado = (usuario, { ate, motivo }) => new Error(`Falha no login Sank
 /** Mensagem do ERP em uma linha curta, sem a senha. */
 function motivoDe(data, senha) {
     const m = data?.statusMessage?.$ ?? data?.statusMessage;
-    let t = typeof m === 'string' ? m.replace(/\s+/g, ' ').trim() : '';
+    let t = typeof m === 'string' ? m : '';
     if (senha) t = t.split(senha).join('***');
+    t = t.replace(/\s+/g, ' ').trim();
     return t ? `o Sankhya respondeu "${t.slice(0, 250)}".` : 'o Sankhya não aceitou o login e não disse o motivo.';
 }
 
@@ -86,7 +87,9 @@ async function entrar(c, arq) {
         }, { headers: { 'Content-Type': 'application/json;charset=UTF-8', Accept: 'application/json' }, timeout: HTTP_TIMEOUT_MS }));
     } catch (e) {
         const http = e.response?.status;
-        if (http !== 401 && http !== 403) throw e;
+        if (!http) throw e; // rede ou tempo esgotado: não há resposta do ERP
+        // Sem o corpo da resposta, que pode repetir a senha. A frase não diz "Falha no login": ela trava a sessão do agente (login-block.js).
+        if (http !== 401 && http !== 403) throw new Error(`O Sankhya não completou o login: respondeu HTTP ${http}. Não conta como acesso recusado; tente de novo em alguns minutos.`);
         data = { status: '0', statusMessage: `HTTP ${http}` };
     }
     if (String(data?.status) === '1' && data?.responseBody?.jsessionid?.$) {

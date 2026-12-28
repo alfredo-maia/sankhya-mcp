@@ -33,6 +33,9 @@ const erp = createServer(async (req, res) => {
     logins.push(JSON.parse(corpo).requestBody.INTERNO.$);
     if (modo === 'ok') return json({ status: '1', responseBody: { jsessionid: { $: 'S1' } } });
     if (modo === 'http500') return json({ erro: 'fora do ar' }, 500);
+    if (modo === 'http500eco') return json({ erro: `falha interna ao validar ${SENHA}`, statusMessage: `Senha ${SENHA}` }, 500);
+    if (modo === 'http503eco') { res.writeHead(503, { 'Content-Type': 'text/html' }); return res.end(`<html>INTERNO=${SENHA}</html>`); }
+    if (modo === 'queda') return req.socket.destroy();
     if (modo === 'http401') return json({ erro: 'nao autorizado' }, 401);
     if (modo === 'http403') return json({ erro: 'proibido' }, 403);
     if (modo === 'html') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<html>em manutencao</html>'); }
@@ -201,6 +204,21 @@ const grupos = {
             assert.match(r.texto, /Senha \*\*\* inválida/);
             assert.doesNotMatch(r.texto + p.log() + JSON.stringify(estado()), new RegExp(SENHA));
         });
+        // erro do servidor e queda de rede: a resposta crua não chega ao agente nem ao log, e a sessão não trava
+        for (const [m, esperado] of [['http500eco', /HTTP 500/], ['http503eco', /HTTP 503/], ['queda', /socket hang up|ECONNRESET/]]) {
+            await cenario(m, async ({ abrir, arquivos }) => {
+                const p = await abrir();
+                const manual = await p.chamar('mge_mobile_login', { nomusu: 'SERVICO', interno: SENHA });
+                for (const r of [await p.sql(), await p.chamar('mge_session_status'), await p.chamar('mge_mobile_login'), manual]) {
+                    assert.equal(r.isError, true);
+                    assert.match(r.texto, esperado);
+                    assert.doesNotMatch(r.texto, new RegExp(SENHA), `${m}: senha na mensagem`);
+                    assert.equal(falhaDeLogin(r), false, `${m}: falha passageira não trava a sessão do agente`);
+                }
+                assert.doesNotMatch(p.log(), new RegExp(SENHA), `${m}: senha no log`);
+                assert.equal(arquivos().length, 0);
+            });
+        }
         // login que falhou sem ser pela senha: dá para tentar de novo, e ninguém é mandado conferir a senha
         await cenario('licenca', async ({ abrir }) => {
             const p = await abrir();

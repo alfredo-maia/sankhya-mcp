@@ -130,6 +130,7 @@ const REDACTED_KEYS = new Set(["args", "requestBody", "body", "sql"]);
 function log(entry) {
     const line = JSON.stringify({ ts: new Date().toISOString(), ...entry }, (key, value) => {
         if (key === "conteudoBase64") return "[conteúdo binário omitido]";
+        if (/^interno$/i.test(key) && value) return "***"; // senha do login do Sankhya
         if (LOG_REDACT && REDACTED_KEYS.has(key) && value != null) {
             const size = typeof value === "string" ? value.length : JSON.stringify(value).length;
             return `[omitido: ${size} caracteres]`;
