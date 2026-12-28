@@ -18,6 +18,6 @@ Com as opções desligadas, resposta sem senha volta idêntica. Data da senha, i
 
 ## Limites aceitos
 - Nome fora do padrão, texto livre, log, código-fonte, ação agendada e `mge_dmexe` não são cobertos.
-- XML escapado, erro cortado, `REPLACE(JSON_OBJECT(*), ...)` e união com `*` de tabela fora da lista não são cobertos.
+- XML escapado, erro cortado, SQL escrito de propósito para esconder o nome e união com `*` de tabela fora da lista não são cobertos.
 - Filtro no `WHERE` por uma senha é permitido fora do WhatsApp.
 - Coluna própria `INTERNO` com outro significado sai escondida.

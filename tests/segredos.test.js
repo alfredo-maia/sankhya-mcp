@@ -92,12 +92,35 @@ for (const q of ['WITH A AS (SELECT * FROM TSIUSU) SELECT 1 X FROM DUAL UNION SE
 // CERTIFICADO curto ainda passa pela busca de CPF e e-mail
 for (const v of ['52998224725', 'ana@exemplo.com']) assert.equal(JSON.parse(await chama('mge_crud_find', {}, JSON.stringify({ CERTIFICADO: v }), { mascararDados: true })).CERTIFICADO, MASK);
 
+// ── falhas da segunda revisão ──
+// parâmetro comum em consulta de página
+for (const q of ['SELECT TOP 10 CHAVE, TEXTO FROM TSIPAR', 'SELECT TOP (10) CHAVE, TEXTO FROM TSIPAR', 'SELECT DISTINCT P.CHAVE, P.TEXTO FROM TSIPAR P', 'SELECT * FROM (SELECT CHAVE, TEXTO FROM TSIPAR ORDER BY CHAVE) WHERE ROWNUM <= 50'])
+    assert.deepEqual(await sql(q, P, ['PRECALLSERV', 'br.com.X'], ['FTPROISENHA', V]), [['PRECALLSERV', 'br.com.X'], ['FTPROISENHA', MASK]], q);
+assert.deepEqual(await sql("SELECT TEXTO FROM TSIPAR WHERE CHAVE='ESTNEG' FETCH FIRST 1 ROWS ONLY", ['TEXTO'], ['S1']), [['S1']]);
+// filtro que não vale
+for (const q of ["SELECT TEXTO FROM TSIPAR WHERE CODUSU = 0 -- AND CHAVE = 'PRECALLSERV'", "SELECT TEXTO FROM TSIPAR WHERE CODUSU = 0 /* CHAVE = 'A' */", "SELECT TEXTO FROM TSIPAR WHERE CASE WHEN CHAVE = 'A' AND 1=1 THEN 1 ELSE 1 END = 1"]) assert.deepEqual(await sql(q, ['TEXTO'], [V]), [[MASK]], q);
+for (const q of ['SELECT L.*, P.* FROM AD_LISTA L, TSIPAR P', "SELECT 'A'CHAVE, TEXTO FROM TSIPAR", 'SELECT CHAVE, MAX(TEXTO) OVER () TEXTO FROM TSIPAR', 'SELECT * FROM (SELECT DESCRICAO CHAVE, TEXTO FROM TSIPAR) WHERE ROWNUM <= 5']) assert.deepEqual(await sql(q, P, ['Acesso', V]), [['Acesso', MASK]], q);
+for (const e of ["this.CODUSU IN (SELECT CODUSU FROM TSIPAR WHERE CHAVE = 'PRECALLSERV')", "this.CODUSU = 0 /* CHAVE = 'A' */"]) assert.ok(!(await par(e)).includes(V), e);
+assert.ok(!(await chama('mge_crud_find', { entityName: 'ParametroSistema', criterioFields: { CHAVE: 'ESTNEG' }, filtroPersonalizado: 'this.CODUSU = 0 OR 1=1' }, `<TEXTO>${V}</TEXTO>`)).includes(V));
+assert.ok(!(await chama('mge_crud_find', { entityName: 'ParametroSistema', criterioFields: { CHAVE: '' } }, `<TEXTO>${V}</TEXTO>`)).includes(V));
+// formatos
+for (const t of [`<field name='SENHA'>${V}</field>`, `<field name='SENHA' value='${V}'/>`, `<param name="SENHA"><valor tipo="S">${V}</valor></param>`, `<param name="SENHA"><value><![CDATA[a]${V}]]></value></param>`, `{"parametro":"SENHA","valor":"${V}"}`]) assert.ok(!(await chama('mge_crud_find', {}, t)).includes(V), t);
+// SQL
+for (const q of ["SELECT JSON_VALUE(JSON_OBJECT(*), '$.INTERNO') X FROM TSIUSU", "SELECT REPLACE(JSON_OBJECT(*),'INTERNO','X') X FROM TSIUSU", "SELECT T.X FROM TSIUSU U, JSON_TABLE(JSON_OBJECT(U.*), '$' COLUMNS X PATH '$.INTERNO') T", 'SELECT A.X FROM TSIUSU U CROSS APPLY (SELECT U.* FROM DUAL) A(X)', 'SELECT DBMS_XMLGEN.GETXML(Q) X FROM AD_Q'])
+    assert.match(await sql(q, ['X'], [V]), /^RECUSADO/, q);
+const LISTA = Array.from({ length: 20_000 }, (_, i) => i + 100_000).join(',');
+for (const q of ['WITH P AS (SELECT * FROM TGFPAR), V AS (SELECT CODPARC C FROM P) SELECT * FROM V UNION ALL SELECT * FROM V', 'WITH D(N) AS (SELECT 1 FROM DUAL), P AS (SELECT * FROM TGFPAR) SELECT D.N, P.NOMEPARC X FROM D, P', `SELECT * FROM TGFPAR WHERE CODPARC IN (${LISTA})`, 'SELECT JSON_OBJECT(*) J FROM TSIUSU', "SELECT DBMS_XMLGEN.GETXML( 'SELECT 1 FROM TGFPRO') A FROM DUAL"])
+    assert.equal(recusaDaProtecao('mge_dbexplorer_query', { sql: q }, {}), null, q.slice(0, 90));
+assert.match(checkChannel('mge_crud_find', { criteriaExpression: 'REGEXP_LIKE(this.INTERNO, ?)' }, new Set(['mge_crud_find'])), /senha/);
+
 // WhatsApp não filtra por senha
 assert.match(checkChannel('mge_crud_find', { criteriaExpression: "this.SENHA = 'x'" }, new Set(['mge_crud_find'])), /senha/);
 for (const a of [{ criterioFields: { SENHA: 'x' } }, { criteriaExpression: 'this.Interno LIKE ?' }]) assert.match(checkChannel('mge_crud_find', a, new Set(['mge_crud_find'])), /senha/);
 for (const a of [{ criteriaExpression: "this.NOMEPARC LIKE '%CLIENTE INTERNO%'" }, { criteriaExpression: 'this.DESCRPROD LIKE ?', parameters: [{ type: 'S', value: '%TOKEN USB%' }] }]) assert.equal(checkChannel('mge_crud_find', a, new Set(['mge_crud_find'])), null);
 
-// custo proporcional ao texto
+// custo proporcional ao texto: uma palavra enorme não pode travar o gateway, que atende todas as empresas
+for (const q of ['A', '_', 'CHAVE', 'AS', ' ', '(', '.', "'", 'A ', 'A.', 'A,'].flatMap((x) => { const g = x.repeat(Math.floor(200_000 / x.length)); return [`SELECT ${g} FROM TSIPAR`, `SELECT TEXTO FROM TSIPAR WHERE ${g}`, `WITH X AS (SELECT * FROM TSIUSU), ${g} SELECT 1 FROM DUAL`, `SELECT ${g.slice(0, 18_000)} FROM TSIPAR`, `WITH X AS (SELECT * FROM TSIUSU), ${g.slice(0, 90_000)} SELECT 1 FROM DUAL`, `SELECT * FROM TSIUSU ${g.slice(0, 90_000)}`]; }))
+    for (const s of [{}, { mascararDados: true }]) { const i = Date.now(); await chama('mge_dbexplorer_query', { sql: q }, '{}', s); assert.ok(Date.now() - i < 1000, `${q.slice(0, 50)} (${q.length}) ${JSON.stringify(s)}: ${Date.now() - i} ms`); }
 for (const t of ['SENHA'.repeat(200_000), 'a_'.repeat(400_000) + 'INTERNO', '<SENHA>'.repeat(100_000), '<SENHA><![CDATA['.repeat(60_000), `<SENHA>${' '.repeat(400_000)}`, `<a ${'nome="'.repeat(100_000)}>`, JSON.stringify({ x: 'KEY '.repeat(300_000) })]) { const i = Date.now(); await chama('mge_crud_find', {}, t); assert.ok(Date.now() - i < 1500, `${Date.now() - i} ms`); }
 for (const q of [`SELECT ${'('.repeat(3000)}SENHA${')'.repeat(3000)} X FROM TSIUSU`, `SELECT ${'COUNT( '.repeat(12_000)} FROM TSIUSU PIVOT`, `SELECT ${'AD_'.repeat(30_000)} FROM TSIUSU`, `SELECT ${'AD_'.repeat(200_000)} FROM T`, `SELECT ${'CHAVE '.repeat(15_000)} FROM TSIPAR`, `SELECT TEXTO FROM TSIPAR WHERE CHAVE IN (${"'A',".repeat(15_000)}`]) { const i = Date.now(); recusaDaProtecao('mge_dbexplorer_query', { sql: q }, {}); assert.ok(Date.now() - i < 1500, `${q.slice(0, 20)} ${Date.now() - i} ms`); }
 console.log('segredos: ok');

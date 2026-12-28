@@ -62,7 +62,7 @@ export function checkChannel(name, args, allowed) {
             return 'RECUSADO: pelo WhatsApp o filtro não pode ter subconsulta, comando SQL ou comentário. Use só condições simples sobre os campos da entidade.';
         }
         // '%CONSUMO INTERNO%' é valor procurado; INTERNO = ? é filtro pela senha
-        if (/[=<>]|\b(?:LIKE|IN|IS|BETWEEN)\b/i.test(t) && (t.replace(/'[^']*'/g, ' ').match(WORD) ?? []).some(isSecretField)) return SENHA;
+        if (/[=<>]|LIKE\b|\b(?:IN|IS|BETWEEN|INSTR|SUBSTR)\b/i.test(t) && (t.replace(/'[^']*'/g, ' ').match(WORD) ?? []).some(isSecretField)) return SENHA;
         for (const w of t.match(WORD) ?? []) {
             if (isPersonalField(w.split('.').pop())) {
                 return `RECUSADO: pelo WhatsApp não é possível filtrar por dado pessoal (${w.split('.').pop().toUpperCase()}).`;

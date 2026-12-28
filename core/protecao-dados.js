@@ -162,12 +162,15 @@ function analisar(sql, alvo, prof = 0) {
     let s = sql.trim();
     while (s.startsWith('(') && fimDoParentese(s, 0) === s.length - 1) s = s.slice(1, -1).trim();
     if (/^WITH\b/i.test(s)) {
-        const [cabeca] = cortar(s, /\bSELECT\b/iy); let abre = false;
-        subconsultas(cabeca, alvo, prof, (x) => { r.escapa ||= x.escapa; abre ||= x.estrela || x.pessoais.length > 0; return 'X'; });
-        if (abre && /[\w$#]\s*\([^()]*\)\s*AS\s*\(/i.test(cabeca)) r.escapa = true;
-        if (abre && alvo.tabela) { // SELECT * FROM A, com A aberto no WITH
-            const nomes = new Set([...cabeca.matchAll(/([\w$#]+)\s*(?:\([^()]*\)\s*)?AS\s*\(/gi)].map((m) => m[1].toUpperCase()));
-            alvo = { ...alvo, abertos: new Set([...(alvo.abertos ?? []), ...nomes]) };
+        const [cabeca] = cortar(s, /\bSELECT\b/iy);
+        // um nome do WITH por vez: SELECT * FROM A só traz o campo se o A trouxer
+        for (const parte of alvo.tabela ? cortar(cabeca, /,/y) : [cabeca]) {
+            let abre = false;
+            subconsultas(parte, alvo, prof, (x) => { r.escapa ||= x.escapa; abre ||= x.estrela || x.pessoais.length > 0; return 'X'; });
+            if (!abre) continue;
+            if (/[\w$#]\s*\([^()]*\)\s*AS\s*\(/i.test(parte)) r.escapa = true;
+            const nome = /^\s*(?:WITH\s+)?(?:RECURSIVE\s+)?([\w$#]{1,128})/i.exec(parte)?.[1];
+            if (alvo.tabela && nome) alvo = { ...alvo, abertos: new Set([...(alvo.abertos ?? []), nome.toUpperCase()]) };
         }
         s = s.slice(cabeca.length);
     }
@@ -185,10 +188,12 @@ function bloco(b, alvo, prof) {
     if (!m) return /^\s*\(/.test(b) ? analisar(b.trim().slice(0, fimDoParentese(b.trim(), 0) + 1), alvo, prof + 1) : r;
     const [lista, ...resto] = cortar(b.slice(m[0].length), /\bFROM\b/iy);
     const itens = cortar(lista.replace(/^\s*(?:DISTINCT|UNIQUE|ALL)\b/i, '').replace(/^\s*TOP\s*\(?\s*\d+\s*\)?/i, ''), /,/y);
-    const donos = []; // de quem é cada *: A.* é A
+    let emFuncao = false; const donos = []; // de quem é cada *: A.* é A
     itens.forEach((bruto, i) => {
         if (/^\s*(?:[\w$#]+\s*\.\s*)*\*\s*$/.test(bruto)) { r.estrela = true; donos.push(/([\w$#]+)\s*\.\s*\*/.exec(bruto)?.[1]); r.nomes.push(null); return; }
         const item = subconsultas(semUsoInterno(bruto), alvo, prof, (x) => { r.escapa ||= x.escapa; return x.pessoais.length || x.estrela ? alvo.nome : 'X'; });
+        // JSON_VALUE(JSON_OBJECT(*), '$.INTERNO'): só JSON_OBJECT(*) sozinho mantém o nome do campo
+        if (alvo.tabela && /\(\s*(?:[\w$#]{1,128}\s*\.\s*)?\*\s*\)/.test(item) && !/^\s*JSON_OBJECT\s*\([^()]*\)\s*(?:AS\s+)?[\w$#]*\s*$/i.test(item)) emFuncao = true;
         const nome = nomeDeSaida(item);
         r.nomes.push(nome);
         if (!tem(item, alvo)) return;
@@ -200,7 +205,10 @@ function bloco(b, alvo, prof) {
     const fonte = subconsultas(de, alvo, prof, (x) => { r.escapa ||= x.escapa; abre ||= x.estrela || x.pessoais.length > 0; return 'X'; });
     // A.* de uma subconsulta já conferida não traz as colunas da tabela ao lado
     const deSub = new Set([...fonte.matchAll(/\(X\)\s*(?:AS\s+)?([\w$#]+)/gi)].map((x) => x[1].toUpperCase()));
-    if (r.estrela && alvo.tabela) r.estrela = abre || (alvo.tabela.test(fonte) && !donos.every((d) => d && deSub.has(d.toUpperCase()))) || (!!alvo.abertos && (fonte.match(PALAVRA) ?? []).some((w) => alvo.abertos.has(w.toUpperCase())));
+    const nomes = new Set(r.estrela && alvo.tabela ? (fonte.toUpperCase().match(PALAVRA) ?? []) : []);
+    if (emFuncao && (abre || alvo.tabela.test(fonte))) r.escapa = true;
+    // U.* com U de fora (APPLY, LATERAL) pode ser qualquer tabela
+    if (r.estrela && alvo.tabela) r.estrela = abre || donos.some((d) => d && !nomes.has(d.toUpperCase())) || (alvo.tabela.test(fonte) && !donos.every((d) => d && deSub.has(d.toUpperCase()))) || (!!alvo.abertos && [...nomes].some((w) => alvo.abertos.has(w)));
     if ((abre || tem(fonte, alvo)) && COM_COLUNAS.test(fonte)) r.escapa = true;
     return r;
 }
@@ -233,7 +241,9 @@ export function sqlRenomeiaSegredo(texto, parametros = null) {
     if (!cita && !alvo.tabela.test(s)) return false;
     const i = s.search(/\b(?:WITH|SELECT)\b/i);
     if (i < 0) return false;
-    if (s.length > 100_000) return true;
+    // grande demais para analisar: sem citar o campo, só * com união, WITH ou colunas renomeadas o traria
+    if (s.length > 100_000) return cita || (s.includes('*') && /\b(?:UNION|WITH|MINUS|INTERSECT|EXCEPT)\b|\)\s{0,20}[\w$#]{1,128}\s{0,20}\(/i.test(s));
+    if (/\b(?:JSON_TABLE|OPENJSON)\b/i.test(s) && /\bJSON_OBJECT\b|\bFOR\s{1,20}JSON\b/i.test(s)) return true;
     if (cita && REMODELA.test(s)) return true; // PIVOT e parecidos só trocam o nome de coluna citada
     return analisar(s.slice(i).replace(/;\s*$/, ''), alvo).escapa;
 }
@@ -243,7 +253,8 @@ const SQL_EM_TEXTO = /\b(?:DBMS_XMLGEN|DBMS_XMLQUERY|DBMS_SQL|XMLQUERY|XMLTABLE|
 
 // Os que valem em toda empresa: XMLTABLE e XMLQUERY só leem XML, salvo quando buscam tabela.
 const EXECUTA_TEXTO = /\b(?:DBMS_XMLGEN|DBMS_XMLQUERY|DBMS_SQL|DBURITYPE|SYS_DBURIGEN|OPENQUERY|OPENROWSET|OPENDATASOURCE)\b|oradb:|ora:view|fn:collection/i;
-const MONTA_TEXTO = /\|\||\b(?:CONCAT|N?CHR|REPLACE|TRANSLATE|REVERSE|UNISTR|UTL_\w+)\s{0,20}\(/i;
+// montado em partes, ou vindo de coluna: GETXML(Q)
+const MONTA_TEXTO = /DBMS_XML(?:GEN|QUERY)\s{0,20}\.\s{0,20}\w{1,60}\s{0,20}\(\s{0,20}(?!n?q?'|\s)|\|\||\b(?:CONCAT|N?CHR|REPLACE|TRANSLATE|REVERSE|UNISTR|UTL_\w+)\s{0,20}\(/i;
 
 /** Textos com SQL nesta chamada. */
 function sqls(name, args) {
@@ -281,13 +292,13 @@ const temMarca = (t) => t.includes(MASK) || t.trim() === BLOQUEADO || t.includes
 
 /** Senha, token e chave: vale em todas as empresas. */
 function recusaDeSegredo(name, args) {
-    const termina = 'O MCP nunca envia senha, token ou chave à IA, em nenhuma empresa.';
+    const termina = 'Senha, token e chave são escondidos da IA em todas as empresas.';
     if (name === 'mge_relatorio_gerar') { // o resumo do relatório traz o valor com outro nome
-        const texto = leParametros(name, textos(args), args)?.seguro === false;
+        const texto = leParametros(name, textos(args), limpar, args)?.seguro === false;
         const campo = [args?.agruparPor, args?.somar, args?.empilharPor, args?.evolucaoPor].flat().flatMap((c) => String(c ?? '').split(',')).find((c) => isSecretField(c) || (texto && ehTextoDeParametro(c.trim())));
         return campo ? `RECUSADO: ${campo.trim()} guarda ou pode guardar senha, token ou chave. ${termina}` : null;
     }
-    const lista = sqls(name, args); const parametros = lista.length ? leParametros(name, lista) : null;
+    const lista = sqls(name, args); const parametros = lista.length ? leParametros(name, lista, limpar) : null;
     if (lista.some((t) => EXECUTA_TEXTO.test(t) && (MONTA_TEXTO.test(t) || TABELA_COM_SEGREDO.test(t) || tem(t, { eh: isSecretField })))) {
         return `RECUSADO: este SQL executa outro SQL dentro de um texto, que cita uma tabela com senhas ou é montado em partes. ${termina} Escreva a consulta diretamente.`;
     }
@@ -337,7 +348,7 @@ export async function comProtecao(ctx, request, chamar, recusar, recusas) {
     if (recusas.has(result) || (!canal && SEM_CADASTRO.test(name))) return result;
     const abertos = argumentos(name, args ?? {});
     const listas = name === 'mge_generic_raw_service' ? listasPedidas(abertos.payload) : null;
-    const parametros = leParametros(name, textos(abertos), abertos);
+    const parametros = leParametros(name, textos(abertos), limpar, abertos);
     if (!(prot.mascarar || prot.bloquear)) return maskSegredos(result, listas, parametros);
     return maskResult(result, regraDe(prot, listas, respostaDaFolha(name, abertos), parametros));
 }

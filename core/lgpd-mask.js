@@ -120,7 +120,7 @@ function linhaPosicional(row, regra) {
     });
 }
 
-const NOME_DO_PAR = ['name', 'nome', 'fieldName', 'campo', 'chave', 'key'];
+const NOME_DO_PAR = ['name', 'nome', 'fieldName', 'campo', 'chave', 'key', 'parametro'];
 const VALOR_DO_PAR = new Set(['value', 'valor', '$', 'content', 'conteudo', 'text']);
 
 // `nomes`: campos do JSON posicional do Sankhya (metadata.fields.field → f0, f1...)
@@ -177,10 +177,10 @@ function maskXml(xml, regra) {
         return marca ? `<${tag}${attrs}>${marca}</${tag}>` : m;
     });
     // <campo nome="SENHA">v</campo>, <field name="SENHA" value="v"/>, <SENHA><value>v</value></SENHA>
-    s = s.replace(/<((?:\w{1,64}:)?)([A-Za-z_][\w$]{0,127})(\s[^<>]*)?>(\s*(?:<(?:value|valor)>\s*)?)(<!\[CDATA\[(?:(?!<!\[CDATA\[)[^\]])*\]\]>|[^<]*)/g, (m, ns, tag, attrs = '', meio, valor) => {
-        const nome = isSecretField(tag) ? tag : /(?:^|\s)(?:name|nome|campo|chave|fieldName)\s*=\s*"([^"]{1,128})"/i.exec(attrs)?.[1];
+    s = s.replace(/<((?:\w{1,64}:)?)([A-Za-z_][\w$]{0,127})(\s[^<>]*)?>(\s*(?:<(?:value|valor)(?:\s[^<>]*)?>\s*)?)(<!\[CDATA\[(?:(?!<!\[CDATA\[|\]\]>)[\s\S])*\]\]>|[^<]*)/g, (m, ns, tag, attrs = '', meio, valor) => {
+        const nome = isSecretField(tag) ? tag : /(?:^|\s)(?:name|nome|campo|chave|fieldName)\s*=\s*["']([^"']{1,128})["']/i.exec(attrs)?.[1];
         if (!nome || !isSecretField(nome)) return m;
-        const novos = attrs.replace(/((?:^|\s)(?:value|valor)\s*=\s*")([^"]*)"/gi, (a, antes, v) => (troca(nome, v) ? `${antes}${MASK}"` : a));
+        const novos = attrs.replace(/((?:^|\s)(?:value|valor)\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi, (a, antes, d, x) => (troca(nome, d ?? x) ? `${antes}"${MASK}"` : a));
         return `<${ns}${tag}${novos}>${meio}${troca(nome, valor) ? MASK : valor}`;
     });
     // atributo com o nome do campo

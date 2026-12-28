@@ -37,38 +37,55 @@ const PARAMETRO = /SENHA|PASS(?!INAT)|PWD|SECRET|TOKEN|(?:API|ACCESS|PRIVATE)_?K
 export const parametroSecreto = (chave) => PARAMETRO.test(String(chave?.$ ?? chave ?? ''));
 export const ehTextoDeParametro = (nome) => /(?:^|[._])TEXTO(?::\w+)?$/i.test(String(nome ?? ''));
 
-const NEGA = /\|\||\b(?:OR|NOT|CONCAT)\b/i;
+const NEGA = /\|\||\b(?:OR|NOT|CONCAT|CASE|SELECT)\b/i;
 /** A condição só deixa passar CHAVE igual a nomes escritos por extenso (ou "?")? */
 function filtraChave(condicao) {
     if (NEGA.test(condicao.replace(/'[^']*'/g, "''").replace(/\bIS\s{1,20}NOT\s{1,20}NULL\b/gi, ''))) return false;
-    return /(?<![\w$#])(?:[A-Za-z_]\w{0,60}\.)?CHAVE\s{0,20}(?:=\s{0,20}(?:'[^']*'|\?)|IN\s{0,20}\(\s{0,20}(?:'[^']*'|\?)(?:\s{0,20},\s{0,20}(?:'[^']*'|\?))*\s{0,20}\))(?=\s*(?:$|\)|AND\b|ORDER\b|GROUP\b|;))/i.test(condicao);
+    return /(?<![\w$#])(?:[A-Za-z_]\w{0,60}\.)?CHAVE\s{0,20}(?:=\s{0,20}(?:'[^']*'|\?)|IN\s{0,20}\(\s{0,20}(?:'[^']*'|\?)(?:\s{0,20},\s{0,20}(?:'[^']*'|\?))*\s{0,20}\))(?=\s*(?:$|\)|AND\b|ORDER\b|GROUP\b|FETCH\b|OFFSET\b|LIMIT\b|;))/i.test(condicao);
 }
 // {criterioFields: {CHAVE: 'X'}}: CHAVE como filtro, e não na lista de campos
-const temChave = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).some(([k, x]) => /^CHAVE$/i.test(k) && typeof (x?.$ ?? x) === 'string' && !/%/.test(x?.$ ?? x));
+const temChave = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).some(([k, x]) => /^CHAVE$/i.test(k) && typeof (x?.$ ?? x) === 'string' && /^[^%]+$/.test(x?.$ ?? x));
 
-/** SQL na TSIPAR. `linha`: a coluna CHAVE da resposta é mesmo a chave daquele TEXTO. */
+const ANTES_DE_COLUNA = new Set([undefined, ',', '(', '.', 'SELECT', 'DISTINCT', 'UNIQUE', 'ALL']);
+/**
+ * SQL na TSIPAR, já sem comentários e com os textos vazios (''). `linha`: a coluna CHAVE da resposta é mesmo a
+ * chave daquele TEXTO. Lê palavra por palavra: o custo é proporcional ao texto.
+ */
 function sqlDeParametros(sql) {
-    const s = sql.replace(/'[^']*'/g, "''");
-    const conta = (re) => (s.match(re) ?? []).length;
-    const simples = conta(/\bSELECT\b/gi) === 1 && !/\b(?:UNION|MINUS|INTERSECT|EXCEPT)\b/i.test(s);
-    const lista = s.split(/\bFROM\b/i)[0];
-    const donos = new Set([...lista.matchAll(/(?:([\w$#]+)\s*\.\s*)?\b(?:CHAVE|TEXTO)\b/gi)].map((m) => (m[1] ?? '').toUpperCase()));
-    const apelido = [...lista.matchAll(/([\w$#]+|[)'"\]])\s+(?:AS\s+)?["[]?CHAVE\b/gi)].some((m) => !/^(?:SELECT|DISTINCT|UNIQUE|ALL)$/i.test(m[1]));
-    const de = /\bFROM\b([\s\S]*?)(?:\bWHERE\b|$)/i.exec(s)?.[1] ?? '';
-    const onde = sql.slice(sql.search(/\bWHERE\b/i) + 5);
-    return { linha: simples && donos.size <= 1 && !apelido, seguro: simples && !/,|\bJOIN\b|\bAPPLY\b/i.test(de) && /\bWHERE\b/i.test(s) && filtraChave(onde) };
+    if (sql.length > 20_000) return { linha: false, seguro: false };
+    let s = sql.replace(/;\s*$/, '');
+    // página: SELECT * FROM (SELECT CHAVE, TEXTO ...) WHERE ROWNUM <= 50
+    const dentro = /^\s*SELECT\s+\*\s*FROM\s*\((\s*SELECT\b[\s\S]*)\)\s*(?:[A-Za-z]\w{0,60}\s*)?(?:WHERE\s+ROWNUM\s*<=?\s*\d+\s*)?$/i.exec(s)?.[1];
+    if (dentro) s = dentro;
+    s = s.replace(/\bTOP\s{0,9}\(?\s{0,9}\d{1,9}\s{0,9}\)?/i, ' ');
+    const simples = (s.match(/\bSELECT\b/gi) ?? []).length === 1 && !/\b(?:UNION|MINUS|INTERSECT|EXCEPT|OVER)\b/i.test(s);
+    const [lista, resto = ''] = s.split(/\bFROM\b/i);
+    const [de, onde] = resto.split(/\bWHERE\b/i);
+    const junta = /,|\bJOIN\b|\bAPPLY\b/i.test(de);
+    const p = lista.toUpperCase().match(/[\w$#]+|[^\s\w$#]/g) ?? [];
+    const donos = new Set(); let apelido = false;
+    p.forEach((w, i) => {
+        if (w !== 'CHAVE' && w !== 'TEXTO') return;
+        donos.add(p[i - 1] === '.' ? p[i - 2] : '');
+        if (w === 'CHAVE' && !ANTES_DE_COLUNA.has(p[i - 1])) apelido = true;
+    });
+    return { linha: simples && donos.size <= 1 && !apelido && !(junta && p.includes('*')), seguro: simples && !junta && onde !== undefined && filtraChave(onde) };
 }
 
 /**
  * O pedido lê parâmetros? null | {seguro, linha}. `seguro`: só traz parâmetros citados pelo nome, e nenhum é
  * de senha. Sem isso, TEXTO só aparece na linha que traz junto uma CHAVE comum (`linha`).
  */
-export function leParametros(name, textos, args = null) {
+export function leParametros(name, textos, limpar, args = null) {
     if (name !== 'mge_pref_ler' && !textos.some((t) => /\bTSIPAR\b|\bParametroSistema\b/i.test(t))) return null;
     const secreto = textos.some((t) => PARAMETRO.test(t));
     if (name === 'mge_pref_ler') return { seguro: !secreto, linha: true };
-    const sqls = textos.filter((t) => /\bSELECT\b/i.test(t) && /\bFROM\b/i.test(t)).map(sqlDeParametros);
+    const { criterioFields, criteriaExpression, filtroPersonalizado } = args ?? {};
+    if (criterioFields || criteriaExpression) { // ferramentas crud: o filtro é uma condição, não um SQL
+        const cond = typeof criteriaExpression === 'string' && criteriaExpression.length < 20_000 && filtraChave(limpar(criteriaExpression));
+        return { seguro: !secreto && !filtroPersonalizado && (temChave(criterioFields) || cond), linha: true };
+    }
+    const sqls = textos.filter((t) => /\bSELECT\b/i.test(t) && /\bFROM\b/i.test(t)).map((t) => sqlDeParametros(limpar(t)));
     if (sqls.length) return { seguro: !secreto && sqls.every((x) => x.seguro), linha: sqls.every((x) => x.linha) };
-    const seguro = temChave(args?.criterioFields) || (typeof args?.criteriaExpression === 'string' && filtraChave(args.criteriaExpression));
-    return { seguro: !secreto && seguro, linha: true };
+    return { seguro: false, linha: true };
 }
