@@ -6,6 +6,7 @@
 // antes de sair: o valor voltaria sem ser reconhecido.
 
 import { BLOQUEADO, MASK, isPersonalField, isSensitiveField, maskResult, regraDe } from './lgpd-mask.js';
+import { MINIMO_PESSOAS, citaFolha, semTotaisDeFolha } from './folha.js';
 import { READ_TOOLS } from './tool-policy.js';
 
 // Dicionário, telas, código-fonte e ajuda: não devolvem cadastro de pessoa, e trocar trecho de código o
@@ -198,8 +199,12 @@ const DICA = /\(\s*(?:NOLOCK|READUNCOMMITTED|READPAST|UPDLOCK|ROWLOCK|HOLDLOCK|T
 const REMODELA = /\b(?:UNPIVOT|PIVOT|MODEL|MATCH_RECOGNIZE|VALUES|TABLE|JSON_TABLE|STRING_SPLIT|OPENJSON)\b/i;
 
 /** O SQL devolve dado pessoal com um nome que a máscara não reconheceria? */
-export function sqlRenomeiaPessoal(texto) {
-    const s = limpar(String(texto ?? '')).replace(DICA, ' ');
+export function sqlRenomeiaPessoal(texto, daFolha = false) {
+    let s = limpar(String(texto ?? '')).replace(DICA, ' ');
+    const totais = s.length > 100_000 ? null : semTotaisDeFolha(s, (n) => isPersonalField(n, daFolha));
+    // VLRMOV na folha é salário: recebe um nome que a análise reconhece como pessoal
+    if (totais !== null) s = totais;
+    else if (daFolha) s = s.replace(PALAVRA, (w) => (isPersonalField(w, daFolha) && !isPersonalField(w) ? `${w}_SAL` : w));
     const i = s.search(/\b(?:WITH|SELECT)\b/i);
     if (i < 0) return false;
     if (s.length > 100_000 || REMODELA.test(s)) return temPessoal(s); // grande demais para analisar
@@ -214,6 +219,16 @@ function sqls(name, args) {
     if (name === 'mge_dbexplorer_query') return [String(args?.sql ?? '')];
     if (name !== 'mge_generic_raw_service') return [];
     return textos(args.payload).filter((t) => /\bselect\b/i.test(t));
+}
+
+/** A resposta traz valores da folha por funcionário? Total por grupo, já conferido, não. */
+function respostaDaFolha(name, args) {
+    const daFolha = citaFolha(textos(args, true));
+    // relatório: só interessa o que ele soma; contar pessoas não é valor da folha
+    if (name === 'mge_relatorio_gerar') return [args?.somar ?? []].flat().some((c) => isPersonalField(c, daFolha)) && 'relatorio';
+    if (!daFolha || name !== 'mge_dbexplorer_query') return daFolha;
+    const s = limpar(String(args?.sql ?? '')).replace(DICA, ' ');
+    return (s.length > 100_000 || semTotaisDeFolha(s, (n) => isPersonalField(n, daFolha)) === null) && daFolha;
 }
 
 /** Listas de campos pedidas ao serviço genérico, para a resposta que só traz a posição. */
@@ -244,13 +259,15 @@ export function recusaDaProtecao(name, brutos, prot) {
     if (sqls(name, args).some((t) => SQL_EM_TEXTO.test(t))) {
         return 'RECUSADO: este SQL usa uma função que executa outro SQL dentro de um texto, e a proteção de dados desta empresa não consegue conferi-lo. Escreva a consulta diretamente.';
     }
+    const daFolha = citaFolha(textos(args, true));
     if (prot.bloquear) {
         for (const t of textos(args, true)) {
-            const campo = (limpar(t, true).match(PALAVRA) ?? []).find((w) => isSensitiveField(w));
+            const campo = (limpar(t, true).match(PALAVRA) ?? []).find((w) => isSensitiveField(w, daFolha));
             if (campo) return `RECUSADO: ${campo.toUpperCase()} é dado pessoal sensível (LGPD, art. 5º, II), e esta empresa não o envia à IA. Não tente por outro campo ou serviço. Diga à pessoa para consultar no próprio Sankhya.`;
         }
     }
-    if (prot.mascarar && sqls(name, args).some(sqlRenomeiaPessoal)) {
+    if (prot.mascarar && sqls(name, args).some((t) => sqlRenomeiaPessoal(t, daFolha))) {
+        if (daFolha) return `RECUSADO: esta empresa não envia à IA valores da folha por funcionário. Peça só o total por grupo de ${MINIMO_PESSOAS} pessoas ou mais, em um SELECT sem subconsulta. Ex.: SELECT CODEMP, SUM(VLREVENTO) TOTAL FROM TFPFOL GROUP BY CODEMP HAVING COUNT(DISTINCT CODFUNC) >= ${MINIMO_PESSOAS}. Com JOIN, conte o CODFUNC da mesma tabela do valor e com o mesmo apelido: SUM(L.VLREVENTO) com COUNT(DISTINCT L.CODFUNC). Outro dado pessoal da folha precisa vir com o nome original, sem apelido.`;
         return 'RECUSADO: este SQL devolve dado pessoal com outro nome (apelido, expressão ou união), ou usa * em uma união, e a proteção desta empresa não o reconheceria. Traga o campo com o nome original (ex.: SELECT CODPARC, TELEFONE), que sai mascarado, ou use COUNT. Filtrar por ele no WHERE é permitido.';
     }
     return null;
@@ -267,5 +284,5 @@ export async function comProtecao(ctx, request, chamar, recusar, recusas) {
     const canal = antes.canal || depois.canal;
     const prot = { mascarar: antes.mascarar || depois.mascarar, bloquear: antes.bloquear || depois.bloquear };
     if (recusas.has(result) || !(prot.mascarar || prot.bloquear) || (!canal && SEM_CADASTRO.test(name))) return result;
-    return maskResult(result, regraDe(prot, name === 'mge_generic_raw_service' ? listasPedidas(argumentos(name, args ?? {}).payload) : null));
+    return maskResult(result, regraDe(prot, name === 'mge_generic_raw_service' ? listasPedidas(argumentos(name, args ?? {}).payload) : null, respostaDaFolha(name, argumentos(name, args ?? {}))));
 }

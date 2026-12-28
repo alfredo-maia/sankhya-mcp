@@ -348,6 +348,9 @@ O que você consulta por aqui é enviado ao fornecedor da IA. Peça só o necess
 ## Quando a empresa protege os dados
 - [protegido] e [bloqueado] são o texto da máscara, não o valor. Nunca grave, compare ou some esse texto; diga à pessoa que o dado é protegido.
 - SQL: traga o campo pessoal com o nome original, sem apelido nem expressão, ou use COUNT. Filtrar no WHERE é permitido.
+- Folha: valor por funcionário não sai. Peça o total de um grupo de 5 pessoas ou mais, em um SELECT sem subconsulta:
+  SELECT CODEMP, SUM(VLREVENTO) TOTAL FROM TFPFOL GROUP BY CODEMP HAVING COUNT(DISTINCT CODFUNC) >= 5
+  Com JOIN, conte o CODFUNC da mesma tabela do valor: SUM(L.VLREVENTO) com COUNT(DISTINCT L.CODFUNC).
 - Campo sensível é recusado. Não tente por outro campo ou serviço: a consulta é feita no próprio Sankhya.`;
 
 export const TEMAS = Object.keys(T);
