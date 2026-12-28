@@ -9,6 +9,7 @@
 // Tudo isso vale mesmo que a IA seja enganada por injeção de prompt, ou que alguém use o
 // token do WhatsApp direto no MCP.
 import { isPersonalField } from './lgpd-mask.js';
+import { isSecretField } from './segredos.js';
 
 // Ferramentas cujo texto vai ao portal, não ao ERP: relatórios salvos e a busca nas conversas anteriores.
 const PORTAL_TOOLS = new Set(['sankhya_receitas_listar', 'sankhya_receita_ler', 'sankhya_receita_salvar', 'sankhya_receita_apagar',
@@ -57,6 +58,7 @@ export function checkChannel(name, args, allowed) {
             return 'RECUSADO: pelo WhatsApp o filtro não pode ter subconsulta, comando SQL ou comentário. Use só condições simples sobre os campos da entidade.';
         }
         for (const w of t.match(WORD) ?? []) {
+            if (isSecretField(w)) return 'RECUSADO: pelo WhatsApp não é possível consultar nem filtrar por senha, token ou chave.';
             if (isPersonalField(w.split('.').pop())) {
                 return `RECUSADO: pelo WhatsApp não é possível filtrar por dado pessoal (${w.split('.').pop().toUpperCase()}).`;
             }

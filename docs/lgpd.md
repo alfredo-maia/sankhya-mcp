@@ -34,6 +34,20 @@ Este texto orienta o desenvolvimento e não substitui parecer jurídico. A lógi
 
 Os agentes recebem a orientação de consultar só o necessário (`mge_guia tema="dados-pessoais"`), mas orientação não é trava.
 
+## Senhas, tokens e chaves
+
+O Sankhya guarda senhas em campos comuns de tabela. O MCP **nunca as envia à IA, em nenhuma empresa**, mesmo com a máscara desligada. Não há opção para ligar ou desligar.
+
+- **O que é escondido:** campos de senha, token, chave de API, segredo e certificado, como `SENHASMTP`, `TOKENNFSE`, `CLIENTSECRET` e `SENCLIPIX`. `INTERNO` também: é a senha do usuário (`TSIUSU`) e a do certificado digital (`TSICDI`).
+- **O que continua aparecendo:** datas e quantidades sobre a senha (`DTULTIMASENHA`), indicador `S`/`N`, `CLIENTID`, chave de acesso da nota e `ID_INTERNO`.
+- **SQL que troca o nome é recusado**, como `INTERNO AS X`. União com `*` também, se citar uma tabela que guarda senha. Para saber se há senha, use `CASE WHEN SENHASMTP IS NULL THEN 'N' ELSE 'S' END TEM_SENHA`.
+- **Relatório** agrupado ou somado por um desses campos é recusado.
+- **Parâmetros do sistema (`TSIPAR`):** o nome está em `CHAVE` e o valor, em `TEXTO`. `TEXTO` aparece quando a `CHAVE` vem junto ou é filtrada por um nome comum, e é escondido quando o parâmetro é de senha. Em resposta XML, só o filtro pela `CHAVE` conta.
+
+A regra fica em `core/segredos.js`. Coluna própria chamada `INTERNO` com outro significado também sai escondida, exceto quando o valor é `S` ou `N`.
+
+**O que isto não cobre:** senha em campo com nome fora do padrão (como `HASH` do acesso remoto ou senha de portaria em `NUMPORT`), em texto livre, em log do servidor, em código-fonte de módulo ou em ação agendada; código executado no banco por `mge_dmexe`; e dedução por filtro no `WHERE`. Se uma senha já foi enviada antes, esta trava não a recolhe: troque-a.
+
 ## Como proteger
 
 No portal, como administrador: **Integrações / Recursos**, a empresa, aba **Dados pessoais**. As duas opções são independentes. **Quem já está conectado continua como antes até reconectar** ou selecionar a empresa de novo.
@@ -65,7 +79,7 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
 - **Conte o `CODFUNC` da mesma tabela do valor.** Em `SUM(L.VLREVENTO)`, use `COUNT(DISTINCT L.CODFUNC)`, com o mesmo apelido nos dois. Contar o cadastro aceitaria um setor em que só uma pessoa recebeu.
 - Contagem não é valor: `COUNT(*) TOTAL` aparece.
 - O total precisa ser um `SELECT` só, com `SUM` simples. Subconsulta, `CASE`, `MAX`, `OR` no `HAVING` ou filtro por um funcionário fazem o pedido voltar à regra normal: recusado ou escondido.
-- `mge_crud_resumir` e `mge_relatorio_gerar` não conferem o tamanho do grupo, então a soma da folha sai escondida na resposta à IA. A contagem aparece. O PDF do relatório sai completo pelo link.
+- `mge_crud_resumir` e `mge_relatorio_gerar` não conferem o tamanho do grupo, então a soma da folha sai escondida na resposta à IA. A contagem aparece. O arquivo do relatório (PDF, imagem ou planilha) sai completo pelo link.
 
 ### Consultas recusadas por cautela
 
@@ -77,7 +91,6 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
 
 - **Nome e razão social.** Continuam aparecendo.
 - **Diferença entre totais.** Quem compara o total do setor em dois meses, ou com e sem um filtro, pode deduzir o valor de uma pessoa.
-- **Senhas guardadas em campos do ERP,** como `SENHASMTP`. Não consulte esses campos.
 - **Conta bancária e órgão emissor.** Ainda não são escondidos.
 - **PDF, imagem, planilha e XML de nota** gerados pelo MCP: o arquivo sai completo pelo link.
 - **Campo com nome fora do padrão**, como um `AD_CONTATO2` com telefone sem formatação, ou uma *view* que já renomeou o campo. Telefone, e-mail e CPF/CNPJ válidos ainda são reconhecidos pelo formato; os demais, não.
@@ -124,4 +137,4 @@ A medição conta **depois** da proteção: o que virou `[protegido]` ou `[bloqu
 
 ## Próximas etapas
 
-Opção para nome e razão social, senhas em campos do ERP e conferência dos campos próprios (`AD_`) de cada cliente. Histórico: issues [#187](https://github.com/alfredo-maia/sankhya-mcp/issues/187), [#191](https://github.com/alfredo-maia/sankhya-mcp/issues/191), [#194](https://github.com/alfredo-maia/sankhya-mcp/issues/194), [#196](https://github.com/alfredo-maia/sankhya-mcp/issues/196) e [#202](https://github.com/alfredo-maia/sankhya-mcp/issues/202).
+Opção para nome e razão social e conferência dos campos próprios (`AD_`) de cada cliente. Histórico: issues [#187](https://github.com/alfredo-maia/sankhya-mcp/issues/187), [#191](https://github.com/alfredo-maia/sankhya-mcp/issues/191), [#194](https://github.com/alfredo-maia/sankhya-mcp/issues/194), [#196](https://github.com/alfredo-maia/sankhya-mcp/issues/196), [#202](https://github.com/alfredo-maia/sankhya-mcp/issues/202) e [#204](https://github.com/alfredo-maia/sankhya-mcp/issues/204).

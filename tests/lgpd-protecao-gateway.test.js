@@ -17,6 +17,7 @@ const erp = http.createServer((req, res) => {
         res.setHeader('content-type', 'application/json');
         if (/MobileLoginSP\.login/.test(req.url)) return res.end(JSON.stringify({ status: '1', responseBody: { jsessionid: { $: 'S1' } } }));
         enviados.push(corpo);
+        if (/TSIUSU/.test(corpo)) return res.end(JSON.stringify({ status: '1', responseBody: { fieldsMetadata: [{ name: 'NOMEUSU' }, { name: 'INTERNO' }], rows: [['TESTE', 'senha-ficticia-1']] } }));
         return res.end(JSON.stringify({ status: '1', responseBody: { fieldsMetadata: [{ name: 'NOMEPARC' }, { name: 'CGC_CPF' }, { name: 'CODCID10' }], rows: [['ANA FICTICIA', '52998224725', 'F32']] } }));
     });
 });
@@ -53,6 +54,9 @@ try {
         const antes = enviados.length;
         assert.equal((await sql(c, "SELECT NOMEPARC || ' -- ' A, CGC_CPF X FROM TGFPAR")).erro, !cpf, id); assert.equal((await sql(c, 'SELECT CODCID10 FROM TGFPAR')).erro, !cid, id);
         assert.equal(enviados.length - antes, cpf + cid, `${id}: recusa não chega ao ERP`);
+        // senha: escondida em toda empresa, mesmo sem nenhuma opção ligada
+        const u = await sql(c, 'SELECT * FROM TSIUSU'); assert.match(u.t, /TESTE/, id); assert.ok(!u.t.includes('senha-ficticia-1'), id); assert.match(u.t, /\[protegido\]/, id);
+        const n0 = enviados.length; assert.equal((await sql(c, 'SELECT INTERNO AS X FROM TSIUSU')).erro, true, id); assert.equal(enviados.length, n0, id);
         const n = enviados.length;
         const g = await c.callTool({ name: 'mge_dmexe', arguments: { plsql: "BEGIN UPDATE TGFPAR SET EMAIL='[protegido]'; END;", confirm: true } });
         assert.match(JSON.stringify(g), /Nada foi enviado/, id); assert.equal(enviados.length, n, 'a máscara nunca é gravada');

@@ -11,6 +11,7 @@
 // O valor vira MASK; campo vazio continua vazio.
 
 import { ehCidDaFolha, ehValorDeFolha } from './folha.js';
+import { ehTextoDeParametro, isSecretField, naoEhSegredo, parametroSecreto, temPista } from './segredos.js';
 
 export const MASK = '[protegido]';
 export const BLOQUEADO = '[bloqueado]';
@@ -84,18 +85,23 @@ export function maskPatterns(text) {
 }
 
 // Regra: `campo(nome)` diz o texto que entra no lugar do valor (ou null); `padroes` liga a 2ª camada.
-const PESSOAL = { campo: (n) => (isPersonalField(n) ? MASK : null), padroes: true };
+const PESSOAL = { campo: (n) => (isSecretField(n) || isPersonalField(n) ? MASK : null), padroes: true };
 
 /**
  * Regra para as opções da empresa. Campo sensível tem prioridade sobre o pessoal.
  * `daFolha`: a consulta é à folha, e nomes comuns como VALOR contam (core/folha.js).
+ * Senha, token e chave (core/segredos.js) valem sempre; `parametros`: a consulta é à TSIPAR.
  * `listas` (serviço genérico): campos pedidos, para a resposta que traz só a posição ([["1","1132654321"]]).
  */
-export function regraDe({ mascarar, bloquear }, listas = null, daFolha = false) {
-    return { campo: (n) => (bloquear && isSensitiveField(n, daFolha) ? BLOQUEADO : mascarar && isPersonalField(n, daFolha) ? MASK : null), padroes: !!mascarar, listas, padrao: mascarar ? MASK : BLOQUEADO };
+export function regraDe({ mascarar, bloquear }, listas = null, daFolha = false, parametros = null) {
+    const segredo = (n) => isSecretField(n) || (parametros?.seguro === false && ehTextoDeParametro(n));
+    const campo = (n) => (segredo(n) ? MASK : bloquear && isSensitiveField(n, daFolha) ? BLOQUEADO : mascarar && isPersonalField(n, daFolha) ? MASK : null);
+    // linha da TSIPAR com a CHAVE junto: ela diz se o TEXTO é senha
+    const daLinha = parametros && ((chave) => regraDe({ mascarar, bloquear }, listas, daFolha, { seguro: !parametroSecreto(chave) }));
+    return { campo, padroes: !!mascarar, listas, padrao: mascarar || !bloquear ? MASK : BLOQUEADO, daLinha };
 }
 
-const trocar = (v, marca, nome) => (v === null || v === undefined || v === '' || (marca === MASK && ehImposto(nome, v)) ? v : marca);
+const trocar = (v, marca, nome) => (v === null || v === undefined || v === '' || (marca === MASK && (ehImposto(nome, v) || (isSecretField(nome) && naoEhSegredo(nome, v)))) ? v : marca);
 
 function trocarTudo(v, marca, nome) {
     if (Array.isArray(v)) return v.map((x) => trocarTudo(x, marca, nome));
@@ -122,6 +128,7 @@ function maskJson(v, regra, nomes = null) {
     if (typeof v === 'number') return regra.padroes && Number.isInteger(v) && maskPatterns(v) === MASK ? MASK : v;
     if (Array.isArray(v)) return v.map((x) => (regra.listas && Array.isArray(x) ? linhaPosicional(x, regra) : maskJson(x, regra, nomes)));
     if (!v || typeof v !== 'object') return v;
+    if (regra.daLinha && v.CHAVE !== undefined && v.TEXTO !== undefined) regra = regra.daLinha(v.CHAVE);
     // DbExplorer: fieldsMetadata + rows (posicional)
     const colunas = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => f?.name) : null;
     const meta = v.metadata?.fields?.field;
@@ -135,7 +142,12 @@ function maskJson(v, regra, nomes = null) {
         const marca = regra.campo(nome);
         if (marca) out[k] = trocarTudo(x, marca, nome);
         else if (k === 'rows' && colunas && Array.isArray(x)) {
-            out[k] = x.map((row) => (Array.isArray(row) ? row.map((c, i) => (regra.campo(colunas[i]) ? trocarTudo(c, regra.campo(colunas[i]), colunas[i]) : maskJson(c, regra))) : maskJson(row, regra)));
+            const iChave = regra.daLinha ? colunas.findIndex((c) => /^CHAVE$/i.test(c)) : -1;
+            out[k] = x.map((row) => {
+                if (!Array.isArray(row)) return maskJson(row, regra);
+                const r = iChave < 0 ? regra : regra.daLinha(row[iChave]);
+                return row.map((c, i) => (r.campo(colunas[i]) ? trocarTudo(c, r.campo(colunas[i]), colunas[i]) : maskJson(c, r)));
+            });
         } else out[k] = maskJson(x, regra, pos);
     }
     return out;
@@ -208,6 +220,23 @@ export function maskResult(result, regra = PESSOAL) {
             .filter((c) => c?.type === 'text')
             .map((c) => ({ ...c, text: maskText(c.text, regra) })),
     };
+}
+
+/** Empresa sem proteção ligada: esconde só senha, token e chave. Sem nenhum, a resposta volta igual. */
+export function maskSegredos(result, listas, parametros) {
+    if (!Array.isArray(result?.content)) return result;
+    const pedidas = listas?.some((l) => l.some(isSecretField)) ? listas : null;
+    const regra = regraDe({}, pedidas, false, parametros); const nada = { campo: () => null, padroes: false };
+    let mudou = false;
+    const content = result.content.map((c) => {
+        if (c?.type !== 'text' || !(pedidas || parametros || temPista(c.text))) return c;
+        const text = maskText(c.text, regra);
+        if (text === maskText(c.text, nada)) return c;
+        mudou = true; return { ...c, text };
+    });
+    if (!mudou) return result;
+    const { structuredContent, ...rest } = result; // cópia estruturada sairia com a senha
+    return { ...rest, content };
 }
 
 // ── Medição (features.security.dadosPessoais = 'observar') ──
