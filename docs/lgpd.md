@@ -54,7 +54,7 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
 
 ### Folha de pagamento
 
-- **Por funcionário, o valor não sai.** Nomes que só existem na folha, como `VLREVENTO`, são escondidos sempre. Nomes comuns, como `VALOR`, `VLRMOV` e `SALANT`, só quando a consulta cita uma tabela ou entidade da folha.
+- **Por funcionário, o valor não sai.** Nomes que só existem na folha, como `VLREVENTO`, são escondidos sempre. Nomes comuns, como `VALOR`, `VLRMOV` e `SALANT`, só quando a consulta cita uma tabela ou entidade da folha, em SQL, JSON ou XML. Funcionário, departamento, cargo e horário não contam, porque não têm campo de valor: venda por vendedor com o nome do funcionário aparece. Venda ligada a uma tabela de valor da folha sai escondida.
 - **Total sai, para grupo de 5 pessoas ou mais.** O banco confere o tamanho do grupo:
 
   ```sql
@@ -62,6 +62,8 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
   GROUP BY CODEMP HAVING COUNT(DISTINCT CODFUNC) >= 5
   ```
 
+- **Conte o `CODFUNC` da mesma tabela do valor.** Em `SUM(L.VLREVENTO)`, use `COUNT(DISTINCT L.CODFUNC)`. Contar o cadastro aceitaria um setor em que só uma pessoa recebeu.
+- Contagem não é valor: `COUNT(*) TOTAL` aparece.
 - O total precisa ser um `SELECT` só, com `SUM` simples. Subconsulta, `CASE`, `MAX`, `OR` no `HAVING` ou filtro por um funcionário fazem o pedido voltar à regra normal: recusado ou escondido.
 - `mge_crud_resumir` não confere o tamanho do grupo, então a soma da folha sai escondida nele.
 

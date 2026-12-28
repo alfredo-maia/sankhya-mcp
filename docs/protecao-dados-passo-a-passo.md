@@ -52,7 +52,7 @@ flowchart TD
    - recusa se um campo pessoal sai com outro nome;
    - recusa `PIVOT`, `T(A, B)` e parecidos quando há campo pessoal, e união com `*`;
    - recusa função que executa SQL escrito em um texto, como `DBMS_XMLGEN`.
-5. **Folha.** Se o pedido cita tabela ou entidade da folha, nomes comuns como `VALOR` e `VLRMOV` também contam como salário. Só passa o total de um grupo de 5 pessoas ou mais, conferido por `HAVING COUNT(DISTINCT CODFUNC) >= 5` (`core/folha.js`).
+5. **Folha.** Se o pedido cita tabela ou entidade da folha, nomes comuns como `VALOR` e `VLRMOV` também contam como salário. Só passa o total de um grupo de 5 pessoas ou mais, conferido por `HAVING COUNT(DISTINCT CODFUNC) >= 5` (`core/folha.js`), com a contagem na mesma tabela do valor.
 
 ## 5. Como a resposta é tratada
 

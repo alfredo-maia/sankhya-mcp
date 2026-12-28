@@ -204,7 +204,7 @@ export function sqlRenomeiaPessoal(texto, daFolha = false) {
     const totais = s.length > 100_000 ? null : semTotaisDeFolha(s, (n) => isPersonalField(n, daFolha));
     // VLRMOV na folha é salário: recebe um nome que a análise reconhece como pessoal
     if (totais !== null) s = totais;
-    else if (daFolha) s = s.replace(PALAVRA, (w) => (isPersonalField(w, true) && !isPersonalField(w) ? `${w}_SAL` : w));
+    else if (daFolha) s = s.replace(PALAVRA, (w) => (isPersonalField(w, daFolha) && !isPersonalField(w) ? `${w}_SAL` : w));
     const i = s.search(/\b(?:WITH|SELECT)\b/i);
     if (i < 0) return false;
     if (s.length > 100_000 || REMODELA.test(s)) return temPessoal(s); // grande demais para analisar
@@ -223,10 +223,10 @@ function sqls(name, args) {
 
 /** A resposta traz valores da folha por funcionário? Total por grupo, já conferido, não. */
 function respostaDaFolha(name, args) {
-    if (!citaFolha(textos(args, true))) return false;
-    if (name !== 'mge_dbexplorer_query') return true;
+    const daFolha = citaFolha(textos(args, true));
+    if (!daFolha || name !== 'mge_dbexplorer_query') return daFolha;
     const s = limpar(String(args?.sql ?? '')).replace(DICA, ' ');
-    return s.length > 100_000 || semTotaisDeFolha(s, (n) => isPersonalField(n, true)) === null;
+    return (s.length > 100_000 || semTotaisDeFolha(s, (n) => isPersonalField(n, daFolha)) === null) && daFolha;
 }
 
 /** Listas de campos pedidas ao serviço genérico, para a resposta que só traz a posição. */
