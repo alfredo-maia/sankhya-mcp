@@ -224,6 +224,8 @@ function sqls(name, args) {
 /** A resposta traz valores da folha por funcionário? Total por grupo, já conferido, não. */
 function respostaDaFolha(name, args) {
     const daFolha = citaFolha(textos(args, true));
+    // relatório: só interessa o que ele soma; contar pessoas não é valor da folha
+    if (name === 'mge_relatorio_gerar') return [args?.somar ?? []].flat().some((c) => isPersonalField(c, daFolha)) && 'relatorio';
     if (!daFolha || name !== 'mge_dbexplorer_query') return daFolha;
     const s = limpar(String(args?.sql ?? '')).replace(DICA, ' ');
     return (s.length > 100_000 || semTotaisDeFolha(s, (n) => isPersonalField(n, daFolha)) === null) && daFolha;
@@ -265,7 +267,7 @@ export function recusaDaProtecao(name, brutos, prot) {
         }
     }
     if (prot.mascarar && sqls(name, args).some((t) => sqlRenomeiaPessoal(t, daFolha))) {
-        if (daFolha) return `RECUSADO: esta empresa não envia à IA valores da folha por funcionário. Peça só o total por grupo de ${MINIMO_PESSOAS} pessoas ou mais, em um SELECT sem subconsulta. Ex.: SELECT CODEMP, SUM(VLREVENTO) TOTAL FROM TFPFOL GROUP BY CODEMP HAVING COUNT(DISTINCT CODFUNC) >= ${MINIMO_PESSOAS}. Outro dado pessoal da folha precisa vir com o nome original, sem apelido.`;
+        if (daFolha) return `RECUSADO: esta empresa não envia à IA valores da folha por funcionário. Peça só o total por grupo de ${MINIMO_PESSOAS} pessoas ou mais, em um SELECT sem subconsulta. Ex.: SELECT CODEMP, SUM(VLREVENTO) TOTAL FROM TFPFOL GROUP BY CODEMP HAVING COUNT(DISTINCT CODFUNC) >= ${MINIMO_PESSOAS}. Com JOIN, conte o CODFUNC da mesma tabela do valor e com o mesmo apelido: SUM(L.VLREVENTO) com COUNT(DISTINCT L.CODFUNC). Outro dado pessoal da folha precisa vir com o nome original, sem apelido.`;
         return 'RECUSADO: este SQL devolve dado pessoal com outro nome (apelido, expressão ou união), ou usa * em uma união, e a proteção desta empresa não o reconheceria. Traga o campo com o nome original (ex.: SELECT CODPARC, TELEFONE), que sai mascarado, ou use COUNT. Filtrar por ele no WHERE é permitido.';
     }
     return null;

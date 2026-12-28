@@ -26,6 +26,7 @@ assert.deepEqual(JSON.parse(await chama('mge_crud_find', { entityName: 'Produto'
 const G = 'HAVING COUNT(DISTINCT CODFUNC) >= 5';
 for (const q of [`SELECT CODEMP, SUM(VLREVENTO) TOTAL FROM TFPFOL GROUP BY CODEMP ${G}`, `SELECT CODEMP, SUM(VLREVENTO) AS TOTAL FROM TFPFOL GROUP BY CODEMP ${G} ORDER BY 2 DESC`,
     'SELECT F.CODDEP, SUM(NVL(L.VLREVENTO,0) * L.TIPEVENTO) TOTAL FROM TFPFOL L JOIN TFPFUN F ON F.CODFUNC = L.CODFUNC AND F.CODEMP = L.CODEMP GROUP BY F.CODDEP HAVING COUNT(DISTINCT L.CODFUNC) > 4',
+    `SELECT L.CODEMP, SUM(L.VLREVENTO) TOTAL FROM TFPFOL L GROUP BY L.CODEMP ${G}`,
     `SELECT CODEMP, SUM(VLRMOV) TOTAL FROM TFPMOV WHERE REFERENCIA >= '01/01/2026' GROUP BY CODEMP ${G}`, `SELECT CODEMP, SUM(SALBASE) TOTAL, COUNT(DISTINCT CODFUNC) QTD FROM TFPBAS GROUP BY CODEMP ${G}`]) {
     assert.deepEqual(await sql(q, ['GRUPO', 'TOTAL'], [1, 90000.5]), [[1, 90000.5]], q);
 }
@@ -60,6 +61,18 @@ assert.deepEqual(await sql('SELECT COUNT(*) TOTAL FROM TFPFOL', ['TOTAL'], [123]
 assert.equal(JSON.parse(await chama('mge_crud_resumir', { rootEntity: 'MovimentoPessoal' }, '{"totais":{"contagem":2,"soma":{"VLRMOV":9000}}}')).totais.contagem, 2);
 assert.equal(JSON.parse(await chama('mge_crud_resumir', { rootEntity: 'MovimentoPessoal' }, '{"totais":{"contagem":2,"soma":{"VLRMOV":9000}}}')).totais.soma.VLRMOV, MASK);
 for (const q of ['SELECT CODFUNC, TOTAL FROM TFPNEWMED', 'SELECT CODFUNC, MEDIA TOTAL FROM TFPNEWMED']) assert.deepEqual(await sql(q, ['CODFUNC', 'TOTAL'], [7, 5000]), [[7, MASK]], 'médias da folha');
+// relatório de verdade: somar valor da folha esconde o total e tudo o que permite calculá-lo; contar pessoas, não
+import { montarRelatorio, validarRelatorio } from '../core/relatorio.js';
+const xmlDe = (cs, rows) => `<?xml version="1.0"?><serviceResponse status="1"><responseBody><entities total="${rows.length}" totalPages="1" hasMoreResult="false"><metadata><fields>${cs.map((c) => `<field name="${c}"/>`).join('')}</fields></metadata>${rows.map((r) => `<entity>${r.map((v, i) => `<f${i}>${v}</f${i}>`).join('')}</entity>`).join('')}</entities></responseBody></serviceResponse>`;
+const io = { chave: async () => ({ campos: ['CODFUNC'], numerica: true }), loadRecords: async (x) => { const cs = (/fieldset list="([^"]+)"/.exec(x)?.[1] ?? '').split(',').map((c) => c.trim()); return xmlDe(cs, [7, 8].map((i) => cs.map((c) => ({ CODFUNC: i, CODDEP: i, VLRMOV: 5000.5, VLRNOTA: 5000.5, REFERENCIA: '01/11/2026' })[c] ?? '1'))); } };
+const relatorio = async (args) => { const v = validarRelatorio({ titulo: 'R', criteriaExpression: 'this.CODEMP = 1', ...args }); assert.ok(!v.erro, v.erro); const { resumo } = await montarRelatorio(v, io, {}); return [resumo, JSON.parse(await chama('mge_relatorio_gerar', args, JSON.stringify(resumo)))]; };
+for (const extra of [{}, { evolucaoPor: 'REFERENCIA:mes' }, { agruparPor: ['CODDEP'] }, { meta: 20000 }]) {
+    const [cru, visto] = await relatorio({ rootEntity: 'MovimentoPessoal', somar: ['VLRMOV'], ...extra });
+    assert.equal(cru.total, 10001); assert.equal(visto.total, MASK); assert.equal(visto.registros, 2);
+    assert.doesNotMatch(JSON.stringify(visto), /10001|5000|9999|50%/, JSON.stringify(extra));
+}
+for (const args of [{ rootEntity: 'MovimentoPessoal' }, { rootEntity: 'MovimentoPessoal', agruparPor: ['CODDEP'] }, { rootEntity: 'CabecalhoNota', somar: ['VLRNOTA'], agruparPor: ['CODDEP'], meta: 20000 }]) { const [cru, visto] = await relatorio(args); assert.deepEqual(visto, cru); }
+{ const t = await chama('mge_relatorio_gerar', { rootEntity: 'MovimentoPessoal', somar: ['VLRMOV'] }, '{"avisos":["Em 2025, R$ 5.000,50 são de quem não aparece neste período."],"comparacao":{"total":5000.5,"variacao":"+10%"}}'); assert.doesNotMatch(t, /5\.000|5000|10%/); }
 // venda por vendedor, com o nome do funcionário, não é folha
 assert.deepEqual(await sql('SELECT F.NOMEFUNC, SUM(C.VLRNOTA) VENDAS FROM TGFCAB C JOIN TGFVEN V ON V.CODVEND = C.CODVEND JOIN TFPFUN F ON F.CODFUNC = V.CODFUNC GROUP BY F.NOMEFUNC', ['NOMEFUNC', 'VENDAS'], ['ANA', 900.5]), [['ANA', 900.5]]);
 assert.deepEqual(await sql('SELECT D.DESCRDEP, C.VLRNOTA FROM TGFCAB C JOIN TFPDEP D ON D.CODDEP = C.CODCENCUS', ['DESCRDEP', 'VLRNOTA'], ['A', 900.5]), [['A', 900.5]]);

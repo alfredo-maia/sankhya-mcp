@@ -62,10 +62,10 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
   GROUP BY CODEMP HAVING COUNT(DISTINCT CODFUNC) >= 5
   ```
 
-- **Conte o `CODFUNC` da mesma tabela do valor.** Em `SUM(L.VLREVENTO)`, use `COUNT(DISTINCT L.CODFUNC)`. Contar o cadastro aceitaria um setor em que só uma pessoa recebeu.
+- **Conte o `CODFUNC` da mesma tabela do valor.** Em `SUM(L.VLREVENTO)`, use `COUNT(DISTINCT L.CODFUNC)`, com o mesmo apelido nos dois. Contar o cadastro aceitaria um setor em que só uma pessoa recebeu.
 - Contagem não é valor: `COUNT(*) TOTAL` aparece.
 - O total precisa ser um `SELECT` só, com `SUM` simples. Subconsulta, `CASE`, `MAX`, `OR` no `HAVING` ou filtro por um funcionário fazem o pedido voltar à regra normal: recusado ou escondido.
-- `mge_crud_resumir` não confere o tamanho do grupo, então a soma da folha sai escondida nele.
+- `mge_crud_resumir` e `mge_relatorio_gerar` não conferem o tamanho do grupo, então a soma da folha sai escondida na resposta à IA. A contagem aparece. O PDF do relatório sai completo pelo link.
 
 ### Consultas recusadas por cautela
 

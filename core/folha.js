@@ -10,6 +10,8 @@ const PROPRIOS = /(?:^|_)(?:VLREVENTO\w*|VLRPROVENTO|VALORPROVENTO|VLR(?:BASE)?R
 const COMUNS = /^(?:(?:AD_)?(?:VLR|VL_|VR|VALOR|SALANT|SALREF)\w*|TOTGERAL|TOTDISP)$/i;
 // TOTAL e MEDIA só são valor nas médias da folha: em outra consulta, TOTAL costuma ser a contagem.
 const DAS_MEDIAS = /^(?:TOTAL|MEDIA)$/i;
+// Resumo do mge_relatorio_gerar: o total e o que permite calculá-lo (meta, variação, aviso com valor).
+const DO_RELATORIO = /^(?:TOTAL|VALOR|ATINGIDO|FALTA|VARIACAO|PARTE|AVISOS)$/i;
 
 // Funcionário, departamento, cargo e horário não têm campo de valor: venda por vendedor passa por eles.
 const TABELA = /\b(?!TFP(?:FUN|DEP|CAR|FCO|CGH|HOR|SIT)\b)(?:TFP\w+|VFP\w*|WSESOCIAL\w*|VGF_FOLHA\w*)\b/i;
@@ -25,7 +27,7 @@ export function citaFolha(textos) {
     return textos.some((t) => TABELA.test(t) || ENTIDADE.test(t.trim()) || ENTIDADE_XML.test(t.trim()));
 }
 
-export const ehValorDeFolha = (campo, daFolha = false) => PROPRIOS.test(campo) || (!!daFolha && COMUNS.test(campo)) || (daFolha === 'medias' && DAS_MEDIAS.test(campo));
+export const ehValorDeFolha = (campo, daFolha = false) => PROPRIOS.test(campo) || (!!daFolha && COMUNS.test(campo)) || (daFolha === 'medias' && DAS_MEDIAS.test(campo)) || (daFolha === 'relatorio' && DO_RELATORIO.test(campo));
 /** CID é o código da doença na folha; em outra consulta costuma ser apelido de cidade. */
 export const ehCidDaFolha = (campo, daFolha) => !!daFolha && /^CID$/i.test(campo);
 
@@ -59,11 +61,12 @@ export function semTotaisDeFolha(sql, ehValor) {
     if (fim < 0) return null;
     // a contagem precisa ser da tabela do valor: contar o cadastro aceitaria um grupo em que só um recebeu
     const conta = g[1]?.toUpperCase();
-    if (!conta && /\bJOIN\b|\bAPPLY\b|,/i.test(sql.slice(fim).split(/\b(?:WHERE|GROUP)\b/i)[0])) return null;
+    const variasTabelas = /\bJOIN\b|\bAPPLY\b|,/i.test(sql.slice(fim).split(/\b(?:WHERE|GROUP)\b/i)[0]);
+    if (!conta && variasTabelas) return null;
     let somou = false;
     const lista = sql.slice(0, fim).replace(SOMA, (m, dentro) => {
         const nomes = (dentro.match(/[A-Za-z_][\w$#]*(?!\s*\.|[\w$#])/g) ?? []).filter((n) => !/^(?:NVL|COALESCE|TIPEVENTO)$/i.test(n));
-        const deOutra = [...dentro.matchAll(/(?:([\w$#]{1,128})\s{0,5}\.\s{0,5})?\b([A-Za-z_][\w$#]{0,127})(?![\w$#]|\s{0,5}\.)/g)].some(([, t, n]) => ehValor(n) && t?.toUpperCase() !== conta);
+        const deOutra = variasTabelas && [...dentro.matchAll(/(?:([\w$#]{1,128})\s{0,5}\.\s{0,5})?\b([A-Za-z_][\w$#]{0,127})(?![\w$#]|\s{0,5}\.)/g)].some(([, t, n]) => ehValor(n) && t?.toUpperCase() !== conta);
         if (!nomes.length || !nomes.every(ehValor) || deOutra || /[^\w$#\s.,()*+-]/.test(dentro)) return m;
         somou = true;
         return ' 0 ';
