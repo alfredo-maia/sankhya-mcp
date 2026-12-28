@@ -10,23 +10,25 @@
 //      números de 11/14 dígitos que sejam CPF/CNPJ válidos (dígito verificador).
 // O valor vira MASK; campo vazio continua vazio.
 
+import { ehCidDaFolha, ehValorDeFolha } from './folha.js';
+
 export const MASK = '[protegido]';
 export const BLOQUEADO = '[bloqueado]';
 
-const PERSONAL = /(?:^|_)(?:CGC_?CPF|CPF\w*|NOVOCPF|CNPJ\w*|IDENTINSCESTAD|IDENTIDADE|INSCEST\w*|RG|EMAIL\w*|TELEFONE\w*|TEL\d*|WHATSAPP\w*|FONE\w*|CELULAR\w*|FAX\w*|CEP(?:ENTREGA|\w*TRAB\w*|RECEB|INSTENS|BRASIL)?|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO|DTNASC\w*|NOMEMAE|NOMEPAI|NM(?:MAE|PAI)\w*|PIS\w*|NUMPIS|(?:NR|SERIE)?CTPS\w*|(?:NRO|NRREG)?CNH\w*|NROPASSAPORTE|CHAVEPIX)$/i;
-// Salário com os nomes da folha (SALBASE, VLRSALARIO, SALLIQ). SALDO e SALDOANT não são salário.
-const SALARIO = /(?:^|_)(?:(?:VLR|VL|VR|MAIOR|MENOR|COMP)?SAL(?:ARIO|BASE|BRUTO|LIQ|NOVO|ANT|REF|PROFESSOR|AJUSTADO|CALCULADO)\w*|SAL|VLRSALDOSALARIO|PENSAOSAL\w*|PENSALIM|RENDAMENSAL)$/i;
+const PERSONAL = /(?:^|_)(?:CGC_?CPF|CPF\w*|NOVOCPF|CNPJ\w*|IDENTINSCESTAD|IDENTIDADE|INSCEST\w*|RG|EMAIL\w*|TELEFONE\w*|TEL\d*|WHATSAPP\w*|FONE\w*|CELULAR\w*|FAX\w*|CEP(?:ENTREGA|\w*TRAB\w*|RECEB|INSTENS|BRASIL)?|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO|DTNASC\w*|NOMEMAE|NOMEPAI|NM(?:MAE|PAI)\w*|PIS\w*|NUMPIS|(?:NRO?|NUM|SERIE|UF)?CTPS\w*|NIS(?:TRAB|MED|RESP)?|NIT(?:TRAB)?|NUMCPF\w*|DIRFCPF\w*|(?:CGC|IDENT|PPR|PPV|NMERODOCNPJ)CPF(?:CNPJ|CED|EMP|SAC|TRF)?|IDENTCPFCNPJ|TITELEITORAL|NRORESERVISTA|NRORIC|RNE|NROCERTCIVIL|(?:NRO|NRREG)?CNH\w*|NROPASSAPORTE|CHAVEPIX)$/i;
+// Salário com os nomes da folha (SALBASE, VLRSALARIO, SALLIQ). SALDO e SALDOANT não são salário; SALANT só é na folha (core/folha.js).
+const SALARIO = /(?:^|_)(?:(?:VLR|VL|VR|MAIOR|MENOR|COMP)?SAL(?:ARIO|BASE(?!ICMS|IPI|PIS|COFINS|ST$)|BRUTO|LIQ|NOVO|HORA|PROFESSOR|AJUSTADO|CALCULADO)\w*|SAL|VLRSALDOSALARIO|PENSAOSAL\w*|PENSALIM|RENDAMENSAL)$/i;
 
 /** Vale o nome final: Parceiro.TELEFONE e DTNASC:ano (resumo do crud) são TELEFONE e DTNASC. */
-export function isPersonalField(name) {
+export function isPersonalField(name, daFolha = false) {
     const n = String(name ?? '');
     if (n.length > 256) return false; // maior que qualquer nome do Oracle; a expressão seria lenta
     const campo = n.trim().replace(/:(?:dia|mes|ano)$/i, '').split('.').pop();
-    return (PERSONAL.test(campo) || SALARIO.test(campo)) && !IMPOSTO.test(campo);
+    return (PERSONAL.test(campo) || SALARIO.test(campo) || ehValorDeFolha(campo, daFolha)) && !IMPOSTO.test(campo);
 }
 
 // VLR_PIS e PISCOFINS são imposto, não o número do trabalhador
-const IMPOSTO = /^(?:(?:VLR|VL|VALOR|ALIQ|BASE|BC|PERC|CST|TOT|TOTAL|SOMA)\w*_PIS|PIS_?COFINS)$/i;
+const IMPOSTO = /^(?:(?:VLR|VL|VALOR|ALIQ|BASE|BC|PERC|CST|TOT|TOTAL|SOMA|QUANT)\w*_PIS(?:_(?!FUNC|TRAB|NIT)\w+)?|PIS_?COFINS|PISCOFMP540|PIS(?:ST)?PROP\w*|PIS_(?:IMP|ST|RET|SUSP))$/i;
 const DECIMAL = /^\s*-?(?:\d+|\d{1,3}(?:[.,]\d{3})+)[.,]\d+\s*$/;
 /**
  * A coluna PIS pode ser o imposto (1650.5) ou o número do trabalhador (11 dígitos; menos, se perdeu os
@@ -35,6 +37,8 @@ const DECIMAL = /^\s*-?(?:\d+|\d{1,3}(?:[.,]\d{3})+)[.,]\d+\s*$/;
 function ehImposto(nome, v) {
     if (!/(?:^|[._])PIS\w*$/i.test(String(nome ?? '')) || typeof v === 'object') return false;
     const t = String(v);
+    // 12056412540.0: o número do trabalhador, que o ERP devolveu como decimal
+    if (/^\s*[\d.,]{9,}[.,]0+\s*$/.test(t) && digits(t.replace(/[.,]0+\s*$/, '')).length >= 9) return false;
     return t.length < 40 && (DECIMAL.test(t) || /^\s*-?\d{1,8}\s*$/.test(t));
 }
 
@@ -84,10 +88,11 @@ const PESSOAL = { campo: (n) => (isPersonalField(n) ? MASK : null), padroes: tru
 
 /**
  * Regra para as opções da empresa. Campo sensível tem prioridade sobre o pessoal.
+ * `daFolha`: a consulta é à folha, e nomes comuns como VALOR contam (core/folha.js).
  * `listas` (serviço genérico): campos pedidos, para a resposta que traz só a posição ([["1","1132654321"]]).
  */
-export function regraDe({ mascarar, bloquear }, listas = null) {
-    return { campo: (n) => (bloquear && isSensitiveField(n) ? BLOQUEADO : mascarar && isPersonalField(n) ? MASK : null), padroes: !!mascarar, listas, padrao: mascarar ? MASK : BLOQUEADO };
+export function regraDe({ mascarar, bloquear }, listas = null, daFolha = false) {
+    return { campo: (n) => (bloquear && isSensitiveField(n, daFolha) ? BLOQUEADO : mascarar && isPersonalField(n, daFolha) ? MASK : null), padroes: !!mascarar, listas, padrao: mascarar ? MASK : BLOQUEADO };
 }
 
 const trocar = (v, marca, nome) => (v === null || v === undefined || v === '' || (marca === MASK && ehImposto(nome, v)) ? v : marca);
@@ -214,13 +219,13 @@ const COMUNS = [
     ['EMAIL', /(?:^|_)EMAIL\w*$/i],
     ['TELEFONE', /(?:^|_)(?:TELEFONE\w*|TEL\d*|FONE\w*|CELULAR\w*|FAX\w*)$/i],
     ['ENDERECO', /(?:^|_)(?:CEP(?:ENTREGA|\w*TRAB\w*|RECEB|INSTENS|BRASIL)?|ENDERECO\w*|NOMEEND|NUMEND|COMPLEMENTO)$/i],
-    ['SALARIO', SALARIO],
+    ['SALARIO', { test: (n) => SALARIO.test(n) || ehValorDeFolha(n) }],
 ];
 // Art. 5º, II, da LGPD. Radicais genéricos: o dicionário de cada cliente precisa ser conferido.
 const SENSIVEIS = [
-    ['SAUDE', /(?:^|_)(?:CID10|CODCID10|PCD)$|ATESTAD|DOENCA|DEFICIEN|GESTANT|MATERNIDADE|TIPOSANG|AFAST|EXAME|TIPACIDENTE|IDENTIDADEGENERO/i], // saúde ou vida sexual
-    ['SINDICATO', /SINDICA|SIND$|SIND(?:IC|CAT|TRAB|PATRONAL)/i],
-    ['RACA_ETNIA', /(?:^|_)(?:RACA|RACACOR|RACAETNIA|RACAFUNCIONARIO|CORRACA|ETNIA)$/i],
+    ['SAUDE', /(?:^|_)(?:CID10|CODCID10|PCD)$|ATESTAD|DOENCA|DEFICIEN|GESTANT|MATERNIDADE|TIPOSANG|TPSANG|AFAST(?!ADOR)|EXAME(?!QUALID)|RESASO|TIPACIDENTE|MOLESTIA|MOLEGRAVE|LESAO|GRAVIDA|IDENTIDADEGENERO|SEXUAL|(?:^|_)(?:NOME|NM)SOCIAL$/i], // saúde ou vida sexual
+    ['SINDICATO', /SINDICA|SIND$|SIND(?:IC(?!O)|CAT|TRAB|PATRONAL)/i],
+    ['RACA_ETNIA', /(?:^|_)(?:(?:COD)?RACA|RACACOR|RACAETNIA|RACAFUNCIONARIO|CORRACA|ETNIA)$/i],
     ['RELIGIAO', /RELIGIAO/i],
     ['BIOMETRIA', /BIOM(?:ETR|DIG)/i],
     ['POLITICA', /PARTIDOPOLIT|OPINIAOPOLIT/i],
@@ -235,8 +240,9 @@ const M_ELEMENTO = /<([A-Za-z_][\w$]*)(?:\s[^<>]*)?>(<!\[CDATA\[(?:(?!<!\[CDATA\
 const M_ATRIBUTO = /(?<![\w$])([A-Za-z_][\w$]*)\s*=\s*"([^"]*)"/g;
 
 /** Campo de dado sensível (art. 5º, II), pelo nome final: Funcionario.CODSIND e CODCID10:ano contam. */
-export function isSensitiveField(name) {
-    return categoria(String(name ?? '').trim().replace(/:(?:dia|mes|ano)$/i, ''))?.[0] === 'sensiveis';
+export function isSensitiveField(name, daFolha = false) {
+    const n = String(name ?? '').trim().replace(/:(?:dia|mes|ano)$/i, '');
+    return categoria(n)?.[0] === 'sensiveis' || ehCidDaFolha(n.slice(-128).split('.').pop(), daFolha);
 }
 
 function categoria(nome) {

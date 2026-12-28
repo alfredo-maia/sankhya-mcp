@@ -40,8 +40,8 @@ No portal, como administrador: **Integrações / Recursos**, a empresa, aba **Da
 
 | Opção | O que faz |
 |---|---|
-| Mascarar dados pessoais | CPF, CNPJ, RG, telefone, e-mail, endereço, nascimento e salário chegam como `[protegido]` |
-| Bloquear dados sensíveis | Saúde, sindicato, raça, religião, biometria e política chegam como `[bloqueado]`, e o pedido que cita um desses campos é recusado |
+| Mascarar dados pessoais | CPF, CNPJ, RG, telefone, e-mail, endereço, nascimento, documentos, salário e valores da folha por funcionário chegam como `[protegido]` |
+| Bloquear dados sensíveis | Saúde, vida sexual, identidade de gênero, sindicato, raça, religião, biometria e política chegam como `[bloqueado]`, e o pedido que cita um desses campos é recusado |
 
 A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.js`.
 
@@ -49,8 +49,21 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
 - **A máscara nunca é gravada.** Gravação com `[protegido]` ou `[bloqueado]` nos argumentos é recusada, mesmo com a proteção já desligada.
 - **Ferramenta nova nasce protegida.** Só dicionário, telas, menus, código-fonte e ajuda ficam de fora, porque não trazem cadastro de pessoa.
 - **Serviço genérico que responde só por posição:** vale a lista de campos pedida. Sem a lista, a linha inteira é escondida.
-- **`PIS`:** o número do trabalhador é escondido; o valor do imposto (decimal ou número de até 8 dígitos) aparece. A medição não faz essa diferença e conta os dois.
+- **`PIS`:** o número do trabalhador é escondido; o valor do imposto (decimal ou número de até 8 dígitos) aparece. Número de 9 dígitos ou mais seguido de `,00` é tratado como o do trabalhador. A medição não faz essa diferença e conta os dois.
 - **Troca de empresa durante a chamada:** vale a proteção mais forte das duas.
+
+### Folha de pagamento
+
+- **Por funcionário, o valor não sai.** Nomes que só existem na folha, como `VLREVENTO`, são escondidos sempre. Nomes comuns, como `VALOR`, `VLRMOV` e `SALANT`, só quando a consulta cita uma tabela ou entidade da folha.
+- **Total sai, para grupo de 5 pessoas ou mais.** O banco confere o tamanho do grupo:
+
+  ```sql
+  SELECT CODEMP, SUM(VLREVENTO) TOTAL FROM TFPFOL
+  GROUP BY CODEMP HAVING COUNT(DISTINCT CODFUNC) >= 5
+  ```
+
+- O total precisa ser um `SELECT` só, com `SUM` simples. Subconsulta, `CASE`, `MAX`, `OR` no `HAVING` ou filtro por um funcionário fazem o pedido voltar à regra normal: recusado ou escondido.
+- `mge_crud_resumir` não confere o tamanho do grupo, então a soma da folha sai escondida nele.
 
 ### Consultas recusadas por cautela
 
@@ -61,7 +74,9 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
 ### O que a proteção não cobre
 
 - **Nome e razão social.** Continuam aparecendo.
-- **Conta bancária, título de eleitor e órgão emissor.** Ainda não são escondidos.
+- **Diferença entre totais.** Quem compara o total do setor em dois meses, ou com e sem um filtro, pode deduzir o valor de uma pessoa.
+- **Senhas guardadas em campos do ERP,** como `SENHASMTP`. Não consulte esses campos.
+- **Conta bancária e órgão emissor.** Ainda não são escondidos.
 - **PDF, imagem, planilha e XML de nota** gerados pelo MCP: o arquivo sai completo pelo link.
 - **Campo com nome fora do padrão**, como um `AD_CONTATO2` com telefone sem formatação, ou uma *view* que já renomeou o campo. Telefone, e-mail e CPF/CNPJ válidos ainda são reconhecidos pelo formato; os demais, não.
 - **Doença ou sindicato escrito em texto livre.**
@@ -107,4 +122,4 @@ A medição conta **depois** da proteção: o que virou `[protegido]` ou `[bloqu
 
 ## Próximas etapas
 
-Opção para nome e razão social, e conferência dos nomes de campos sensíveis no dicionário de cada cliente. Histórico: issues [#187](https://github.com/alfredo-maia/sankhya-mcp/issues/187), [#191](https://github.com/alfredo-maia/sankhya-mcp/issues/191) e [#194](https://github.com/alfredo-maia/sankhya-mcp/issues/194).
+Opção para nome e razão social, senhas em campos do ERP e conferência dos campos próprios (`AD_`) de cada cliente. Histórico: issues [#187](https://github.com/alfredo-maia/sankhya-mcp/issues/187), [#191](https://github.com/alfredo-maia/sankhya-mcp/issues/191), [#194](https://github.com/alfredo-maia/sankhya-mcp/issues/194), [#196](https://github.com/alfredo-maia/sankhya-mcp/issues/196) e [#202](https://github.com/alfredo-maia/sankhya-mcp/issues/202).
