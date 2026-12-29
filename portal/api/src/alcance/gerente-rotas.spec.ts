@@ -9,6 +9,7 @@ const linhas = (t: string) => t.trim().split('\n').map((l) => l.trim());
 
 /** Só o administrador: 403 para o gerente. */
 const ADMIN = linhas(`
+  PATCH /users/:id/role
   GET /audit/api-log
   POST /vpn-networks
   PATCH /vpn-networks/:id

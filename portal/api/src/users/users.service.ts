@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { StoreService } from '../store/store.service';
+import { eventoJunto } from '../audit/audit.service';
 import { hashPassword, verifyPassword } from './password';
 import { canonPhone, normalizePhone } from './phone';
 import {
@@ -195,6 +196,26 @@ export class UsersService implements OnModuleInit {
     }
     const ok = await verifyPassword(password, user.passwordHash);
     return ok ? user : null;
+  }
+
+  /** Troca o perfil. Devolve também o anterior, para a auditoria. */
+  async setRole(id: string, role: Role, actorId: string, visto?: Role): Promise<UserPublic> {
+    return this.store.mutate<UserRecord, UserPublic>(COLLECTION, (rows) => {
+      // conferido na gravação: dois administradores tirando um ao outro juntos deixariam o portal sem nenhum
+      if (!rows.some((r) => r.id === actorId && r.active && r.role === 'admin')) throw new ForbiddenException('só o administrador troca o perfil');
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx < 0) throw new NotFoundException('usuário não encontrado');
+      const de = rows[idx].role;
+      if (visto && visto !== de) throw new ConflictException('o perfil desta pessoa mudou depois que você abriu a tela; confira e escolha de novo');
+      const updated: UserRecord = { ...rows[idx], role, updatedAt: new Date().toISOString() };
+      const next = [...rows];
+      next[idx] = updated;
+      return {
+        rows: next,
+        result: toPublic(updated),
+        junto: eventoJunto({ actorUserId: actorId, tokenId: null, clientId: null, action: 'user.role', result: 'ok', detail: `usuario=${updated.username} de=${de} para=${role}` }),
+      };
+    });
   }
 
   /** `soSua`: recusa reativar quem outra pessoa desativou. */

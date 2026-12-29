@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { UsersService } from './users.service';
-import { CreateUserDto, SetActiveDto, SetPasswordDto, UpdateProfileDto } from './dto';
+import { CreateUserDto, SetRoleDto, SetActiveDto, SetPasswordDto, UpdateProfileDto } from './dto';
 import { UserPublic } from './user.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -21,7 +21,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
 import { GrantsService } from '../grants/grants.service';
 import { TokensService } from '../tokens/tokens.service';
-import { AlcanceService } from '../alcance/alcance.service';
+import { AlcanceService, PodeNaPessoa } from '../alcance/alcance.service';
 import { AuditService } from '../audit/audit.service';
 import { WaMemoryService } from '../memory/wa-memory.service';
 import { WaHistoricoService } from '../memory/wa-historico.service';
@@ -40,9 +40,11 @@ export class UsersController {
 
   @Get()
   @Roles('admin', 'gerente')
-  async list(@CurrentUser() ator: AuthUser): Promise<UserPublic[]> {
-    const [todos, minhas] = await Promise.all([this.users.list(), this.alcance.pessoas(ator)]);
-    return minhas ? todos.filter((u) => minhas.has(u.id)).map((u) => this.semSuperiorDeFora(u, ator, minhas)) : todos;
+  async list(@CurrentUser() ator: AuthUser): Promise<(UserPublic & { pode?: PodeNaPessoa })[]> {
+    const [todos, pode] = await Promise.all([this.users.list(), this.alcance.permissoes(ator)]);
+    if (!pode) return todos;
+    const minhas = new Set(pode.keys());
+    return todos.filter((u) => minhas.has(u.id)).map((u) => ({ ...this.semSuperiorDeFora(u, ator, minhas), pode: pode.get(u.id)! }));
   }
 
   /** O superior definido pelo administrador pode ser alguém que o gerente não conhece. */
@@ -112,6 +114,14 @@ export class UsersController {
     const mine = new Set((await this.grants.listByUser(userId)).map((g) => g.clientId));
     const shared = (await this.grants.listByUser(bossId)).some((g) => mine.has(g.clientId));
     if (!shared) throw new ForbiddenException('o superior precisa ter acesso a pelo menos uma das empresas do usuário');
+  }
+
+  /** Só o administrador, e nunca o próprio: assim sempre sobra um. */
+  @Patch(':id/role')
+  @Roles('admin')
+  async setRole(@Param('id') id: string, @Body() dto: SetRoleDto, @CurrentUser() current: AuthUser): Promise<UserPublic> {
+    if (id === current.sub) throw new ForbiddenException('não é possível trocar o próprio perfil; peça a outro administrador');
+    return this.ver(await this.users.setRole(id, dto.role, current.sub, dto.de), current);
   }
 
   @Patch(':id/active')

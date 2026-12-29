@@ -1,3 +1,16 @@
+/** O que um mutate grava. `junto`: um documento em OUTRA coleção, que entra só se a mudança entrar (ex.: a auditoria dela). */
+export interface Mudanca<T, R> {
+  rows: T[];
+  result: R;
+  junto?: { collection: string; doc: unknown };
+}
+
+/** Na mesma coleção, a regravação apagaria o documento. */
+export function assertOutra(collection: string, junto: { collection: string }): void {
+  assertCollection(junto.collection);
+  if (junto.collection === collection) throw new Error(`junto precisa ser de outra coleção: ${collection}`);
+}
+
 /**
  * Contrato estreito de persistência. Dois backends o implementam:
  * JsonStore (arquivos, default/dev/CI) e PgStore (Postgres, produção em Docker).
@@ -8,7 +21,7 @@ export interface StoreBackend {
   readAll<T>(collection: string): Promise<T[]>;
   mutate<T, R>(
     collection: string,
-    fn: (rows: T[]) => { rows: T[]; result: R } | Promise<{ rows: T[]; result: R }>,
+    fn: (rows: T[]) => Mudanca<T, R> | Promise<Mudanca<T, R>>,
   ): Promise<R>;
   /**
    * Acrescenta um documento sem regravar a coleção (coleções grandes e só de

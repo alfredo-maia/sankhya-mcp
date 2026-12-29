@@ -9,7 +9,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { Cargo, CARGOS, Role, ROLES_CADASTRO } from './user.types';
+import { Cargo, CARGOS, Role, ROLES } from './user.types';
 
 export class CreateUserDto {
   @IsString()
@@ -27,7 +27,7 @@ export class CreateUserDto {
   email?: string;
 
   @IsOptional()
-  @IsIn(ROLES_CADASTRO)
+  @IsIn(ROLES)
   role?: Role;
 
   @IsString()
@@ -48,6 +48,16 @@ export class UpdateProfileDto {
   @IsOptional() @IsBoolean() whatsappAllowed?: boolean;
   @IsOptional() @IsIn([...CARGOS, null]) cargo?: Cargo | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID('all') reportsTo?: string | null;
+}
+
+export class SetRoleDto {
+  @IsIn(ROLES)
+  role!: Role;
+
+  /** O perfil que a pessoa viu ao abrir a tela. */
+  @IsOptional()
+  @IsIn(ROLES)
+  de?: Role;
 }
 
 export class SetActiveDto {

@@ -3,6 +3,8 @@ import type { FeaturesConfig } from './api';
 /** Horas do login do agente quando a empresa não escolhe; igual a DEFAULT_SESSION_HOURS do portal. */
 export const SESSAO_PADRAO_HORAS = 12;
 
+export const SEGURANCA_TRAVADA = 'Só o administrador muda a segurança deste cliente.';
+
 /** Segurança de acesso da empresa. */
 export interface SecurityFeature {
   /** Horas que um login de agente (OAuth) vale; null = SESSAO_PADRAO_HORAS. */

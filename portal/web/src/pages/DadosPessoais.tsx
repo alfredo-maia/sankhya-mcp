@@ -3,7 +3,7 @@ import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
 import { ApiError, req, type FeaturesConfig } from '../api';
 import { avisoProtecao, avisos, dicaMedicao, filtro, linhas, percentual, semMedicao, type Periodo, type RespostaDados } from '../dados-pessoais';
-import { segurancaDoCadastro, type SegurancaForm } from '../seguranca';
+import { SEGURANCA_TRAVADA, segurancaDoCadastro, type SegurancaForm } from '../seguranca';
 import { Alert, Badge, Button, Field, LoadError, Section, Segmented, Skeleton, Switch, ui } from '../ui';
 
 const MOBILE = '@media (max-width: 640px)';
@@ -37,12 +37,15 @@ export function DadosPessoais({
   clientId,
   form,
   features,
+  travada,
   onChange,
 }: {
   clientId: string;
   form: SegurancaForm;
   /** Como está no cadastro, antes de salvar a mudança. */
   features: FeaturesConfig | null | undefined;
+  /** Cliente recebido do administrador: só ele muda. */
+  travada?: boolean;
   onChange: (p: Partial<SegurancaForm>) => void;
 }) {
   const cadastro = segurancaDoCadastro(features);
@@ -84,17 +87,18 @@ export function DadosPessoais({
         desc="O que o MCP esconde antes de responder aos agentes de IA, como Claude, Codex e Cursor. Nome, razão social, PDF, planilha e o que a pessoa cola na conversa não são protegidos."
       >
         <div {...stylex.props(s.coluna)}>
+          {travada && <Alert kind="warn">{SEGURANCA_TRAVADA}</Alert>}
           <Field
             label="Mascarar dados pessoais"
             hint="CPF, CNPJ, telefone, e-mail, endereço e salário chegam como [protegido]. O agente não consegue ler nem conferir esses dados. No WhatsApp já é sempre assim."
           >
-            <Switch checked={form.secMascarar} onChange={(v) => onChange({ secMascarar: v })} on="Ligada" off="Desligada" />
+            <Switch disabled={travada} checked={form.secMascarar} onChange={(v) => onChange({ secMascarar: v })} on="Ligada" off="Desligada" />
           </Field>
           <Field
             label="Bloquear dados sensíveis"
             hint="Saúde, sindicato, raça, religião, biometria e política. O pedido que cita um desses campos é recusado. Vale também no WhatsApp."
           >
-            <Switch checked={form.secBloquear} onChange={(v) => onChange({ secBloquear: v })} on="Ligado" off="Desligado" />
+            <Switch disabled={travada} checked={form.secBloquear} onChange={(v) => onChange({ secBloquear: v })} on="Ligado" off="Desligado" />
           </Field>
           {mudouProtecao ? (
             <Alert kind="warn">{avisoProtecao(true)}</Alert>
@@ -112,7 +116,7 @@ export function DadosPessoais({
           label="Medição"
           hint={dicaMedicao(ligada, salva)}
         >
-          <Switch checked={ligada} onChange={(v) => onChange({ secDados: v })} on="Ligada" off="Desligada" />
+          <Switch disabled={travada} checked={ligada} onChange={(v) => onChange({ secDados: v })} on="Ligada" off="Desligada" />
         </Field>
       </Section>
       <Section title="O que foi entregue à IA" divider>

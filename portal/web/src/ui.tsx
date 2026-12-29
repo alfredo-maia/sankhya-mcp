@@ -14,6 +14,8 @@ const s = stylex.create({
   },
   stack: { display: 'flex', flexDirection: 'column', gap: space.md },
   row: { display: 'flex', gap: space.sm, alignItems: 'center' },
+  // fieldset só para desligar os campos de uma vez: sem a borda e o recuo do navegador
+  fieldsetLimpo: { border: 'none', margin: 0, padding: 0, minWidth: 0 },
   rowWrap: { display: 'flex', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
   grow: { flex: 1, minWidth: 0 },
 
@@ -1568,6 +1570,7 @@ export function Switch({
 /** Um nome só para cada papel, em todo o portal. */
 export const ROLE_LABEL: Record<string, string> = {
   admin: 'Administrador',
+  gerente: 'Gerente',
   operador: 'Operador',
   leitor: 'Leitor',
 };

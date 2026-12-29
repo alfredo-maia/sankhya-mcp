@@ -6,3 +6,4 @@ dist
 .git
 Dockerfile
 .dockerignore
+src/testes
