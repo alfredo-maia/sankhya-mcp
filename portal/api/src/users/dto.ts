@@ -9,7 +9,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { Cargo, CARGOS, Role, ROLES_CADASTRO } from './user.types';
+import { Cargo, CARGOS, Role, ROLES } from './user.types';
 
 export class CreateUserDto {
   @IsString()
@@ -27,7 +27,7 @@ export class CreateUserDto {
   email?: string;
 
   @IsOptional()
-  @IsIn(ROLES_CADASTRO)
+  @IsIn(ROLES)
   role?: Role;
 
   @IsString()
@@ -51,7 +51,7 @@ export class UpdateProfileDto {
 }
 
 export class SetRoleDto {
-  @IsIn(ROLES_CADASTRO)
+  @IsIn(ROLES)
   role!: Role;
 }
 

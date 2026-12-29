@@ -3,7 +3,7 @@ import { friendlyError } from './errors';
 const BASE = (import.meta.env.VITE_API_BASE as string) || '/api';
 const TOKEN_KEY = 'smcp_jwt';
 
-export type Role = 'admin' | 'operador' | 'leitor';
+export type Role = 'admin' | 'gerente' | 'operador' | 'leitor';
 import type { SecurityFeature } from './seguranca';
 export type { SecurityFeature };
 export type ApiType = 'legacy' | 'legacy_token' | 'gateway';
@@ -36,6 +36,8 @@ export interface UserPublic {
   cargo?: Cargo | null;
   /** Superior imediato (id de usuário). */
   reportsTo?: string | null;
+  /** Só na lista do gerente: o que ele pode nesta pessoa. */
+  pode?: { entrar: boolean; reativar: boolean };
 }
 
 export type Cargo = 'diretor' | 'gerente' | 'supervisor' | 'usuario';
@@ -268,6 +270,11 @@ export interface ClientPublic {
   /** Glossário da empresa: definições de negócio para o assistente e o MCP. null = sem glossário. */
   glossario?: GlossarioItem[] | null;
   secretFields: string[];
+  /** Quem cadastrou (só para o administrador); null = o administrador. */
+  createdBy?: string | null;
+  /** Só para o gerente: o acesso dele e se foi ele quem cadastrou. */
+  access?: Access;
+  proprio?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -336,6 +343,8 @@ export interface VpnNetwork {
   notes?: string | null;
   /** Há usuário e senha salvos (a senha nunca volta da API). */
   hasCredential: boolean;
+  /** Só para o gerente: false quando a VPN atende também empresa de fora do alcance dele. */
+  podeDesconectar?: boolean;
   /** Está entre as VPNs ativas (conectadas ou conectando). */
   isActive: boolean;
   status?: TunnelStatus;
@@ -467,7 +476,8 @@ export interface RetentionInfo {
   cutoff: string;
   /** Dias de retenção da auditoria (eventos), maior que a do log de API. */
   auditDays?: number;
-  counts: { apiLog: number; audit: number; tests: number };
+  /** Sem `apiLog` para o gerente. */
+  counts: { apiLog?: number; audit: number; tests: number };
 }
 
 export interface ApiLogFilter {
@@ -484,6 +494,8 @@ export interface GrantRecord {
   userId: string;
   clientId: string;
   access: Access;
+  /** Quem concedeu; ausente = administrador. */
+  grantedBy?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -685,6 +697,7 @@ export const api = {
     req<UserPublic>('PATCH', `/users/${id}/profile`, patch),
   setUserActive: (id: string, active: boolean) =>
     req<UserPublic>('PATCH', `/users/${id}/active`, { active }),
+  setUserRole: (id: string, role: Role) => req<UserPublic>('PATCH', `/users/${id}/role`, { role }),
   setUserPassword: (id: string, password: string) =>
     req<void>('PATCH', `/users/${id}/password`, { password }),
   deleteUser: (id: string) => req<void>('DELETE', `/users/${id}`),

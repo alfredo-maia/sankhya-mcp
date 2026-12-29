@@ -96,7 +96,8 @@ const EMPTY = {
   notes: '',
 };
 
-export function VpnNetworks() {
+/** `podeCadastrar`: só o administrador cadastra, edita e exclui redes. */
+export function VpnNetworks({ podeCadastrar }: { podeCadastrar: boolean }) {
   const [nets, setNets] = useState<VpnNetwork[]>([]);
   const [clients, setClients] = useState<ClientPublic[]>([]);
   const [, setTick] = useState(0);
@@ -237,7 +238,8 @@ export function VpnNetworks() {
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
 
   function askTest(n: VpnNetwork) {
-    if (n.isActive && n.status === 'up') setConfirmTest(n);
+    // em uso por empresa de fora do alcance: o servidor só informa o estado, sem reconectar
+    if (n.isActive && n.status === 'up' && n.podeDesconectar !== false) setConfirmTest(n);
     else void runTest(n);
   }
 
@@ -300,9 +302,11 @@ export function VpnNetworks() {
                 Atualizar
               </Button>
             )}
-            <Button variant="primary" onClick={openForm}>
-              Adicionar rede VPN
-            </Button>
+            {podeCadastrar && (
+              <Button variant="primary" onClick={openForm}>
+                Adicionar rede VPN
+              </Button>
+            )}
           </>
         }
       />
@@ -325,8 +329,10 @@ export function VpnNetworks() {
 
       {loaded && !loadErr && nets.length === 0 && (
         <Card>
-          <EmptyState action={<Button onClick={openForm}>Cadastrar a primeira rede</Button>}>
-            Nenhuma rede VPN cadastrada.
+          <EmptyState action={podeCadastrar ? <Button onClick={openForm}>Cadastrar a primeira rede</Button> : undefined}>
+            {podeCadastrar
+              ? 'Nenhuma rede VPN cadastrada.'
+              : 'Nenhum dos seus clientes usa VPN. Quem cadastra as redes é o administrador.'}
           </EmptyState>
         </Card>
       )}
@@ -363,7 +369,7 @@ export function VpnNetworks() {
                           {testing === n.id ? 'Testando…' : 'Testar'}
                         </button>
                       )}
-                      {n.isActive && (
+                      {n.isActive && n.podeDesconectar !== false && (
                         <button
                           type="button"
                           onClick={() => void disconnect(n)}
@@ -375,21 +381,25 @@ export function VpnNetworks() {
                           {disconnecting === n.id ? 'Desconectando…' : 'Desconectar'}
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => openEdit(n)}
-                        {...stylex.props(ui.textAction, s.textAction)}
-                      >
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRemoving(n)}
-                        aria-label={`Excluir a rede ${n.label}`}
-                        {...stylex.props(ui.textAction, ui.textActionDanger)}
-                      >
-                        Excluir
-                      </button>
+                      {podeCadastrar && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(n)}
+                            {...stylex.props(ui.textAction, s.textAction)}
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRemoving(n)}
+                            aria-label={`Excluir a rede ${n.label}`}
+                            {...stylex.props(ui.textAction, ui.textActionDanger)}
+                          >
+                            Excluir
+                          </button>
+                        </>
+                      )}
                     </span>
                   </div>
                   <div {...stylex.props(s.details)}>

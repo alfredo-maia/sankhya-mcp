@@ -65,6 +65,8 @@ export function UserProfileDrawer({
 
   const blocked = useMemo(() => (user ? descendants(users, user.id) : new Set<string>()), [user, users]);
   const bosses = users.filter((u) => !blocked.has(u.id) && u.active);
+  // com acessos dados pelo administrador, quem muda o telefone entraria no lugar da pessoa
+  const semTelefone = user?.pode?.entrar === false;
   const waWithoutPhone = wa && !phone.trim();
 
   async function save() {
@@ -72,12 +74,14 @@ export function UserProfileDrawer({
     setErr(null);
     setBusy(true);
     try {
+      // só o que mudou: o que a tela não mostra (superior de fora do alcance) não se perde
+      const mudou = <T,>(novo: T, era: T) => (novo === era ? undefined : novo);
       const saved = await api.setUserProfile(user.id, {
         name: name.trim(),
-        phone: phone.trim() || null,
-        whatsappAllowed: wa,
-        cargo: cargo || null,
-        reportsTo: boss || null,
+        phone: mudou(phone.trim() || null, user.phone ? formatPhone(user.phone) : null),
+        whatsappAllowed: mudou(wa, user.whatsappAllowed === true),
+        cargo: mudou(cargo || null, user.cargo ?? null),
+        reportsTo: mudou(boss || null, user.reportsTo ?? null),
       });
       onSaved(saved);
     } catch (e) {
@@ -117,6 +121,7 @@ export function UserProfileDrawer({
           inputMode="tel"
           autoComplete="off"
           value={phone}
+          disabled={semTelefone}
           onChange={(e) => setPhone(e.target.value)}
           placeholder="(62) 99123-0496"
           maxLength={30}
@@ -126,6 +131,7 @@ export function UserProfileDrawer({
         <input
           type="checkbox"
           checked={wa}
+          disabled={semTelefone}
           onChange={(e) => setWa(e.target.checked)}
           {...stylex.props(s.checkBox)}
         />
@@ -138,6 +144,7 @@ export function UserProfileDrawer({
           </span>
         </span>
       </label>
+      {semTelefone && <Alert kind="warn">Esta pessoa tem acessos dados pelo administrador: só ele muda o telefone e o WhatsApp.</Alert>}
       {waWithoutPhone && <Alert kind="warn">Para permitir o WhatsApp, informe o telefone.</Alert>}
       <Field label="Cargo" hint="Define quem vê as consultas de quem na aba Consultas.">
         <select value={cargo} onChange={(e) => setCargo(e.target.value as Cargo | '')} {...stylex.props(ui.input)}>

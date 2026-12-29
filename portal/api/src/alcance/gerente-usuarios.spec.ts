@@ -25,8 +25,7 @@ describe('gerente: usuários', () => {
     for (const role of ['operador', 'leitor']) expect((await ana.pedir('POST', '/users', p.novoUsuario({ role }))).body.role).toBe(role);
     expect((await ana.pedir('POST', '/users', p.novoUsuario({ role: 'admin' }))).status).toBe(403);
     expect((await ana.pedir('POST', '/users', p.novoUsuario({ role: 'gerente' }))).status).toBeGreaterThanOrEqual(400);
-    // até a última entrega, nem o administrador cadastra um gerente
-    expect((await p.admin.pedir('POST', '/users', p.novoUsuario({ role: 'gerente' }))).status).toBe(400);
+    expect((await p.admin.pedir('POST', '/users', p.novoUsuario({ role: 'gerente' }))).status).toBe(201);
   });
 
   it('vê só quem criou, e os demais respondem como inexistentes', async () => {
@@ -95,5 +94,20 @@ describe('gerente: usuários', () => {
     await p.admin.pedir('PATCH', `/users/${maria}/profile`, { reportsTo: p.admin.id });
     expect((await ana.pedir('GET', '/users')).texto).not.toContain(p.admin.id);
     expect((await ana.pedir('PATCH', `/users/${maria}/profile`, { name: 'Maria' })).texto).not.toContain(p.admin.id);
+  });
+
+  it('a lista diz o que ele pode em cada pessoa, igual ao que o servidor aceita', async () => {
+    const eu = await p.pessoa('gerente');
+    const [livre, comAcesso, parada] = [await p.usuario(eu, { role: 'leitor' }), await p.usuario(eu, { role: 'leitor' }), await p.usuario(eu, { role: 'leitor' })];
+    await p.conceder(p.admin, comAcesso, await p.cliente(p.admin), 'read');
+    await p.admin.pedir('PATCH', `/users/${parada}/active`, { active: false });
+    const lista = (await eu.pedir('GET', '/users')).body;
+    expect(lista).toHaveLength(3);
+    for (const [id, entrar, reativar] of [[livre, true, true], [comAcesso, false, true], [parada, true, false]] as const) {
+      expect(lista.find((u: any) => u.id === id).pode).toEqual({ entrar, reativar });
+      expect((await eu.pedir('PATCH', `/users/${id}/password`, { password: 'outra-senha-1' })).status).toBe(entrar ? 204 : 403);
+      expect((await eu.pedir('PATCH', `/users/${id}/active`, { active: true })).status).toBe(reativar ? 200 : 403);
+    }
+    expect((await p.admin.pedir('GET', '/users')).body.every((u: any) => u.pode === undefined)).toBe(true);
   });
 });

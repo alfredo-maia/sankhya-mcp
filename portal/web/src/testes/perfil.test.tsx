@@ -1,0 +1,70 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { api, ApiError, type Role } from '../api';
+import { Users } from '../pages/Users';
+import { pessoa, portal } from './apoio';
+
+const chefe = pessoa('chefe', 'admin');
+
+/** Abre "Trocar perfil" de `rui` e escolhe o novo; devolve a chamada ao servidor. */
+async function escolher(de: Role, para: string) {
+  portal({ usuarios: [chefe, pessoa('rui', de)] });
+  const trocar = vi.spyOn(api, 'setUserRole').mockImplementation(async (id, role) => pessoa(id, role));
+  render(<Users eu={chefe} />);
+  const u = userEvent.setup();
+  await u.click(await screen.findByRole('button', { name: 'Mais ações para rui' }));
+  await u.click(screen.getByRole('menuitem', { name: 'Trocar perfil' }));
+  expect((screen.getByRole('button', { name: 'Trocar perfil' }) as HTMLButtonElement).disabled).toBe(true);
+  await u.click(within(screen.getByRole('radiogroup', { name: 'Novo perfil' })).getByText(para));
+  await u.click(screen.getByRole('button', { name: 'Trocar perfil' }));
+  return { u, trocar };
+}
+
+describe('trocar o perfil de um usuário', () => {
+  it('sem administrador envolvido, troca direto', async () => {
+    const { trocar } = await escolher('leitor', 'Gerente');
+    await screen.findByText('rui agora é Gerente. Já está valendo.');
+    expect(trocar.mock.calls).toEqual([['rui', 'gerente']]);
+  });
+
+  it.each([
+    ['leitor', 'Administrador', 'Tornar rui Administrador?', 'Tornar administrador', 'admin'],
+    ['admin', 'Operador', 'Tirar rui de Administrador?', 'Mudar para Operador', 'operador'],
+  ] as const)('de %s para %s pede confirmação', async (de, para, titulo, botao, role) => {
+    const { u, trocar } = await escolher(de, para);
+    screen.getByText(titulo);
+    expect(trocar).not.toHaveBeenCalled();
+    await u.click(screen.getByRole('button', { name: botao }));
+    await waitFor(() => expect(trocar.mock.calls).toEqual([['rui', role]]));
+  });
+
+  it('a recusa do servidor aparece e a tela não diz que trocou', async () => {
+    const { u, trocar } = await escolher('leitor', 'Operador');
+    await screen.findByText(/agora é/);
+    trocar.mockRejectedValue(new ApiError(403, 'recusado pelo servidor'));
+    await u.click(await screen.findByRole('button', { name: 'Mais ações para rui' }));
+    await u.click(screen.getByRole('menuitem', { name: 'Trocar perfil' }));
+    await u.click(within(screen.getByRole('radiogroup', { name: 'Novo perfil' })).getByText('Gerente'));
+    await u.click(screen.getByRole('button', { name: 'Trocar perfil' }));
+    await screen.findByText('recusado pelo servidor');
+    expect(screen.queryByText(/agora é/)).toBeNull();
+  });
+
+  it('ninguém troca o próprio perfil, e o gerente não troca o de ninguém', async () => {
+    portal({ usuarios: [chefe, pessoa('rui', 'leitor')] });
+    for (const [eu, nome] of [[chefe, 'chefe'], [pessoa('ana', 'gerente'), 'rui']] as const) {
+      const { unmount } = render(<Users eu={eu} />);
+      await userEvent.click(await screen.findByRole('button', { name: `Mais ações para ${nome}` }));
+      expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).not.toContain('Trocar perfil');
+      unmount();
+    }
+  });
+
+  it('o administrador cadastra gerente', async () => {
+    portal({ usuarios: [chefe] });
+    render(<Users eu={chefe} />);
+    await userEvent.click(await screen.findByText('Novo usuário', { selector: 'button, button *' }));
+    expect(within(screen.getByRole('radiogroup', { name: 'Papel' })).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Leitor', 'Operador', 'Gerente', 'Administrador']);
+  });
+});

@@ -41,6 +41,7 @@ import {
 } from '../ui';
 import { ToolTestModal } from './ToolTestModal';
 import { useLeaveGuard } from '../leave-guard';
+import { ehDono, podeEditar, podeMudarAcesso } from '../perfil';
 
 type LocatableClass = 'McpRelayAction' | 'ModuleActivationAction';
 
@@ -276,7 +277,7 @@ const EMPTY = {
   gwToken: '',
 };
 
-export function Clients() {
+export function Clients({ eu }: { eu: UserPublic }) {
   const [clients, setClients] = useState<ClientPublic[]>([]);
   const [users, setUsers] = useState<UserPublic[]>([]);
   const adminCount = users.filter((u) => u.role === 'admin' && u.active).length;
@@ -617,6 +618,8 @@ export function Clients() {
             ? 'Não foi possível salvar as alterações.'
             : 'Não foi possível cadastrar o cliente.',
       );
+      // alguém mudou o cliente: ao reabrir, o formulário traz a versão atual
+      if (e instanceof ApiError && e.status === 409) await load();
     } finally {
       setBusy(false);
     }
@@ -695,7 +698,7 @@ export function Clients() {
             <Button variant="ghost" onClick={requestClose} disabled={busy}>
               Cancelar
             </Button>
-            {editing && (
+            {editing && ehDono(editing) && (
               <>
                 <span {...stylex.props(ui.grow)} />
                 <Button variant="danger" onClick={() => setDeleting(editing)} disabled={busy}>
@@ -712,6 +715,8 @@ export function Clients() {
             {editing
               ? '. Senhas e segredos não voltam para a tela: deixe em branco para manter os atuais.'
               : '.'}
+            {editing && eu.role === 'gerente' &&
+              ' Para mudar o endereço, o tipo de API ou a VPN, digite de novo as credenciais.'}
           </span>
           {locateMsg && <Alert kind="ok">{locateMsg}</Alert>}
           <Section title="Identificação" desc="Como o cliente aparece no portal e no MCP.">
@@ -1201,6 +1206,7 @@ export function Clients() {
             {visible.map((c) => (
               <ClientRow
                 key={c.id}
+                eu={eu}
                 client={c}
                 users={users}
                 vpns={vpns}
@@ -1398,6 +1404,7 @@ function hostOf(url: string): string {
 }
 
 function ClientRow({
+  eu,
   client,
   users,
   vpns,
@@ -1410,6 +1417,7 @@ function ClientRow({
   onEdit,
   onGrantsChanged,
 }: {
+  eu: UserPublic;
   client: ClientPublic;
   users: UserPublic[];
   vpns: VpnNetwork[];
@@ -1447,6 +1455,11 @@ function ClientRow({
   const detailId = `cli-${client.id}-detalhe`;
 
   const userName = (id: string) => users.find((u) => u.id === id)?.username ?? id;
+  const dono = ehDono(client);
+  // o administrador vê quem cadastrou; sem registro (clientes antigos), foi ele
+  const autor = !client.createdBy
+    ? 'administrador'
+    : users.find((u) => u.id === client.createdBy)?.username ?? 'usuário excluído';
   const isProd = isProductionEnv(client.environment);
   const where = `${client.name} · ${envLabel(client.environment)}`;
   // nível por pessoa, editado na linha; nada muda até salvar (como em Usuários)
@@ -1464,7 +1477,9 @@ function ClientRow({
   const [bulkAccess, setBulkAccess] = useState<'read' | 'write'>('read');
   const [pendingGrant, setPendingGrant] = useState<{ userIds: string[]; access: 'read' | 'write' } | null>(null);
   // admin tem escrita implícita (dito no topo da página); não entra na concessão
-  const grantable = users.filter((u) => u.role !== 'admin' && u.active);
+  const grantable = users.filter(
+    (u) => u.role !== 'admin' && u.active && podeMudarAcesso(grants.find((g) => g.userId === u.id), eu),
+  );
 
   /** Escrita em produção passa por confirmação nomeando pessoas e cliente. */
   function requestApply(userIds: string[], acc: 'read' | 'write') {
@@ -1604,6 +1619,7 @@ function ClientRow({
           <span {...stylex.props(s.rowName)}>{client.name}</span>
           <EnvBadge environment={client.environment} />
           {!client.active && <Badge tone="off">inativo</Badge>}
+          {client.proprio === false && <Badge>{podeEditar(client) ? 'recebido' : 'recebido, só leitura'}</Badge>}
         </button>
         <div {...stylex.props(s.facts)}>
           <span {...stylex.props(s.cell, s.hostCell)}>
@@ -1650,16 +1666,18 @@ function ClientRow({
             {!grantsLoaded
               ? 'carregando…'
               : grants.length === 0
-                ? 'só administradores'
+                ? eu.role === 'admin' ? 'só administradores' : 'só você'
                 : `${grants.length} ${grants.length === 1 ? 'pessoa' : 'pessoas'}${
                     writers > 0 ? ` · ${writers} com escrita` : ' · só leitura'
                   }`}
           </span>
         </div>
         <span {...stylex.props(s.actCell)}>
-          <button type="button" onClick={onEdit} {...stylex.props(ui.textAction, s.actionInk)}>
-            {editing ? 'Editando…' : 'Editar'}
-          </button>
+          {podeEditar(client) && (
+            <button type="button" onClick={onEdit} {...stylex.props(ui.textAction, s.actionInk)}>
+              {editing ? 'Editando…' : 'Editar'}
+            </button>
+          )}
         </span>
       </div>
 
@@ -1690,16 +1708,18 @@ function ClientRow({
             <span {...stylex.props(s.blockTitle, ui.grow)}>
               Acesso{grants.length > 0 ? ` (${grants.length})` : ''}
             </span>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setPicked(new Set());
-                setBulkAccess('read');
-                setGranting(true);
-              }}
-            >
-              Conceder acesso
-            </Button>
+            {dono && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setPicked(new Set());
+                  setBulkAccess('read');
+                  setGranting(true);
+                }}
+              >
+                Conceder acesso
+              </Button>
+            )}
           </div>
           {grantMsg && (
             <span {...stylex.props(s.grantOk)} role="status">
@@ -1712,7 +1732,11 @@ function ClientRow({
             </span>
           ) : grants.length === 0 ? (
             <span {...stylex.props(ui.muted)}>
-              Só os administradores. Nenhuma concessão para outras pessoas ainda.
+              {eu.role === 'admin'
+                ? 'Só os administradores. Nenhuma concessão para outras pessoas ainda.'
+                : dono
+                  ? 'Ninguém da sua equipe tem acesso ainda.'
+                  : 'Cliente recebido do administrador: é ele quem dá acesso a outras pessoas.'}
             </span>
           ) : (
             <>
@@ -1734,6 +1758,12 @@ function ClientRow({
                           <span {...stylex.props(s.grantWas)}>Antes: {LEVEL_LABEL[g.access]}</span>
                         )}
                       </span>
+                      {!(dono && podeMudarAcesso(g, eu)) ? (
+                        <span {...stylex.props(ui.rowWrap)}>
+                          <AccessBadge access={g.access} />
+                          <span {...stylex.props(ui.muted)}>definido pelo administrador</span>
+                        </span>
+                      ) : (
                       <Segmented<'none' | 'read' | 'write'>
                         label={`Acesso de ${userName(g.userId)} a ${where}`}
                         value={now}
@@ -1751,6 +1781,7 @@ function ClientRow({
                           { id: 'write', label: LEVEL_LABEL.write, tone: isProd ? 'prod' : 'warn' },
                         ]}
                       />
+                      )}
                     </li>
                   );
                 })}
@@ -1811,8 +1842,8 @@ function ClientRow({
             </select>
           </Field>
           <span {...stylex.props(ui.muted)}>
-            Quem já tem acesso fica com o nível escolhido aqui. Administradores não aparecem: já
-            têm escrita em todos os clientes.
+            Quem já tem acesso fica com o nível escolhido aqui.
+            {eu.role === 'admin' && ' Administradores não aparecem: já têm escrita em todos os clientes.'}
           </span>
           <ul {...stylex.props(s.grantList)}>
             {grantable.map((u) => {
@@ -1842,7 +1873,9 @@ function ClientRow({
             {grantable.length === 0 && (
               <li>
                 <span {...stylex.props(ui.muted)}>
-                  Nenhuma pessoa ativa sem papel de administrador. Crie usuários em Usuários.
+                  {eu.role === 'admin'
+                    ? 'Nenhuma pessoa ativa sem papel de administrador. Crie usuários em Usuários.'
+                    : 'Ninguém da sua equipe para conceder. Crie usuários em Usuários.'}
                 </span>
               </li>
             )}
@@ -1853,6 +1886,12 @@ function ClientRow({
         <div {...stylex.props(s.tech)}>
           <span {...stylex.props(s.blockTitle)}>Configuração técnica</span>
           <dl {...stylex.props(s.techList)}>
+            {eu.role === 'admin' && (
+              <>
+                <dt {...stylex.props(s.dt)}>Cadastrado por</dt>
+                <dd {...stylex.props(s.dd)}>{autor}</dd>
+              </>
+            )}
             <dt {...stylex.props(s.dt)}>API</dt>
             <dd {...stylex.props(s.dd)}>
               {apiTypeLabel(client.apiType)}

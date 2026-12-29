@@ -19,6 +19,13 @@ export interface RedeAlcancada {
   compartilhada: boolean;
 }
 
+/** O que o gerente pode em cada pessoa: a tela não oferece o que o servidor recusaria. */
+export interface PodeNaPessoa {
+  /** Senha, 2FA, telefone do WhatsApp e exclusão. */
+  entrar: boolean;
+  reativar: boolean;
+}
+
 /** Perfis que o gerente cria e administra. */
 const EQUIPE = ['operador', 'leitor'];
 
@@ -68,6 +75,32 @@ export class AlcanceService {
     return new Set(rows.filter((u) => u.createdBy === ator.sub && EQUIPE.includes(u.role)).map((u) => u.id));
   }
 
+  /** Quem tem algum acesso maior que o dele. */
+  private async alcancamMais(ator: AuthUser): Promise<Set<string>> {
+    const [meus, grants] = await Promise.all([this.clientes(ator), this.grants.listAll()]);
+    if (!meus) return new Set();
+    return new Set(
+      grants
+        .filter((g) => {
+          const c = meus.get(g.clientId);
+          return !c || (g.access === 'write' && c.access !== 'write');
+        })
+        .map((g) => g.userId),
+    );
+  }
+
+  /** O que ele pode em cada pessoa que administra; null = tudo (administrador). */
+  async permissoes(ator: AuthUser): Promise<Map<string, PodeNaPessoa> | null> {
+    const minhas = await this.pessoas(ator);
+    if (!minhas) return null;
+    const [alem, rows] = await Promise.all([this.alcancamMais(ator), this.store.readAll<UserRecord>('users')]);
+    return new Map(
+      rows
+        .filter((u) => minhas.has(u.id))
+        .map((u) => [u.id, { entrar: !alem.has(u.id), reativar: u.active || u.deactivatedBy === ator.sub }]),
+    );
+  }
+
   /**
    * `entrar`: a mudança permitiria entrar como a pessoa (senha, 2FA, telefone do WhatsApp) ou apagá-la.
    * Recusada se ela alcança mais do que ele: o acesso dela viraria o dele.
@@ -77,12 +110,7 @@ export class AlcanceService {
     if (!minhas) return;
     if (!minhas.has(userId)) throw new NotFoundException('usuário não encontrado');
     if (!opts.entrar) return;
-    const meus = (await this.clientes(ator))!;
-    const alem = (await this.grants.listByUser(userId)).some((g) => {
-      const c = meus.get(g.clientId);
-      return !c || (g.access === 'write' && c.access !== 'write');
-    });
-    if (alem) throw new ForbiddenException('esta pessoa tem acessos dados pelo administrador; peça a ele esta mudança');
+    if ((await this.alcancamMais(ator)).has(userId)) throw new ForbiddenException('esta pessoa tem acessos dados pelo administrador; peça a ele esta mudança');
   }
 
   /** Concessões visíveis: de clientes do alcance e de pessoas que ele administra. */

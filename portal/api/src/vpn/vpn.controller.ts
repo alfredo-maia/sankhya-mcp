@@ -38,13 +38,13 @@ export class VpnController {
 
   @Get()
   @Roles('admin', 'gerente')
-  async list(@CurrentUser() ator: AuthUser): Promise<Partial<VpnNetworkPublic>[]> {
+  async list(@CurrentUser() ator: AuthUser): Promise<(Partial<VpnNetworkPublic> & { podeDesconectar?: boolean })[]> {
     const [todas, minhas] = await Promise.all([this.vpn.listPublicWithStatus(), this.alcance.redes(ator)]);
     if (!minhas) return todas;
     // anotações e quem cadastrou são do administrador; o erro de conflito cita a VPN de outra empresa
     return todas
       .filter((r) => minhas.has(r.id))
-      .map(({ notes: _n, createdBy: _c, ...r }) => ({ ...r, lastError: semOutraVpn(r.tunnelState, r.lastError) }));
+      .map(({ notes: _n, createdBy: _c, ...r }) => ({ ...r, lastError: semOutraVpn(r.tunnelState, r.lastError), podeDesconectar: !minhas.get(r.id!)!.compartilhada }));
   }
 
   @Get(':id/status')

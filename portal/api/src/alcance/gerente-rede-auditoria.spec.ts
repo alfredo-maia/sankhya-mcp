@@ -30,6 +30,9 @@ describe('gerente: VPN e auditoria', () => {
     await estado(deRecebido, 'route_conflict', 'a rota 10.0.0.0/8 se sobrepõe a 10.1.0.0/16 da VPN "vpn-secreta"');
     const r = await ana.pedir('GET', '/vpn-networks');
     expect(r.body.map((x: any) => x.id).sort()).toEqual([deRecebido, dividida].sort());
+    // a tela só oferece desconectar a que nenhuma empresa de fora usa
+    expect(r.body.find((x: any) => x.id === dividida).podeDesconectar).toBe(false);
+    expect(r.body.find((x: any) => x.id === deRecebido).podeDesconectar).toBe(true);
     expect(r.texto).not.toMatch(/vpn-secreta|anotação|createdBy|senha-da-vpn/);
     expect((await p.admin.pedir('GET', '/vpn-networks')).body).toHaveLength(3);
   });

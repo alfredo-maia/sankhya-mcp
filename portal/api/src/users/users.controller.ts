@@ -21,7 +21,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
 import { GrantsService } from '../grants/grants.service';
 import { TokensService } from '../tokens/tokens.service';
-import { AlcanceService } from '../alcance/alcance.service';
+import { AlcanceService, PodeNaPessoa } from '../alcance/alcance.service';
 import { AuditService } from '../audit/audit.service';
 import { WaMemoryService } from '../memory/wa-memory.service';
 import { WaHistoricoService } from '../memory/wa-historico.service';
@@ -40,9 +40,11 @@ export class UsersController {
 
   @Get()
   @Roles('admin', 'gerente')
-  async list(@CurrentUser() ator: AuthUser): Promise<UserPublic[]> {
-    const [todos, minhas] = await Promise.all([this.users.list(), this.alcance.pessoas(ator)]);
-    return minhas ? todos.filter((u) => minhas.has(u.id)).map((u) => this.semSuperiorDeFora(u, ator, minhas)) : todos;
+  async list(@CurrentUser() ator: AuthUser): Promise<(UserPublic & { pode?: PodeNaPessoa })[]> {
+    const [todos, pode] = await Promise.all([this.users.list(), this.alcance.permissoes(ator)]);
+    if (!pode) return todos;
+    const minhas = new Set(pode.keys());
+    return todos.filter((u) => minhas.has(u.id)).map((u) => ({ ...this.semSuperiorDeFora(u, ator, minhas), pode: pode.get(u.id)! }));
   }
 
   /** O superior definido pelo administrador pode ser alguém que o gerente não conhece. */
