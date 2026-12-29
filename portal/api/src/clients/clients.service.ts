@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
@@ -28,6 +29,7 @@ import {
   toClientPublic,
   ClientBranding,
   slugify, opcoesDeDados,
+  segurancaEfetiva,
 } from './client.types';
 import { ActivatorDto, FeaturesDto } from './dto';
 import {
@@ -38,6 +40,17 @@ import {
   TestResult,
   ToolReport,
 } from './connection-test';
+
+/** Limites do gerente ao editar um cliente. */
+export interface LimitesDaEdicao {
+  /**
+   * Mudar para onde a senha guardada é enviada (endereço, VPN ou nós do ativador) só com as
+   * credenciais informadas de novo. Sem isso, o gerente a receberia num servidor dele.
+   */
+  exigeCredencial?: boolean;
+  /** Recusa mudar a segurança: o cliente não foi cadastrado por ele. */
+  travaSeguranca?: boolean;
+}
 
 const CLIENTS = 'clients';
 const SECRETS = 'client_secrets';
@@ -313,6 +326,7 @@ export class ClientsService {
       slug: null,
       whatsappNumber: null,
       glossario: normalizeGlossario(dto.glossario),
+      createdBy: actorId,
       createdAt: now,
       updatedAt: now,
     };
@@ -392,15 +406,19 @@ export class ClientsService {
     return clean;
   }
 
-  async update(id: string, dto: UpdateClientDto, actorId: string | null = null): Promise<ClientPublic> {
+  /**
+   * `limites`: o que vale para o gerente (ver LimitesDaEdicao).
+   */
+  async update(id: string, dto: UpdateClientDto, actorId: string | null = null, limites: LimitesDaEdicao = {}): Promise<ClientPublic> {
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('cliente não encontrado');
     const apiType = dto.apiType ?? existing.apiType;
     // Valida tudo antes de gravar: se a troca de modo falhar nos segredos, o
     // cliente não pode ficar salvo pela metade (modo novo sem as chaves dele).
     const changedApiType = !!dto.apiType && dto.apiType !== existing.apiType;
-    const completeSecrets = changedApiType ? this.pickSecrets(apiType, dto as any, true) : null;
-    const rotated = changedApiType ? {} : this.pickSecrets(apiType, dto as any, false);
+    const novasCredenciais = changedApiType || (limites.exigeCredencial && this.mudaDestino(existing, dto));
+    const completeSecrets = novasCredenciais ? this.pickSecrets(apiType, dto as any, true) : null;
+    const rotated = novasCredenciais ? {} : this.pickSecrets(apiType, dto as any, false);
 
     const updated: ClientRecord = {
       ...existing,
@@ -439,6 +457,17 @@ export class ClientsService {
       updatedAt: new Date().toISOString(),
     };
 
+    if (limites.travaSeguranca && segurancaEfetiva(updated.features) !== segurancaEfetiva(existing.features)) {
+      throw new ForbiddenException('só o administrador muda a segurança deste cliente');
+    }
+    // número inválido recusa antes de gravar qualquer coisa
+    if (dto.whatsappNumber !== undefined) this.checkWhatsapp([], id, dto.whatsappNumber);
+    // Destino novo: a credencial antiga sai antes, e a nova só entra depois do endereço. Numa queda no
+    // meio, o cliente fica sem credencial, nunca com a de um servidor e o endereço do outro.
+    if (novasCredenciais) {
+      await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => ({ rows: rows.filter((r) => r.clientId !== id), result: true }));
+    }
+
     await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
       const idx = rows.findIndex((r) => r.id === id);
       if (idx < 0) throw new NotFoundException('cliente não encontrado');
@@ -452,7 +481,7 @@ export class ClientsService {
     });
 
     // rotação parcial de segredos; ao trocar apiType, o conjunto novo completo (já validado acima)
-    if (changedApiType || Object.keys(rotated).length > 0) {
+    if (novasCredenciais || Object.keys(rotated).length > 0) {
       await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
         const idx = rows.findIndex((r) => r.clientId === id);
         const prevFields = idx >= 0 ? rows[idx].fields : {};
@@ -477,6 +506,16 @@ export class ClientsService {
 
     if (dto.glossario !== undefined) await this.auditGlossario(actorId, id, existing.glossario, updated.glossario ?? null);
     return this.findPublic(id);
+  }
+
+  /** A mudança leva as credenciais guardadas para outro servidor? */
+  private mudaDestino(atual: ClientRecord, dto: UpdateClientDto): boolean {
+    const nos = (v?: string[]) => [...new Set((v ?? []).map((n) => n.trim()).filter(Boolean))].sort().join();
+    return (
+      (dto.baseUrl !== undefined && atual.apiType !== 'gateway' && this.baseUrlFor(atual.apiType, dto.baseUrl) !== atual.baseUrl) ||
+      (dto.vpnNetworkId !== undefined && (dto.vpnNetworkId.trim() || null) !== (atual.vpnNetworkId ?? null)) ||
+      (dto.activator?.expectedNodes !== undefined && nos(dto.activator.expectedNodes) !== nos(atual.activator?.expectedNodes))
+    );
   }
 
   async remove(id: string): Promise<void> {

@@ -30,6 +30,6 @@ export class MeController {
     const byClient = new Map(grants.map((g) => [g.clientId, g.access]));
     return all
       .filter((c) => byClient.has(c.id) && c.active)
-      .map((c) => ({ ...c, access: byClient.get(c.id)! }));
+      .map(({ createdBy: _dono, ...c }) => ({ ...c, access: byClient.get(c.id)! }));
   }
 }

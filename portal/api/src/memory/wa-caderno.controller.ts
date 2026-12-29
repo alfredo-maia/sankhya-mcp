@@ -4,6 +4,7 @@ import { ArrayMaxSize, IsArray, IsObject, IsIn, IsString, IsUUID, Matches, MaxLe
 import { InternalGuard } from '../internal/internal.guard';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
+import { AlcanceService } from '../alcance/alcance.service';
 import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
@@ -58,17 +59,22 @@ export class WaCadernoInternalController {
 /** Aba "Aprendizados" da página da empresa: ver e apagar, só o admin do portal. */
 @Controller('clients/:clientId/caderno')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('admin')
+@Roles('admin', 'gerente')
 export class WaCadernoAdminController {
-  constructor(private readonly caderno: WaCadernoService) {}
+  constructor(
+    private readonly caderno: WaCadernoService,
+    private readonly alcance: AlcanceService,
+  ) {}
 
   @Get()
-  listar(@Param('clientId', new ParseUUIDPipe()) clientId: string) {
+  async listar(@Param('clientId', new ParseUUIDPipe()) clientId: string, @CurrentUser() user: AuthUser) {
+    await this.alcance.exigirCliente(user, clientId, 'ver');
     return this.caderno.listarDaEmpresa(clientId);
   }
 
   @Delete(':id')
-  apagar(@Param('clientId', new ParseUUIDPipe()) clientId: string, @Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() user: AuthUser) {
+  async apagar(@Param('clientId', new ParseUUIDPipe()) clientId: string, @Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() user: AuthUser) {
+    await this.alcance.exigirCliente(user, clientId, 'editar');
     return this.caderno.apagarDaEmpresa(user.sub, clientId, id);
   }
 }

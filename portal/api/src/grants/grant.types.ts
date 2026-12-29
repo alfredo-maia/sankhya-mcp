@@ -15,6 +15,8 @@ export interface GrantRecord {
   userId: string;
   clientId: string;
   access: Access;
+  /** Quem concedeu. Ausente = administrador. */
+  grantedBy?: string | null;
   createdAt: string;
   updatedAt: string;
 }

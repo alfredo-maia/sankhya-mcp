@@ -25,6 +25,8 @@ export interface VpnNetworkRecord {
   probeTarget?: string | null; // opcional: host:porta DENTRO da LAN p/ conferir alcance
   active: boolean; // cadastro habilitado (não confundir com a rede ATIVA no túnel)
   notes?: string | null;
+  /** Quem cadastrou. Ausente = administrador. */
+  createdBy?: string | null;
   createdAt: string;
   updatedAt: string;
 }

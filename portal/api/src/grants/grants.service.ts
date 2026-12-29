@@ -1,19 +1,25 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { StoreService } from '../store/store.service';
 import { Access, GrantRecord } from './grant.types';
 
 const GRANTS = 'grants';
+const DO_ADMIN = 'este acesso foi dado pelo administrador; só ele pode mudar';
 
 @Injectable()
 export class GrantsService {
   constructor(private readonly store: StoreService) {}
 
-  /** Cria ou atualiza (upsert) a concessão de um usuário a um cliente. */
+  /**
+   * Cria ou atualiza (upsert) a concessão de um usuário a um cliente. `soSua`: recusa mudar a que
+   * outra pessoa concedeu (o gerente não mexe na do administrador).
+   */
   async upsert(
     userId: string,
     clientId: string,
     access: Access,
+    grantedBy: string | null = null,
+    soSua = false,
   ): Promise<GrantRecord> {
     const now = new Date().toISOString();
     return this.store.mutate<GrantRecord, GrantRecord>(GRANTS, (rows) => {
@@ -21,7 +27,8 @@ export class GrantsService {
         (r) => r.userId === userId && r.clientId === clientId,
       );
       if (idx >= 0) {
-        const updated: GrantRecord = { ...rows[idx], access, updatedAt: now };
+        if (soSua && rows[idx].grantedBy !== grantedBy) throw new ForbiddenException(DO_ADMIN);
+        const updated: GrantRecord = { ...rows[idx], access, grantedBy, updatedAt: now };
         const next = [...rows];
         next[idx] = updated;
         return { rows: next, result: updated };
@@ -31,6 +38,7 @@ export class GrantsService {
         userId,
         clientId,
         access,
+        grantedBy,
         createdAt: now,
         updatedAt: now,
       };
@@ -38,10 +46,16 @@ export class GrantsService {
     });
   }
 
-  async remove(id: string): Promise<void> {
+  async findById(id: string): Promise<GrantRecord | undefined> {
+    return (await this.store.readAll<GrantRecord>(GRANTS)).find((r) => r.id === id);
+  }
+
+  /** `soDe`: só remove se foi essa pessoa quem concedeu. */
+  async remove(id: string, soDe?: string): Promise<void> {
     const removed = await this.store.mutate<GrantRecord, boolean>(
       GRANTS,
       (rows) => {
+        if (soDe && rows.some((r) => r.id === id && r.grantedBy !== soDe)) throw new ForbiddenException(DO_ADMIN);
         const next = rows.filter((r) => r.id !== id);
         return { rows: next, result: next.length !== rows.length };
       },
