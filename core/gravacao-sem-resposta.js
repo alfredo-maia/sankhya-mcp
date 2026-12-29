@@ -16,8 +16,8 @@ const soLe = (servico) => LEITURAS.has(servico) || /\.(get|load|list|find|verifi
 
 // Conexão que nem abriu, certificado recusado ou desvio para outro servidor: nada foi gravado.
 const naoSaiu = (e) => /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPROTO)$|CERT|TLS|SSL|REDIRECT/.test(e.code ?? '') || /outro servidor/.test(e.message);
-// Quem respondeu foi um intermediário (ou ele desistiu de esperar); o Sankhya pode ter recebido.
-const HTTP_SEM_RESPOSTA = new Set([408, 502, 504, 524]);
+// Erro do servidor ou de um intermediário: não diz se o Sankhya chegou a gravar.
+const semResposta = (http) => http === 408 || http >= 500;
 
 const ORIENTACAO = 'A gravação pode ter sido concluída ou ainda estar rodando lá. Não repita: consulte primeiro se o registro foi gravado e só envie de novo se ele não estiver lá.';
 
@@ -29,13 +29,16 @@ export class GravacaoSemResposta extends Error {
     }
 }
 
+/** Prova de que nada foi gravado. Só com ela a gravação pode seguir por outro caminho. */
+export class NadaGravado extends Error {}
+
 /** Troca o erro do envio pelo aviso quando era gravação e ela ficou sem resposta; senão devolve o mesmo erro. */
 export function erroDeEnvio(e, servico, { leitura = false } = {}) {
     if (leitura || READ_TOOLS.has(ferramenta.getStore()) || soLe(servico)) return e;
     // login e token também passam por aqui; se foram eles que falharam, a gravação não saiu
     if (!String(e?.config?.url ?? '').includes(`serviceName=${servico}`)) return e;
     const http = e.response?.status;
-    if (http ? !HTTP_SEM_RESPOSTA.has(http) : naoSaiu(e) || !e.request) return e;
+    if (http ? !semResposta(http) : naoSaiu(e) || !e.request) return e;
     const motivo = http ? `a resposta foi HTTP ${http}` : ['ECONNABORTED', 'ETIMEDOUT'].includes(e.code) ? `não houve resposta em ${Math.round(e.config.timeout / 1000)} s` : 'a conexão caiu antes da resposta';
     return new GravacaoSemResposta(`${servico} foi enviado ao Sankhya, mas ${motivo}.`, e);
 }

@@ -13,7 +13,7 @@
 //   direct -> somente DbExplorer direto.
 import { callJson, callXml, wrapServiceRequest } from './http.js';
 import { HTTP_TIMEOUT_MS, log } from './config.js';
-import { GravacaoSemResposta } from './gravacao-sem-resposta.js';
+import { GravacaoSemResposta, NadaGravado } from './gravacao-sem-resposta.js';
 
 const RELAY_PREFIX = 'DM_MCP_RELAY_V1:';
 const RELAY_CLASS = 'br.com.dm.sankhya.mcp.McpRelayAction';
@@ -84,13 +84,13 @@ function rootEntityOf(innerXml) {
     return m ? m[1] : null;
 }
 
-// ilegivel: erro usado quando a ação rodou e a resposta não diz o que aconteceu.
+// ilegivel: erro usado quando a resposta não prova o que aconteceu.
 function parseRelayResponse(data, operation, ilegivel = (motivo) => new Error(motivo)) {
     // vazia ou HTML: a ação pode ter rodado
     if (data?.status === undefined) throw ilegivel('Retorno do relay sem status.');
     if (!['1', '2'].includes(String(data.status))) {
         let message = data?.statusMessage?.$ ?? data?.statusMessage ?? 'sem mensagem';
-        throw new Error(`Relay recusado pelo servico nativo: ${String(message).slice(0, 600)}`);
+        throw new NadaGravado(`Relay recusado pelo servico nativo: ${String(message).slice(0, 600)}`);
     }
     let message = data?.statusMessage?.$ ?? data?.statusMessage;
     if (typeof message !== 'string') throw ilegivel('Retorno do relay sem protocolo verificavel.');
@@ -105,7 +105,12 @@ function parseRelayResponse(data, operation, ilegivel = (motivo) => new Error(mo
     let out;
     try { out = JSON.parse(message.slice(RELAY_PREFIX.length)); } catch { throw ilegivel('JSON do relay invalido.'); }
     if (out.protocol !== 1 || out.operation !== operation) throw ilegivel('Protocolo/operacao do relay divergente.');
-    if (out.ok === false) throw new Error(`Relay falhou [${out.error || 'erro'}]: ${out.message || ''}`);
+    if (out.ok === false) {
+        const motivo = `Relay falhou [${out.error || 'erro'}]: ${out.message || ''}`;
+        // Validações da própria ação (McpRelayAction.java), todas antes de chamar o serviço.
+        const recusouPedido = out.error === 'IllegalArgumentException' && /^(OPERACAO|ENTITY|DATASET|SERVICE|rootEntity) /.test(out.message);
+        throw recusouPedido ? new NadaGravado(motivo) : ilegivel(motivo);
+    }
     return out;
 }
 
@@ -222,7 +227,7 @@ export async function relaySaveRecord(entity, innerXml) {
         },
     }, { retrySession: 'status3', resourceID: cfg.resourceId });
 
-    const out = parseRelayResponse(result.data, 'SAVE_RECORD', (motivo) => new GravacaoSemResposta(`A gravação de ${entity} foi enviada ao Sankhya, mas a resposta não pôde ser lida: ${motivo}`));
+    const out = parseRelayResponse(result.data, 'SAVE_RECORD', (motivo) => new GravacaoSemResposta(`A gravação de ${entity} foi enviada ao Sankhya, mas não houve confirmação. ${motivo}`));
     if (out.saved === false) {
         return { status: out.serviceStatus || '0', statusMessage: out.serviceMessage || 'saveRecord recusado pelo serviço interno.', __via: 'relay' };
     }
@@ -243,8 +248,8 @@ export async function saveRecordRouted({ innerXml, resourceID = DD_RESOURCE, cli
         try {
             return await relaySaveRecord(entity, innerXml);
         } catch (relayErr) {
-            // sem resposta, a gravação pode ter sido feita: mandar pelo outro caminho a faria duas vezes
-            if (mode === 'relay' || relayErr instanceof GravacaoSemResposta) throw relayErr;
+            // sem prova de que nada foi gravado, mandar pelo outro caminho poderia gravar duas vezes
+            if (mode === 'relay' || !(relayErr instanceof NadaGravado)) throw relayErr;
             log({ level: 'warn', tool: 'saveRecordRouted', msg: 'relay falhou; fallback para saveRecord direto', entity, error: relayErr.message });
             // cai para o direto (que provavelmente baterá na trava, com erro informativo)
         }

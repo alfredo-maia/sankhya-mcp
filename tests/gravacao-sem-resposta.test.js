@@ -62,19 +62,24 @@ const servico = (serviceName, r, body = {}) => chamar('mge_generic_raw_service',
 const grupos = {
     // AC-01
     async 'uma-vez'() {
-        const perdidas = [{ espera: 4000 }, { cai: true }, ...[408, 502, 504, 524].map((http) => ({ http, corpo: {} })),
+        const perdidas = [{ espera: 4000 }, { cai: true }, ...[408, 500, 502, 503, 504, 520, 524].flatMap((http) => [{ http, corpo: {} }, { http, corpo: '<html>erro</html>' }]),
+            { http: 500, corpo: { status: '0', statusMessage: 'erro depois de gravar' } }, { http: 413, corpo: '<html>grande</html>' },
+            { corpo: protocolo({ ok: false, error: 'NullPointerException', message: 'falhou depois de chamar o serviço' }) },
+            { corpo: protocolo({ ok: false, error: 'IllegalArgumentException', message: 'erro dentro do serviço' }) },
             { corpo: '' }, { corpo: '<html>erro</html>' }, { corpo: {} }, { corpo: { status: '1', statusMessage: 'texto que não é do protocolo' } }];
         const vistos = [];
         for (const p of perdidas) { const r = await criarCampo({ [RELAY]: p }); vistos.push([p, recebidas, r.isError, AVISO.test(r.texto)]); }
-        for (const [p, quais, erro, avisou] of vistos) assert.deepEqual([p, quais, erro, avisou], [p, [RELAY], true, true]);
+        for (const [p, quais, erro, avisou] of vistos) assert.deepEqual([p, quais, erro, avisou], [p, [RELAY], true, p.http !== 413]); // 413: recusado na entrada
         // a reserva continua quando o caminho interno respondeu que não gravou
-        const r = await criarCampo({ [RELAY]: { corpo: protocolo({ ok: false, error: 'X', message: 'operação não suportada' }) } });
-        assert.deepEqual(recebidas, [RELAY, SALVAR]);
-        assert.ok(!r.isError, r.texto);
+        for (const corpo of [protocolo({ ok: false, error: 'IllegalArgumentException', message: 'ENTITY nao permitida neste relay: Campo' }), { status: '0', statusMessage: 'Ação não encontrada' }]) {
+            const r = await criarCampo({ [RELAY]: { corpo } });
+            assert.deepEqual([corpo, recebidas], [corpo, [RELAY, SALVAR]]);
+            assert.ok(!r.isError, r.texto);
+        }
     },
     // AC-02
     async aviso() {
-        for (const [s, r] of [['CACSP.incluirNota', { espera: 4000 }], ['CACSP.incluirNota', { cai: true }], [SALVAR, { http: 504, corpo: { x: 1 } }], ['ServicoNovoSP.fazAlgo', { espera: 4000 }]]) {
+        for (const [s, r] of [['CACSP.incluirNota', { espera: 4000 }], ['CACSP.incluirNota', { cai: true }], [SALVAR, { http: 504, corpo: { x: 1 } }], [SALVAR, { http: 500, corpo: '<html>erro</html>' }], [SALVAR, { http: 503, corpo: {} }], ['ServicoNovoSP.fazAlgo', { espera: 4000 }]]) {
             const res = await servico(s, { [s]: r });
             assert.deepEqual([s, recebidas], [s, [s]]);
             assert.equal(res.isError, true);
