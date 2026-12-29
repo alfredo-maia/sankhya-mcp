@@ -50,6 +50,11 @@ export class UpdateProfileDto {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID('all') reportsTo?: string | null;
 }
 
+export class SetRoleDto {
+  @IsIn(ROLES_CADASTRO)
+  role!: Role;
+}
+
 export class SetActiveDto {
   @IsBoolean()
   active!: boolean;

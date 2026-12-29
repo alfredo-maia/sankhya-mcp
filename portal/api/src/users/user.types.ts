@@ -2,7 +2,7 @@ export type Role = 'admin' | 'gerente' | 'operador' | 'leitor';
 
 export const ROLES: Role[] = ['admin', 'gerente', 'operador', 'leitor'];
 
-/** Perfis aceitos no cadastro. O gerente entra na última entrega da #206, com as telas dele. */
+/** Perfis aceitos no cadastro e na troca de perfil. O gerente entra na última entrega da #206, com as telas dele. */
 export const ROLES_CADASTRO: Role[] = ['admin', 'operador', 'leitor'];
 
 /** Posição na hierarquia da empresa (quem vê a auditoria de quem). */

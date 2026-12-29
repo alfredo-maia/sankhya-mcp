@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { UsersService } from './users.service';
-import { CreateUserDto, SetActiveDto, SetPasswordDto, UpdateProfileDto } from './dto';
+import { CreateUserDto, SetRoleDto, SetActiveDto, SetPasswordDto, UpdateProfileDto } from './dto';
 import { UserPublic } from './user.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -112,6 +112,19 @@ export class UsersController {
     const mine = new Set((await this.grants.listByUser(userId)).map((g) => g.clientId));
     const shared = (await this.grants.listByUser(bossId)).some((g) => mine.has(g.clientId));
     if (!shared) throw new ForbiddenException('o superior precisa ter acesso a pelo menos uma das empresas do usuário');
+  }
+
+  /** Só o administrador, e nunca o próprio: assim sempre sobra um. */
+  @Patch(':id/role')
+  @Roles('admin')
+  async setRole(@Param('id') id: string, @Body() dto: SetRoleDto, @CurrentUser() current: AuthUser): Promise<UserPublic> {
+    if (id === current.sub) throw new ForbiddenException('não é possível trocar o próprio perfil; peça a outro administrador');
+    const { user, de } = await this.users.setRole(id, dto.role, current.sub);
+    await this.audit.log({
+      actorUserId: current.sub, tokenId: null, clientId: null, action: 'user.role', result: 'ok',
+      detail: `usuario=${user.username} de=${de} para=${user.role}`,
+    });
+    return this.ver(user, current);
   }
 
   @Patch(':id/active')

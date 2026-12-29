@@ -197,6 +197,20 @@ export class UsersService implements OnModuleInit {
     return ok ? user : null;
   }
 
+  /** Troca o perfil. Devolve também o anterior, para a auditoria. */
+  async setRole(id: string, role: Role, actorId: string): Promise<{ user: UserPublic; de: Role }> {
+    return this.store.mutate<UserRecord, { user: UserPublic; de: Role }>(COLLECTION, (rows) => {
+      // conferido na gravação: dois administradores tirando um ao outro juntos deixariam o portal sem nenhum
+      if (!rows.some((r) => r.id === actorId && r.active && r.role === 'admin')) throw new ForbiddenException('só o administrador troca o perfil');
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx < 0) throw new NotFoundException('usuário não encontrado');
+      const updated: UserRecord = { ...rows[idx], role, updatedAt: new Date().toISOString() };
+      const next = [...rows];
+      next[idx] = updated;
+      return { rows: next, result: { user: toPublic(updated), de: rows[idx].role } };
+    });
+  }
+
   /** `soSua`: recusa reativar quem outra pessoa desativou. */
   async setActive(id: string, active: boolean, actorId: string | null = null, soSua = false): Promise<UserPublic> {
     return this.store.mutate<UserRecord, UserPublic>(COLLECTION, (rows) => {

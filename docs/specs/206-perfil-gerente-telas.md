@@ -7,4 +7,14 @@ O menu do gerente traz Clientes, Integrações, Usuários, VPN, Ativador e Segur
 
 **Prova:** `cd portal/web && npm test -- gerente`
 
+### AC-02: trocar o perfil de um usuário
+O administrador troca o perfil de outra pessoa entre administrador, gerente, operador e leitor, na tela de Usuários, com confirmação quando entra ou sai um administrador. Vale na hora, sem novo login, e fica na auditoria. Quem deixa de ser administrador fica só com os clientes concedidos a ele. Ninguém troca o próprio perfil, e o portal nunca fica sem administrador. Gerente, operador e leitor não trocam perfil.
+
+**Prova:** `cd portal/api && npx jest trocar-perfil && cd ../web && npm test -- perfil`
+
+### AC-03: depois do aviso de conflito
+Quando o portal avisa que o cliente mudou, a tela busca os dados de novo: reabrir o formulário mostra a versão atual.
+
+**Prova:** `cd portal/web && npm test -- conflito`
+
 O portal web ainda não tem testes: esta entrega cria o comando `npm test` dele e o inclui no CI.
