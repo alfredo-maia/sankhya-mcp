@@ -255,7 +255,7 @@ const auth = portalAuth();
 const sessions = new Map();
 
 /** De quanto em quanto tempo uma sessão aberta reconfere a credencial no portal. */
-const IDENTITY_RECHECK_MS = Number(process.env.IDENTITY_RECHECK_MS ?? 60_000);
+const IDENTITY_RECHECK_MS = Number(process.env.IDENTITY_RECHECK_MS ?? 3_000);
 /** Com confirmação de rede pendente, reconfere a cada chamada (no máximo a cada 3 s). */
 const STEP_UP_RECHECK_MS = Number(process.env.STEP_UP_RECHECK_MS ?? 3_000);
 

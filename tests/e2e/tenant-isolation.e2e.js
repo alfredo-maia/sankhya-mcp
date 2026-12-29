@@ -144,10 +144,13 @@ try {
 
     const gateway = spawnLogged(['http-server.js'], {
         PORTAL_URL: P, PORTAL_INTERNAL_KEY: INTERNAL_KEY, SANKHYA_HTTP_HOST: '127.0.0.1', SANKHYA_HTTP_PORT: String(gwPort),
-        IDENTITY_RECHECK_MS: '0', INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '',
+        INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '',
     }, 'gateway');
     await waitFor(() => gateway.logs().includes('gateway rodando'));
     const G = `http://127.0.0.1:${gwPort}/mcp`;
+    // mudança de acesso vale em até 3 s na sessão aberta, com a configuração padrão do gateway
+    const prazo = () => new Promise((r) => setTimeout(r, 3_100));
+    const retirar = async (id) => { await api('DELETE', `/grants/${id}`, null, adm); await prazo(); };
     const connect = async (token, profile) => {
         const url = new URL(G); if (profile) url.searchParams.set('profile', profile);
         const c = new Client({ name: 'e2e-isolamento', version: '1' }); clients.push(c);
@@ -222,20 +225,21 @@ try {
         const scoped = (await api('POST', '/me/tokens', { name: 'só zapi', clientIds: [cZapi.id] }, jZapi)).plaintext;
         await assert.rejects(connect(scoped, cSocial.id), /403|escopo/);
         const g = (await api('GET', `/grants/user/${uZapi.id}`, null, adm)).find((x) => x.clientId === cSocial.id);
-        await api('DELETE', `/grants/${g.id}`, null, adm);
+        await retirar(g.id);
     });
     check('escrita rebaixada para leitura derruba a sessão aberta com escrita', async () => {
         const w = await connect(TZ, cZapi.id);
         assert.match(text(await query(w)), /EMPRESA=ZAPI/);
         await api('POST', '/grants', { userId: uZapi.id, clientId: cZapi.id, access: 'read' }, adm);
+        await prazo();
         await assert.rejects(query(w), /401|revogad|mudou/);
         await api('POST', '/grants', { userId: uZapi.id, clientId: cZapi.id, access: 'write' }, adm);
     });
-    check('concessão removida derruba a sessão aberta na chamada seguinte', async () => {
+    check('concessão removida derruba a sessão aberta em até 3 s', async () => {
         const s = await connect(TZ, cZapi.id);
         assert.match(text(await query(s)), /EMPRESA=ZAPI/);
         const g = (await api('GET', `/grants/user/${uZapi.id}`, null, adm)).find((x) => x.clientId === cZapi.id);
-        await api('DELETE', `/grants/${g.id}`, null, adm);
+        await retirar(g.id);
         await assert.rejects(query(s), /401|revogad|mudou/);
         await api('POST', '/grants', { userId: uZapi.id, clientId: cZapi.id, access: 'write' }, adm);
     });
@@ -275,12 +279,12 @@ try {
             assert.match(text(await query(m)), /USUARIO_ERP=svc-filial/, 'controle: lê a própria');
             await semDadoDe(credencial, cSocial.id, /SOCIAL|svc-social/);
         });
-        check(`gerente, ${como}: acesso retirado vale na chamada seguinte, com a sessão aberta`, async () => {
+        check(`gerente, ${como}: acesso retirado vale em até 3 s, com a sessão aberta`, async () => {
             const m = await connect(credencial);
             await selecionar(m, cZapi.id);
             assert.match(text(await query(m)), /USUARIO_ERP=svc-zapi/, 'controle: lê a recebida');
             const g = (await api('GET', `/grants/user/${uGer.id}`, null, adm)).find((x) => x.clientId === cZapi.id);
-            await api('DELETE', `/grants/${g.id}`, null, adm);
+            await retirar(g.id);
             try {
                 const r = await query(m).then((x) => ({ erro: x.isError, t: text(x) }), (e) => ({ erro: true, t: e.message }));
                 assert.equal(r.erro, true); assert.doesNotMatch(r.t, /EMPRESA=/);
@@ -293,11 +297,11 @@ try {
         for (const c of [cSocial, cZapi]) await semDadoDe(so, c.id, /SOCIAL|svc-social|svc-zapi/);
         await assert.rejects(loginMcp(jGer, cSocial.id), /40[034]/);
     });
-    check('gerente, login de um cliente: acesso retirado vale na chamada seguinte, com a sessão aberta', async () => {
+    check('gerente, login de um cliente: acesso retirado vale em até 3 s, com a sessão aberta', async () => {
         const m = await connect(await loginMcp(jGer, cZapi.id));
         assert.match(text(await query(m)), /USUARIO_ERP=svc-zapi/, 'controle: lê a recebida');
         const g = (await api('GET', `/grants/user/${uGer.id}`, null, adm)).find((x) => x.clientId === cZapi.id);
-        await api('DELETE', `/grants/${g.id}`, null, adm);
+        await retirar(g.id);
         try {
             const r = await query(m).then((x) => ({ erro: x.isError, t: text(x) }), (e) => ({ erro: true, t: e.message }));
             assert.equal(r.erro, true); assert.doesNotMatch(r.t, /EMPRESA=/);

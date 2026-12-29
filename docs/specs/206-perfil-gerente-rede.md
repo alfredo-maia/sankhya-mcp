@@ -8,7 +8,7 @@ O gerente vê e testa as VPNs dos clientes do alcance dele, sem as anotações d
 **Prova:** `cd portal/api && npx jest gerente-rede-auditoria`
 
 ### AC-02: MCP
-Com login amplo, login de um cliente ou token, o gerente lista e seleciona só os clientes do alcance. Retirado o acesso, a chamada seguinte é recusada, mesmo com a sessão aberta.
+Com login amplo, login de um cliente ou token, o gerente lista e seleciona só os clientes do alcance. Retirado o acesso, as chamadas são recusadas em até 3 segundos, mesmo com a sessão aberta e na configuração padrão. Antes era até 1 minuto, para todos os perfis.
 
 **Prova:** `cd portal/api && npm run build && cd ../.. && node tests/e2e/tenant-isolation.e2e.js`
 
