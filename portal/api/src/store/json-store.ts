@@ -56,18 +56,36 @@ export class JsonStore implements StoreBackend {
     collection: string,
     fn: (rows: T[]) => Mudanca<T, R> | Promise<Mudanca<T, R>>,
   ): Promise<R> {
-    const prev = this.chains.get(collection) ?? Promise.resolve();
-    const run = prev.then(async () => {
+    return this.naFila(collection, async () => {
       const rows = await this.readAll<T>(collection);
       const { rows: next, result, junto } = await fn(rows);
-      if (junto) {
-        // dois arquivos, sem transação: o registro vai antes, para nunca faltar o de uma mudança que valeu
+      if (!junto) await this.writeAll(collection, next);
+      else {
         assertOutra(collection, junto);
-        await this.append(junto.collection, junto.doc);
+        await this.naFila(junto.collection, () => this.gravarJunto(collection, next, junto));
       }
-      await this.writeAll(collection, next);
       return result;
     });
+  }
+
+  /**
+   * Dois arquivos, sem transação (só o Postgres tem): o documento vai antes e sai se a mudança falhar.
+   * Resta a queda do processo entre os dois, que deixa o documento sem a mudança, nunca o contrário.
+   */
+  private async gravarJunto<T>(collection: string, next: T[], junto: { collection: string; doc: unknown }): Promise<void> {
+    const outras = await this.readAll<unknown>(junto.collection);
+    await this.writeAll(junto.collection, [...outras, junto.doc]);
+    try {
+      await this.writeAll(collection, next);
+    } catch (e) {
+      await this.writeAll(junto.collection, outras);
+      throw e;
+    }
+  }
+
+  /** Uma gravação por vez em cada coleção, neste processo. */
+  private naFila<R>(collection: string, fn: () => Promise<R>): Promise<R> {
+    const run = (this.chains.get(collection) ?? Promise.resolve()).then(fn);
     this.chains.set(
       collection,
       run.then(

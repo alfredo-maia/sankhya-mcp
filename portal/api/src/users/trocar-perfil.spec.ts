@@ -40,18 +40,20 @@ describe('trocar o perfil de um usuário', () => {
     expect([await perfil(alvo), await perfil(p.admin.id)]).toEqual(['leitor', 'admin']);
   });
 
-  it('se a gravação cair no meio, nunca fica um perfil trocado sem registro', async () => {
+  it('se a gravação cair no meio, não fica perfil trocado sem registro, nem registro de troca que não houve', async () => {
     const alvo = await p.usuario(p.admin, { role: 'leitor' });
     const banco = (p.store as any).backend;
     const gravar = banco.writeAll.bind(banco);
+    const registros = async () => (await p.store.readAll<any>('audit')).filter((e) => e.action === 'user.role').length;
+    const antes = await registros();
     for (const cai of ['audit', 'users']) {
       const queda = jest.spyOn(banco, 'writeAll').mockImplementation((c: any, rows: any) => (c === cai ? Promise.reject(new Error('queda')) : gravar(c, rows)));
       const r = await trocar(p.admin, alvo, 'admin');
       queda.mockRestore();
-      expect([cai, r.status, await perfil(alvo)]).toEqual([cai, 500, 'leitor']);
+      expect([cai, r.status, await perfil(alvo), await registros()]).toEqual([cai, 500, 'leitor', antes]);
     }
     expect((await trocar(p.admin, alvo, 'admin')).status).toBe(200);
-    expect(await perfil(alvo)).toBe('admin');
+    expect([await perfil(alvo), await registros()]).toEqual(['admin', antes + 1]);
   });
 
   it('se o perfil mudou depois que a tela abriu, recusa e não muda nada', async () => {
