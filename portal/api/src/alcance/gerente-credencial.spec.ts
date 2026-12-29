@@ -33,9 +33,14 @@ describe('gerente: credencial guardada', () => {
     expect(p.recebido.join()).not.toContain(SENHA_ERP);
   });
 
-  it('se o portal cair no meio da gravação, a senha guardada não vai para o endereço novo', async () => {
-    for (const interrompida of [1, 2]) {
-      const id = await p.cliente(p.admin);
+  it('se o portal cair no meio da gravação, nenhuma senha vai para o servidor errado', async () => {
+    const velho = p.urlErp;
+    const novo = velho.replace('127.0.0.1', 'localhost'); // o mesmo Sankhya falso, separado pelo nome do servidor
+    const troca = { baseUrl: novo, erpUser: 'NOVO', erpPassword: 'digitada-agora' };
+    const em = (url: string) => p.recebido.filter((r) => r.startsWith(new URL(url).host)).join();
+    for (const interrompida of [1, 2, 3]) {
+      p.recebido = [];
+      const id = await p.cliente(p.admin, { baseUrl: velho });
       await p.conceder(p.admin, ana.id, id, 'write');
       const original = p.store.mutate.bind(p.store);
       let n = 0;
@@ -43,11 +48,16 @@ describe('gerente: credencial guardada', () => {
         if (['clients', 'client_secrets'].includes(colecao) && ++n === interrompida) return Promise.reject(new Error('queda'));
         return original(colecao, fn);
       }) as any);
-      const r = await mudar({ baseUrl: p.urlErp, erpUser: 'NOVO', erpPassword: 'digitada-agora' }, id);
+      const r = await mudar(troca, id);
       queda.mockRestore();
       expect([interrompida, r.status]).toEqual([interrompida, 500]);
       await ana.pedir('POST', `/clients/${id}/test`);
-      expect(p.recebido.join()).not.toContain(SENHA_ERP);
+      expect([interrompida, em(novo).includes(SENHA_ERP), em(velho).includes('digitada-agora')]).toEqual([interrompida, false, false]);
+      // salvar de novo conclui a troca
+      expect((await mudar(troca, id)).status).toBe(200);
+      p.recebido = [];
+      await ana.pedir('POST', `/clients/${id}/test`);
+      expect([em(novo).includes('digitada-agora'), em(velho)]).toEqual([true, '']);
     }
   });
 

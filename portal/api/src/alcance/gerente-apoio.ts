@@ -45,7 +45,7 @@ export class Portal {
     const erp = createServer(async (req, res) => {
       let corpo = '';
       for await (const c of req) corpo += c;
-      portal.recebido.push(`${req.url} ${corpo}`);
+      portal.recebido.push(`${req.headers.host} ${req.url} ${corpo}`);
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ status: '0', statusMessage: 'recusado' }));
     });

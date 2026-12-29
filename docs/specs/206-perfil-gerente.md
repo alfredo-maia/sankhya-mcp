@@ -20,7 +20,7 @@ Listar, abrir, editar, testar, excluir e ler histórico, receitas, caderno e nú
 **Prova:** `cd portal/api && npx jest gerente-clientes`
 
 ### AC-02: editar não expõe a senha guardada
-Para o gerente, trocar o endereço do Sankhya, o tipo de conexão, a VPN ou os nós do ativador exige informar as credenciais de novo. Sem isso, ele apontaria um cliente recebido para um servidor dele e receberia a senha no teste de conexão. Para o administrador, continua como hoje. A resposta nunca traz credencial.
+Para o gerente, trocar o endereço do Sankhya, o tipo de conexão, a VPN ou os nós do ativador exige informar as credenciais de novo. Sem isso, ele apontaria um cliente recebido para um servidor dele e receberia a senha no teste de conexão. Se a gravação for interrompida no meio, o cliente fica sem credencial e basta salvar de novo: a senha de um servidor nunca fica com o endereço do outro. Para o administrador, continua como hoje. A resposta nunca traz credencial.
 
 **Prova:** `cd portal/api && npx jest gerente-credencial`
 

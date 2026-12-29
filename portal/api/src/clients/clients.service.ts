@@ -447,7 +447,24 @@ export class ClientsService {
 
     // número inválido recusa antes de gravar qualquer coisa
     if (dto.whatsappNumber !== undefined) this.checkWhatsapp([], id, dto.whatsappNumber);
-    // As credenciais vão antes do endereço: numa queda no meio, a senha antiga nunca fica com o endereço novo.
+    // Destino novo: a credencial antiga sai antes, e a nova só entra depois do endereço. Numa queda no
+    // meio, o cliente fica sem credencial, nunca com a de um servidor e o endereço do outro.
+    if (novasCredenciais) {
+      await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => ({ rows: rows.filter((r) => r.clientId !== id), result: true }));
+    }
+
+    await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx < 0) throw new NotFoundException('cliente não encontrado');
+      updated.slug = existing.slug || this.uniqueSlug(rows, `${updated.name} ${updated.environment}`, id);
+      updated.whatsappNumber = dto.whatsappNumber === undefined
+        ? existing.whatsappNumber ?? null
+        : this.checkWhatsapp(rows, id, dto.whatsappNumber);
+      const next = [...rows];
+      next[idx] = updated;
+      return { rows: next, result: true };
+    });
+
     // rotação parcial de segredos; ao trocar apiType, o conjunto novo completo (já validado acima)
     if (novasCredenciais || Object.keys(rotated).length > 0) {
       await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
@@ -471,18 +488,6 @@ export class ClientsService {
         return { rows: next, result: true };
       });
     }
-
-    await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
-      const idx = rows.findIndex((r) => r.id === id);
-      if (idx < 0) throw new NotFoundException('cliente não encontrado');
-      updated.slug = existing.slug || this.uniqueSlug(rows, `${updated.name} ${updated.environment}`, id);
-      updated.whatsappNumber = dto.whatsappNumber === undefined
-        ? existing.whatsappNumber ?? null
-        : this.checkWhatsapp(rows, id, dto.whatsappNumber);
-      const next = [...rows];
-      next[idx] = updated;
-      return { rows: next, result: true };
-    });
 
     if (dto.glossario !== undefined) await this.auditGlossario(actorId, id, existing.glossario, updated.glossario ?? null);
     return this.findPublic(id);
