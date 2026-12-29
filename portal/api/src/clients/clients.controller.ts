@@ -58,7 +58,7 @@ export class ClientsController {
   async create(@Body() dto: CreateClientDto, @CurrentUser() ator: AuthUser): Promise<ClientPublic> {
     if (ator.role !== 'gerente') return this.clients.create(dto, ator.sub);
     if (dto.vpnNetworkId?.trim()) await this.alcance.exigirVpn(ator, dto.vpnNetworkId.trim());
-    const novo = await this.clients.create(dto, ator.sub);
+    const novo = await this.clients.create(dto, ator.sub, { confereDestino: true });
     await this.grants.upsert(ator.sub, novo.id, 'write', ator.sub);
     return this.ver(ator, novo);
   }
@@ -67,7 +67,7 @@ export class ClientsController {
   @HttpCode(200)
   async locateButton(@Body() dto: LocateButtonDto, @CurrentUser() ator: AuthUser): Promise<LocateButtonResult> {
     if (dto.clientId) await this.alcance.exigirCliente(ator, dto.clientId, 'editar');
-    return this.clients.locateButton(dto);
+    return this.clients.locateButton(dto, { confereDestino: ator.role === 'gerente' });
   }
 
   @Patch(':id')
@@ -80,7 +80,7 @@ export class ClientsController {
     if (dto.vpnNetworkId?.trim()) await this.alcance.exigirVpn(ator, dto.vpnNetworkId.trim());
     // o ator vai para a auditoria do glossário (sem o conteúdo)
     const meus = await this.alcance.clientes(ator);
-    const limites = { exigeVersao: true, ...(meus ? { exigeCredencial: true, travaSeguranca: !meus.get(id)?.proprio } : {}) };
+    const limites = { exigeVersao: true, ...(meus ? { exigeCredencial: true, confereDestino: true, travaSeguranca: !meus.get(id)?.proprio } : {}) };
     return this.ver(ator, await this.clients.update(id, dto, ator.sub, limites));
   }
 

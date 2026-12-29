@@ -1,9 +1,11 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
+import { eventoJunto } from '../audit/audit.service';
 import { StoreService } from '../store/store.service';
 import { VaultService } from '../vault/vault.service';
 import {
@@ -46,6 +48,15 @@ export interface CreateVpnNetworkInput extends VpnCredentialInput {
 export type UpdateVpnNetworkInput = Partial<CreateVpnNetworkInput> & {
   active?: boolean;
 };
+
+/** Quem está mudando a rede. `aprovacao`: o que ele muda só conecta depois de o administrador aprovar. */
+export interface AutorDaVpn {
+  id: string | null;
+  aprovacao?: boolean;
+}
+
+const evento = (action: string, autor: AutorDaVpn, r: VpnNetworkRecord) =>
+  eventoJunto({ actorUserId: autor.id, tokenId: null, clientId: null, action, result: 'ok', detail: `vpn=${r.label} gateway=${r.gateway}${r.pendente ? ' aguardando aprovação' : ''}` });
 
 export interface AgentReport {
   networkId: string;
@@ -119,6 +130,9 @@ function normalizeCert(v: string | null | undefined): string | null {
   return s || null;
 }
 
+/** Sempre crescente: duas mudanças no mesmo milissegundo não podem ter a mesma versão. */
+const versaoDepoisDe = (r: { updatedAt: string }) => new Date(Math.max(Date.now(), Date.parse(r.updatedAt) + 1 || 0)).toISOString();
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 @Injectable()
@@ -158,7 +172,7 @@ export class VpnService {
     }
   }
 
-  async create(input: CreateVpnNetworkInput): Promise<VpnNetworkRecord> {
+  async create(input: CreateVpnNetworkInput, autor: AutorDaVpn = { id: null }): Promise<VpnNetworkRecord> {
     this.validate(input);
     if (!input.label?.trim()) throw new BadRequestException('label obrigatório');
     const now = new Date().toISOString();
@@ -171,12 +185,15 @@ export class VpnService {
       probeTarget: input.probeTarget?.trim() || null,
       active: true,
       notes: input.notes?.trim() || null,
+      createdBy: autor.id,
+      pendente: !!autor.aprovacao,
       createdAt: now,
       updatedAt: now,
     };
     await this.store.mutate<VpnNetworkRecord, true>(VPN, (rows) => ({
       rows: [...rows, rec],
       result: true,
+      junto: evento('vpn.create', autor, rec),
     }));
     await this.saveCredential(rec.id, input);
     return rec;
@@ -191,7 +208,44 @@ export class VpnService {
     return rows.find((r) => r.id === id);
   }
 
-  async update(id: string, input: UpdateVpnNetworkInput): Promise<VpnNetworkRecord> {
+  /**
+   * Uma mudança por vez em cada rede: o cadastro e a senha ficam em coleções separadas, e uma aprovação
+   * no meio da edição valeria para a senha que ainda não entrou.
+   */
+  private readonly filas = new Map<string, Promise<unknown>>();
+  private naVez<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const minha = (this.filas.get(id) ?? Promise.resolve()).then(fn, fn);
+    const fim: Promise<void> = minha.then(() => undefined, () => undefined).then(() => {
+      if (this.filas.get(id) === fim) this.filas.delete(id);
+    });
+    this.filas.set(id, fim);
+    return minha;
+  }
+
+  /** Muda para onde, ou com que senha, a VPN conecta? Religar conta: quem desligou foi o administrador. */
+  private mudaConexao(atual: VpnNetworkRecord, novo: VpnNetworkRecord, input: UpdateVpnNetworkInput): boolean {
+    return (
+      novo.gateway !== atual.gateway || novo.type !== atual.type || novo.subnets.join() !== (atual.subnets ?? []).join() ||
+      (novo.active && !atual.active) || !!input.username?.trim() || !!input.password || input.trustedCert !== undefined
+    );
+  }
+
+  /** `versao`: o updatedAt que o administrador viu. */
+  aprovar(id: string, versao: string, autor: AutorDaVpn): Promise<void> {
+    return this.naVez(id, () => this.store.mutate<VpnNetworkRecord, void>(VPN, (rows) => {
+      const atual = rows.find((r) => r.id === id);
+      if (!atual) throw new NotFoundException('rede VPN não encontrada');
+      if (atual.updatedAt !== versao) throw new ConflictException('Esta VPN mudou depois que você abriu a tela. Confira os dados e aprove de novo.');
+      const aprovada = { ...atual, pendente: false, updatedAt: versaoDepoisDe(atual) };
+      return { rows: rows.map((r) => (r.id === id ? aprovada : r)), result: undefined, junto: evento('vpn.aprovar', autor, aprovada) };
+    }));
+  }
+
+  update(id: string, input: UpdateVpnNetworkInput, autor: AutorDaVpn = { id: null }): Promise<VpnNetworkRecord> {
+    return this.naVez(id, () => this.aplicar(id, input, autor));
+  }
+
+  private async aplicar(id: string, input: UpdateVpnNetworkInput, autor: AutorDaVpn): Promise<VpnNetworkRecord> {
     this.validate(input);
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('rede VPN não encontrada');
@@ -210,25 +264,31 @@ export class VpnService {
           : input.probeTarget?.trim() || null,
       active: input.active ?? existing.active,
       notes: input.notes === undefined ? existing.notes : input.notes?.trim() || null,
-      updatedAt: new Date().toISOString(),
+      updatedAt: versaoDepoisDe(existing),
     };
+    const repete = !!autor.aprovacao && this.mudaConexao(existing, updated, input);
+    if (repete) updated.pendente = true;
     await this.store.mutate<VpnNetworkRecord, true>(VPN, (rows) => {
       const idx = rows.findIndex((r) => r.id === id);
       if (idx < 0) throw new NotFoundException('rede VPN não encontrada');
       const next = [...rows];
       next[idx] = updated;
-      return { rows: next, result: true };
+      return { rows: next, result: true, junto: evento('vpn.update', autor, updated) };
     });
+    // Desabilitada ou aguardando aprovação não continua conectada, e cai antes de a senha nova entrar.
+    if (updated.active === false || repete) await this.setActive(id, false);
     await this.saveCredential(id, input);
-    // Cadastro desabilitado não pode continuar conectado.
-    if (updated.active === false) await this.setActive(id, false);
     return updated;
   }
 
-  async remove(id: string): Promise<void> {
+  remove(id: string, autor: AutorDaVpn = { id: null }): Promise<void> {
+    return this.naVez(id, () => this.apagar(id, autor));
+  }
+
+  private async apagar(id: string, autor: AutorDaVpn): Promise<void> {
     const removed = await this.store.mutate<VpnNetworkRecord, boolean>(VPN, (rows) => {
-      const next = rows.filter((r) => r.id !== id);
-      return { rows: next, result: next.length !== rows.length };
+      const alvo = rows.find((r) => r.id === id);
+      return alvo ? { rows: rows.filter((r) => r !== alvo), result: true, junto: evento('vpn.remove', autor, alvo) } : { rows, result: false };
     });
     if (!removed) throw new NotFoundException('rede VPN não encontrada');
     await this.store.mutate<VpnSecretRecord, true>(SECRETS, (rows) => ({
@@ -323,6 +383,7 @@ export class VpnService {
   async test(id: string, waitMs = TEST_WAIT_MS, reiniciar = true): Promise<VpnTestResult> {
     const rec = await this.findRecord(id);
     if (!rec) throw new NotFoundException('rede VPN não encontrada');
+    if (rec.pendente) throw new BadRequestException('Esta VPN aguarda a aprovação do administrador.');
     if (!rec.active) throw new BadRequestException('rede VPN desabilitada: habilite antes de testar');
     if (!VpnService.hasCredential(await this.readSecret(id))) {
       throw new BadRequestException('informe usuário e senha da VPN antes de testar');
@@ -363,6 +424,13 @@ export class VpnService {
     if (a.state === 'up') return 'up';
     if (a.state === 'connecting') return 'connecting';
     return 'down';
+  }
+
+  /** Rotas da rede, que só valem com ela conectada. */
+  async rotasDe(id: string): Promise<{ conectada: boolean; rotas: string[] }> {
+    const [rec, st] = await Promise.all([this.findRecord(id), this.readState()]);
+    const conectada = !!rec && this.statusFromState(rec, st) === 'up';
+    return { conectada, rotas: conectada ? st.agents[id]?.routes ?? [] : [] };
   }
 
   async status(id: string): Promise<TunnelStatus> {
@@ -413,7 +481,7 @@ export class VpnService {
     for (const [id, requestedAt] of Object.entries(st.active)) {
       const rec = rows.find((r) => r.id === id);
       const sec = secrets.find((x) => x.networkId === id);
-      if (!rec || !rec.active || !VpnService.hasCredential(sec)) continue;
+      if (!rec || !rec.active || rec.pendente || !VpnService.hasCredential(sec)) continue;
       const hp = parseHostPort(rec.gateway);
       if (!hp) continue;
       out.push({

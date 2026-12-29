@@ -34,6 +34,7 @@ export class Portal {
     Object.assign(process.env, {
       PORTAL_DATA_DIR: dir, PORTAL_MASTER_KEY: randomBytes(32).toString('base64'),
       PORTAL_JWT_SECRET: randomBytes(32).toString('hex'), PORTAL_INTERNAL_KEY: randomBytes(16).toString('hex'),
+      PORTAL_ENDERECOS_LIBERADOS: '127.0.0.1,localhost', // o Sankhya falso roda nesta máquina
       PORTAL_ADMIN_USER: 'chefe', PORTAL_ADMIN_PASSWORD: 'senha-do-chefe-1',
     });
     const { AppModule } = await import('../app.module');
@@ -108,6 +109,12 @@ export class Portal {
       headers: { 'x-internal-key': process.env.PORTAL_INTERNAL_KEY!, 'content-type': 'application/json' },
       body: JSON.stringify(corpo),
     });
+    const texto = await r.text();
+    return { status: r.status, body: JSON.parse(texto), texto };
+  }
+
+  async internoGet(rota: string): Promise<Resposta> {
+    const r = await fetch(this.url + rota, { headers: { 'x-internal-key': process.env.PORTAL_INTERNAL_KEY! } });
     const texto = await r.text();
     return { status: r.status, body: JSON.parse(texto), texto };
   }

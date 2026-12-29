@@ -254,6 +254,7 @@ async function postRaw(
       headers: { Accept: 'application/json', ...headers },
       body,
       signal: ctrl.signal,
+      redirect: 'manual', // como o MCP: o ERP não leva a senha para outro endereço
     });
     const text = await res.text();
     return { status: res.status, text };

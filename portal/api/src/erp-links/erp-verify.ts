@@ -42,6 +42,7 @@ export const defaultPost: ErpPost = async (url, body, headers = {}) => {
       headers: { Accept: 'application/json', 'Content-Type': 'application/json;charset=UTF-8', ...headers },
       body: JSON.stringify(body),
       signal: ctrl.signal,
+      redirect: 'manual', // como o MCP: o ERP não leva a senha para outro endereço
     });
     const text = await res.text();
     let data: any = null;

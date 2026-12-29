@@ -167,18 +167,17 @@ describe('usuários', () => {
 });
 
 describe('VPN e segurança', () => {
-  it('testa, mas não cadastra, edita nem exclui; e não desconecta a que outra empresa usa', async () => {
+  it('testa a que recebeu, mas não edita nem exclui; e não desconecta a que outra empresa usa', async () => {
     portal({ redes: [rede('minha', { podeDesconectar: true }), rede('dividida', { podeDesconectar: false })] });
     const testar = vi.spyOn(api, 'testVpn').mockResolvedValue({ ok: true, label: 'dividida', routes: [] } as never);
-    const { unmount } = render(<VpnNetworks podeCadastrar={false} />);
+    const { unmount } = render(<VpnNetworks admin={false} />);
     expect(botoes(await linha('minha'))).toEqual(['Testar', 'Desconectar']);
     expect(botoes(await linha('dividida'))).toEqual(['Testar']);
-    expect(screen.queryByText('Adicionar rede VPN')).toBeNull();
     // na dividida o teste não reconecta: vai direto, sem o aviso de queda
     await userEvent.click(within(await linha('dividida')).getByText('Testar'));
     expect(testar).toHaveBeenCalledWith('dividida');
     unmount();
-    render(<VpnNetworks podeCadastrar />);
+    render(<VpnNetworks admin />);
     expect(botoes(await linha('minha'))).toEqual(['Testar', 'Desconectar', 'Editar', 'Excluir']);
     screen.getByText('Adicionar rede VPN');
   });

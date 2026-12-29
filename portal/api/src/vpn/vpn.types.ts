@@ -27,6 +27,8 @@ export interface VpnNetworkRecord {
   notes?: string | null;
   /** Quem cadastrou. Ausente = administrador. */
   createdBy?: string | null;
+  /** Cadastrada ou mudada por gerente e ainda não aprovada pelo administrador: não conecta. */
+  pendente?: boolean;
   createdAt: string;
   updatedAt: string;
 }

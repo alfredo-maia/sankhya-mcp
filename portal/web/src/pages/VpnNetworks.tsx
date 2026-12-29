@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
-import { api, ApiError, type ClientPublic, type VpnNetwork, type VpnTestResult, type VpnType } from '../api';
+import { api, ApiError, type ClientPublic, type UserPublic, type VpnNetwork, type VpnTestResult, type VpnType } from '../api';
 import {
   Button,
   Input,
@@ -60,6 +60,7 @@ const FAIL_LABEL: Record<string, string> = {
   error: 'Falha ao conectar',
 };
 function netState(n: VpnNetwork): { tone: 'ok' | 'warn' | 'err' | 'off'; label: string } {
+  if (n.pendente) return { tone: 'warn', label: 'Aguardando aprovação' };
   if (!n.active) return { tone: 'off', label: 'Desligada' };
   if (!n.isActive) return { tone: 'off', label: 'Desconectada' };
   if (n.status === 'up') return { tone: 'ok', label: 'Conectada' };
@@ -96,10 +97,11 @@ const EMPTY = {
   notes: '',
 };
 
-/** `podeCadastrar`: só o administrador cadastra, edita e exclui redes. */
-export function VpnNetworks({ podeCadastrar }: { podeCadastrar: boolean }) {
+/** `admin`: muda qualquer rede e aprova as dos gerentes; o gerente muda só as dele (`podeEditar`). */
+export function VpnNetworks({ admin }: { admin: boolean }) {
   const [nets, setNets] = useState<VpnNetwork[]>([]);
   const [clients, setClients] = useState<ClientPublic[]>([]);
+  const [users, setUsers] = useState<UserPublic[]>([]);
   const [, setTick] = useState(0);
   const [loaded, setLoaded] = useState(false);
   // falha ao carregar a lista: nunca vira "nenhuma rede cadastrada"
@@ -118,10 +120,12 @@ export function VpnNetworks({ podeCadastrar }: { podeCadastrar: boolean }) {
   async function load() {
     setLoadErr(null);
     try {
-      const [v, c] = await Promise.all([
+      const [v, c, u] = await Promise.all([
         api.listVpn(),
         api.listClients().catch(() => null),
+        admin ? api.listUsers().catch(() => []) : [],
       ]);
+      setUsers(u);
       setNets(v);
       setClients(c ?? []);
       setClientsOk(c !== null);
@@ -272,6 +276,26 @@ export function VpnNetworks({ podeCadastrar }: { podeCadastrar: boolean }) {
     }
   }
 
+  // guarda a rede como estava na tela: a aprovação vale só para ela
+  const [aprovando, setAprovando] = useState<VpnNetwork | null>(null);
+  const [aprovarBusy, setAprovarBusy] = useState(false);
+  const autorDe = (n: VpnNetwork) => users.find((u) => u.id === n.createdBy && (n.pendente || u.role !== 'admin'));
+
+  async function aprovar() {
+    if (!aprovando) return;
+    setErr(null);
+    setAprovarBusy(true);
+    try {
+      await api.aprovarVpn(aprovando.id, aprovando.updatedAt);
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Não foi possível aprovar a VPN.');
+    } finally {
+      setAprovando(null);
+      setAprovarBusy(false);
+      await load();
+    }
+  }
+
   const [removing, setRemoving] = useState<VpnNetwork | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
 
@@ -302,11 +326,9 @@ export function VpnNetworks({ podeCadastrar }: { podeCadastrar: boolean }) {
                 Atualizar
               </Button>
             )}
-            {podeCadastrar && (
-              <Button variant="primary" onClick={openForm}>
-                Adicionar rede VPN
-              </Button>
-            )}
+            <Button variant="primary" onClick={openForm}>
+              Adicionar rede VPN
+            </Button>
           </>
         }
       />
@@ -329,10 +351,8 @@ export function VpnNetworks({ podeCadastrar }: { podeCadastrar: boolean }) {
 
       {loaded && !loadErr && nets.length === 0 && (
         <Card>
-          <EmptyState action={podeCadastrar ? <Button onClick={openForm}>Cadastrar a primeira rede</Button> : undefined}>
-            {podeCadastrar
-              ? 'Nenhuma rede VPN cadastrada.'
-              : 'Nenhum dos seus clientes usa VPN. Quem cadastra as redes é o administrador.'}
+          <EmptyState action={<Button onClick={openForm}>Cadastrar a primeira rede</Button>}>
+            {admin ? 'Nenhuma rede VPN cadastrada.' : 'Você não cadastrou VPN, e nenhum dos seus clientes usa uma.'}
           </EmptyState>
         </Card>
       )}
@@ -342,7 +362,7 @@ export function VpnNetworks({ podeCadastrar }: { podeCadastrar: boolean }) {
           <ul {...stylex.props(s.list)} aria-label="Redes VPN cadastradas">
             {nets.map((n) => {
               const st = netState(n);
-              const users = clients.filter((c) => c.vpnNetworkId === n.id);
+              const usam = clients.filter((c) => c.vpnNetworkId === n.id);
               return (
                 <li key={n.id} {...stylex.props(s.item)}>
                   <div {...stylex.props(s.head)}>
@@ -357,7 +377,17 @@ export function VpnNetworks({ podeCadastrar }: { podeCadastrar: boolean }) {
                       )}
                     </div>
                     <span {...stylex.props(s.actions)}>
-                      {n.active && (
+                      {admin && n.pendente && (
+                        <button
+                          type="button"
+                          onClick={() => setAprovando(n)}
+                          aria-label={`Aprovar a VPN ${n.label}`}
+                          {...stylex.props(ui.textAction, s.textAction)}
+                        >
+                          Aprovar
+                        </button>
+                      )}
+                      {n.active && !n.pendente && (
                         <button
                           type="button"
                           onClick={() => askTest(n)}
@@ -381,7 +411,7 @@ export function VpnNetworks({ podeCadastrar }: { podeCadastrar: boolean }) {
                           {disconnecting === n.id ? 'Desconectando…' : 'Desconectar'}
                         </button>
                       )}
-                      {podeCadastrar && (
+                      {(admin || n.podeEditar) && (
                         <>
                           <button
                             type="button"
@@ -411,23 +441,28 @@ export function VpnNetworks({ podeCadastrar }: { podeCadastrar: boolean }) {
                         Rotas recebidas <span {...stylex.props(ui.mono, s.detailVal)}>{n.routes!.join(', ')}</span>
                       </span>
                     )}
+                    {autorDe(n) && (
+                      <span>
+                        Cadastrada por <span {...stylex.props(s.detailVal)}>{autorDe(n)!.name}</span>
+                      </span>
+                    )}
                     {!n.hasCredential && <span>Sem usuário e senha</span>}
-                    {clientsOk && users.length === 0 && <span>Nenhum cliente</span>}
+                    {clientsOk && usam.length === 0 && <span>Nenhum cliente</span>}
                   </div>
                   {n.isActive && n.lastError && (
                     <span {...stylex.props(s.netErr)} role="status">
                       {n.lastError}
                     </span>
                   )}
-                  {users.length > 0 && (
+                  {usam.length > 0 && (
                     <div {...stylex.props(s.usedBy)}>
                       <span>Usada por:</span>
-                      {users.map((c, i) => (
+                      {usam.map((c, i) => (
                         <span key={c.id} {...stylex.props(s.usedByItem)}>
                           {c.name}
                           <span>
                             <EnvBadge environment={c.environment} />
-                            {i < users.length - 1 && <span aria-hidden="true">,</span>}
+                            {i < usam.length - 1 && <span aria-hidden="true">,</span>}
                           </span>
                         </span>
                       ))}
@@ -466,6 +501,13 @@ export function VpnNetworks({ podeCadastrar }: { podeCadastrar: boolean }) {
           </>
         }
       >
+        {!admin && (
+          <span {...stylex.props(s.hint)}>
+            {editing && !editing.pendente
+              ? 'Mudar o gateway, o tipo, o usuário, a senha ou o certificado desconecta esta VPN até o administrador aprovar de novo.'
+              : 'A VPN só conecta depois que o administrador aprovar.'}
+          </span>
+        )}
         <Field label="Rótulo">
           <Input
             value={form.label}
@@ -551,6 +593,20 @@ export function VpnNetworks({ podeCadastrar }: { podeCadastrar: boolean }) {
           A VPN {confirmTest?.label} já está conectada. Testar de novo derruba e sobe o túnel
           dela, e os clientes que dependem dela ficam sem acesso por alguns segundos. As outras
           VPNs não são afetadas.
+        </span>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={aprovando !== null}
+        title={aprovando ? `Aprovar a VPN ${aprovando.label}?` : 'Aprovar VPN?'}
+        confirmLabel="Aprovar"
+        busy={aprovarBusy}
+        onConfirm={() => void aprovar()}
+        onCancel={() => setAprovando(null)}
+      >
+        <span>
+          Ela passa a poder conectar em {aprovando?.gateway}. As rotas que esse gateway enviar valem para o servidor
+          inteiro: aprove só se você reconhece a empresa e o endereço.
         </span>
       </ConfirmDialog>
 
