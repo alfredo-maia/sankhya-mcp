@@ -45,6 +45,7 @@ describe('Vínculo com o usuário do Sankhya', () => {
         list: async () => clientsList,
         findRecord: async (id: string) => records[id],
         resolveSecrets: async () => ({ erpUser: 'SERVICO', erpPassword: SENHA_SVC }),
+        acesso: async (id: string) => ({ rec: records[id], secrets: { erpUser: 'SERVICO', erpPassword: SENHA_SVC } }),
       } as any,
       { listByUser: async (id: string) => (grantsByUser[id] ?? []).map((clientId) => ({ clientId })) } as any,
       audit as any,

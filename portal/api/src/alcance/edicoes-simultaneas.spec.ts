@@ -111,6 +111,50 @@ describe('edições simultâneas do mesmo cliente', () => {
     }
   });
 
+  it('só a senha, chegando com o endereço novo gravado e a senha nova ainda não, é recusada', async () => {
+    const velho = p.urlErp; const novo = velho.replace('127.0.0.1', 'localhost');
+    const id = await p.cliente(p.admin, { baseUrl: velho });
+    const normal = p.store.mutate; let n = 0;
+    let avisa!: () => void; let libera!: () => void;
+    const parou = new Promise<void>((r) => { avisa = r; }); const segue = new Promise<void>((r) => { libera = r; });
+    p.store.mutate = (async (c: string, fn: any) => {
+      if (c === 'client_secrets' && ++n === 2) { avisa(); await segue; }
+      return normal.call(p.store, c, fn);
+    }) as any;
+    try {
+      const troca = p.admin.pedir('PATCH', `/clients/${id}`, { baseUrl: novo, erpUser: 'NOVO', erpPassword: 'senha-do-novo' });
+      await parou;
+      const so = p.admin.pedir('PATCH', `/clients/${id}`, { erpPassword: 'senha-do-velho' });
+      await new Promise((r) => setTimeout(r, 200)); // o segundo pedido já chegou e está na fila
+      libera();
+      expect([(await troca).status, (await so).status]).toEqual([200, 409]);
+    } finally { libera(); p.store.mutate = normal; }
+    p.recebido = [];
+    await p.admin.pedir('POST', `/clients/${id}/test`);
+    expect(p.recebido.join()).toContain('senha-do-novo'); expect(p.recebido.join()).not.toContain('senha-do-velho');
+  });
+
+  it('o MCP abre o cliente no meio de uma troca: recebe endereço e senha do mesmo servidor', async () => {
+    const velho = p.urlErp; const novo = velho.replace('127.0.0.1', 'localhost');
+    const ana = await p.pessoa('gerente');
+    const id = await p.cliente(p.admin, { baseUrl: velho });
+    await p.conceder(p.admin, ana.id, id, 'write');
+    const agentToken = (await ana.pedir('POST', '/me/tokens', { name: 'agente' })).body.plaintext;
+    const normal = p.store.readAll; let troca: Promise<{ status: number }> | null = null;
+    p.store.readAll = (async (c: string) => {
+      if (c === 'client_secrets' && !troca) {
+        // entre a leitura do endereço e a da senha, alguém troca os dois
+        troca = p.admin.pedir('PATCH', `/clients/${id}`, { baseUrl: novo, erpUser: 'NOVO', erpPassword: 'senha-do-novo' });
+        await Promise.race([troca, new Promise((r) => setTimeout(r, 500))]);
+      }
+      return normal.call(p.store, c);
+    }) as any;
+    const r = await p.interno('/internal/resolve', { agentToken, clientId: id }).finally(() => { p.store.readAll = normal; });
+    expect((await troca!).status).toBe(200);
+    expect(r.status).toBe(200);
+    expect([r.texto.includes(velho), r.texto.includes(SENHA_ERP), r.texto.includes('senha-do-novo')]).toEqual([true, true, false]);
+  });
+
   it('excluir junto com editar não deixa resto do cliente', async () => {
     for (let i = 0; i < 5; i++) {
       const id = await p.cliente(p.admin);

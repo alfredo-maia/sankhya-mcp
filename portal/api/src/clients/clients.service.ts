@@ -413,8 +413,16 @@ export class ClientsService {
    * `limites`: o que vale para o gerente (ver LimitesDaEdicao).
    */
   async update(id: string, dto: UpdateClientDto, actorId: string | null = null, limites: LimitesDaEdicao = {}): Promise<ClientPublic> {
-    const aoChegar = await this.findRecord(id);
-    return this.naVez(id, () => this.aplicar(id, dto, actorId, limites, aoChegar));
+    const trocas = () => this.trocasDeAcesso.get(id) ?? 0;
+    const vez = { aoChegar: trocas(), mexeNoAcesso: false };
+    return this.naVez(id, async () => {
+      try {
+        return await this.aplicar(id, dto, actorId, limites, vez);
+      } finally {
+        // conta no fim, mesmo se a gravação falhou: quem chegou no meio dela também é recusado
+        if (vez.mexeNoAcesso) this.trocasDeAcesso.set(id, trocas() + 1);
+      }
+    });
   }
 
   /**
@@ -422,6 +430,8 @@ export class ClientsService {
    * fila, duas edições juntas desfaziam uma à outra ou misturavam a senha de uma com o endereço da outra.
    */
   private readonly filas = new Map<string, Promise<unknown>>();
+  /** Quantas edições já mexeram na senha ou no servidor de cada cliente, desde que o portal subiu. */
+  private readonly trocasDeAcesso = new Map<string, number>();
   private naVez<T>(id: string, fn: () => Promise<T>): Promise<T> {
     const minha = (this.filas.get(id) ?? Promise.resolve()).then(fn, fn);
     const fim: Promise<void> = minha.then(() => undefined, () => undefined).then(() => {
@@ -431,7 +441,7 @@ export class ClientsService {
     return minha;
   }
 
-  private async aplicar(id: string, dto: UpdateClientDto, actorId: string | null, limites: LimitesDaEdicao, aoChegar?: ClientRecord): Promise<ClientPublic> {
+  private async aplicar(id: string, dto: UpdateClientDto, actorId: string | null, limites: LimitesDaEdicao, vez: { aoChegar: number; mexeNoAcesso: boolean }): Promise<ClientPublic> {
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('cliente não encontrado');
     if (dto.versao !== undefined && dto.versao !== existing.updatedAt) throw new ConflictException(MUDOU);
@@ -443,10 +453,10 @@ export class ClientsService {
     const completeSecrets = novasCredenciais ? this.pickSecrets(apiType, dto as any, true) : null;
     const rotated = novasCredenciais ? {} : this.pickSecrets(apiType, dto as any, false);
 
-    // mexe na senha ou no servidor, e o cliente mudou desde que o pedido chegou: uma edição não pode
+    // mexe na senha ou no servidor, e outra edição também mexeu depois que este pedido chegou: uma não pode
     // juntar a senha digitada para um servidor com o endereço de outro
     const mexeNoAcesso = Object.keys(rotated).length > 0 || changedApiType || this.mudaDestino(existing, dto);
-    if (mexeNoAcesso && aoChegar && aoChegar.updatedAt !== existing.updatedAt) throw new ConflictException(MUDOU);
+    if (mexeNoAcesso && vez.aoChegar !== (this.trocasDeAcesso.get(id) ?? 0)) throw new ConflictException(MUDOU);
 
     const updated: ClientRecord = {
       ...existing,
@@ -493,6 +503,7 @@ export class ClientsService {
     if (dto.whatsappNumber !== undefined) this.checkWhatsapp([], id, dto.whatsappNumber);
     // Destino novo: a credencial antiga sai antes, e a nova só entra depois do endereço. Numa queda no
     // meio, o cliente fica sem credencial, nunca com a de um servidor e o endereço do outro.
+    vez.mexeNoAcesso = mexeNoAcesso;
     let anteriores: Record<string, string> = {};
     if (novasCredenciais || (Object.keys(rotated).length > 0 && this.mudaDestino(existing, dto))) {
       await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
@@ -579,7 +590,19 @@ export class ClientsService {
   }
 
   /**
-   * Resolve os segredos em claro de um cliente. Uso INTERNO apenas
+   * Cadastro e segredos em claro, para conectar no ERP. Uso INTERNO apenas. Lidos na vez do cliente:
+   * são do mesmo momento, nunca o endereço de antes e a senha de depois de uma edição.
+   */
+  acesso(id: string): Promise<{ rec: ClientRecord; secrets: Record<string, string> }> {
+    return this.naVez(id, async () => {
+      const rec = await this.findRecord(id);
+      if (!rec) throw new NotFoundException('cliente não encontrado');
+      return { rec, secrets: await this.resolveSecrets(id) };
+    });
+  }
+
+  /**
+   * Só os segredos em claro. Para conectar no ERP use `acesso`, que traz o endereço do mesmo momento. Uso INTERNO apenas
    * (API interna do incremento 4); nunca exposto em rota pública.
    */
   async resolveSecrets(id: string): Promise<Record<string, string>> {
@@ -611,9 +634,7 @@ export class ClientsService {
     let user = input.erpUser?.trim();
     let pass = input.erpPassword;
     if (input.clientId) {
-      const cliente = input.clientId;
-      const { rec, secrets } = await this.naVez(cliente, async () => ({ rec: await this.findRecord(cliente), secrets: await this.resolveSecrets(cliente) }));
-      if (!rec) throw new NotFoundException('cliente não encontrado');
+      const { rec, secrets } = await this.acesso(input.clientId);
       baseUrl = rec.baseUrl;
       user = secrets.erpUser;
       pass = secrets.erpPassword;
@@ -633,12 +654,7 @@ export class ClientsService {
    * Nunca retorna segredos em claro — só o resultado passo a passo.
    */
   async testConnection(id: string): Promise<TestResult> {
-    // endereço e senha do mesmo momento, nunca um de antes e outro de depois de uma edição
-    const { rec, secrets } = await this.naVez(id, async () => {
-      const atual = await this.findRecord(id);
-      if (!atual) throw new NotFoundException('cliente não encontrado');
-      return { rec: atual, secrets: await this.resolveSecrets(id) };
-    });
+    const { rec, secrets } = await this.acesso(id);
     const vpn = await this.vpnHintFor(rec);
     const result = await testClientConnection(rec, secrets, vpn);
     await this.persistTest(id, result);
