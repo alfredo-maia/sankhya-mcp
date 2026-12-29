@@ -381,7 +381,7 @@ export class ClientsService {
     const clean = [
       ...new Set((nodes ?? []).map((n) => String(n).trim()).filter(Boolean)),
     ];
-    await this.store.mutate<ClientRecord, void>(CLIENTS, (rows) => {
+    await this.naVez(id, () => this.store.mutate<ClientRecord, void>(CLIENTS, (rows) => {
       const idx = rows.findIndex((r) => r.id === id);
       if (idx < 0) throw new NotFoundException('cliente não encontrado');
       const rec = rows[idx];
@@ -402,14 +402,32 @@ export class ClientsService {
         updatedAt: new Date().toISOString(),
       };
       return { rows: next, result: undefined };
-    });
+    }));
     return clean;
   }
 
   /**
    * `limites`: o que vale para o gerente (ver LimitesDaEdicao).
    */
-  async update(id: string, dto: UpdateClientDto, actorId: string | null = null, limites: LimitesDaEdicao = {}): Promise<ClientPublic> {
+  update(id: string, dto: UpdateClientDto, actorId: string | null = null, limites: LimitesDaEdicao = {}): Promise<ClientPublic> {
+    return this.naVez(id, () => this.aplicar(id, dto, actorId, limites));
+  }
+
+  /**
+   * Uma mudança por vez em cada cliente. O cadastro e a credencial ficam em coleções separadas: sem a
+   * fila, duas edições juntas desfaziam uma à outra ou misturavam a senha de uma com o endereço da outra.
+   */
+  private readonly filas = new Map<string, Promise<unknown>>();
+  private naVez<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const minha = (this.filas.get(id) ?? Promise.resolve()).then(fn, fn);
+    const fim: Promise<void> = minha.then(() => undefined, () => undefined).then(() => {
+      if (this.filas.get(id) === fim) this.filas.delete(id);
+    });
+    this.filas.set(id, fim);
+    return minha;
+  }
+
+  private async aplicar(id: string, dto: UpdateClientDto, actorId: string | null, limites: LimitesDaEdicao): Promise<ClientPublic> {
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('cliente não encontrado');
     const apiType = dto.apiType ?? existing.apiType;
@@ -518,7 +536,11 @@ export class ClientsService {
     );
   }
 
-  async remove(id: string): Promise<void> {
+  remove(id: string): Promise<void> {
+    return this.naVez(id, () => this.apagar(id));
+  }
+
+  private async apagar(id: string): Promise<void> {
     const removed = await this.store.mutate<ClientRecord, boolean>(
       CLIENTS,
       (rows) => {
@@ -596,9 +618,12 @@ export class ClientsService {
    * Nunca retorna segredos em claro — só o resultado passo a passo.
    */
   async testConnection(id: string): Promise<TestResult> {
-    const rec = await this.findRecord(id);
-    if (!rec) throw new NotFoundException('cliente não encontrado');
-    const secrets = await this.resolveSecrets(id);
+    // endereço e senha do mesmo momento, nunca um de antes e outro de depois de uma edição
+    const { rec, secrets } = await this.naVez(id, async () => {
+      const atual = await this.findRecord(id);
+      if (!atual) throw new NotFoundException('cliente não encontrado');
+      return { rec: atual, secrets: await this.resolveSecrets(id) };
+    });
     const vpn = await this.vpnHintFor(rec);
     const result = await testClientConnection(rec, secrets, vpn);
     await this.persistTest(id, result);

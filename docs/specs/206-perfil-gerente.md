@@ -41,10 +41,11 @@ No cliente que não cadastrou, o gerente não muda as configurações de seguran
 
 ## Entregas
 1. Esta: dono do cadastro, clientes, credenciais, usuários, concessões e tokens.
-2. VPN, ativador, auditoria, MCP e WhatsApp: `206-perfil-gerente-rede.md`.
-3. Telas e liberação do perfil: `206-perfil-gerente-telas.md`.
+2. Ver e testar VPN, auditoria e MCP: `206-perfil-gerente-rede.md`.
+3. Cadastrar a própria VPN: `206-perfil-gerente-vpn.md`.
+4. Telas e liberação do perfil: `206-perfil-gerente-telas.md`.
 
-O portal só aceita criar um gerente na terceira. Até lá, nada muda para quem usa, e as rotas da segunda entrega respondem "sem permissão" ao gerente.
+O portal só aceita criar um gerente na última. Até lá, nada muda para quem usa.
 
 ## Limites aceitos
 - Nome de usuário e número de WhatsApp são únicos no sistema: ao repetir um, o gerente descobre que está em uso, mas não por quem.

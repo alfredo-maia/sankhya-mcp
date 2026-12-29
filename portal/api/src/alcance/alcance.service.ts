@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type { AuditEntry } from '../audit/audit.service';
 import { AuthUser } from '../auth/jwt.types';
 import { ClientRecord } from '../clients/client.types';
 import { Access, GrantRecord } from '../grants/grant.types';
@@ -11,6 +12,11 @@ export interface ClienteAlcancado {
   access: Access;
   /** Cadastrado por ele (os demais foram liberados pelo administrador). */
   proprio: boolean;
+}
+
+export interface RedeAlcancada {
+  /** Também atende cliente fora do alcance dele: desconectar pararia o trabalho de outra empresa. */
+  compartilhada: boolean;
 }
 
 /** Perfis que o gerente cria e administra. */
@@ -86,16 +92,41 @@ export class AlcanceService {
     return rows.filter((g) => meus.has(g.clientId) && minhas.has(g.userId));
   }
 
-  /** VPN que ele pode ligar a um cliente: a que criou ou a de um cliente do alcance. */
-  async exigirVpn(ator: AuthUser, vpnId: string): Promise<void> {
+  /** VPNs do alcance: as que criou e as dos clientes do alcance; null = todas (administrador). */
+  async redes(ator: AuthUser): Promise<Map<string, RedeAlcancada> | null> {
     const meus = await this.clientes(ator);
-    if (!meus) return;
+    if (!meus) return null;
     const [redes, clients] = await Promise.all([
       this.store.readAll<VpnNetworkRecord>('vpn_networks'),
       this.store.readAll<ClientRecord>('clients'),
     ]);
-    const existe = redes.find((r) => r.id === vpnId);
-    const alcanca = existe && (existe.createdBy === ator.sub || clients.some((c) => c.vpnNetworkId === vpnId && meus.has(c.id)));
-    if (!alcanca) throw new NotFoundException('rede VPN não encontrada');
+    const alcance = new Map<string, RedeAlcancada>();
+    for (const r of redes) {
+      const usam = clients.filter((c) => c.vpnNetworkId === r.id);
+      if (r.createdBy === ator.sub || usam.some((c) => meus.has(c.id))) {
+        alcance.set(r.id, { compartilhada: usam.some((c) => !meus.has(c.id)) });
+      }
+    }
+    return alcance;
+  }
+
+  async exigirVpn(ator: AuthUser, vpnId: string): Promise<RedeAlcancada | null> {
+    const redes = await this.redes(ator);
+    if (!redes) return null;
+    const rede = redes.get(vpnId);
+    if (!rede) throw new NotFoundException('rede VPN não encontrada');
+    return rede;
+  }
+
+  /**
+   * Eventos de auditoria visíveis: feitos por ele ou por quem ele criou, em cliente do alcance ou em
+   * nenhum. Sem cliente, o texto livre do evento dos outros sai: pode citar empresa de fora.
+   */
+  async filtrarEventos(ator: AuthUser, rows: AuditEntry[]): Promise<AuditEntry[]> {
+    const [meus, minhas] = await Promise.all([this.clientes(ator), this.pessoas(ator)]);
+    if (!meus || !minhas) return rows;
+    return rows
+      .filter((e) => !!e.actorUserId && (e.actorUserId === ator.sub || minhas.has(e.actorUserId)) && (!e.clientId || meus.has(e.clientId)))
+      .map(({ detail, ...e }) => (e.clientId || e.actorUserId === ator.sub ? { ...e, detail } : e));
   }
 }

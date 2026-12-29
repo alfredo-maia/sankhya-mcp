@@ -2,6 +2,9 @@ import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { CurrentUser } from '../auth/current-user.decorator';
+import { AuthUser } from '../auth/jwt.types';
+import { AlcanceService } from '../alcance/alcance.service';
 import { StoreService } from '../store/store.service';
 import { AuditService } from './audit.service';
 import { ApiLogService } from './api-log.service';
@@ -28,7 +31,10 @@ function num(v: unknown): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-/** Painel de segurança (somente admin): log de API, auditoria e testes. */
+/** Quantos eventos são lidos para achar os do gerente (o filtro é feito depois da leitura). */
+const LEITURA_GERENTE = 5000;
+
+/** Painel de segurança: log de API (só admin), auditoria e testes (gerente: só o alcance dele). */
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('admin')
 @Controller('audit')
@@ -38,7 +44,19 @@ export class AuditController {
     private readonly audit: AuditService,
     private readonly apiLog: ApiLogService,
     private readonly retention: RetentionService,
+    private readonly alcance: AlcanceService,
   ) {}
+
+  /** Eventos que a pessoa pode ver, do mais novo ao mais antigo. */
+  private async eventosDe(ator: AuthUser, limite: number) {
+    if (ator.role === 'admin') return this.audit.recent(limite);
+    return (await this.alcance.filtrarEventos(ator, await this.audit.recent(LEITURA_GERENTE))).slice(0, limite);
+  }
+
+  private async doAlcance<T extends { clientId: string }>(ator: AuthUser, rows: T[]): Promise<T[]> {
+    const meus = await this.alcance.clientes(ator);
+    return meus ? rows.filter((r) => meus.has(r.clientId)) : rows;
+  }
 
   @Get('api-log')
   async apiLogList(
@@ -64,9 +82,10 @@ export class AuditController {
    * (token de agente) ou pelo conector OAuth — o id cru não diz nada a quem lê.
    */
   @Get('events')
-  async events(@Query('limit') limit?: string) {
+  @Roles('admin', 'gerente')
+  async events(@CurrentUser() ator: AuthUser, @Query('limit') limit?: string) {
     const [rows, agentTokens, oauthTokens, oauthClients] = await Promise.all([
-      this.audit.recent(Math.min(num(limit) ?? 200, 5000)),
+      this.eventosDe(ator, Math.min(num(limit) ?? 200, 5000)),
       this.store.readAll<AgentTokenRecord>('agent_tokens'),
       this.store.readAll<OauthTokenRecord>('oauth_tokens'),
       this.store.readAll<OauthClientRecord>('oauth_clients'),
@@ -86,13 +105,14 @@ export class AuditController {
     return rows.map((r) => ({ ...r, token: r.tokenId ? tokens.get(r.tokenId) ?? null : null }));
   }
 
-  /** Histórico de testes de TODOS os clientes + snapshots atuais. */
+  /** Histórico de testes dos clientes (admin: todos) + snapshots atuais. */
   @Get('tests')
-  async tests(@Query('limit') limit?: string) {
+  @Roles('admin', 'gerente')
+  async tests(@CurrentUser() ator: AuthUser, @Query('limit') limit?: string) {
     const cap = num(limit) ?? 300;
     const [tests, snapshots] = await Promise.all([
-      this.store.readAll<ClientTestRecord>(TESTS),
-      this.store.readAll<ClientToolSnapshot>(SNAPSHOTS),
+      this.store.readAll<ClientTestRecord>(TESTS).then((r) => this.doAlcance(ator, r)),
+      this.store.readAll<ClientToolSnapshot>(SNAPSHOTS).then((r) => this.doAlcance(ator, r)),
     ]);
     const history = tests
       .sort((a, b) => b.at.localeCompare(a.at))
@@ -102,8 +122,16 @@ export class AuditController {
 
   /** Metadados de retenção + contagens (para o cabeçalho do painel). */
   @Get('retention')
-  async retentionInfo() {
+  @Roles('admin', 'gerente')
+  async retentionInfo(@CurrentUser() ator: AuthUser) {
     const info = this.retention.info();
+    if (ator.role !== 'admin') {
+      const [eventos, tests] = await Promise.all([
+        this.eventosDe(ator, LEITURA_GERENTE),
+        this.store.readAll<ClientTestRecord>(TESTS).then((r) => this.doAlcance(ator, r)),
+      ]);
+      return { ...info, counts: { audit: eventos.length, tests: tests.length } };
+    }
     // count() não lê o conteúdo: com retenção por tempo a auditoria passa de 5.000 linhas
     const [apiLogCount, auditCount, testCount] = await Promise.all([
       this.apiLog.count(),

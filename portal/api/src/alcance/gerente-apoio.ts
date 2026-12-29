@@ -14,7 +14,7 @@ import { Role } from '../users/user.types';
 import { UsersService } from '../users/users.service';
 
 export const SENHA_ERP = 'senha-guardada-ficticia';
-export interface Resposta { status: number; body: any; texto: string }
+export interface Resposta { status: number; body: any; texto: string; destino?: string | null }
 export type Pessoa = { id: string; pedir: (metodo: string, rota: string, corpo?: unknown) => Promise<Resposta> };
 
 export class Portal {
@@ -64,6 +64,13 @@ export class Portal {
   }
 
   get urlErp(): string { return `http://127.0.0.1:${(this.erp.address() as AddressInfo).port}`; }
+  /** Todas as rotas registradas no portal: "GET /clients/:id". */
+  get rotas(): string[] {
+    const http = this.app.getHttpAdapter().getInstance();
+    const pilha: any[] = (http._router ?? http.router).stack;
+    return pilha.filter((c) => c.route).flatMap((c) => Object.keys(c.route.methods).map((m) => `${m.toUpperCase()} ${c.route.path}`)).sort();
+  }
+
   get store(): StoreService { return this.app.get(StoreService); }
   get users(): UsersService { return this.app.get(UsersService); }
 
@@ -75,13 +82,14 @@ export class Portal {
       async pedir(metodo, rota, corpo) {
         const r = await fetch(url + rota, {
           method: metodo,
+          redirect: 'manual',
           headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
           body: corpo === undefined ? undefined : JSON.stringify(corpo),
         });
         const texto = await r.text();
         let body: any = null;
         try { body = JSON.parse(texto); } catch { /* sem corpo */ }
-        return { status: r.status, body, texto };
+        return { status: r.status, body, texto, destino: r.headers.get('location') };
       },
     };
   }

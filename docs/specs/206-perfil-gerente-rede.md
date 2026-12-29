@@ -1,13 +1,13 @@
 # SPEC: gerente vê só a rede, a auditoria e o MCP dele
 
-**Situação:** issue #206, aprovada em 29/12/2026. Ainda não entregue. As regras gerais estão em `206-perfil-gerente.md`.
+**Situação:** issue #206, aprovada em 29/12/2026. Este arquivo é o contrato da segunda entrega. As regras gerais estão em `206-perfil-gerente.md`.
 
-### AC-01: VPN, ativador e auditoria
-O gerente vê e usa as VPNs que criou e as dos clientes do alcance dele. Edita e exclui só as que criou, não liga cliente a VPN de fora e não usa "desconectar todas". Auditoria e testes mostram só os clientes do alcance e as pessoas que ele criou, inclusive nos totais. O log de acesso à API continua só do administrador, porque mostra endereços e pessoas de todas as empresas.
+### AC-01: VPN e auditoria
+O gerente vê e testa as VPNs dos clientes do alcance dele, sem as anotações do administrador nem o nome da VPN de outra empresa. Se outra empresa também usa a VPN, testar não reinicia a conexão, e desconectar é recusado. Cadastrar, editar, excluir e "desconectar todas" continuam só do administrador nesta entrega. Auditoria e testes mostram só os clientes do alcance e as pessoas que ele criou, inclusive nos totais. O log de acesso à API continua só do administrador, porque mostra endereços e pessoas de todas as empresas.
 
 **Prova:** `cd portal/api && npx jest gerente-rede-auditoria`
 
-### AC-02: MCP e WhatsApp
+### AC-02: MCP
 Com login amplo, login de um cliente ou token, o gerente lista e seleciona só os clientes do alcance. Retirado o acesso, a chamada seguinte é recusada, mesmo com a sessão aberta.
 
 **Prova:** `node tests/e2e/tenant-isolation.e2e.js`
@@ -16,3 +16,11 @@ Com login amplo, login de um cliente ou token, o gerente lista e seleciona só o
 Um teste percorre todas as rotas do portal com dois gerentes e um administrador. Rota nova sem regra declarada para o gerente reprova o teste.
 
 **Prova:** `cd portal/api && npx jest gerente-rotas`
+
+### AC-04: edições simultâneas do mesmo cliente
+Duas pessoas salvando o mesmo cliente no mesmo instante não desfazem a mudança uma da outra, e a senha de uma nunca fica com o endereço da outra. Vale para um servidor do portal, como é hoje. Se as duas mudarem o mesmo campo, vale a última.
+
+**Prova:** `cd portal/api && npx jest edicoes-simultaneas`
+
+## Fica para a entrega da VPN própria
+O gerente cadastrar VPN depende de duas proteções que ainda não existem, em `206-perfil-gerente-vpn.md`. O perfil só é liberado depois dela.
