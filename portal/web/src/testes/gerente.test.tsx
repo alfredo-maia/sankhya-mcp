@@ -1,7 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { segurancaEfetiva } from '../../../api/src/clients/client.types';
 import { api, type Role } from '../api';
 import { App } from '../App';
 import { Clients } from '../pages/Clients';
@@ -10,6 +9,11 @@ import { Security } from '../pages/Security';
 import { Users } from '../pages/Users';
 import { VpnNetworks } from '../pages/VpnNetworks';
 import { acesso, cliente, pessoa, portal, rede } from './apoio';
+
+// a conta do servidor, carregada só no teste: a conferência de tipos do portal web não depende da API instalada
+const [segurancaEfetiva] = Object.values(
+  import.meta.glob<(f: unknown) => string>('../../../api/src/clients/client.types.ts', { eager: true, import: 'segurancaEfetiva' }),
+);
 
 const logado = vi.hoisted(() => ({ user: null as unknown }));
 vi.mock('../auth', () => ({ useAuth: () => ({ user: logado.user, loading: false, logout: () => {} }) }));
@@ -104,7 +108,7 @@ describe('integrações', () => {
     const enviado = JSON.parse(JSON.stringify(salvar.mock.calls[0][1])).features;
     expect(enviado.whatsapp.enabled).toBe(false);
     // a mesma conta que o servidor faz para recusar
-    expect(segurancaEfetiva(enviado)).toBe(segurancaEfetiva(features as never));
+    expect(segurancaEfetiva(enviado)).toBe(segurancaEfetiva(features));
   });
 
   it('no próprio, a segurança muda', async () => {
