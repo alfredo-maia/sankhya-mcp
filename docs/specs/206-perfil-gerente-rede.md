@@ -22,5 +22,8 @@ Duas pessoas salvando o mesmo cliente no mesmo instante não desfazem a mudança
 
 **Prova:** `cd portal/api && npx jest edicoes-simultaneas`
 
+## Limites aceitos
+- **Portal fora do ar (AC-02):** sem resposta do portal, o MCP mantém as sessões já abertas, para uma falha do portal não parar todos os clientes. Quem perdeu o acesso logo antes da queda pode continuar até o portal voltar. Já era assim antes desta entrega. Aceito pelo responsável em 29/12/2026.
+
 ## Fica para a entrega da VPN própria
 O gerente cadastrar VPN depende de duas proteções que ainda não existem, em `206-perfil-gerente-vpn.md`. O perfil só é liberado depois dela.
