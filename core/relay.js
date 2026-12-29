@@ -86,7 +86,9 @@ function rootEntityOf(innerXml) {
 
 // ilegivel: erro usado quando a ação rodou e a resposta não diz o que aconteceu.
 function parseRelayResponse(data, operation, ilegivel = (motivo) => new Error(motivo)) {
-    if (!['1', '2'].includes(String(data?.status))) {
+    // vazia ou HTML: a ação pode ter rodado
+    if (data?.status === undefined) throw ilegivel('Retorno do relay sem status.');
+    if (!['1', '2'].includes(String(data.status))) {
         let message = data?.statusMessage?.$ ?? data?.statusMessage ?? 'sem mensagem';
         throw new Error(`Relay recusado pelo servico nativo: ${String(message).slice(0, 600)}`);
     }

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { falhaDeLogin } from '../core/login-block.js';
+import { READ_TOOLS } from '../core/tool-policy.js';
 
 const RELAY = 'ActionButtonsSP.executeJava';
 const SALVAR = 'CRUDServiceProvider.saveRecord';
@@ -22,12 +23,14 @@ const erp = createServer(async (req, res) => {
     for await (const _ of req); // consome o corpo
     const servico = new URL(req.url, 'http://x').searchParams.get('serviceName');
     if (servico !== LOGIN) recebidas.push(servico);
-    const { espera = 0, http = 200, corpo, cai, desvio } = (Array.isArray(regra[servico]) ? regra[servico].shift() : regra[servico]) ?? {};
+    const daVez = regra[servico] ?? (servico === LOGIN ? {} : regra['*']);
+    const { espera = 0, http = 200, corpo, cai, desvio } = (Array.isArray(daVez) ? daVez.shift() : daVez) ?? {};
     if (desvio) return res.writeHead(307, { location: desvio }).end();
     if (cai) return req.socket.destroy();
     await new Promise((r) => setTimeout(r, espera));
     if (res.destroyed) return;
     res.writeHead(http, { 'Content-Type': 'application/json' });
+    if (typeof corpo === 'string') return res.end(corpo);
     res.end(JSON.stringify(corpo ?? (servico === LOGIN ? { status: '1', responseBody: { jsessionid: { $: 'S1' } } } : servico === RELAY ? gravou : { status: '1', responseBody: {} })));
 });
 erp.listen(0, '127.0.0.1');
@@ -35,7 +38,7 @@ await new Promise((r) => erp.once('listening', r));
 const raiz = mkdtempSync(path.join(tmpdir(), 'gravacao-sem-resposta-'));
 
 let n = 0;
-async function chamar(name, args, r, extra = {}) {
+async function comMcp(r, extra, usar) {
     regra = r; recebidas = [];
     const id = ++n;
     const client = new Client({ name: 'gravacao', version: '1' });
@@ -45,10 +48,13 @@ async function chamar(name, args, r, extra = {}) {
         SANKHYA_COOKIES_PATH: path.join(raiz, `${id}.json`), SANKHYA_LOG_PATH: path.join(raiz, `${id}.log`), SANKHYA_LOGIN_PARADA_DIR: path.join(raiz, `p${id}`),
         SANKHYA_RELAY_ACTION_ID: '99', SANKHYA_RELAY_MASTER_ENTITY: 'DMEXE', SANKHYA_HTTP_TIMEOUT_MS: '700', SANKHYA_WRITE_STRATEGY: '', ...extra } }));
     try {
-        const res = await client.callTool({ name, arguments: args });
-        return { ...res, texto: res.content.map((c) => c.text ?? '').join('\n') };
+        return await usar(client);
     } finally { await client.close(); }
 }
+const chamar = (name, args, r, extra = {}) => comMcp(r, extra, async (client) => {
+    const res = await client.callTool({ name, arguments: args });
+    return { ...res, texto: res.content.map((c) => c.text ?? '').join('\n') };
+});
 const CAMPO = { nomeTabela: 'AD_TESTE', nomeCampo: 'QTD', descricao: 'Quantidade', tipoCampo: 'I', pesquisavel: false, confirm: true };
 const criarCampo = (r, extra) => chamar('mge_dd_criar_campo', CAMPO, r, extra);
 const servico = (serviceName, r, body = {}) => chamar('mge_generic_raw_service', { serviceName, payload: JSON.stringify(body), contentType: 'json', confirm: true }, r);
@@ -56,7 +62,8 @@ const servico = (serviceName, r, body = {}) => chamar('mge_generic_raw_service',
 const grupos = {
     // AC-01
     async 'uma-vez'() {
-        const perdidas = [{ espera: 4000 }, { cai: true }, { http: 502, corpo: {} }, { http: 504, corpo: {} }, { http: 524, corpo: {} }, { corpo: { status: '1', statusMessage: 'texto que não é do protocolo' } }];
+        const perdidas = [{ espera: 4000 }, { cai: true }, ...[408, 502, 504, 524].map((http) => ({ http, corpo: {} })),
+            { corpo: '' }, { corpo: '<html>erro</html>' }, { corpo: {} }, { corpo: { status: '1', statusMessage: 'texto que não é do protocolo' } }];
         const vistos = [];
         for (const p of perdidas) { const r = await criarCampo({ [RELAY]: p }); vistos.push([p, recebidas, r.isError, AVISO.test(r.texto)]); }
         for (const [p, quais, erro, avisou] of vistos) assert.deepEqual([p, quais, erro, avisou], [p, [RELAY], true, true]);
@@ -83,11 +90,23 @@ const grupos = {
     },
     // AC-03
     async leitura() {
-        for (const s of ['CRUDServiceProvider.loadRecords', 'DbExplorerSP.executeQuery', 'DynaDashboardBuilderSP.getLayout']) {
+        for (const s of ['CRUDServiceProvider.loadRecords', 'DbExplorerSP.executeQuery', 'DynaDashboardBuilderSP.getLayout', 'crud.find', 'TelasAdicionais.verificaSeEhView', 'TelasAdicionais.exportarEntidade', 'HelpTelasAdicionaisSP.abreArquivo']) {
             const res = await servico(s, { [s]: { espera: 4000 } });
             assert.equal(res.isError, true, s);
             assert.doesNotMatch(res.texto, AVISO, s);
         }
+        // todas as ferramentas de leitura, com o Sankhya sem responder a nada
+        const exemplo = (p) => p.enum?.[0] ?? { number: 1, integer: 1, boolean: true, array: [p.items?.type === 'object' ? {} : 'X'], object: { X: '1' } }[p.type] ?? 'X';
+        const textos = await comMcp({ '*': { espera: 4000 } }, {}, async (client) => {
+            const { tools } = await client.listTools();
+            return Promise.all(tools.filter((t) => READ_TOOLS.has(t.name)).map(async (t) => {
+                const args = Object.fromEntries((t.inputSchema.required ?? []).map((c) => [c, exemplo(t.inputSchema.properties[c])]));
+                if (t.name === 'mge_dbexplorer_query') args.sql = 'SELECT 1 FROM DUAL';
+                return [t.name, JSON.stringify(await client.callTool({ name: t.name, arguments: args }, undefined, { timeout: 15000 }).catch((e) => e.message))];
+            }));
+        });
+        assert.ok(textos.length > 40 && new Set(recebidas).size > 10, `${textos.length} ferramentas, ${new Set(recebidas).size} serviços`);
+        assert.deepEqual(textos.filter(([, t]) => AVISO.test(t)), []);
         // o login demorou: nenhuma gravação saiu
         const lento = await servico('CACSP.incluirNota', { [LOGIN]: { espera: 4000 } });
         assert.deepEqual(recebidas, []);

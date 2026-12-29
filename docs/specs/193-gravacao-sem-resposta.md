@@ -7,7 +7,7 @@ Quando o Sankhya demora mais de 20 s, o MCP desiste de esperar, mas a gravação
 - Nas demais, o agente recebia só "timeout" e tendia a repetir, o que pode duplicar uma nota.
 
 ### AC-01: a gravação sem resposta é enviada uma vez só
-Tempo esgotado, conexão que cai, HTTP 408, 502, 504 e 524, ou resposta ilegível no caminho interno não acionam o caminho direto. Ele continua valendo quando o caminho interno responde que não gravou.
+Tempo esgotado, conexão que cai, HTTP 408, 502, 504 e 524, ou resposta vazia, em HTML ou ilegível no caminho interno não acionam o caminho direto. Ele continua valendo quando o caminho interno responde que não gravou.
 
 **Prova:** `node tests/gravacao-sem-resposta.test.js uma-vez`
 
@@ -19,7 +19,7 @@ O erro informa o serviço, o motivo, que a gravação pode ter sido concluída, 
 **Prova:** `node tests/gravacao-sem-resposta.test.js aviso`
 
 ### AC-03: sem aviso falso
-Leitura, login que demora, Sankhya fora do ar e desvio recusado para outro servidor não recebem o aviso: nada foi gravado.
+Ferramenta de leitura, consulta feita por ferramenta que grava, login que demora, Sankhya fora do ar e desvio recusado para outro servidor não recebem o aviso: nada foi gravado.
 
 **Prova:** `node tests/gravacao-sem-resposta.test.js leitura`
 

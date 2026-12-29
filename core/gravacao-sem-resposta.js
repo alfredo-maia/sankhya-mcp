@@ -1,13 +1,18 @@
 // Gravação enviada e sem resposta: ninguém sabe se o Sankhya concluiu. Repetir pode duplicar o
 // lançamento, então o envio não é refeito e quem chamou recebe a orientação de conferir antes.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { READ_TOOLS } from './tool-policy.js';
 
-// Serviços que só leem. Fora daqui, na dúvida, conta como gravação.
+// Dentro de ferramenta de leitura nenhum envio é gravação, qualquer que seja o serviço.
+const ferramenta = new AsyncLocalStorage();
+export const executarFerramenta = (nome, fn) => ferramenta.run(nome, fn);
+
+// Serviços que só leem, para as consultas feitas por ferramenta que grava. Fora daqui, na dúvida, conta como gravação.
 const LEITURAS = new Set([
     'DbExplorerSP.executeQuery', 'ConsultaProdutosSP.consultaProdutos', 'ConfiguracaoMenuSP.montarMenu', 'KardexSP.gerarKardex',
     'CentralVendaRapidaSP.simularValoresNota', 'AcaoProgramadaSP.procedureExists', 'MobileLoginSP.login', 'MobileLoginSP.logout',
 ]);
-const soLe = (servico) => LEITURAS.has(servico) || /\.(get|load|list|find)[A-Z]/.test(servico);
+const soLe = (servico) => LEITURAS.has(servico) || /\.(get|load|list|find|verifica|abre|exportar)([A-Z]|$)/.test(servico);
 
 // Conexão que nem abriu, certificado recusado ou desvio para outro servidor: nada foi gravado.
 const naoSaiu = (e) => /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPROTO)$|CERT|TLS|SSL|REDIRECT/.test(e.code ?? '') || /outro servidor/.test(e.message);
@@ -26,7 +31,7 @@ export class GravacaoSemResposta extends Error {
 
 /** Troca o erro do envio pelo aviso quando era gravação e ela ficou sem resposta; senão devolve o mesmo erro. */
 export function erroDeEnvio(e, servico, { leitura = false } = {}) {
-    if (leitura || soLe(servico)) return e;
+    if (leitura || READ_TOOLS.has(ferramenta.getStore()) || soLe(servico)) return e;
     // login e token também passam por aqui; se foram eles que falharam, a gravação não saiu
     if (!String(e?.config?.url ?? '').includes(`serviceName=${servico}`)) return e;
     const http = e.response?.status;
