@@ -42,7 +42,7 @@ import {
   ToolReport,
 } from './connection-test';
 
-/** Limites do gerente ao editar um cliente. */
+/** Limites ao editar um cliente; os dois primeiros valem só para o gerente. */
 export interface LimitesDaEdicao {
   /**
    * Mudar para onde a senha guardada é enviada (endereço, VPN ou nós do ativador) só com as
@@ -51,8 +51,11 @@ export interface LimitesDaEdicao {
   exigeCredencial?: boolean;
   /** Recusa mudar a segurança: o cliente não foi cadastrado por ele. */
   travaSeguranca?: boolean;
+  /** Mexer na senha ou no servidor só com `versao`. Vale para toda edição que vem de fora do portal. */
+  exigeVersao?: boolean;
 }
 
+const SEM_VERSAO = 'Nada foi salvo. Atualize a página, abra o cliente de novo e refaça a mudança.';
 const MUDOU = 'Outra pessoa alterou este cliente enquanto você editava. Nada foi salvo: abra de novo e refaça a mudança.';
 
 const CLIENTS = 'clients';
@@ -410,19 +413,10 @@ export class ClientsService {
   }
 
   /**
-   * `limites`: o que vale para o gerente (ver LimitesDaEdicao).
+   * `limites`: ver LimitesDaEdicao.
    */
   async update(id: string, dto: UpdateClientDto, actorId: string | null = null, limites: LimitesDaEdicao = {}): Promise<ClientPublic> {
-    const trocas = () => this.trocasDeAcesso.get(id) ?? 0;
-    const vez = { aoChegar: trocas(), mexeNoAcesso: false };
-    return this.naVez(id, async () => {
-      try {
-        return await this.aplicar(id, dto, actorId, limites, vez);
-      } finally {
-        // conta no fim, mesmo se a gravação falhou: quem chegou no meio dela também é recusado
-        if (vez.mexeNoAcesso) this.trocasDeAcesso.set(id, trocas() + 1);
-      }
-    });
+    return this.naVez(id, () => this.aplicar(id, dto, actorId, limites));
   }
 
   /**
@@ -430,8 +424,6 @@ export class ClientsService {
    * fila, duas edições juntas desfaziam uma à outra ou misturavam a senha de uma com o endereço da outra.
    */
   private readonly filas = new Map<string, Promise<unknown>>();
-  /** Quantas edições já mexeram na senha ou no servidor de cada cliente, desde que o portal subiu. */
-  private readonly trocasDeAcesso = new Map<string, number>();
   private naVez<T>(id: string, fn: () => Promise<T>): Promise<T> {
     const minha = (this.filas.get(id) ?? Promise.resolve()).then(fn, fn);
     const fim: Promise<void> = minha.then(() => undefined, () => undefined).then(() => {
@@ -441,7 +433,7 @@ export class ClientsService {
     return minha;
   }
 
-  private async aplicar(id: string, dto: UpdateClientDto, actorId: string | null, limites: LimitesDaEdicao, vez: { aoChegar: number; mexeNoAcesso: boolean }): Promise<ClientPublic> {
+  private async aplicar(id: string, dto: UpdateClientDto, actorId: string | null, limites: LimitesDaEdicao): Promise<ClientPublic> {
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('cliente não encontrado');
     if (dto.versao !== undefined && dto.versao !== existing.updatedAt) throw new ConflictException(MUDOU);
@@ -453,10 +445,9 @@ export class ClientsService {
     const completeSecrets = novasCredenciais ? this.pickSecrets(apiType, dto as any, true) : null;
     const rotated = novasCredenciais ? {} : this.pickSecrets(apiType, dto as any, false);
 
-    // mexe na senha ou no servidor, e outra edição também mexeu depois que este pedido chegou: uma não pode
-    // juntar a senha digitada para um servidor com o endereço de outro
+    // a senha é digitada para o servidor que a pessoa viu: sem dizer qual versão abriu, ela poderia ir para outro
     const mexeNoAcesso = Object.keys(rotated).length > 0 || changedApiType || this.mudaDestino(existing, dto);
-    if (mexeNoAcesso && vez.aoChegar !== (this.trocasDeAcesso.get(id) ?? 0)) throw new ConflictException(MUDOU);
+    if (limites.exigeVersao && mexeNoAcesso && dto.versao === undefined) throw new ConflictException(SEM_VERSAO);
 
     const updated: ClientRecord = {
       ...existing,
@@ -503,7 +494,6 @@ export class ClientsService {
     if (dto.whatsappNumber !== undefined) this.checkWhatsapp([], id, dto.whatsappNumber);
     // Destino novo: a credencial antiga sai antes, e a nova só entra depois do endereço. Numa queda no
     // meio, o cliente fica sem credencial, nunca com a de um servidor e o endereço do outro.
-    vez.mexeNoAcesso = mexeNoAcesso;
     let anteriores: Record<string, string> = {};
     if (novasCredenciais || (Object.keys(rotated).length > 0 && this.mudaDestino(existing, dto))) {
       await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {

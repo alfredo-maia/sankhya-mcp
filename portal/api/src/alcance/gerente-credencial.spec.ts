@@ -11,7 +11,7 @@ describe('gerente: credencial guardada', () => {
   }, 60000);
   afterAll(() => p.descer());
   beforeEach(() => { p.recebido = []; });
-  const mudar = (corpo: object, id = recebido) => ana.pedir('PATCH', `/clients/${id}`, corpo);
+  const mudar = (corpo: object, id = recebido) => p.editar(ana, id, corpo);
   const ativador = (expectedNodes: string[]) => ({ activator: { actionId: '1', moduleId: '1', cluster: true, enabled: true, expectedNodes } });
 
   it('trocar endereço, tipo, nós ou VPN sem as credenciais é recusado e não muda nada', async () => {
@@ -63,7 +63,7 @@ describe('gerente: credencial guardada', () => {
 
   it('edição recusada por número de WhatsApp inválido não troca a senha', async () => {
     const id = await p.cliente(p.admin, { baseUrl: p.urlErp });
-    const r = await p.admin.pedir('PATCH', `/clients/${id}`, { whatsappNumber: '123', erpPassword: 'digitada-agora' });
+    const r = await p.editar(p.admin, id, { whatsappNumber: '123', erpPassword: 'digitada-agora' });
     expect(r.status).toBe(400);
     await p.admin.pedir('POST', `/clients/${id}/test`);
     expect(p.recebido.join()).toContain(SENHA_ERP);
@@ -89,7 +89,7 @@ describe('gerente: credencial guardada', () => {
 
   it('para o administrador nada muda: troca o endereço e mantém a senha', async () => {
     const id = await p.cliente(p.admin);
-    expect((await p.admin.pedir('PATCH', `/clients/${id}`, { baseUrl: p.urlErp })).status).toBe(200);
+    expect((await p.editar(p.admin, id, { baseUrl: p.urlErp })).status).toBe(200);
     await p.admin.pedir('POST', `/clients/${id}/test`);
     expect(p.recebido.join()).toContain(SENHA_ERP);
   });

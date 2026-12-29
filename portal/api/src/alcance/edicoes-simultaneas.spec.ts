@@ -32,7 +32,8 @@ describe('edições simultâneas do mesmo cliente', () => {
       const id = await p.cliente(p.admin, { baseUrl: 'http://127.0.0.1:9' });
       await p.conceder(p.admin, ana.id, id, 'write');
       p.recebido = [];
-      const muda = (baseUrl: string, erpPassword: string) => ana.pedir('PATCH', `/clients/${id}`, { baseUrl, erpUser: 'U', erpPassword });
+      const versao = await p.versao(ana, id);
+      const muda = (baseUrl: string, erpPassword: string) => ana.pedir('PATCH', `/clients/${id}`, { baseUrl, erpUser: 'U', erpPassword, versao });
       const testa = () => ana.pedir('POST', `/clients/${id}/test`);
       await Promise.all([muda(a, 'senha-do-a'), testa(), muda(b, 'senha-do-b'), testa()]);
       await testa();
@@ -48,9 +49,10 @@ describe('edições simultâneas do mesmo cliente', () => {
       const velho = p.urlErp; const novo = velho.replace('127.0.0.1', 'localhost');
       const id = await p.cliente(p.admin, { baseUrl: velho });
       p.recebido = [];
+      const versao = await p.versao(p.admin, id);
       const [, r] = await Promise.all([
-        p.admin.pedir('PATCH', `/clients/${id}`, { baseUrl: novo, erpUser: 'U', erpPassword: 'senha-do-novo' }),
-        p.admin.pedir('PATCH', `/clients/${id}`, { erpPassword: 'senha-do-velho' }),
+        p.admin.pedir('PATCH', `/clients/${id}`, { baseUrl: novo, erpUser: 'U', erpPassword: 'senha-do-novo', versao }),
+        p.admin.pedir('PATCH', `/clients/${id}`, { erpPassword: 'senha-do-velho', versao }),
       ]);
       if (r.status === 409) recusadas++; else expect(r.status).toBe(200);
       await p.admin.pedir('POST', `/clients/${id}/test`);
@@ -65,7 +67,8 @@ describe('edições simultâneas do mesmo cliente', () => {
       const velho = p.urlErp; const novo = velho.replace('127.0.0.1', 'localhost');
       const id = await p.cliente(p.admin, { baseUrl: velho });
       p.recebido = [];
-      const r = await Promise.all([{ erpPassword: 'senha-do-velho' }, { baseUrl: novo }].map((c) => p.admin.pedir('PATCH', `/clients/${id}`, c)));
+      const versao = await p.versao(p.admin, id);
+      const r = await Promise.all([{ erpPassword: 'senha-do-velho' }, { baseUrl: novo }].map((c) => p.admin.pedir('PATCH', `/clients/${id}`, { ...c, versao })));
       recusadas += r.filter((x) => x.status === 409).length;
       await p.admin.pedir('POST', `/clients/${id}/test`);
       expect(p.recebido.filter((x) => x.startsWith(new URL(novo).host)).join()).not.toContain('senha-do-velho');
@@ -91,18 +94,19 @@ describe('edições simultâneas do mesmo cliente', () => {
       let quedas = 0;
       for (const interrompida of [1, 2, 3]) {
         const id = await p.cliente(p.admin, { baseUrl: velho });
+        const versao = await p.versao(p.admin, id);
         const normal = p.store.mutate; let n = 0;
         p.store.mutate = (async (c: string, fn: any) => {
           if (['clients', 'client_secrets'].includes(c) && ++n === interrompida) throw new Error('queda');
           return normal.call(p.store, c, fn);
         }) as any;
-        const r = await p.admin.pedir('PATCH', `/clients/${id}`, troca);
+        const r = await p.admin.pedir('PATCH', `/clients/${id}`, { ...troca, versao });
         p.store.mutate = normal;
         if (r.status === 500) quedas++;
         p.recebido = [];
         await p.admin.pedir('POST', `/clients/${id}/test`);
         expect([interrompida, em(novo).includes(SENHA_ERP), em(velho).includes('digitada-agora')]).toEqual([interrompida, false, false]);
-        expect((await p.admin.pedir('PATCH', `/clients/${id}`, { ...troca, erpUser: 'NOVO' })).status).toBe(200);
+        expect((await p.editar(p.admin, id, { ...troca, erpUser: 'NOVO' })).status).toBe(200);
         p.recebido = [];
         await p.admin.pedir('POST', `/clients/${id}/test`);
         expect([em(novo).includes('digitada-agora'), em(velho)]).toEqual([true, '']);
@@ -114,6 +118,7 @@ describe('edições simultâneas do mesmo cliente', () => {
   it('só a senha, chegando com o endereço novo gravado e a senha nova ainda não, é recusada', async () => {
     const velho = p.urlErp; const novo = velho.replace('127.0.0.1', 'localhost');
     const id = await p.cliente(p.admin, { baseUrl: velho });
+    const versao = await p.versao(p.admin, id);
     const normal = p.store.mutate; let n = 0;
     let avisa!: () => void; let libera!: () => void;
     const parou = new Promise<void>((r) => { avisa = r; }); const segue = new Promise<void>((r) => { libera = r; });
@@ -122,9 +127,9 @@ describe('edições simultâneas do mesmo cliente', () => {
       return normal.call(p.store, c, fn);
     }) as any;
     try {
-      const troca = p.admin.pedir('PATCH', `/clients/${id}`, { baseUrl: novo, erpUser: 'NOVO', erpPassword: 'senha-do-novo' });
+      const troca = p.admin.pedir('PATCH', `/clients/${id}`, { baseUrl: novo, erpUser: 'NOVO', erpPassword: 'senha-do-novo', versao });
       await parou;
-      const so = p.admin.pedir('PATCH', `/clients/${id}`, { erpPassword: 'senha-do-velho' });
+      const so = p.admin.pedir('PATCH', `/clients/${id}`, { erpPassword: 'senha-do-velho', versao });
       await new Promise((r) => setTimeout(r, 200)); // o segundo pedido já chegou e está na fila
       libera();
       expect([(await troca).status, (await so).status]).toEqual([200, 409]);
@@ -140,11 +145,12 @@ describe('edições simultâneas do mesmo cliente', () => {
     const id = await p.cliente(p.admin, { baseUrl: velho });
     await p.conceder(p.admin, ana.id, id, 'write');
     const agentToken = (await ana.pedir('POST', '/me/tokens', { name: 'agente' })).body.plaintext;
+    const versao = await p.versao(p.admin, id);
     const normal = p.store.readAll; let troca: Promise<{ status: number }> | null = null;
     p.store.readAll = (async (c: string) => {
       if (c === 'client_secrets' && !troca) {
         // entre a leitura do endereço e a da senha, alguém troca os dois
-        troca = p.admin.pedir('PATCH', `/clients/${id}`, { baseUrl: novo, erpUser: 'NOVO', erpPassword: 'senha-do-novo' });
+        troca = p.admin.pedir('PATCH', `/clients/${id}`, { baseUrl: novo, erpUser: 'NOVO', erpPassword: 'senha-do-novo', versao });
         await Promise.race([troca, new Promise((r) => setTimeout(r, 500))]);
       }
       return normal.call(p.store, c);
@@ -155,10 +161,43 @@ describe('edições simultâneas do mesmo cliente', () => {
     expect([r.texto.includes(velho), r.texto.includes(SENHA_ERP), r.texto.includes('senha-do-novo')]).toEqual([true, true, false]);
   });
 
+  it('mexer na senha ou no servidor exige a versão que a pessoa abriu; o resto não', async () => {
+    const id = await p.cliente(p.admin, { baseUrl: p.urlErp });
+    for (const corpo of [{ erpPassword: 'x' }, { baseUrl: 'http://127.0.0.1:9' }]) {
+      const r = await p.admin.pedir('PATCH', `/clients/${id}`, corpo);
+      expect([r.status, r.body.message]).toEqual([409, expect.stringMatching(/Atualize a página/)]);
+    }
+    expect((await p.admin.pedir('PATCH', `/clients/${id}`, { name: 'Outro', baseUrl: p.urlErp })).status).toBe(200);
+  });
+
+  it('gerente lento: a senha dele só chega à fila depois que o administrador trocou o servidor, e é recusada', async () => {
+    const velho = p.urlErp; const novo = velho.replace('127.0.0.1', 'localhost');
+    const ana = await p.pessoa('gerente');
+    const id = await p.cliente(p.admin, { baseUrl: velho });
+    await p.conceder(p.admin, ana.id, id, 'write');
+    const versao = await p.versao(ana, id);
+    const normal = p.store.readAll; let parou!: () => void; let libera!: () => void; let armado = true;
+    const chegou = new Promise<void>((r) => { parou = r; }); const segue = new Promise<void>((r) => { libera = r; });
+    p.store.readAll = (async (c: string) => {
+      if (c === 'grants' && armado) { armado = false; parou(); await segue; } // ainda na conferência de permissão
+      return normal.call(p.store, c);
+    }) as any;
+    try {
+      const dela = ana.pedir('PATCH', `/clients/${id}`, { erpPassword: 'senha-do-velho', versao });
+      await chegou;
+      expect((await p.editar(p.admin, id, { baseUrl: novo, erpUser: 'NOVO', erpPassword: 'senha-do-novo' })).status).toBe(200);
+      libera();
+      expect((await dela).status).toBe(409);
+    } finally { libera(); p.store.readAll = normal; }
+    p.recebido = [];
+    await p.admin.pedir('POST', `/clients/${id}/test`);
+    expect([p.recebido.join().includes('senha-do-novo'), p.recebido.join().includes('senha-do-velho')]).toEqual([true, false]);
+  });
+
   it('excluir junto com editar não deixa resto do cliente', async () => {
     for (let i = 0; i < 5; i++) {
       const id = await p.cliente(p.admin);
-      await Promise.all([p.admin.pedir('PATCH', `/clients/${id}`, { erpPassword: 'outra' }), p.admin.pedir('DELETE', `/clients/${id}`), p.admin.pedir('PATCH', `/clients/${id}`, { erpPassword: 'mais-uma' })]);
+      await Promise.all([p.editar(p.admin, id, { erpPassword: 'outra' }), p.admin.pedir('DELETE', `/clients/${id}`), p.admin.pedir('PATCH', `/clients/${id}`, { erpPassword: 'mais-uma' })]);
       expect((await p.store.readAll<any>('client_secrets')).filter((s) => s.clientId === id)).toEqual([]);
     }
   });

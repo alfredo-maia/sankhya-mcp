@@ -94,6 +94,13 @@ export class Portal {
     };
   }
 
+  /** A versão do cliente que a pessoa vê ao abrir a tela. */
+  async versao(quem: Pessoa, id: string): Promise<string> { return (await quem.pedir('GET', `/clients/${id}`)).body?.updatedAt ?? 'fora-do-alcance'; }
+  /** Abre e salva, como a tela faz. */
+  async editar(quem: Pessoa, id: string, corpo: object): Promise<Resposta> {
+    return quem.pedir('PATCH', `/clients/${id}`, { ...corpo, versao: await this.versao(quem, id) });
+  }
+
   /** Rota interna, chamada pelo MCP. */
   async interno(rota: string, corpo: unknown): Promise<Resposta> {
     const r = await fetch(this.url + rota, {
