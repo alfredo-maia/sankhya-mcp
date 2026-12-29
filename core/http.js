@@ -68,7 +68,7 @@ async function postViaGateway(serviceName, body, { module, resourceID, retrySess
             : { "Authorization": `Bearer ${token}`, "Content-Type": `text/xml;charset=${charset}` };
         const start = Date.now();
         try {
-            const r = await noPrazo(prazo, timeoutMs, (timeout) => axios.post(url, json ? { serviceName, requestBody: body } : body, { headers, timeout }));
+            const r = await noPrazo(prazo, timeoutMs, (timeout) => axios.post(url, json ? { serviceName, requestBody: body } : body, { headers, timeout, ...mesmoServidor(url) }));
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: json ? r.data?.status : undefined, via: "gateway" });
             if (attempt === 0 && retrySession && isStatus3(r.data)) { force = true; continue; }
             return r;

@@ -1,3 +1,4 @@
+import { fetchNoMesmoServidor } from './mesmo-servidor';
 import type { TestStep } from './connection-test';
 import type { ProbeKey } from './tool-catalog';
 
@@ -62,7 +63,7 @@ export function explicarErroGateway(status: number, text: string, etapa: 'login'
 }
 
 async function post(url: string, headers: Record<string, string>, body: string): Promise<{ status: number; text: string }> {
-  const res = await fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const res = await fetchNoMesmoServidor(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(TIMEOUT_MS) });
   return { status: res.status, text: await res.text() };
 }
 

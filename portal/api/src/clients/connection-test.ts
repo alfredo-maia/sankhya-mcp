@@ -494,7 +494,7 @@ async function gatewayStep(secrets: Record<string, string>): Promise<TestStep> {
     let res: Response;
     let text: string;
     try {
-      res = await fetch(authUrl, {
+      res = await fetchNoMesmoServidor(authUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
