@@ -57,7 +57,7 @@ O menu do gerente traz Clientes, Integrações, Usuários, VPN, Ativador e Segur
 ## Entregas
 1. Dono do cadastro, clientes, credenciais, usuários, concessões e tokens (AC-01 a AC-04).
 2. VPN, ativador, auditoria, MCP e WhatsApp (AC-05 a AC-07).
-3. Telas e liberação do perfil (AC-08).
+3. Telas e liberação do perfil (AC-08). O portal web ainda não tem testes: esta entrega cria o comando `npm test` dele e o inclui no CI.
 
 O portal só aceita criar um gerente na terceira. Até lá, nada muda para quem usa.
 
