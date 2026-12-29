@@ -9,6 +9,7 @@ import { AddressInfo } from 'net';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { AuthService } from '../auth/auth.service';
+import { ErpLinksService } from '../erp-links/erp-links.service';
 import { StoreService } from '../store/store.service';
 import { Role } from '../users/user.types';
 import { UsersService } from '../users/users.service';
@@ -77,6 +78,7 @@ export class Portal {
 
   get store(): StoreService { return this.app.get(StoreService); }
   get users(): UsersService { return this.app.get(UsersService); }
+  get vinculos(): ErpLinksService { return this.app.get(ErpLinksService, { strict: false }); }
 
   private static async entrar(app: INestApplication, url: string, id: string): Promise<Pessoa> {
     const user = (await app.get(UsersService).findById(id))!;

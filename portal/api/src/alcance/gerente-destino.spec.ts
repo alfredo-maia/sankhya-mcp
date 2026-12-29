@@ -113,6 +113,23 @@ describe('gerente: endereço do cliente', () => {
     expect((await abrir()).status).toBe(200);
   });
 
+  it('o vínculo do usuário também confere de novo, antes de mandar qualquer senha', async () => {
+    nomes['vinculo.exemplo.com'] = ['203.0.113.10'];
+    const id = (await criar({ baseUrl: 'http://vinculo.exemplo.com' })).body.id;
+    const enviado = jest.fn(async () => { throw new Error('sem rede no teste'); });
+    const original = (p.vinculos as any).post;
+    (p.vinculos as any).post = enviado;
+    const vincular = () => p.vinculos.link({ sub: ana.id, role: 'gerente' } as any, { clientId: id, login: 'ANA', password: 'senha-da-ana' }, { whatsapp: false });
+    try {
+      await expect(vincular()).rejects.toThrow();
+      expect(enviado).toHaveBeenCalled();
+      enviado.mockClear();
+      nomes['vinculo.exemplo.com'] = ['172.31.0.7'];
+      await expect(vincular()).rejects.toThrow(/próprio servidor/);
+      expect(enviado).not.toHaveBeenCalled();
+    } finally { (p.vinculos as any).post = original; }
+  });
+
   it('nós gravados pelo próprio ERP: um que aponta para dentro não chega ao MCP', async () => {
     const id = (await criar({ baseUrl: 'http://203.0.113.10', activator: { actionId: '1', moduleId: '1', cluster: true, enabled: true } })).body.id;
     const gravar = (nodes: string[]) => p.interno(`/internal/clients/${id}/activator-nodes`, { nodes });
