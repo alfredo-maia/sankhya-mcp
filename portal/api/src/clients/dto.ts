@@ -214,6 +214,8 @@ export class CreateClientDto {
 }
 
 export class UpdateClientDto {
+  // `updatedAt` de quando a tela abriu: se o cliente mudou desde então, a edição é recusada (409)
+  @IsOptional() @IsString() @MaxLength(40) versao?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(120) name?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(60) environment?: string;
   @IsOptional() @IsUrl(URL_OPTS) @MaxLength(400) baseUrl?: string;

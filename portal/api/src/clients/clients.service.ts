@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -41,7 +42,7 @@ import {
   ToolReport,
 } from './connection-test';
 
-/** Limites do gerente ao editar um cliente. */
+/** Limites ao editar um cliente; os dois primeiros valem só para o gerente. */
 export interface LimitesDaEdicao {
   /**
    * Mudar para onde a senha guardada é enviada (endereço, VPN ou nós do ativador) só com as
@@ -50,7 +51,12 @@ export interface LimitesDaEdicao {
   exigeCredencial?: boolean;
   /** Recusa mudar a segurança: o cliente não foi cadastrado por ele. */
   travaSeguranca?: boolean;
+  /** Mexer na senha ou no servidor só com `versao`. Vale para toda edição que vem de fora do portal. */
+  exigeVersao?: boolean;
 }
+
+const SEM_VERSAO = 'Nada foi salvo. Atualize a página, abra o cliente de novo e refaça a mudança.';
+const MUDOU = 'Outra pessoa alterou este cliente enquanto você editava. Nada foi salvo: abra de novo e refaça a mudança.';
 
 const CLIENTS = 'clients';
 const SECRETS = 'client_secrets';
@@ -381,7 +387,7 @@ export class ClientsService {
     const clean = [
       ...new Set((nodes ?? []).map((n) => String(n).trim()).filter(Boolean)),
     ];
-    await this.store.mutate<ClientRecord, void>(CLIENTS, (rows) => {
+    await this.naVez(id, () => this.store.mutate<ClientRecord, void>(CLIENTS, (rows) => {
       const idx = rows.findIndex((r) => r.id === id);
       if (idx < 0) throw new NotFoundException('cliente não encontrado');
       const rec = rows[idx];
@@ -402,16 +408,35 @@ export class ClientsService {
         updatedAt: new Date().toISOString(),
       };
       return { rows: next, result: undefined };
-    });
+    }));
     return clean;
   }
 
   /**
-   * `limites`: o que vale para o gerente (ver LimitesDaEdicao).
+   * `limites`: ver LimitesDaEdicao.
    */
   async update(id: string, dto: UpdateClientDto, actorId: string | null = null, limites: LimitesDaEdicao = {}): Promise<ClientPublic> {
+    return this.naVez(id, () => this.aplicar(id, dto, actorId, limites));
+  }
+
+  /**
+   * Uma mudança por vez em cada cliente. O cadastro e a credencial ficam em coleções separadas: sem a
+   * fila, duas edições juntas desfaziam uma à outra ou misturavam a senha de uma com o endereço da outra.
+   */
+  private readonly filas = new Map<string, Promise<unknown>>();
+  private naVez<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const minha = (this.filas.get(id) ?? Promise.resolve()).then(fn, fn);
+    const fim: Promise<void> = minha.then(() => undefined, () => undefined).then(() => {
+      if (this.filas.get(id) === fim) this.filas.delete(id);
+    });
+    this.filas.set(id, fim);
+    return minha;
+  }
+
+  private async aplicar(id: string, dto: UpdateClientDto, actorId: string | null, limites: LimitesDaEdicao): Promise<ClientPublic> {
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('cliente não encontrado');
+    if (dto.versao !== undefined && dto.versao !== existing.updatedAt) throw new ConflictException(MUDOU);
     const apiType = dto.apiType ?? existing.apiType;
     // Valida tudo antes de gravar: se a troca de modo falhar nos segredos, o
     // cliente não pode ficar salvo pela metade (modo novo sem as chaves dele).
@@ -419,6 +444,10 @@ export class ClientsService {
     const novasCredenciais = changedApiType || (limites.exigeCredencial && this.mudaDestino(existing, dto));
     const completeSecrets = novasCredenciais ? this.pickSecrets(apiType, dto as any, true) : null;
     const rotated = novasCredenciais ? {} : this.pickSecrets(apiType, dto as any, false);
+
+    // a senha é digitada para o servidor que a pessoa viu: sem dizer qual versão abriu, ela poderia ir para outro
+    const mexeNoAcesso = Object.keys(rotated).length > 0 || changedApiType || this.mudaDestino(existing, dto);
+    if (limites.exigeVersao && mexeNoAcesso && dto.versao === undefined) throw new ConflictException(SEM_VERSAO);
 
     const updated: ClientRecord = {
       ...existing,
@@ -454,7 +483,8 @@ export class ClientsService {
       branding: dto.branding === undefined ? existing.branding ?? null : this.normalizeBranding(dto.branding, existing.branding ?? null),
       // glossário: ausente mantém; null ou [] limpa; recusa (400) com dado sensível
       glossario: dto.glossario === undefined ? existing.glossario ?? null : normalizeGlossario(dto.glossario),
-      updatedAt: new Date().toISOString(),
+      // sempre crescente: duas edições no mesmo milissegundo não podem ter a mesma versão
+      updatedAt: new Date(Math.max(Date.now(), Date.parse(existing.updatedAt) + 1 || 0)).toISOString(),
     };
 
     if (limites.travaSeguranca && segurancaEfetiva(updated.features) !== segurancaEfetiva(existing.features)) {
@@ -464,8 +494,12 @@ export class ClientsService {
     if (dto.whatsappNumber !== undefined) this.checkWhatsapp([], id, dto.whatsappNumber);
     // Destino novo: a credencial antiga sai antes, e a nova só entra depois do endereço. Numa queda no
     // meio, o cliente fica sem credencial, nunca com a de um servidor e o endereço do outro.
-    if (novasCredenciais) {
-      await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => ({ rows: rows.filter((r) => r.clientId !== id), result: true }));
+    let anteriores: Record<string, string> = {};
+    if (novasCredenciais || (Object.keys(rotated).length > 0 && this.mudaDestino(existing, dto))) {
+      await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
+        anteriores = rows.find((r) => r.clientId === id)?.fields ?? {};
+        return { rows: rows.filter((r) => r.clientId !== id), result: true };
+      });
     }
 
     await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
@@ -484,7 +518,7 @@ export class ClientsService {
     if (novasCredenciais || Object.keys(rotated).length > 0) {
       await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
         const idx = rows.findIndex((r) => r.clientId === id);
-        const prevFields = idx >= 0 ? rows[idx].fields : {};
+        const prevFields = idx >= 0 ? rows[idx].fields : anteriores;
         let fields: Record<string, string>;
         if (completeSecrets) {
           // começa do zero: só campos válidos para o novo apiType
@@ -518,7 +552,11 @@ export class ClientsService {
     );
   }
 
-  async remove(id: string): Promise<void> {
+  remove(id: string): Promise<void> {
+    return this.naVez(id, () => this.apagar(id));
+  }
+
+  private async apagar(id: string): Promise<void> {
     const removed = await this.store.mutate<ClientRecord, boolean>(
       CLIENTS,
       (rows) => {
@@ -542,7 +580,19 @@ export class ClientsService {
   }
 
   /**
-   * Resolve os segredos em claro de um cliente. Uso INTERNO apenas
+   * Cadastro e segredos em claro, para conectar no ERP. Uso INTERNO apenas. Lidos na vez do cliente:
+   * são do mesmo momento, nunca o endereço de antes e a senha de depois de uma edição.
+   */
+  acesso(id: string): Promise<{ rec: ClientRecord; secrets: Record<string, string> }> {
+    return this.naVez(id, async () => {
+      const rec = await this.findRecord(id);
+      if (!rec) throw new NotFoundException('cliente não encontrado');
+      return { rec, secrets: await this.resolveSecrets(id) };
+    });
+  }
+
+  /**
+   * Só os segredos em claro. Para conectar no ERP use `acesso`, que traz o endereço do mesmo momento. Uso INTERNO apenas
    * (API interna do incremento 4); nunca exposto em rota pública.
    */
   async resolveSecrets(id: string): Promise<Record<string, string>> {
@@ -574,10 +624,8 @@ export class ClientsService {
     let user = input.erpUser?.trim();
     let pass = input.erpPassword;
     if (input.clientId) {
-      const rec = await this.findRecord(input.clientId);
-      if (!rec) throw new NotFoundException('cliente não encontrado');
+      const { rec, secrets } = await this.acesso(input.clientId);
       baseUrl = rec.baseUrl;
-      const secrets = await this.resolveSecrets(input.clientId);
       user = secrets.erpUser;
       pass = secrets.erpPassword;
     }
@@ -596,9 +644,7 @@ export class ClientsService {
    * Nunca retorna segredos em claro — só o resultado passo a passo.
    */
   async testConnection(id: string): Promise<TestResult> {
-    const rec = await this.findRecord(id);
-    if (!rec) throw new NotFoundException('cliente não encontrado');
-    const secrets = await this.resolveSecrets(id);
+    const { rec, secrets } = await this.acesso(id);
     const vpn = await this.vpnHintFor(rec);
     const result = await testClientConnection(rec, secrets, vpn);
     await this.persistTest(id, result);

@@ -11,8 +11,8 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { createHmac, randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,6 +71,9 @@ async function fakeErp(tag) {
             //    tem Consultar no Cadastro de Parceiros; Financeiro e Cidade existem, sem acesso. ──
             if (/FROM TSIUSU WHERE UPPER\(NOMEUSU\) = 'VENDEDOR'/.test(sql)) return rows(['CODUSU', 'NOMEUSU', 'DTLIMACESSO'], [[51, 'VENDEDOR', null]]);
             if (/FROM TSIUSU WHERE CODUSU = 51\b/.test(sql)) return rows(['CODUSU', 'CODGRUPO', 'DTLIMACESSO'], [[51, 10, null]]);
+            // GERENTE (52): o usuário do Sankhya da pessoa com o perfil gerente no portal, no mesmo grupo
+            if (/FROM TSIUSU WHERE UPPER\(NOMEUSU\) = 'GERENTE'/.test(sql)) return rows(['CODUSU', 'NOMEUSU', 'DTLIMACESSO'], [[52, 'GERENTE', null]]);
+            if (/FROM TSIUSU WHERE CODUSU = 52\b/.test(sql)) return rows(['CODUSU', 'CODGRUPO', 'DTLIMACESSO'], [[52, 10, null]]);
             if (/FROM TSIGPU/.test(sql)) return rows(['CODGRUPO', 'DATAINICIO', 'DATAFIM'], []);
             if (/FROM TDDPER/.test(sql)) return rows(['IDACESSO', 'CODUSU', 'CODGRUPO', 'ACESSO'], /CODGRUPO IN \(10\b/.test(sql) ? [['br.com.sankhya.core.cad.parceiros', 0, 10, '200'], ['br.com.sankhya.DbExplorer', 0, 10, '200']] : []);
             if (/FROM TRDPCO|FROM TRDCON/.test(sql)) return rows(['RESOURCEID', 'ENTITYNAME'], []);
@@ -141,10 +144,13 @@ try {
 
     const gateway = spawnLogged(['http-server.js'], {
         PORTAL_URL: P, PORTAL_INTERNAL_KEY: INTERNAL_KEY, SANKHYA_HTTP_HOST: '127.0.0.1', SANKHYA_HTTP_PORT: String(gwPort),
-        IDENTITY_RECHECK_MS: '0', INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '',
+        INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '',
     }, 'gateway');
     await waitFor(() => gateway.logs().includes('gateway rodando'));
     const G = `http://127.0.0.1:${gwPort}/mcp`;
+    // mudança de acesso vale em até 3 s na sessão aberta, com a configuração padrão do gateway
+    const prazo = () => new Promise((r) => setTimeout(r, 3_100));
+    const retirar = async (id) => { await api('DELETE', `/grants/${id}`, null, adm); await prazo(); };
     const connect = async (token, profile) => {
         const url = new URL(G); if (profile) url.searchParams.set('profile', profile);
         const c = new Client({ name: 'e2e-isolamento', version: '1' }); clients.push(c);
@@ -165,15 +171,15 @@ try {
     assert.ok(entrarMcp, `link na recusa: ${text(recusaAntes)}`);
     assert.doesNotMatch(text(recusaAntes), /senha-do-erp-e2e|svc-zapi/);
     // confirmação pelo portal (depois do login com 2FA): mesma página com a marca da empresa
-    async function confirmarSankhya(jwt, clientId, login) {
+    async function confirmarSankhya(jwt, clientId, login, codUsu = 51) {
         const st = await api('GET', '/me/sankhya', null, jwt);
         assert.ok(st.pendentes.some((c) => c.id === clientId), 'empresa pendente');
         const { entrar } = await api('POST', '/me/sankhya/link', { clientIds: [clientId] }, jwt);
         const v = await api('GET', `/public/wa-login/${entrar}`);
         assert.equal(v.modo, 'portal');
         const r = await api('POST', `/public/wa-login/${entrar}`, { clientId, login, password: 'senha-do-erp-e2e' });
-        assert.equal(r.codUsu, 51);
-        assert.ok((await api('GET', '/me/sankhya', null, jwt)).confirmadas.some((c) => c.id === clientId && c.codUsu === 51));
+        assert.equal(r.codUsu, codUsu);
+        assert.ok((await api('GET', '/me/sankhya', null, jwt)).confirmadas.some((c) => c.id === clientId && c.codUsu === codUsu));
     }
     // Zapi: confirma pelo link que veio na recusa do MCP; a MESMA sessão passa a ler, sem reconectar
     assert.equal((await api('GET', `/public/wa-login/${entrarMcp}`)).modo, 'portal');
@@ -219,22 +225,87 @@ try {
         const scoped = (await api('POST', '/me/tokens', { name: 'só zapi', clientIds: [cZapi.id] }, jZapi)).plaintext;
         await assert.rejects(connect(scoped, cSocial.id), /403|escopo/);
         const g = (await api('GET', `/grants/user/${uZapi.id}`, null, adm)).find((x) => x.clientId === cSocial.id);
-        await api('DELETE', `/grants/${g.id}`, null, adm);
+        await retirar(g.id);
     });
     check('escrita rebaixada para leitura derruba a sessão aberta com escrita', async () => {
         const w = await connect(TZ, cZapi.id);
         assert.match(text(await query(w)), /EMPRESA=ZAPI/);
         await api('POST', '/grants', { userId: uZapi.id, clientId: cZapi.id, access: 'read' }, adm);
+        await prazo();
         await assert.rejects(query(w), /401|revogad|mudou/);
         await api('POST', '/grants', { userId: uZapi.id, clientId: cZapi.id, access: 'write' }, adm);
     });
-    check('concessão removida derruba a sessão aberta na chamada seguinte', async () => {
+    check('concessão removida derruba a sessão aberta em até 3 s', async () => {
         const s = await connect(TZ, cZapi.id);
         assert.match(text(await query(s)), /EMPRESA=ZAPI/);
         const g = (await api('GET', `/grants/user/${uZapi.id}`, null, adm)).find((x) => x.clientId === cZapi.id);
-        await api('DELETE', `/grants/${g.id}`, null, adm);
+        await retirar(g.id);
         await assert.rejects(query(s), /401|revogad|mudou/);
         await api('POST', '/grants', { userId: uZapi.id, clientId: cZapi.id, access: 'write' }, adm);
+    });
+    // ── perfil gerente (#206): cadastra a Filial, recebe a Zapi e não alcança a Social ──
+    const uGer = await mkUser('ger-zapi');
+    // o portal só aceita cadastrar gerente na última entrega: aqui o perfil é trocado no arquivo
+    const usuarios = path.join(dataDir, 'users.json');
+    writeFileSync(usuarios, JSON.stringify(JSON.parse(readFileSync(usuarios, 'utf8')).map((u) => (u.id === uGer.id ? { ...u, role: 'gerente' } : u))));
+    const jGer = await login('ger-zapi', 'senha-forte-123');
+    const cFilial = await api('POST', '/clients', { name: 'Filial', environment: 'producao', baseUrl: zapi.url, apiType: 'legacy', databaseType: 'oracle', erpUser: 'svc-filial', erpPassword: 'senha-svc-filial' }, jGer);
+    const receber = () => api('POST', '/grants', { userId: uGer.id, clientId: cZapi.id, access: 'read' }, adm);
+    await receber();
+    for (const c of [cFilial, cZapi]) await confirmarSankhya(jGer, c.id, 'GERENTE', 52);
+    // login do MCP pelo navegador: amplo (sem clientId) ou de um cliente
+    async function loginMcp(jwt, clientId) {
+        const volta = 'https://exemplo.com/volta'; const verifier = randomBytes(32).toString('base64url');
+        const app = (await api('POST', '/oauth/register', { client_name: 'e2e', redirect_uris: [volta] })).client_id;
+        const q = new URLSearchParams({ response_type: 'code', client_id: app, redirect_uri: volta, state: 's', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
+        const requestId = new URL((await fetch(`${P}/oauth/authorize?${q}`, { redirect: 'manual' })).headers.get('location')).searchParams.get('oauth_authorize');
+        const { redirectTo } = await api('POST', '/oauth/authorize/decision', { requestId, approve: true, ...(clientId ? { clientId } : { allClients: true }) }, jwt);
+        return (await api('POST', '/oauth/token', { grant_type: 'authorization_code', code: new URL(redirectTo).searchParams.get('code'), code_verifier: verifier, redirect_uri: volta, client_id: app })).access_token;
+    }
+    const amplos = { 'token': (await api('POST', '/me/tokens', { name: 'agente gerente' }, jGer)).plaintext, 'login amplo': await loginMcp(jGer) };
+    const selecionar = (m, cliente) => m.callTool({ name: 'sankhya_selecionar_cliente', arguments: { cliente } });
+    // pedir outra empresa no endereço: o token recusa; o login do navegador ignora e segue na autorizada
+    const semDadoDe = async (credencial, alvo, proibido) => {
+        const m = await connect(credencial, alvo).catch((e) => { assert.match(e.message, /403|sem concessão/); return null; });
+        if (m) assert.doesNotMatch(text(await query(m)), proibido);
+    };
+    for (const [como, credencial] of Object.entries(amplos)) {
+        check(`gerente, ${como}: lista e lê só os clientes do alcance`, async () => {
+            const m = await connect(credencial);
+            const lista = text(await m.callTool({ name: 'sankhya_listar_clientes', arguments: {} }));
+            assert.match(lista, /Filial/); assert.match(lista, /Zapi/); assert.doesNotMatch(lista, /Social/);
+            for (const alvo of ['Social', cSocial.id]) assert.equal((await selecionar(m, alvo)).isError, true, `selecionar ${alvo}`);
+            assert.notEqual((await selecionar(m, cFilial.id)).isError, true);
+            assert.match(text(await query(m)), /USUARIO_ERP=svc-filial/, 'controle: lê a própria');
+            await semDadoDe(credencial, cSocial.id, /SOCIAL|svc-social/);
+        });
+        check(`gerente, ${como}: acesso retirado vale em até 3 s, com a sessão aberta`, async () => {
+            const m = await connect(credencial);
+            await selecionar(m, cZapi.id);
+            assert.match(text(await query(m)), /USUARIO_ERP=svc-zapi/, 'controle: lê a recebida');
+            const g = (await api('GET', `/grants/user/${uGer.id}`, null, adm)).find((x) => x.clientId === cZapi.id);
+            await retirar(g.id);
+            try {
+                const r = await query(m).then((x) => ({ erro: x.isError, t: text(x) }), (e) => ({ erro: true, t: e.message }));
+                assert.equal(r.erro, true); assert.doesNotMatch(r.t, /EMPRESA=/);
+            } finally { await receber(); }
+        });
+    }
+    check('gerente, login de um cliente: só abre esse, e não autoriza a Social', async () => {
+        const so = await loginMcp(jGer, cFilial.id);
+        assert.match(text(await query(await connect(so, cFilial.id))), /USUARIO_ERP=svc-filial/);
+        for (const c of [cSocial, cZapi]) await semDadoDe(so, c.id, /SOCIAL|svc-social|svc-zapi/);
+        await assert.rejects(loginMcp(jGer, cSocial.id), /40[034]/);
+    });
+    check('gerente, login de um cliente: acesso retirado vale em até 3 s, com a sessão aberta', async () => {
+        const m = await connect(await loginMcp(jGer, cZapi.id));
+        assert.match(text(await query(m)), /USUARIO_ERP=svc-zapi/, 'controle: lê a recebida');
+        const g = (await api('GET', `/grants/user/${uGer.id}`, null, adm)).find((x) => x.clientId === cZapi.id);
+        await retirar(g.id);
+        try {
+            const r = await query(m).then((x) => ({ erro: x.isError, t: text(x) }), (e) => ({ erro: true, t: e.message }));
+            assert.equal(r.erro, true); assert.doesNotMatch(r.t, /EMPRESA=/);
+        } finally { await receber(); }
     });
     // ── canal WhatsApp: o token do assistente usado DIRETO no MCP (simula IA enganada
     //    por injeção de prompt ou alguém que obteve o token). As travas são do servidor. ──

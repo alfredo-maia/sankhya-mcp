@@ -555,11 +555,11 @@ export class InternalService {
     purpose: TokenPurpose | null = null,
     sessionStartedAt: string | null = null,
   ): Promise<ResolveResult> {
-    const { user, client, access, tokenReadOnly } = await this.authorize(
+    const { user, access, tokenReadOnly } = await this.authorize(
       userId, clientId, tokenId, via, cap, purpose, sessionStartedAt, 'resolve',
     );
 
-    const secrets = await this.clients.resolveSecrets(clientId);
+    const { rec: client, secrets } = await this.clients.acesso(clientId);
 
     // rede VPN do cliente: só o vínculo explícito (faixas iguais
     // podem ser de clientes diferentes, então não se deduz pelo IP do baseUrl)

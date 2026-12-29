@@ -80,7 +80,7 @@ export class ClientsController {
     if (dto.vpnNetworkId?.trim()) await this.alcance.exigirVpn(ator, dto.vpnNetworkId.trim());
     // o ator vai para a auditoria do glossário (sem o conteúdo)
     const meus = await this.alcance.clientes(ator);
-    const limites = meus ? { exigeCredencial: true, travaSeguranca: !meus.get(id)?.proprio } : {};
+    const limites = { exigeVersao: true, ...(meus ? { exigeCredencial: true, travaSeguranca: !meus.get(id)?.proprio } : {}) };
     return this.ver(ator, await this.clients.update(id, dto, ator.sub, limites));
   }
 

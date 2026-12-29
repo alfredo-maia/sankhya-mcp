@@ -255,7 +255,7 @@ const auth = portalAuth();
 const sessions = new Map();
 
 /** De quanto em quanto tempo uma sessão aberta reconfere a credencial no portal. */
-const IDENTITY_RECHECK_MS = Number(process.env.IDENTITY_RECHECK_MS ?? 60_000);
+const IDENTITY_RECHECK_MS = Number(process.env.IDENTITY_RECHECK_MS ?? 3_000);
 /** Com confirmação de rede pendente, reconfere a cada chamada (no máximo a cada 3 s). */
 const STEP_UP_RECHECK_MS = Number(process.env.STEP_UP_RECHECK_MS ?? 3_000);
 
@@ -294,7 +294,9 @@ async function sessionFor(req, res) {
     // conector OAuth renova/refaz o login a partir do 401. Rede nova pendente
     // reconfere a cada chamada até o dono confirmar.
     const every = entry.ctx?.stepUp ? STEP_UP_RECHECK_MS : IDENTITY_RECHECK_MS;
-    if (Date.now() - (entry.checkedAt || 0) >= every) {
+    // o prazo conta do pedido: a resposta pode demorar, e o acesso pode ser retirado nesse meio-tempo
+    const pedidoEm = Date.now();
+    if (pedidoEm - (entry.checkedAt || 0) >= every) {
         // Reconfere também a empresa ativa: concessão removida, cliente inativo ou escrita
         // rebaixada para leitura derrubam a sessão aberta.
         const live = entry.ctx ? { clientId: entry.ctx.currentClientId?.(), access: entry.ctx.currentAccess?.() } : {};
@@ -306,7 +308,7 @@ async function sessionFor(req, res) {
             return null;
         }
         if (r.verdict === 'ok') {
-            entry.checkedAt = Date.now();
+            entry.checkedAt = pedidoEm;
             if (entry.ctx) entry.ctx.stepUp = r.stepUp;
         }
     }
@@ -902,6 +904,7 @@ app.post("/mcp", auth, async (req, res) => {
         }
 
         // Credencial recusada cai no openContext com a mensagem do portal (401/403).
+        const pedidoEm = Date.now();
         const first = await checkIdentity({ ...credOf(req.identity), ...fromOf(req) });
         const ctx = await openContext(req);
         ctx.stepUp = first.stepUp;
@@ -912,7 +915,7 @@ app.post("/mcp", auth, async (req, res) => {
             sessionIdGenerator: () => newId,
             onsessioninitialized: (sid) => {
                 if (!sessions.has(sid)) {
-                    sessions.set(sid, { server: mcpServer, transport, identityHash, ctx, lastActivityAt: Date.now(), checkedAt: Date.now() });
+                    sessions.set(sid, { server: mcpServer, transport, identityHash, ctx, lastActivityAt: Date.now(), checkedAt: pedidoEm });
                 }
             }
         });
@@ -925,7 +928,7 @@ app.post("/mcp", auth, async (req, res) => {
             if (transport.sessionId) sessions.delete(transport.sessionId);
         };
 
-        sessions.set(newId, { server: mcpServer, transport, identityHash, ctx, lastActivityAt: Date.now(), checkedAt: Date.now() });
+        sessions.set(newId, { server: mcpServer, transport, identityHash, ctx, lastActivityAt: Date.now(), checkedAt: pedidoEm });
         await mcpServer.connect(transport);
         res.setHeader("Mcp-Session-Id", newId);
         await transport.handleRequest(req, res, req.body);

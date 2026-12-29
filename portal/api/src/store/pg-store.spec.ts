@@ -1,4 +1,5 @@
 import { PgStore } from './pg-store';
+import { matchesQuery } from './store-backend';
 
 /**
  * Backend Postgres de verdade (produção). Só roda com PORTAL_TEST_PG_URL apontando para
@@ -77,6 +78,19 @@ maybe('PgStore (Postgres real)', () => {
 });
 
 /** Unidade (sem banco): o append usa uma ida só e tenta de novo quando a conexão não saiu. */
+maybe('PgStore.query com campo vazio', () => {
+  it("'' no filtro acha o campo nulo ou ausente, igual ao armazenamento em arquivos", async () => {
+    const s = new PgStore(url!);
+    await s.init();
+    const docs = [{ id: '1', c: 'a' }, { id: '2', c: null }, { id: '3' }, { id: '4', c: 'b' }];
+    await s.mutate<any, true>('teste_vazio', () => ({ rows: docs, result: true }));
+    const ids = async (c: string[]) => (await s.query<any>('teste_vazio', { in: { c }, limit: 10 })).map((d) => d.id).sort();
+    expect([await ids(['a', '']), await ids(['a'])]).toEqual([['1', '2', '3'], ['1']]);
+    for (const c of [['a', ''], ['a']]) expect(docs.filter((d) => matchesQuery(d, { in: { c }, limit: 10 })).map((d) => d.id)).toEqual(await ids(c));
+    await s.close();
+  });
+});
+
 describe('PgStore.append sem banco', () => {
   function comPoolFalso(falhas: string[]) {
     const store = new PgStore('postgres://ninguem@127.0.0.1:1/x');

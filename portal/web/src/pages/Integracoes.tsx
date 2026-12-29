@@ -458,6 +458,7 @@ export function Integracoes() {
       const b = company.branding;
       const hasBranding = !!(b.displayName || b.primaryColor || b.logoDataUrl || b.iconDataUrl);
       const saved = await api.updateClient(editing.id, {
+        versao: editing.updatedAt,
         features,
         website: company.website.trim() || null,
         whatsappNumber: company.whatsappNumber.trim() || null,
