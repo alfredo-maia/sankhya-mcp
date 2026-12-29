@@ -34,6 +34,11 @@ O gerente concede e retira acesso só em cliente próprio e só para quem criou.
 
 **Prova:** `cd portal/api && npx jest gerente-concessoes`
 
+### AC-05: a segurança do cliente liberado é do administrador
+No cliente que não cadastrou, o gerente não muda as configurações de segurança: prazo da sessão, só login, permissões do Sankhya, Central de Certificações, medição e máscara de dados pessoais, bloqueio de dados sensíveis, tabelas proibidas e validade do login no WhatsApp. Apagar ou omitir também conta como mudança. As outras funções continuam editáveis, e no cliente que ele cadastrou nada muda.
+
+**Prova:** `cd portal/api && npx jest gerente-seguranca`
+
 ## Entregas
 1. Esta: dono do cadastro, clientes, credenciais, usuários, concessões e tokens.
 2. VPN, ativador, auditoria, MCP e WhatsApp: `206-perfil-gerente-rede.md`.

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
@@ -28,6 +29,7 @@ import {
   toClientPublic,
   ClientBranding,
   slugify, opcoesDeDados,
+  segurancaEfetiva,
 } from './client.types';
 import { ActivatorDto, FeaturesDto } from './dto';
 import {
@@ -38,6 +40,17 @@ import {
   TestResult,
   ToolReport,
 } from './connection-test';
+
+/** Limites do gerente ao editar um cliente. */
+export interface LimitesDaEdicao {
+  /**
+   * Mudar para onde a senha guardada é enviada (endereço, VPN ou nós do ativador) só com as
+   * credenciais informadas de novo. Sem isso, o gerente a receberia num servidor dele.
+   */
+  exigeCredencial?: boolean;
+  /** Recusa mudar a segurança: o cliente não foi cadastrado por ele. */
+  travaSeguranca?: boolean;
+}
 
 const CLIENTS = 'clients';
 const SECRETS = 'client_secrets';
@@ -394,17 +407,16 @@ export class ClientsService {
   }
 
   /**
-   * `exigeCredencial`: mudar para onde a senha guardada é enviada (endereço, VPN ou nós do ativador)
-   * só com as credenciais informadas de novo. Sem isso, o gerente a receberia num servidor dele.
+   * `limites`: o que vale para o gerente (ver LimitesDaEdicao).
    */
-  async update(id: string, dto: UpdateClientDto, actorId: string | null = null, exigeCredencial = false): Promise<ClientPublic> {
+  async update(id: string, dto: UpdateClientDto, actorId: string | null = null, limites: LimitesDaEdicao = {}): Promise<ClientPublic> {
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('cliente não encontrado');
     const apiType = dto.apiType ?? existing.apiType;
     // Valida tudo antes de gravar: se a troca de modo falhar nos segredos, o
     // cliente não pode ficar salvo pela metade (modo novo sem as chaves dele).
     const changedApiType = !!dto.apiType && dto.apiType !== existing.apiType;
-    const novasCredenciais = changedApiType || (exigeCredencial && this.mudaDestino(existing, dto));
+    const novasCredenciais = changedApiType || (limites.exigeCredencial && this.mudaDestino(existing, dto));
     const completeSecrets = novasCredenciais ? this.pickSecrets(apiType, dto as any, true) : null;
     const rotated = novasCredenciais ? {} : this.pickSecrets(apiType, dto as any, false);
 
@@ -445,6 +457,9 @@ export class ClientsService {
       updatedAt: new Date().toISOString(),
     };
 
+    if (limites.travaSeguranca && segurancaEfetiva(updated.features) !== segurancaEfetiva(existing.features)) {
+      throw new ForbiddenException('só o administrador muda a segurança deste cliente');
+    }
     // número inválido recusa antes de gravar qualquer coisa
     if (dto.whatsappNumber !== undefined) this.checkWhatsapp([], id, dto.whatsappNumber);
     // Destino novo: a credencial antiga sai antes, e a nova só entra depois do endereço. Numa queda no

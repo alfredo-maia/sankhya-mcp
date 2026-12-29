@@ -79,7 +79,9 @@ export class ClientsController {
     await this.alcance.exigirCliente(ator, id, 'editar');
     if (dto.vpnNetworkId?.trim()) await this.alcance.exigirVpn(ator, dto.vpnNetworkId.trim());
     // o ator vai para a auditoria do glossário (sem o conteúdo)
-    return this.ver(ator, await this.clients.update(id, dto, ator.sub, ator.role === 'gerente'));
+    const meus = await this.alcance.clientes(ator);
+    const limites = meus ? { exigeCredencial: true, travaSeguranca: !meus.get(id)?.proprio } : {};
+    return this.ver(ator, await this.clients.update(id, dto, ator.sub, limites));
   }
 
   /** Sugestão de identidade visual lida do site da empresa (não salva; o admin confere). */
