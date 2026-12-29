@@ -3,6 +3,7 @@ import { VaultModule } from './vault/vault.module';
 import { StoreModule } from './store/store.module';
 import { AuditModule } from './audit/audit.module';
 import { UsersModule } from './users/users.module';
+import { AlcanceModule } from './alcance/alcance.module';
 import { AuthModule } from './auth/auth.module';
 import { ClientsModule } from './clients/clients.module';
 import { VpnModule } from './vpn/vpn.module';
@@ -25,6 +26,7 @@ import { HealthController } from './health/health.controller';
     StoreModule,
     VaultModule,
     AuditModule,
+    AlcanceModule,
     UsersModule,
     AuthModule,
     ClientsModule,

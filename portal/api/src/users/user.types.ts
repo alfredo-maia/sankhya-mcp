@@ -1,6 +1,9 @@
-export type Role = 'admin' | 'operador' | 'leitor';
+export type Role = 'admin' | 'gerente' | 'operador' | 'leitor';
 
-export const ROLES: Role[] = ['admin', 'operador', 'leitor'];
+export const ROLES: Role[] = ['admin', 'gerente', 'operador', 'leitor'];
+
+/** Perfis aceitos no cadastro. O gerente entra na última entrega da #206, com as telas dele. */
+export const ROLES_CADASTRO: Role[] = ['admin', 'operador', 'leitor'];
 
 /** Posição na hierarquia da empresa (quem vê a auditoria de quem). */
 export type Cargo = 'diretor' | 'gerente' | 'supervisor' | 'usuario';
@@ -37,6 +40,10 @@ export interface UserRecord {
   cargo?: Cargo | null;
   /** Superior imediato (id de outro usuário da mesma empresa). */
   reportsTo?: string | null;
+  /** Quem cadastrou. Ausente = administrador. */
+  createdBy?: string | null;
+  /** Quem desativou: o gerente não reativa quem o administrador desativou. */
+  deactivatedBy?: string | null;
 }
 
 /** Visão pública de um usuário (sem segredo). */
@@ -57,6 +64,7 @@ export interface UserPublic {
   whatsappAllowed: boolean;
   cargo: Cargo | null;
   reportsTo: string | null;
+  createdBy: string | null;
 }
 
 export function toPublic(u: UserRecord): UserPublic {
@@ -67,6 +75,7 @@ export function toPublic(u: UserRecord): UserPublic {
     totpEnabledAt: _e,
     totpLastStep: _l,
     recoveryHashes: _r,
+    deactivatedBy: _d,
     ...pub
   } = u;
   return {
@@ -77,5 +86,6 @@ export function toPublic(u: UserRecord): UserPublic {
     whatsappAllowed: u.whatsappAllowed === true,
     cargo: u.cargo ?? null,
     reportsTo: u.reportsTo ?? null,
+    createdBy: u.createdBy ?? null,
   };
 }

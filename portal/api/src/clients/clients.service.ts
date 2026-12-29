@@ -313,6 +313,7 @@ export class ClientsService {
       slug: null,
       whatsappNumber: null,
       glossario: normalizeGlossario(dto.glossario),
+      createdBy: actorId,
       createdAt: now,
       updatedAt: now,
     };
@@ -392,15 +393,20 @@ export class ClientsService {
     return clean;
   }
 
-  async update(id: string, dto: UpdateClientDto, actorId: string | null = null): Promise<ClientPublic> {
+  /**
+   * `exigeCredencial`: mudar para onde a senha guardada é enviada (endereço, VPN ou nós do ativador)
+   * só com as credenciais informadas de novo. Sem isso, o gerente a receberia num servidor dele.
+   */
+  async update(id: string, dto: UpdateClientDto, actorId: string | null = null, exigeCredencial = false): Promise<ClientPublic> {
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('cliente não encontrado');
     const apiType = dto.apiType ?? existing.apiType;
     // Valida tudo antes de gravar: se a troca de modo falhar nos segredos, o
     // cliente não pode ficar salvo pela metade (modo novo sem as chaves dele).
     const changedApiType = !!dto.apiType && dto.apiType !== existing.apiType;
-    const completeSecrets = changedApiType ? this.pickSecrets(apiType, dto as any, true) : null;
-    const rotated = changedApiType ? {} : this.pickSecrets(apiType, dto as any, false);
+    const novasCredenciais = changedApiType || (exigeCredencial && this.mudaDestino(existing, dto));
+    const completeSecrets = novasCredenciais ? this.pickSecrets(apiType, dto as any, true) : null;
+    const rotated = novasCredenciais ? {} : this.pickSecrets(apiType, dto as any, false);
 
     const updated: ClientRecord = {
       ...existing,
@@ -452,7 +458,7 @@ export class ClientsService {
     });
 
     // rotação parcial de segredos; ao trocar apiType, o conjunto novo completo (já validado acima)
-    if (changedApiType || Object.keys(rotated).length > 0) {
+    if (novasCredenciais || Object.keys(rotated).length > 0) {
       await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
         const idx = rows.findIndex((r) => r.clientId === id);
         const prevFields = idx >= 0 ? rows[idx].fields : {};
@@ -477,6 +483,16 @@ export class ClientsService {
 
     if (dto.glossario !== undefined) await this.auditGlossario(actorId, id, existing.glossario, updated.glossario ?? null);
     return this.findPublic(id);
+  }
+
+  /** A mudança leva as credenciais guardadas para outro servidor? */
+  private mudaDestino(atual: ClientRecord, dto: UpdateClientDto): boolean {
+    const nos = (v?: string[]) => [...new Set((v ?? []).map((n) => n.trim()).filter(Boolean))].sort().join();
+    return (
+      (dto.baseUrl !== undefined && atual.apiType !== 'gateway' && this.baseUrlFor(atual.apiType, dto.baseUrl) !== atual.baseUrl) ||
+      (dto.vpnNetworkId !== undefined && (dto.vpnNetworkId.trim() || null) !== (atual.vpnNetworkId ?? null)) ||
+      (dto.activator?.expectedNodes !== undefined && nos(dto.activator.expectedNodes) !== nos(atual.activator?.expectedNodes))
+    );
   }
 
   async remove(id: string): Promise<void> {

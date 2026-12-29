@@ -168,8 +168,8 @@ describe('glossário da empresa: cadastro, permissão e auditoria', () => {
     delete process.env.PORTAL_MASTER_KEY;
   });
 
-  it('só admin edita: o guarda de papéis barra o operador na alteração e no cadastro da empresa', () => {
-    expect(Reflect.getMetadata(ROLES_KEY, ClientsController)).toEqual(['admin']);
+  it('só admin e gerente editam: o guarda de papéis barra o operador na alteração e no cadastro da empresa', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, ClientsController)).toEqual(['admin', 'gerente']); // o gerente, só no alcance dele: gerente-clientes.spec.ts
     const guard = new RolesGuard(new Reflector());
     const ctx = (role: string, handler: unknown) => ({
       getHandler: () => handler,

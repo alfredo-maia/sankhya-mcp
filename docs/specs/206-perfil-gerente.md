@@ -1,6 +1,6 @@
 # SPEC: perfil gerente administra só o que é dele
 
-**Situação:** issue #206. Pedido e decisões do responsável em 29/12/2026. Aguarda aprovação antes do código.
+**Situação:** issue #206. Pedido e decisões do responsável em 29/12/2026. SPEC aprovada em 29/12/2026. Este arquivo é o contrato da primeira entrega.
 
 O gerente trabalha como o administrador, mas só enxerga os clientes que cadastrou (**próprios**) e os que o administrador liberou (**recebidos**). Os clientes atuais ficam com o administrador, que continua vendo tudo.
 
@@ -20,12 +20,12 @@ Listar, abrir, editar, testar, excluir e ler histórico, receitas, caderno e nú
 **Prova:** `cd portal/api && npx jest gerente-clientes`
 
 ### AC-02: editar não expõe a senha guardada
-Trocar o endereço do Sankhya ou o tipo de conexão de um cliente exige informar as credenciais de novo. Sem isso, o gerente apontaria um cliente recebido para um servidor dele e receberia a senha no teste de conexão. A resposta nunca traz credencial.
+Para o gerente, trocar o endereço do Sankhya, o tipo de conexão, a VPN ou os nós do ativador exige informar as credenciais de novo. Sem isso, ele apontaria um cliente recebido para um servidor dele e receberia a senha no teste de conexão. Para o administrador, continua como hoje. A resposta nunca traz credencial.
 
 **Prova:** `cd portal/api && npx jest gerente-credencial`
 
 ### AC-03: usuários
-O gerente cria operador e leitor, e vê e altera só quem ele criou. Não cria nem altera gerente ou administrador. Se o administrador der a essa pessoa acesso a um cliente fora do alcance do gerente, ele deixa de poder trocar a senha, zerar o segundo fator e excluir: senão entraria como ela. Ele também não fica sabendo de qual cliente se trata.
+O gerente cria operador e leitor, e vê e altera só quem ele criou. Não cria nem altera gerente ou administrador. Se o administrador der a essa pessoa acesso a um cliente fora do alcance do gerente, ele deixa de poder trocar a senha, zerar o segundo fator, mudar o telefone do WhatsApp e excluir: senão entraria como ela. Quem o administrador desativou, só ele reativa. Ele também não fica sabendo de qual cliente se trata.
 
 **Prova:** `cd portal/api && npx jest gerente-usuarios`
 
@@ -34,34 +34,16 @@ O gerente concede e retira acesso só em cliente próprio e só para quem criou.
 
 **Prova:** `cd portal/api && npx jest gerente-concessoes`
 
-### AC-05: VPN, ativador e auditoria
-O gerente vê e usa as VPNs que criou e as dos clientes do alcance dele. Edita e exclui só as que criou, não liga cliente a VPN de fora e não usa "desconectar todas". Auditoria e testes mostram só os clientes do alcance e as pessoas que ele criou, inclusive nos totais. O log de acesso à API continua só do administrador, porque mostra endereços e pessoas de todas as empresas.
-
-**Prova:** `cd portal/api && npx jest gerente-rede-auditoria`
-
-### AC-06: MCP e WhatsApp
-Com login amplo, login de um cliente ou token, o gerente lista e seleciona só os clientes do alcance. Retirado o acesso, a chamada seguinte é recusada, mesmo com a sessão aberta.
-
-**Prova:** `node tests/e2e/tenant-isolation.e2e.js`
-
-### AC-07: nenhuma rota esquecida
-Um teste percorre todas as rotas do portal com dois gerentes e um administrador. Rota nova sem regra declarada para o gerente reprova o teste.
-
-**Prova:** `cd portal/api && npx jest gerente-rotas`
-
-### AC-08: telas
-O menu do gerente traz Clientes, Integrações, Usuários, VPN, Ativador e Segurança, só com o que é dele e sem botão que o servidor recusaria. O administrador vê quem cadastrou cada cliente. Administrador, operador e leitor continuam como hoje.
-
-**Prova:** `cd portal/web && npm test -- gerente`
-
 ## Entregas
-1. Dono do cadastro, clientes, credenciais, usuários, concessões e tokens (AC-01 a AC-04).
-2. VPN, ativador, auditoria, MCP e WhatsApp (AC-05 a AC-07).
-3. Telas e liberação do perfil (AC-08). O portal web ainda não tem testes: esta entrega cria o comando `npm test` dele e o inclui no CI.
+1. Esta: dono do cadastro, clientes, credenciais, usuários, concessões e tokens.
+2. VPN, ativador, auditoria, MCP e WhatsApp: `206-perfil-gerente-rede.md`.
+3. Telas e liberação do perfil: `206-perfil-gerente-telas.md`.
 
-O portal só aceita criar um gerente na terceira. Até lá, nada muda para quem usa.
+O portal só aceita criar um gerente na terceira. Até lá, nada muda para quem usa, e as rotas da segunda entrega respondem "sem permissão" ao gerente.
 
 ## Limites aceitos
 - Nome de usuário e número de WhatsApp são únicos no sistema: ao repetir um, o gerente descobre que está em uso, mas não por quem.
+- O endereço curto da página da empresa é único: um nome repetido ganha "-2", o que indica que já existe outro igual.
+- Retirado o acesso do gerente a um cliente próprio, as pessoas a quem ele concedeu continuam com o acesso, até o administrador retirar.
 - Não há troca de perfil de usuário existente. Para virar gerente, a pessoa recebe um cadastro novo, feito pelo administrador.
 - Se o gerente for desativado, os clientes e usuários dele continuam ativos e ficam com o administrador.

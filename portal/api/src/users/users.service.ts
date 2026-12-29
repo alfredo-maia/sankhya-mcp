@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -120,7 +121,7 @@ export class UsersService implements OnModuleInit {
     return String(username ?? '').trim().toLowerCase();
   }
 
-  async create(input: CreateUserInput): Promise<UserPublic> {
+  async create(input: CreateUserInput, createdBy: string | null = null): Promise<UserPublic> {
     const username = this.normUsername(input.username);
     if (!/^[a-z0-9._-]{3,64}$/.test(username)) {
       throw new BadRequestException(
@@ -143,6 +144,7 @@ export class UsersService implements OnModuleInit {
       role,
       passwordHash,
       active: true,
+      createdBy,
       createdAt: now,
       updatedAt: now,
     };
@@ -195,13 +197,20 @@ export class UsersService implements OnModuleInit {
     return ok ? user : null;
   }
 
-  async setActive(id: string, active: boolean): Promise<UserPublic> {
+  /** `soSua`: recusa reativar quem outra pessoa desativou. */
+  async setActive(id: string, active: boolean, actorId: string | null = null, soSua = false): Promise<UserPublic> {
     return this.store.mutate<UserRecord, UserPublic>(COLLECTION, (rows) => {
       const idx = rows.findIndex((r) => r.id === id);
       if (idx < 0) throw new NotFoundException('usuário não encontrado');
+      const atual = rows[idx];
+      if (soSua && active && !atual.active && atual.deactivatedBy !== actorId) {
+        throw new ForbiddenException('esta pessoa foi desativada pelo administrador; só ele pode reativar');
+      }
       const updated: UserRecord = {
-        ...rows[idx],
+        ...atual,
         active,
+        // desativar de novo não troca o autor: a decisão do administrador continua valendo
+        deactivatedBy: active ? null : atual.active ? actorId : atual.deactivatedBy ?? null,
         updatedAt: new Date().toISOString(),
       };
       const next = [...rows];

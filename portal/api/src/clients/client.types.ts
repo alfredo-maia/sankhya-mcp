@@ -287,6 +287,8 @@ export interface ClientRecord {
   whatsappNumber?: string | null;
   /** Glossário da empresa (definições de negócio para todos os usuários). null = sem glossário. */
   glossario?: GlossarioItem[] | null;
+  /** Quem cadastrou. Ausente = administrador. */
+  createdBy?: string | null;
   createdAt: string;
   updatedAt: string;
 }

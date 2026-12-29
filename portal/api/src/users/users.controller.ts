@@ -21,6 +21,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
 import { GrantsService } from '../grants/grants.service';
 import { TokensService } from '../tokens/tokens.service';
+import { AlcanceService } from '../alcance/alcance.service';
 import { AuditService } from '../audit/audit.service';
 import { WaMemoryService } from '../memory/wa-memory.service';
 import { WaHistoricoService } from '../memory/wa-historico.service';
@@ -34,32 +35,59 @@ export class UsersController {
     private readonly tokens: TokensService,
     private readonly audit: AuditService,
     private readonly moduleRef: ModuleRef,
+    private readonly alcance: AlcanceService,
   ) {}
 
   @Get()
-  @Roles('admin')
-  list(): Promise<UserPublic[]> {
-    return this.users.list();
+  @Roles('admin', 'gerente')
+  async list(@CurrentUser() ator: AuthUser): Promise<UserPublic[]> {
+    const [todos, minhas] = await Promise.all([this.users.list(), this.alcance.pessoas(ator)]);
+    return minhas ? todos.filter((u) => minhas.has(u.id)).map((u) => this.semSuperiorDeFora(u, ator, minhas)) : todos;
+  }
+
+  /** O superior definido pelo administrador pode ser alguém que o gerente não conhece. */
+  private semSuperiorDeFora(u: UserPublic, ator: AuthUser, minhas: Set<string>): UserPublic {
+    return u.reportsTo && u.reportsTo !== ator.sub && !minhas.has(u.reportsTo) ? { ...u, reportsTo: null } : u;
+  }
+
+  private async ver(u: UserPublic, ator: AuthUser): Promise<UserPublic> {
+    const minhas = await this.alcance.pessoas(ator);
+    return minhas ? this.semSuperiorDeFora(u, ator, minhas) : u;
+  }
+
+  /** O gerente só define como superior ele mesmo ou alguém que criou. */
+  private async exigirSuperior(ator: AuthUser, bossId: string): Promise<void> {
+    const minhas = await this.alcance.pessoas(ator);
+    if (minhas && bossId !== ator.sub && !minhas.has(bossId)) throw new ForbiddenException('superior não encontrado');
   }
 
   @Post()
-  @Roles('admin')
-  async create(@Body() dto: CreateUserDto): Promise<UserPublic> {
+  @Roles('admin', 'gerente')
+  async create(@Body() dto: CreateUserDto, @CurrentUser() ator: AuthUser): Promise<UserPublic> {
+    if (ator.role === 'gerente' && !['operador', 'leitor'].includes(dto.role ?? 'leitor')) {
+      throw new ForbiddenException('o gerente cria só operador e leitor');
+    }
+    if (dto.reportsTo) await this.exigirSuperior(ator, dto.reportsTo);
     // superior só é aceito depois que as concessões existirem (mesma empresa): na criação
     // o usuário ainda não tem nenhuma; quem não é admin só ganha superior pelo perfil.
     if (dto.reportsTo) await this.assertSameCompany(null, dto.reportsTo);
-    return this.users.create(dto);
+    return this.users.create(dto, ator.sub);
   }
 
   /** Telefone, "Permite WhatsApp", cargo e superior. */
   @Patch(':id/profile')
-  @Roles('admin')
+  @Roles('admin', 'gerente')
   async setProfile(
     @Param('id') id: string,
     @Body() dto: UpdateProfileDto,
     @CurrentUser() current: AuthUser,
   ): Promise<UserPublic> {
-    if (dto.reportsTo) await this.assertSameCompany(id, dto.reportsTo);
+    // o telefone liberado no WhatsApp entra como a pessoa
+    await this.alcance.exigirPessoa(current, id, { entrar: dto.phone !== undefined || dto.whatsappAllowed !== undefined });
+    if (dto.reportsTo) {
+      await this.exigirSuperior(current, dto.reportsTo);
+      await this.assertSameCompany(id, dto.reportsTo);
+    }
     const user = await this.users.setProfile(id, dto);
     await this.audit.log({
       actorUserId: current.sub,
@@ -69,7 +97,7 @@ export class UsersController {
       result: 'ok',
       detail: `usuario=${user.username} campos=${Object.keys(dto).join(',')}`,
     });
-    return user;
+    return this.ver(user, current);
   }
 
   /**
@@ -87,7 +115,7 @@ export class UsersController {
   }
 
   @Patch(':id/active')
-  @Roles('admin')
+  @Roles('admin', 'gerente')
   async setActive(
     @Param('id') id: string,
     @Body() dto: SetActiveDto,
@@ -96,27 +124,31 @@ export class UsersController {
     if (id === current.sub && dto.active === false) {
       throw new ForbiddenException('não é possível desativar a própria conta');
     }
-    return this.users.setActive(id, dto.active);
+    await this.alcance.exigirPessoa(current, id);
+    return this.ver(await this.users.setActive(id, dto.active, current.sub, current.role === 'gerente'), current);
   }
 
   @Patch(':id/password')
-  @Roles('admin')
+  @Roles('admin', 'gerente')
   @HttpCode(204)
   async setPassword(
     @Param('id') id: string,
     @Body() dto: SetPasswordDto,
+    @CurrentUser() ator: AuthUser,
   ): Promise<void> {
+    await this.alcance.exigirPessoa(ator, id, { entrar: true });
     await this.users.setPassword(id, dto.password);
   }
 
   /** Apaga o 2FA do usuário (celular perdido): no próximo login ele configura de novo. */
   @Post(':id/mfa/reset')
-  @Roles('admin')
+  @Roles('admin', 'gerente')
   @HttpCode(200)
   async resetMfa(
     @Param('id') id: string,
     @CurrentUser() current: AuthUser,
   ): Promise<UserPublic> {
+    await this.alcance.exigirPessoa(current, id, { entrar: true });
     const user = await this.users.resetMfa(id);
     await this.audit.log({
       actorUserId: current.sub,
@@ -126,11 +158,11 @@ export class UsersController {
       result: 'ok',
       detail: `usuario=${user.username}`,
     });
-    return user;
+    return this.ver(user, current);
   }
 
   @Delete(':id')
-  @Roles('admin')
+  @Roles('admin', 'gerente')
   @HttpCode(204)
   async remove(
     @Param('id') id: string,
@@ -139,6 +171,7 @@ export class UsersController {
     if (id === current.sub) {
       throw new ForbiddenException('não é possível remover a própria conta');
     }
+    await this.alcance.exigirPessoa(current, id, { entrar: true });
     await this.users.remove(id);
     await this.grants.removeByUser(id); // cascata: limpa concessões órfãs
     await this.tokens.removeByUser(id); // cascata: revoga/remove tokens do usuário
