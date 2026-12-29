@@ -33,6 +33,33 @@ describe('gerente: credencial guardada', () => {
     expect(p.recebido.join()).not.toContain(SENHA_ERP);
   });
 
+  it('se o portal cair no meio da gravação, a senha guardada não vai para o endereço novo', async () => {
+    for (const interrompida of [1, 2]) {
+      const id = await p.cliente(p.admin);
+      await p.conceder(p.admin, ana.id, id, 'write');
+      const original = p.store.mutate.bind(p.store);
+      let n = 0;
+      const queda = jest.spyOn(p.store, 'mutate').mockImplementation(((colecao: string, fn: any) => {
+        if (['clients', 'client_secrets'].includes(colecao) && ++n === interrompida) return Promise.reject(new Error('queda'));
+        return original(colecao, fn);
+      }) as any);
+      const r = await mudar({ baseUrl: p.urlErp, erpUser: 'NOVO', erpPassword: 'digitada-agora' }, id);
+      queda.mockRestore();
+      expect([interrompida, r.status]).toEqual([interrompida, 500]);
+      await ana.pedir('POST', `/clients/${id}/test`);
+      expect(p.recebido.join()).not.toContain(SENHA_ERP);
+    }
+  });
+
+  it('edição recusada por número de WhatsApp inválido não troca a senha', async () => {
+    const id = await p.cliente(p.admin, { baseUrl: p.urlErp });
+    const r = await p.admin.pedir('PATCH', `/clients/${id}`, { whatsappNumber: '123', erpPassword: 'digitada-agora' });
+    expect(r.status).toBe(400);
+    await p.admin.pedir('POST', `/clients/${id}/test`);
+    expect(p.recebido.join()).toContain(SENHA_ERP);
+    expect(p.recebido.join()).not.toContain('digitada-agora');
+  });
+
   it('salvar com o mesmo endereço não pede a senha, e a resposta nunca a traz', async () => {
     const id = await p.cliente(ana, { baseUrl: p.urlErp });
     const r = await mudar({ baseUrl: p.urlErp, vpnNetworkId: '', name: 'Outro' }, id);
