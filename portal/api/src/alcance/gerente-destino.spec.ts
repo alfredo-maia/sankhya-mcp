@@ -42,8 +42,12 @@ describe('gerente: endereço do cliente', () => {
       for (const alvo of ['198.51.100.7', '203.0.113.10', 'erp.exemplo.com']) expect([alvo, (await criar({ baseUrl: `http://${alvo}` })).status]).toEqual([alvo, 503]);
       nomes['portal.exemplo.com'] = [];
       expect((await criar({ baseUrl: 'http://198.51.100.7' })).status).toBe(503);
+      for (const url of ['', 'sem-protocolo']) {
+        process.env.PORTAL_PUBLIC_URL = url;
+        expect([url, (await criar({ baseUrl: 'http://198.51.100.7' })).status]).toEqual([url, 503]);
+      }
       expect((await criar({ baseUrl: 'http://198.51.100.7' }, p.admin)).status).toBe(201);
-    } finally { nomes['portal.exemplo.com'] = guardado; }
+    } finally { nomes['portal.exemplo.com'] = guardado; process.env.PORTAL_PUBLIC_URL = 'https://portal.exemplo.com'; }
     expect((await criar({ baseUrl: 'http://203.0.113.10' })).status).toBe(201);
   });
 

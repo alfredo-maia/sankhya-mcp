@@ -26,9 +26,10 @@ export interface RedeDoCliente {
 
 /** Endereços do servidor do portal na internet. Sem conseguir saber quais são, não há como conferir: recusa. */
 async function publicosDoPortal(): Promise<string[]> {
-  const url = process.env.PORTAL_PUBLIC_URL;
-  if (!url) return [];
-  const ips = await redeLocal.resolver(new URL(url).hostname).catch(() => [] as string[]);
+  let ips: string[] = [];
+  try {
+    ips = await redeLocal.resolver(new URL(process.env.PORTAL_PUBLIC_URL ?? '').hostname);
+  } catch { /* sem o endereço configurado ou sem DNS: recusa abaixo */ }
   if (ips.length === 0) throw new ServiceUnavailableException('Não consegui conferir este endereço agora. Tente de novo em instantes.');
   return ips;
 }

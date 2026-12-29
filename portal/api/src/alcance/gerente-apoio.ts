@@ -13,6 +13,9 @@ import { StoreService } from '../store/store.service';
 import { Role } from '../users/user.types';
 import { UsersService } from '../users/users.service';
 
+// Cada teste faz dezenas de pedidos ao portal: com a máquina ocupada, passa dos 5 s do Jest e ainda atrapalha o seguinte.
+jest.setTimeout(60_000);
+
 export const SENHA_ERP = 'senha-guardada-ficticia';
 export interface Resposta { status: number; body: any; texto: string; destino?: string | null }
 export type Pessoa = { id: string; pedir: (metodo: string, rota: string, corpo?: unknown) => Promise<Resposta> };
