@@ -46,6 +46,7 @@ import {
 } from './core/client-router.js';
 import { READ_TOOLS } from './core/tool-policy.js';
 import { callOptionsFor } from './core/tool-timeouts.js';
+import { chamarFilho } from './core/gravacao-sem-resposta.js';
 import { compileAllowed, checkChannel } from './core/channel-guard.js';
 import { checkPerm } from './core/perm-guard.js';
 import { criarIdentidadeGateway, RECUSA_WHATSAPP_GATEWAY, textoIntegracao } from './core/gateway-identity.js';
@@ -670,7 +671,7 @@ async function buildMcpServerFor(ctx) {
         const r = jarUploads.resolveArgs(args, { owner: ctx.uploadOwner, clientKey });
         if (!r.ok) return textResult(r.text, true);
         try {
-            return await upstream.callTool({ name, arguments: r.args }, undefined, { timeout: 300000 });
+            return await chamarFilho(upstream, { name, arguments: r.args }, { timeout: 300000 });
         } finally {
             if (r.args.confirm === true) jarUploads.consume(args.uploadId);
         }
@@ -802,7 +803,7 @@ async function buildMcpServerFor(ctx) {
             if ((ctx.trocas ?? 0) !== trocas) return refuse('RECUSADO: o cliente ativo foi trocado durante esta chamada, e nada foi enviado. Confira o cliente e repita.');
             const result = isUploadCall(name, fwd)
                 ? await handleUpload(name, fwd, router.activeUpstream(), router.activeAccessKey(), router.activeName())
-                : await router.activeUpstream().callTool({ name, arguments: comMarca(name, fwd, router.activeAgentAccess?.(), centralMulti) }, undefined, callOptionsFor(name));
+                : await chamarFilho(router.activeUpstream(), { name, arguments: comMarca(name, fwd, router.activeAgentAccess?.(), centralMulti) }, callOptionsFor(name));
             const p = router.activeProfile() || {};
             const context = `MCP=portal:${router.activeName()}; empresa=${p.company}; ambiente=${p.environment}; URL=${p.url}; usuário=${p.user}`;
             // P4: captura automática (fire-and-forget) de escritas ERP bem-sucedidas.
@@ -826,7 +827,7 @@ async function buildMcpServerFor(ctx) {
         if (central?.recusa) return refuse(central.recusa);
         const result = isUploadCall(name, args)
             ? await handleUpload(name, args, upstream, agentAccess.key, agentAccess.name)
-            : await upstream.callTool({ name, arguments: comMarca(name, central?.args ?? args, agentAccess, central) }, undefined, callOptionsFor(name));
+            : await chamarFilho(upstream, { name, arguments: comMarca(name, central?.args ?? args, agentAccess, central) }, callOptionsFor(name));
         const { name: accName, profile } = agentAccess;
         const detail = JSON.stringify(result);
         const context = `MCP=${accName}; empresa=${profile.company}; ambiente=${profile.environment}; URL=${profile.url}; usuário=${profile.user}`;

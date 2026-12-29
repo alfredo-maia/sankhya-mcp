@@ -3,6 +3,7 @@
 // para o arquivo monolítico original).
 import axios from "axios";
 import { mesmoServidor } from "./mesmo-servidor.js";
+import { erroDeEnvio } from "./gravacao-sem-resposta.js";
 import FormData from "form-data";
 import { BASE_URL, HTTP_TIMEOUT_MS, MAX_RELOGIN_RETRIES, ALLOW_WRITE, log, xmlEscape } from "./config.js";
 import { getSession, looksLikeSessionExpired, isSuccessStatus, extractErrorMessage } from "./session.js";
@@ -58,7 +59,7 @@ function gatewayRejectionOf(e) {
 // de mgeSession/cookie. Repete UMA vez, com token novo, só quando a chamada não
 // chegou a rodar: HTTP 401 do Gateway (token recusado) ou status 3 do ERP. Nunca
 // repete depois de a ação responder (mesma regra do retrySession 'status3', #137).
-async function postViaGateway(serviceName, body, { module, resourceID, retrySession, timeoutMs, prazo, json, charset = "UTF-8" }) {
+async function postViaGateway(serviceName, body, { module, resourceID, retrySession, timeoutMs, prazo, json, charset = "UTF-8", leitura = false }) {
     let force = false;
     for (let attempt = 0; ; attempt++) {
         const token = await getGatewayToken({ force });
@@ -76,7 +77,7 @@ async function postViaGateway(serviceName, body, { module, resourceID, retrySess
             const status = e.response?.status;
             log({ level: "error", tool: serviceName, error: e.message, httpStatus: status, via: "gateway" });
             if (attempt === 0 && status === 401) { force = true; continue; }
-            throw gatewayRejectionOf(e) || e;
+            throw gatewayRejectionOf(e) || erroDeEnvio(e, serviceName, { leitura });
         }
     }
 }
@@ -89,12 +90,13 @@ async function noPrazo(prazo, timeoutMs, enviar) {
 }
 
 // prazo: { restaMs } dividido entre várias chamadas (core/relay.js); vale no lugar de timeoutMs.
+// leitura: true quando o serviço costuma gravar, mas esta chamada só lê (consulta pelo executeJava).
 // timeoutMs: limite desta chamada; o padrão é SANKHYA_HTTP_TIMEOUT_MS. Serviços que montam
 // arquivos no servidor (ex.: AdministracaoServidorSP.getLog) passam um limite maior.
-async function callJson(serviceName, requestBody, { module = "mge", resourceID = null, retrySession = true, timeoutMs = HTTP_TIMEOUT_MS, prazo = null } = {}) {
+async function callJson(serviceName, requestBody, { module = "mge", resourceID = null, retrySession = true, timeoutMs = HTTP_TIMEOUT_MS, prazo = null, leitura = false } = {}) {
     if (isGatewayTransport()) {
         try {
-            const r = await postViaGateway(serviceName, requestBody, { module, resourceID, retrySession, timeoutMs, prazo, json: true });
+            const r = await postViaGateway(serviceName, requestBody, { module, resourceID, retrySession, timeoutMs, prazo, json: true, leitura });
             return { ok: isSuccessStatus(r.data), data: r.data, error: extractErrorMessage(r.data) };
         } catch (e) {
             // recusa do Gateway vira resultado com erro, como o status 0 do ERP
@@ -143,7 +145,7 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
                 session = await getSession(true);
                 continue;
             }
-            throw e;
+            throw erroDeEnvio(e, serviceName, { leitura });
         }
     }
     return lastResult;
@@ -192,7 +194,7 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
                 session = await getSession(true);
                 continue;
             }
-            throw e;
+            throw erroDeEnvio(e, serviceName);
         }
     }
 }
@@ -280,7 +282,7 @@ async function saveJarInSession(fileBuffer, { fileName, codJar, codModulo }) {
         const response = await axios.post(url, { serviceName, requestBody }, {
             headers: { Cookie: `JSESSIONID=${session}`, 'Content-Type': 'application/json;charset=UTF-8', Accept: 'application/json' },
             timeout: HTTP_TIMEOUT_MS, maxRedirects: 0
-        });
+        }).catch((e) => { throw erroDeEnvio(e, serviceName); });
         return { sessionKey, data: response.data, formato: jarExiste ? "substituicao (com pk)" : "novo JAR (sem pk, como a tela)" };
     });
     if (String(r.data?.status) !== '1') {
@@ -336,7 +338,7 @@ async function callXmlInSession(serviceName, xmlBody, session, { module = "mge" 
     const r = await axios.post(url, xmlBody, {
         headers: { "Cookie": `JSESSIONID=${session}`, "Content-Type": "text/xml;charset=UTF-8" },
         timeout: HTTP_TIMEOUT_MS, ...mesmoServidor(url)
-    });
+    }).catch((e) => { throw erroDeEnvio(e, serviceName); });
     log({ level: "info", tool: serviceName, durationMs: Date.now() - start, pinnedSession: true });
     return { ok: true, data: r.data };
 }
