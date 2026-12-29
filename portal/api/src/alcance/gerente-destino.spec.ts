@@ -140,6 +140,30 @@ describe('gerente: endereço do cliente', () => {
     expect(await nos()).toEqual([]);
   });
 
+  it('o administrador só assume o endereço quando troca o endereço', async () => {
+    const abrir = (id: string) => p.interno('/internal/resolve', { agentToken: agente, clientId: id });
+    const outra = (await p.admin.pedir('POST', '/vpn-networks', { label: 'outra', type: 'fortinet-ssl', gateway: 'vpn2.exemplo.com:443', username: 'u', password: 's' })).body.id;
+    await estado(vpn, 'up', ['10.20.0.0/24']);
+    const ativador = (expectedNodes: string[]) => ({ activator: { actionId: '1', moduleId: '1', cluster: true, enabled: true, expectedNodes } });
+    const novo = async () => (await criar({ baseUrl: 'http://10.20.0.9:8180', vpnNetworkId: vpn, ...ativador(['10.20.0.10']) })).body.id as string;
+    // tirar ou trocar a VPN, os nós, o modo ou o nome não aprova o endereço que o gerente escreveu
+    for (const m of [{ vpnNetworkId: '' }, { vpnNetworkId: outra }, { baseUrl: 'http://10.20.0.9:8180/', vpnNetworkId: '' }, { ...ativador(['10.20.0.11']), vpnNetworkId: '' }, { name: 'Renomeado', vpnNetworkId: '' }]) {
+      const id = await novo();
+      expect((await abrir(id)).status).toBe(200);
+      expect([m, (await p.editar(p.admin, id, { ...m, ...cred })).status]).toEqual([m, 200]);
+      const r = await abrir(id);
+      expect([m, r.status]).toEqual([m, 400]);
+      expect(r.texto).not.toContain('digitada-agora');
+    }
+    // trocando o endereço, assume; os nós do servidor anterior não vão junto, os que ele informar sim
+    const id = await novo();
+    expect((await p.editar(p.admin, id, { baseUrl: 'http://172.31.0.7', ...cred })).status).toBe(200);
+    expect([(await abrir(id)).status, (await abrir(id)).body.activator.expectedNodes]).toEqual([200, []]);
+    const com = await novo();
+    await p.editar(p.admin, com, { baseUrl: 'http://172.31.0.7', ...ativador(['172.31.0.8']), ...cred });
+    expect((await abrir(com)).body.activator.expectedNodes).toEqual(['172.31.0.8']);
+  });
+
   it('para o administrador nada muda', async () => {
     const id = (await criar({ baseUrl: 'http://172.31.0.7' }, p.admin)).body.id;
     await p.conceder(p.admin, ana.id, id, 'write');

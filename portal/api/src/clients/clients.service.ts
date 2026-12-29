@@ -489,11 +489,18 @@ export class ClientsService {
       branding: dto.branding === undefined ? existing.branding ?? null : this.normalizeBranding(dto.branding, existing.branding ?? null),
       // glossário: ausente mantém; null ou [] limpa; recusa (400) com dado sensível
       glossario: dto.glossario === undefined ? existing.glossario ?? null : normalizeGlossario(dto.glossario),
-      destinoDoGerente: outroDestino ? !!limites.confereDestino : existing.destinoDoGerente,
+      destinoDoGerente: existing.destinoDoGerente,
       // sempre crescente: duas edições no mesmo milissegundo não podem ter a mesma versão
       updatedAt: new Date(Math.max(Date.now(), Date.parse(existing.updatedAt) + 1 || 0)).toISOString(),
     };
 
+    if (limites.confereDestino) updated.destinoDoGerente = outroDestino || existing.destinoDoGerente;
+    else if (existing.destinoDoGerente && updated.baseUrl !== existing.baseUrl) {
+      // O administrador só assume o endereço que ele mesmo escreveu: tirar a VPN, por exemplo, não aprova o do gerente.
+      updated.destinoDoGerente = false;
+      // os nós eram do servidor anterior; o registro do ativador descobre os novos
+      if (updated.activator && dto.activator?.expectedNodes === undefined) updated.activator = { ...updated.activator, expectedNodes: [] };
+    }
     if (limites.confereDestino && outroDestino) await this.conferirDestinoDe(updated, dto.activator?.expectedNodes !== undefined);
     if (limites.travaSeguranca && segurancaEfetiva(updated.features) !== segurancaEfetiva(existing.features)) {
       throw new ForbiddenException('só o administrador muda a segurança deste cliente');
