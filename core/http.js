@@ -2,6 +2,7 @@
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor
 // para o arquivo monolítico original).
 import axios from "axios";
+import { mesmoServidor } from "./mesmo-servidor.js";
 import FormData from "form-data";
 import { BASE_URL, HTTP_TIMEOUT_MS, MAX_RELOGIN_RETRIES, ALLOW_WRITE, log, xmlEscape } from "./config.js";
 import { getSession, looksLikeSessionExpired, isSuccessStatus, extractErrorMessage } from "./session.js";
@@ -67,7 +68,7 @@ async function postViaGateway(serviceName, body, { module, resourceID, retrySess
             : { "Authorization": `Bearer ${token}`, "Content-Type": `text/xml;charset=${charset}` };
         const start = Date.now();
         try {
-            const r = await noPrazo(prazo, timeoutMs, (timeout) => axios.post(url, json ? { serviceName, requestBody: body } : body, { headers, timeout }));
+            const r = await noPrazo(prazo, timeoutMs, (timeout) => axios.post(url, json ? { serviceName, requestBody: body } : body, { headers, timeout, ...mesmoServidor(url) }));
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: json ? r.data?.status : undefined, via: "gateway" });
             if (attempt === 0 && retrySession && isStatus3(r.data)) { force = true; continue; }
             return r;
@@ -117,7 +118,7 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
         const payload = { serviceName, requestBody };
         const start = Date.now();
         try {
-            const r = await noPrazo(prazo, timeoutMs, (timeout) => axios.post(url, payload, { headers, timeout }));
+            const r = await noPrazo(prazo, timeoutMs, (timeout) => axios.post(url, payload, { headers, timeout, ...mesmoServidor(url) }));
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: r.data?.status });
             if (sessionRejected(r.data, retrySession) && attempt < MAX_RELOGIN_RETRIES) {
                 session = await getSession(true);
@@ -167,7 +168,7 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
         }
         const start = Date.now();
         try {
-            const r = await axios.post(url, xmlBody, { headers, timeout: HTTP_TIMEOUT_MS });
+            const r = await axios.post(url, xmlBody, { headers, timeout: HTTP_TIMEOUT_MS, ...mesmoServidor(url) });
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start });
             if (sessionRejected(r.data, retrySession) && attempt < MAX_RELOGIN_RETRIES) {
                 session = await getSession(true);
@@ -334,7 +335,7 @@ async function callXmlInSession(serviceName, xmlBody, session, { module = "mge" 
     const start = Date.now();
     const r = await axios.post(url, xmlBody, {
         headers: { "Cookie": `JSESSIONID=${session}`, "Content-Type": "text/xml;charset=UTF-8" },
-        timeout: HTTP_TIMEOUT_MS
+        timeout: HTTP_TIMEOUT_MS, ...mesmoServidor(url)
     });
     log({ level: "info", tool: serviceName, durationMs: Date.now() - start, pinnedSession: true });
     return { ok: true, data: r.data };

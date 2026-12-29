@@ -108,6 +108,7 @@ const spawnLogged = (args, env, label) => {
 const portal = spawnLogged([portalMain], {
     PORTAL_DATA_DIR: dataDir, PORTAL_DATABASE_URL: '', PORTAL_MASTER_KEY: randomBytes(32).toString('base64'),
     PORTAL_JWT_SECRET: randomBytes(24).toString('hex'), PORTAL_INTERNAL_KEY: INTERNAL_KEY,
+    PORTAL_ENDERECOS_LIBERADOS: '127.0.0.1', // os ERPs falsos rodam nesta máquina
     PORTAL_ADMIN_USER: 'admin', PORTAL_ADMIN_PASSWORD: ADMIN_PASS, PORTAL_HOST: '127.0.0.1', PORTAL_PORT: String(portalPort),
     AI_MEMORY_ADMIN_TOKEN: '',
 }, 'portal');

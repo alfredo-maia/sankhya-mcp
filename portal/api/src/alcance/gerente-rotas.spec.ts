@@ -11,9 +11,7 @@ const linhas = (t: string) => t.trim().split('\n').map((l) => l.trim());
 const ADMIN = linhas(`
   PATCH /users/:id/role
   GET /audit/api-log
-  POST /vpn-networks
-  PATCH /vpn-networks/:id
-  DELETE /vpn-networks/:id
+  POST /vpn-networks/:id/aprovar
   POST /vpn-networks/disconnect
 `);
 /** O código na rota é conferido pelo alcance: o de fora responde igual a um inventado. */
@@ -40,6 +38,8 @@ const POR_CODIGO = linhas(`
   POST /users/:id/mfa/reset
   DELETE /users/:id
   GET /vpn-networks/:id/status
+  PATCH /vpn-networks/:id
+  DELETE /vpn-networks/:id
   POST /vpn-networks/:id/test
   POST /vpn-networks/:id/disconnect
   DELETE /me/tokens/:id
@@ -82,6 +82,7 @@ const NO_CORPO = linhas(`
 const SEM_ALCANCE = linhas(`
   POST /clients
   POST /users
+  POST /vpn-networks
   GET /activator/download
   GET /trainings/media/:file
   DELETE /me/whatsapp

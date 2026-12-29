@@ -10,8 +10,8 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { VpnService } from './vpn.service';
-import { CreateVpnNetworkDto, UpdateVpnNetworkDto } from './vpn.dto';
+import { AutorDaVpn, VpnService } from './vpn.service';
+import { AprovarVpnDto, CreateVpnNetworkDto, UpdateVpnNetworkDto } from './vpn.dto';
 import { VpnNetworkPublic } from './vpn.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -20,12 +20,17 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
 import { AlcanceService } from '../alcance/alcance.service';
 
-// Redes VPN: o cadastro é só do admin; o gerente vê, testa e desconecta as do alcance dele
-// (docs/specs/206-perfil-gerente-rede.md). A credencial fica cifrada no cofre e nunca volta para a
+// Redes VPN: o gerente vê, testa e desconecta as do alcance dele (docs/specs/206-perfil-gerente-rede.md)
+// e cadastra as próprias, que só conectam depois de aprovadas (206-perfil-gerente-vpn.md). A credencial fica cifrada no cofre e nunca volta para a
 // tela. "Testar" marca a rede como ativa e o vpn-agent sobe um túnel para ela,
 // sem derrubar os outros (recusa só se as rotas conflitarem, issue #121).
 const semOutraVpn = (estado: string | null | undefined, erro: string | null | undefined): string | null =>
   estado === 'route_conflict' ? 'As rotas desta VPN conflitam com as de outra já conectada. Fale com o administrador.' : erro ?? null;
+
+const autor = (ator: AuthUser): AutorDaVpn => ({ id: ator.sub, aprovacao: ator.role !== 'admin' });
+
+/** O que a pessoa vê de cada rede. */
+type RedeVista = Partial<VpnNetworkPublic> & { podeDesconectar?: boolean; podeEditar?: boolean };
 
 @Controller('vpn-networks')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -38,13 +43,16 @@ export class VpnController {
 
   @Get()
   @Roles('admin', 'gerente')
-  async list(@CurrentUser() ator: AuthUser): Promise<(Partial<VpnNetworkPublic> & { podeDesconectar?: boolean })[]> {
+  async list(@CurrentUser() ator: AuthUser): Promise<RedeVista[]> {
     const [todas, minhas] = await Promise.all([this.vpn.listPublicWithStatus(), this.alcance.redes(ator)]);
     if (!minhas) return todas;
-    // anotações e quem cadastrou são do administrador; o erro de conflito cita a VPN de outra empresa
+    // quem cadastrou, e as anotações das que não são dele, são do administrador; o erro de conflito cita a VPN de outra empresa
     return todas
       .filter((r) => minhas.has(r.id))
-      .map(({ notes: _n, createdBy: _c, ...r }) => ({ ...r, lastError: semOutraVpn(r.tunnelState, r.lastError), podeDesconectar: !minhas.get(r.id!)!.compartilhada }));
+      .map(({ notes, createdBy: _c, versaoDaSenha: _v, ...r }) => {
+        const { propria, compartilhada } = minhas.get(r.id)!;
+        return { ...r, ...(propria ? { notes } : {}), lastError: semOutraVpn(r.tunnelState, r.lastError), podeDesconectar: !compartilhada, podeEditar: propria && !compartilhada };
+      });
   }
 
   @Get(':id/status')
@@ -85,25 +93,38 @@ export class VpnController {
   }
 
   @Post()
-  async create(@Body() dto: CreateVpnNetworkDto) {
-    const rec = await this.vpn.create(dto);
-    return this.publicOf(rec.id);
+  @Roles('admin', 'gerente')
+  async create(@Body() dto: CreateVpnNetworkDto, @CurrentUser() ator: AuthUser) {
+    const rec = await this.vpn.create(dto, autor(ator));
+    return this.vista(ator, rec.id);
   }
 
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() dto: UpdateVpnNetworkDto) {
-    await this.vpn.update(id, dto);
-    return this.publicOf(id);
+  @Roles('admin', 'gerente')
+  async update(@Param('id') id: string, @Body() dto: UpdateVpnNetworkDto, @CurrentUser() ator: AuthUser) {
+    await this.alcance.exigirVpnPropria(ator, id);
+    await this.vpn.update(id, dto, autor(ator));
+    return this.vista(ator, id);
   }
 
-  /** Visão pública (sem senha) de uma rede recém-gravada. */
-  private async publicOf(id: string): Promise<VpnNetworkPublic | undefined> {
-    return (await this.vpn.listPublicWithStatus()).find((r) => r.id === id);
+  /** Só o administrador (regra da classe). */
+  @Post(':id/aprovar')
+  @HttpCode(200)
+  async aprovar(@Param('id') id: string, @Body() dto: AprovarVpnDto, @CurrentUser() ator: AuthUser) {
+    await this.vpn.aprovar(id, dto.versao, autor(ator));
+    return this.vista(ator, id);
+  }
+
+  /** Uma rede recém-gravada, sem senha, como a pessoa a vê na lista. */
+  private async vista(ator: AuthUser, id: string): Promise<RedeVista | undefined> {
+    return (await this.list(ator)).find((r) => r.id === id);
   }
 
   @Delete(':id')
   @HttpCode(204)
-  async remove(@Param('id') id: string): Promise<void> {
-    await this.vpn.remove(id);
+  @Roles('admin', 'gerente')
+  async remove(@Param('id') id: string, @CurrentUser() ator: AuthUser): Promise<void> {
+    await this.alcance.exigirVpnPropria(ator, id);
+    await this.vpn.remove(id, autor(ator));
   }
 }

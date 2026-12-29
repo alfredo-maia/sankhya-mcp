@@ -6,6 +6,7 @@
 // usada por mais de um processo (leitura, escrita, pessoas diferentes). Credencial corrigida no
 // portal tem outra chave: vale na hora. Rede, HTTP 5xx, página HTML e licença não são recusa da senha.
 import axios from 'axios';
+import { mesmoServidor } from './mesmo-servidor.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { COOKIES_PATH, HTTP_TIMEOUT_MS, log } from './config.js';
@@ -81,10 +82,11 @@ async function entrar(c, arq) {
 
     let data;
     try {
-        ({ data } = await axios.post(`${c.host ?? c.baseUrl}/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login`, {
+        const url = `${c.host ?? c.baseUrl}/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login`;
+        ({ data } = await axios.post(url, {
             serviceName: 'MobileLoginSP.login',
             requestBody: { NOMUSU: { $: c.usuario }, INTERNO: { $: c.senha }, ...(c.manterConectado === false ? {} : { KEEPCONNECTED: { $: 'S' } }) },
-        }, { headers: { 'Content-Type': 'application/json;charset=UTF-8', Accept: 'application/json' }, timeout: HTTP_TIMEOUT_MS }));
+        }, { headers: { 'Content-Type': 'application/json;charset=UTF-8', Accept: 'application/json' }, timeout: HTTP_TIMEOUT_MS, ...mesmoServidor(url) }));
     } catch (e) {
         const http = e.response?.status;
         if (!http) throw e; // rede ou tempo esgotado: não há resposta do ERP

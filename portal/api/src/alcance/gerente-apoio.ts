@@ -9,9 +9,13 @@ import { AddressInfo } from 'net';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { AuthService } from '../auth/auth.service';
+import { ErpLinksService } from '../erp-links/erp-links.service';
 import { StoreService } from '../store/store.service';
 import { Role } from '../users/user.types';
 import { UsersService } from '../users/users.service';
+
+// Cada teste faz dezenas de pedidos ao portal: com a máquina ocupada, passa dos 5 s do Jest e ainda atrapalha o seguinte.
+jest.setTimeout(60_000);
 
 export const SENHA_ERP = 'senha-guardada-ficticia';
 export interface Resposta { status: number; body: any; texto: string; destino?: string | null }
@@ -34,6 +38,7 @@ export class Portal {
     Object.assign(process.env, {
       PORTAL_DATA_DIR: dir, PORTAL_MASTER_KEY: randomBytes(32).toString('base64'),
       PORTAL_JWT_SECRET: randomBytes(32).toString('hex'), PORTAL_INTERNAL_KEY: randomBytes(16).toString('hex'),
+      PORTAL_ENDERECOS_LIBERADOS: '127.0.0.1,localhost', // o Sankhya falso roda nesta máquina
       PORTAL_ADMIN_USER: 'chefe', PORTAL_ADMIN_PASSWORD: 'senha-do-chefe-1',
     });
     const { AppModule } = await import('../app.module');
@@ -73,6 +78,7 @@ export class Portal {
 
   get store(): StoreService { return this.app.get(StoreService); }
   get users(): UsersService { return this.app.get(UsersService); }
+  get vinculos(): ErpLinksService { return this.app.get(ErpLinksService, { strict: false }); }
 
   private static async entrar(app: INestApplication, url: string, id: string): Promise<Pessoa> {
     const user = (await app.get(UsersService).findById(id))!;
@@ -108,6 +114,12 @@ export class Portal {
       headers: { 'x-internal-key': process.env.PORTAL_INTERNAL_KEY!, 'content-type': 'application/json' },
       body: JSON.stringify(corpo),
     });
+    const texto = await r.text();
+    return { status: r.status, body: JSON.parse(texto), texto };
+  }
+
+  async internoGet(rota: string): Promise<Resposta> {
+    const r = await fetch(this.url + rota, { headers: { 'x-internal-key': process.env.PORTAL_INTERNAL_KEY! } });
     const texto = await r.text();
     return { status: r.status, body: JSON.parse(texto), texto };
   }

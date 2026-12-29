@@ -17,6 +17,8 @@ export interface ClienteAlcancado {
 export interface RedeAlcancada {
   /** Também atende cliente fora do alcance dele: desconectar pararia o trabalho de outra empresa. */
   compartilhada: boolean;
+  /** Cadastrada por ele. */
+  propria: boolean;
 }
 
 /** O que o gerente pode em cada pessoa: a tela não oferece o que o servidor recusaria. */
@@ -132,10 +134,16 @@ export class AlcanceService {
     for (const r of redes) {
       const usam = clients.filter((c) => c.vpnNetworkId === r.id);
       if (r.createdBy === ator.sub || usam.some((c) => meus.has(c.id))) {
-        alcance.set(r.id, { compartilhada: usam.some((c) => !meus.has(c.id)) });
+        alcance.set(r.id, { compartilhada: usam.some((c) => !meus.has(c.id)), propria: r.createdBy === ator.sub });
       }
     }
     return alcance;
+  }
+
+  /** Mudar ou excluir: só a que cadastrou, e só enquanto nenhuma empresa de fora depende dela. */
+  async exigirVpnPropria(ator: AuthUser, vpnId: string): Promise<void> {
+    const rede = await this.exigirVpn(ator, vpnId);
+    if (rede && (!rede.propria || rede.compartilhada)) throw new ForbiddenException('só o administrador muda esta VPN');
   }
 
   async exigirVpn(ator: AuthUser, vpnId: string): Promise<RedeAlcancada | null> {

@@ -345,6 +345,12 @@ export interface VpnNetwork {
   hasCredential: boolean;
   /** Só para o gerente: false quando a VPN atende também empresa de fora do alcance dele. */
   podeDesconectar?: boolean;
+  /** Só para o gerente: true na que ele cadastrou e nenhuma empresa de fora usa. */
+  podeEditar?: boolean;
+  /** Cadastrada ou mudada por gerente: só conecta depois que o administrador aprovar. */
+  pendente?: boolean;
+  /** Quem cadastrou (só o administrador vê). */
+  createdBy?: string | null;
   /** Está entre as VPNs ativas (conectadas ou conectando). */
   isActive: boolean;
   status?: TunnelStatus;
@@ -868,6 +874,8 @@ export const api = {
     req<VpnNetwork>('POST', '/vpn-networks', dto),
   updateVpn: (id: string, dto: Record<string, unknown>) =>
     req<VpnNetwork>('PATCH', `/vpn-networks/${id}`, dto),
+  /** `versao`: o updatedAt que a tela mostrava; se a rede já mudou, o portal recusa (409). */
+  aprovarVpn: (id: string, versao: string) => req<VpnNetwork>('POST', `/vpn-networks/${id}/aprovar`, { versao }),
   deleteVpn: (id: string) => req<void>('DELETE', `/vpn-networks/${id}`),
   testVpn: (id: string) => req<VpnTestResult>('POST', `/vpn-networks/${id}/test`),
   disconnectVpn: (id: string) => req<void>('POST', `/vpn-networks/${id}/disconnect`),

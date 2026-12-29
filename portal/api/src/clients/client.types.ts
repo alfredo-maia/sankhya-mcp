@@ -299,6 +299,8 @@ export interface ClientRecord {
   glossario?: GlossarioItem[] | null;
   /** Quem cadastrou. Ausente = administrador. */
   createdBy?: string | null;
+  /** O endereço foi definido por um gerente: é conferido toda vez que a senha sai (ver destino.ts). */
+  destinoDoGerente?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -339,5 +341,6 @@ export function toClientPublic(
   rec: ClientRecord,
   secretFields: string[],
 ): ClientPublic {
-  return { ...rec, secretFields: [...secretFields].sort() };
+  const { destinoDoGerente: _interno, ...resto } = rec;
+  return { ...resto, secretFields: [...secretFields].sort() };
 }

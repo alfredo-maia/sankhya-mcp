@@ -61,9 +61,8 @@ describe('gerente: VPN e auditoria', () => {
     expect(await pedidoDe(deRecebido)).toBeUndefined();
   });
 
-  it('não cadastra, edita, exclui nem desconecta todas', async () => {
-    const corpo = { label: 'x', type: 'fortinet-ssl', gateway: 'vpn.exemplo.com:443' };
-    for (const [m, r, c] of [['POST', '/vpn-networks', corpo], ['PATCH', `/vpn-networks/${deRecebido}`, { label: 'x' }], ['DELETE', `/vpn-networks/${deRecebido}`], ['POST', '/vpn-networks/disconnect']] as [string, string, unknown?][]) {
+  it('não edita nem exclui a do administrador, nem desconecta todas', async () => {
+    for (const [m, r, c] of [['PATCH', `/vpn-networks/${deRecebido}`, { label: 'x' }], ['DELETE', `/vpn-networks/${deRecebido}`], ['POST', '/vpn-networks/disconnect']] as [string, string, unknown?][]) {
       expect([m, r, (await ana.pedir(m, r, c)).status]).toEqual([m, r, 403]);
     }
   });

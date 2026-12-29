@@ -41,14 +41,17 @@ import {
   TestResult,
   ToolReport,
 } from './connection-test';
+import { conferirDestino } from './destino';
 
-/** Limites ao editar um cliente; os dois primeiros valem só para o gerente. */
+/** Limites ao cadastrar e editar um cliente; só `exigeVersao` vale também para o administrador. */
 export interface LimitesDaEdicao {
   /**
    * Mudar para onde a senha guardada é enviada (endereço, VPN ou nós do ativador) só com as
    * credenciais informadas de novo. Sem isso, o gerente a receberia num servidor dele.
    */
   exigeCredencial?: boolean;
+  /** Recusa endereço do próprio servidor ou de rede que a VPN do cliente não alcança. */
+  confereDestino?: boolean;
   /** Recusa mudar a segurança: o cliente não foi cadastrado por ele. */
   travaSeguranca?: boolean;
   /** Mexer na senha ou no servidor só com `versao`. Vale para toda edição que vem de fora do portal. */
@@ -312,7 +315,7 @@ export class ClientsService {
     return rec ? Object.keys(rec.fields) : [];
   }
 
-  async create(dto: CreateClientDto, actorId: string | null = null): Promise<ClientPublic> {
+  async create(dto: CreateClientDto, actorId: string | null = null, limites: LimitesDaEdicao = {}): Promise<ClientPublic> {
     const now = new Date().toISOString();
     const record: ClientRecord = {
       id: randomUUID(),
@@ -333,10 +336,12 @@ export class ClientsService {
       whatsappNumber: null,
       glossario: normalizeGlossario(dto.glossario),
       createdBy: actorId,
+      ...(limites.confereDestino ? { destinoDoGerente: true } : {}),
       createdAt: now,
       updatedAt: now,
     };
     const fields = this.pickSecrets(dto.apiType, dto as any, true);
+    if (limites.confereDestino) await this.conferirDestinoDe(record, true);
 
     await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
       record.slug = this.uniqueSlug(rows, `${record.name} ${record.environment}`, record.id);
@@ -446,7 +451,8 @@ export class ClientsService {
     const rotated = novasCredenciais ? {} : this.pickSecrets(apiType, dto as any, false);
 
     // a senha é digitada para o servidor que a pessoa viu: sem dizer qual versão abriu, ela poderia ir para outro
-    const mexeNoAcesso = Object.keys(rotated).length > 0 || changedApiType || this.mudaDestino(existing, dto);
+    const outroDestino = changedApiType || this.mudaDestino(existing, dto);
+    const mexeNoAcesso = Object.keys(rotated).length > 0 || outroDestino;
     if (limites.exigeVersao && mexeNoAcesso && dto.versao === undefined) throw new ConflictException(SEM_VERSAO);
 
     const updated: ClientRecord = {
@@ -483,10 +489,19 @@ export class ClientsService {
       branding: dto.branding === undefined ? existing.branding ?? null : this.normalizeBranding(dto.branding, existing.branding ?? null),
       // glossário: ausente mantém; null ou [] limpa; recusa (400) com dado sensível
       glossario: dto.glossario === undefined ? existing.glossario ?? null : normalizeGlossario(dto.glossario),
+      destinoDoGerente: existing.destinoDoGerente,
       // sempre crescente: duas edições no mesmo milissegundo não podem ter a mesma versão
       updatedAt: new Date(Math.max(Date.now(), Date.parse(existing.updatedAt) + 1 || 0)).toISOString(),
     };
 
+    if (limites.confereDestino) updated.destinoDoGerente = outroDestino || existing.destinoDoGerente;
+    else if (existing.destinoDoGerente && updated.baseUrl !== existing.baseUrl) {
+      // O administrador só assume o endereço que ele mesmo escreveu: tirar a VPN, por exemplo, não aprova o do gerente.
+      updated.destinoDoGerente = false;
+      // os nós eram do servidor anterior; o registro do ativador descobre os novos
+      if (updated.activator && dto.activator?.expectedNodes === undefined) updated.activator = { ...updated.activator, expectedNodes: [] };
+    }
+    if (limites.confereDestino && outroDestino) await this.conferirDestinoDe(updated, dto.activator?.expectedNodes !== undefined);
     if (limites.travaSeguranca && segurancaEfetiva(updated.features) !== segurancaEfetiva(existing.features)) {
       throw new ForbiddenException('só o administrador muda a segurança deste cliente');
     }
@@ -587,8 +602,29 @@ export class ClientsService {
     return this.naVez(id, async () => {
       const rec = await this.findRecord(id);
       if (!rec) throw new NotFoundException('cliente não encontrado');
-      return { rec, secrets: await this.resolveSecrets(id) };
+      return { rec: rec.destinoDoGerente ? await this.comDestinoConferido(rec) : rec, secrets: await this.resolveSecrets(id) };
     });
+  }
+
+  /** `nos`: confere também os nós do ativador, que recebem a sessão do ERP. */
+  private async conferirDestinoDe(rec: ClientRecord, nos: boolean): Promise<void> {
+    if (rec.apiType === 'gateway') return; // endereço fixo da Sankhya
+    const vpn = rec.vpnNetworkId ? await this.vpn.rotasDe(rec.vpnNetworkId) : null;
+    await conferirDestino(rec.baseUrl, vpn);
+    if (nos) for (const no of rec.activator?.expectedNodes ?? []) await conferirDestino(`http://${no}`, vpn);
+  }
+
+  /** O nome pode ter mudado de endereço depois do cadastro, e os nós são gravados pela resposta do próprio ERP. */
+  private async comDestinoConferido(rec: ClientRecord): Promise<ClientRecord> {
+    await this.conferirDestinoDe(rec, false);
+    if (!rec.activator?.expectedNodes?.length) return rec;
+    try {
+      await this.conferirDestinoDe(rec, true);
+      return rec;
+    } catch {
+      // sem lista o MCP não chama nó nenhum; com parte dela, daria por concluída uma ativação incompleta
+      return { ...rec, activator: { ...rec.activator, expectedNodes: [] } };
+    }
   }
 
   /**
@@ -616,7 +652,7 @@ export class ClientsService {
     erpUser?: string;
     erpPassword?: string;
     className: string;
-  }): Promise<LocateButtonResult> {
+  }, limites: LimitesDaEdicao = {}): Promise<LocateButtonResult> {
     if (!LOCATABLE_CLASSES[input.className]) {
       throw new BadRequestException(`classe não suportada: ${input.className}`);
     }
@@ -634,6 +670,8 @@ export class ClientsService {
         'informe URL base, usuário e senha do ERP (ou salve o cliente antes de localizar).',
       );
     }
+    // ainda sem cadastro não há VPN escolhida: rede interna só depois de salvar
+    if (limites.confereDestino && !input.clientId) await conferirDestino(baseUrl, null);
     return locateActionButton(baseUrl, user, pass, input.className);
   }
 
