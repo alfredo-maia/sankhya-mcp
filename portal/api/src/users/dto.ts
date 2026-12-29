@@ -53,6 +53,11 @@ export class UpdateProfileDto {
 export class SetRoleDto {
   @IsIn(ROLES)
   role!: Role;
+
+  /** O perfil que a pessoa viu ao abrir a tela. */
+  @IsOptional()
+  @IsIn(ROLES)
+  de?: Role;
 }
 
 export class SetActiveDto {

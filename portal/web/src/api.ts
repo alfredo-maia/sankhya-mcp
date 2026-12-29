@@ -697,7 +697,8 @@ export const api = {
     req<UserPublic>('PATCH', `/users/${id}/profile`, patch),
   setUserActive: (id: string, active: boolean) =>
     req<UserPublic>('PATCH', `/users/${id}/active`, { active }),
-  setUserRole: (id: string, role: Role) => req<UserPublic>('PATCH', `/users/${id}/role`, { role }),
+  /** `de`: o perfil que a tela mostrava; se já mudou, o portal recusa (409). */
+  setUserRole: (id: string, role: Role, de: Role) => req<UserPublic>('PATCH', `/users/${id}/role`, { role, de }),
   setUserPassword: (id: string, password: string) =>
     req<void>('PATCH', `/users/${id}/password`, { password }),
   deleteUser: (id: string) => req<void>('DELETE', `/users/${id}`),

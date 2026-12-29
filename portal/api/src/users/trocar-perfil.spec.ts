@@ -40,6 +40,30 @@ describe('trocar o perfil de um usuário', () => {
     expect([await perfil(alvo), await perfil(p.admin.id)]).toEqual(['leitor', 'admin']);
   });
 
+  it('se a gravação cair no meio, nunca fica um perfil trocado sem registro', async () => {
+    const alvo = await p.usuario(p.admin, { role: 'leitor' });
+    const banco = (p.store as any).backend;
+    const gravar = banco.writeAll.bind(banco);
+    for (const cai of ['audit', 'users']) {
+      const queda = jest.spyOn(banco, 'writeAll').mockImplementation((c: any, rows: any) => (c === cai ? Promise.reject(new Error('queda')) : gravar(c, rows)));
+      const r = await trocar(p.admin, alvo, 'admin');
+      queda.mockRestore();
+      expect([cai, r.status, await perfil(alvo)]).toEqual([cai, 500, 'leitor']);
+    }
+    expect((await trocar(p.admin, alvo, 'admin')).status).toBe(200);
+    expect(await perfil(alvo)).toBe('admin');
+  });
+
+  it('se o perfil mudou depois que a tela abriu, recusa e não muda nada', async () => {
+    const alvo = await p.usuario(p.admin, { role: 'leitor' });
+    const como = (de: string, role: string) => p.admin.pedir('PATCH', `/users/${alvo}/role`, { role, de });
+    expect((await como('leitor', 'admin')).status).toBe(200);
+    expect((await como('leitor', 'operador')).status).toBe(409); // a outra tela ainda mostrava leitor
+    expect(await perfil(alvo)).toBe('admin');
+    expect((await como('dono', 'operador')).status).toBe(400);
+    expect((await como('admin', 'operador')).status).toBe(200);
+  });
+
   it('dois administradores tirando um ao outro no mesmo instante: um sempre fica', async () => {
     for (let i = 0; i < 10; i++) {
       const [a, b] = [await p.pessoa('admin'), await p.pessoa('admin')];

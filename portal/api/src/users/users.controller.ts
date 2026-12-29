@@ -121,12 +121,7 @@ export class UsersController {
   @Roles('admin')
   async setRole(@Param('id') id: string, @Body() dto: SetRoleDto, @CurrentUser() current: AuthUser): Promise<UserPublic> {
     if (id === current.sub) throw new ForbiddenException('não é possível trocar o próprio perfil; peça a outro administrador');
-    const { user, de } = await this.users.setRole(id, dto.role, current.sub);
-    await this.audit.log({
-      actorUserId: current.sub, tokenId: null, clientId: null, action: 'user.role', result: 'ok',
-      detail: `usuario=${user.username} de=${de} para=${user.role}`,
-    });
-    return this.ver(user, current);
+    return this.ver(await this.users.setRole(id, dto.role, current.sub, dto.de), current);
   }
 
   @Patch(':id/active')

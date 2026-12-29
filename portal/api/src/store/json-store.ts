@@ -1,6 +1,6 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
-import { StoreBackend, StoreQuery, assertCollection, assertField, matchesQuery } from './store-backend';
+import { Mudanca, StoreBackend, StoreQuery, assertCollection, assertField, assertOutra, matchesQuery } from './store-backend';
 
 /**
  * Persistência em arquivos JSON (um por coleção) com escrita atômica
@@ -54,12 +54,17 @@ export class JsonStore implements StoreBackend {
 
   async mutate<T, R>(
     collection: string,
-    fn: (rows: T[]) => { rows: T[]; result: R } | Promise<{ rows: T[]; result: R }>,
+    fn: (rows: T[]) => Mudanca<T, R> | Promise<Mudanca<T, R>>,
   ): Promise<R> {
     const prev = this.chains.get(collection) ?? Promise.resolve();
     const run = prev.then(async () => {
       const rows = await this.readAll<T>(collection);
-      const { rows: next, result } = await fn(rows);
+      const { rows: next, result, junto } = await fn(rows);
+      if (junto) {
+        // dois arquivos, sem transação: o registro vai antes, para nunca faltar o de uma mudança que valeu
+        assertOutra(collection, junto);
+        await this.append(junto.collection, junto.doc);
+      }
       await this.writeAll(collection, next);
       return result;
     });

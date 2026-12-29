@@ -4,7 +4,7 @@ import {
   OnApplicationShutdown,
   Logger,
 } from '@nestjs/common';
-import { StoreBackend, StoreQuery } from './store-backend';
+import { Mudanca, StoreBackend, StoreQuery } from './store-backend';
 import { JsonStore } from './json-store';
 import { PgStore } from './pg-store';
 
@@ -45,7 +45,7 @@ export class StoreService implements OnModuleInit, OnApplicationShutdown {
 
   mutate<T, R>(
     collection: string,
-    fn: (rows: T[]) => { rows: T[]; result: R } | Promise<{ rows: T[]; result: R }>,
+    fn: (rows: T[]) => Mudanca<T, R> | Promise<Mudanca<T, R>>,
   ): Promise<R> {
     return this.backend.mutate<T, R>(collection, fn);
   }

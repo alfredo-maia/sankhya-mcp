@@ -17,6 +17,11 @@ export interface AuditEntry {
 
 export const AUDIT = 'audit';
 
+/** Para gravar o evento junto com a mudança que ele registra (`junto` do mutate). */
+export function eventoJunto(entry: Omit<AuditEntry, 'id' | 'at'>): { collection: string; doc: AuditEntry } {
+  return { collection: AUDIT, doc: { id: randomUUID(), at: new Date().toISOString(), ...entry } };
+}
+
 const HOUR_MS = 60 * 60 * 1000;
 /** De quanto em quanto tempo o timer confere se a hora virou (descarrega a hora anterior). */
 const FLUSH_CHECK_MS = 5 * 60 * 1000;

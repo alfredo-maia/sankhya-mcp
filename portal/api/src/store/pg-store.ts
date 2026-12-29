@@ -1,5 +1,9 @@
 import { Pool, PoolClient } from 'pg';
-import { StoreBackend, StoreQuery, assertCollection, assertField } from './store-backend';
+import { Mudanca, StoreBackend, StoreQuery, assertCollection, assertField, assertOutra } from './store-backend';
+
+/** Acrescenta um documento, com a trava compartilhada da coleção (ver append). */
+const ACRESCENTAR = `WITH trava AS (SELECT pg_advisory_xact_lock_shared(hashtext($1)))
+  INSERT INTO store_docs (collection, doc) SELECT $1, $2::jsonb FROM trava`;
 
 /** Erro do pg-pool quando a espera por uma conexão livre estoura (nada chegou ao banco). */
 function isConnectTimeout(e: unknown): boolean {
@@ -68,7 +72,7 @@ export class PgStore implements StoreBackend {
 
   async mutate<T, R>(
     collection: string,
-    fn: (rows: T[]) => { rows: T[]; result: R } | Promise<{ rows: T[]; result: R }>,
+    fn: (rows: T[]) => Mudanca<T, R> | Promise<Mudanca<T, R>>,
   ): Promise<R> {
     assertCollection(collection);
     const client: PoolClient = await this.pool.connect();
@@ -83,7 +87,7 @@ export class PgStore implements StoreBackend {
       );
       const rows = cur.rows.map((row) => row.doc as T);
 
-      const { rows: next, result } = await fn(rows);
+      const { rows: next, result, junto } = await fn(rows);
 
       await client.query('DELETE FROM store_docs WHERE collection = $1', [collection]);
       if (next.length > 0) {
@@ -95,6 +99,10 @@ export class PgStore implements StoreBackend {
              ORDER BY ord`,
           [collection, JSON.stringify(next)],
         );
+      }
+      if (junto) {
+        assertOutra(collection, junto);
+        await client.query(ACRESCENTAR, [junto.collection, JSON.stringify(junto.doc)]);
       }
 
       await client.query('COMMIT');
@@ -125,11 +133,7 @@ export class PgStore implements StoreBackend {
     // seguro e evita perder a linha numa rajada. Outros erros sobem na hora.
     for (let tentativa = 1; ; tentativa++) {
       try {
-        await this.pool.query(
-          `WITH trava AS (SELECT pg_advisory_xact_lock_shared(hashtext($1)))
-           INSERT INTO store_docs (collection, doc) SELECT $1, $2::jsonb FROM trava`,
-          [collection, JSON.stringify(doc)],
-        );
+        await this.pool.query(ACRESCENTAR, [collection, JSON.stringify(doc)]);
         return;
       } catch (e) {
         if (tentativa >= 3 || !isConnectTimeout(e)) throw e;

@@ -25,7 +25,7 @@ describe('trocar o perfil de um usuário', () => {
   it('sem administrador envolvido, troca direto', async () => {
     const { trocar } = await escolher('leitor', 'Gerente');
     await screen.findByText('rui agora é Gerente. Já está valendo.');
-    expect(trocar.mock.calls).toEqual([['rui', 'gerente']]);
+    expect(trocar.mock.calls).toEqual([['rui', 'gerente', 'leitor']]);
   });
 
   it.each([
@@ -36,7 +36,7 @@ describe('trocar o perfil de um usuário', () => {
     screen.getByText(titulo);
     expect(trocar).not.toHaveBeenCalled();
     await u.click(screen.getByRole('button', { name: botao }));
-    await waitFor(() => expect(trocar.mock.calls).toEqual([['rui', role]]));
+    await waitFor(() => expect(trocar.mock.calls).toEqual([['rui', role, de]]));
   });
 
   it('a recusa do servidor aparece e a tela não diz que trocou', async () => {
@@ -49,6 +49,24 @@ describe('trocar o perfil de um usuário', () => {
     await u.click(screen.getByRole('button', { name: 'Trocar perfil' }));
     await screen.findByText('recusado pelo servidor');
     expect(screen.queryByText(/agora é/)).toBeNull();
+  });
+
+  it('se outra pessoa já trocou o perfil, avisa, fecha e mostra o perfil atual', async () => {
+    const { u, trocar } = await escolher('leitor', 'Operador');
+    await screen.findByText(/agora é/);
+    trocar.mockImplementation(async () => { portal({ usuarios: [chefe, pessoa('rui', 'admin')] }); throw new ApiError(409, 'o perfil mudou'); });
+    await u.click(await screen.findByRole('button', { name: 'Mais ações para rui' }));
+    await u.click(screen.getByRole('menuitem', { name: 'Trocar perfil' }));
+    await u.click(within(screen.getByRole('radiogroup', { name: 'Novo perfil' })).getByText('Gerente'));
+    await u.click(screen.getByRole('button', { name: 'Trocar perfil' }));
+    await screen.findByText('o perfil mudou');
+    expect(screen.queryByRole('radiogroup', { name: 'Novo perfil' })).toBeNull();
+    // ao reabrir, já parte de administrador e por isso pede confirmação
+    await u.click(await screen.findByRole('button', { name: 'Mais ações para rui' }));
+    await u.click(screen.getByRole('menuitem', { name: 'Trocar perfil' }));
+    await u.click(within(screen.getByRole('radiogroup', { name: 'Novo perfil' })).getByText('Gerente'));
+    await u.click(screen.getByRole('button', { name: 'Trocar perfil' }));
+    screen.getByText('Tirar rui de Administrador?');
   });
 
   it('ninguém troca o próprio perfil, e o gerente não troca o de ninguém', async () => {

@@ -405,12 +405,17 @@ export function Users({ eu }: { eu: UserPublic }) {
     setRoleErr(null);
     setDlgBusy(true);
     try {
-      const u = await api.setUserRole(roleUser.id, newRole);
+      const u = await api.setUserRole(roleUser.id, newRole, roleUser.role);
       setNotice(`${u.username} agora é ${roleLabel(u.role)}. Já está valendo.`);
       setRoleUser(null);
       await load();
     } catch (e) {
-      setRoleErr(e instanceof ApiError ? e.message : 'Não foi possível trocar o perfil.');
+      if (e instanceof ApiError && e.status === 409) {
+        // o perfil já era outro: a escolha e a confirmação foram feitas sobre o antigo
+        setRoleUser(null);
+        setErr(e.message);
+        await load();
+      } else setRoleErr(e instanceof ApiError ? e.message : 'Não foi possível trocar o perfil.');
     } finally {
       setDlgBusy(false);
     }
