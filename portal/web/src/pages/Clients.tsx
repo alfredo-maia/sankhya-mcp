@@ -560,6 +560,7 @@ export function Clients() {
         environment: form.environment.trim(),
         apiType: form.apiType,
       };
+      if (editing) dto.versao = editing.updatedAt;
       // no modo API Gateway o ERP não tem URL própria, nem usuário e senha
       if (!gwOnly) dto.baseUrl = form.baseUrl.trim();
       // banco: no cadastro só se escolhido; na edição '' limpa (null)

@@ -61,7 +61,7 @@ export class VpnController {
   @Roles('admin', 'gerente')
   async test(@Param('id') id: string, @CurrentUser() ator: AuthUser) {
     const rede = await this.alcance.exigirVpn(ator, id);
-    // conectada e usada por outra empresa: informa o estado sem reiniciar o túnel dela
+    // em uso por outra empresa: informa o estado sem reiniciar o túnel dela
     const r = await this.vpn.test(id, undefined, !rede?.compartilhada);
     return rede ? { ...r, lastError: semOutraVpn(r.tunnelState, r.lastError) } : r;
   }

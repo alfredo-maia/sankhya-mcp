@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -51,6 +52,10 @@ export interface LimitesDaEdicao {
   /** Recusa mudar a segurança: o cliente não foi cadastrado por ele. */
   travaSeguranca?: boolean;
 }
+
+const MUDOU = 'Outra pessoa alterou este cliente enquanto você editava. Nada foi salvo: abra de novo e refaça a mudança.';
+/** Para onde a credencial guardada é enviada. */
+const destinoDe = (c: ClientRecord) => JSON.stringify([c.apiType, c.baseUrl, c.vpnNetworkId ?? null]);
 
 const CLIENTS = 'clients';
 const SECRETS = 'client_secrets';
@@ -409,8 +414,9 @@ export class ClientsService {
   /**
    * `limites`: o que vale para o gerente (ver LimitesDaEdicao).
    */
-  update(id: string, dto: UpdateClientDto, actorId: string | null = null, limites: LimitesDaEdicao = {}): Promise<ClientPublic> {
-    return this.naVez(id, () => this.aplicar(id, dto, actorId, limites));
+  async update(id: string, dto: UpdateClientDto, actorId: string | null = null, limites: LimitesDaEdicao = {}): Promise<ClientPublic> {
+    const aoChegar = await this.findRecord(id);
+    return this.naVez(id, () => this.aplicar(id, dto, actorId, limites, aoChegar));
   }
 
   /**
@@ -427,9 +433,10 @@ export class ClientsService {
     return minha;
   }
 
-  private async aplicar(id: string, dto: UpdateClientDto, actorId: string | null, limites: LimitesDaEdicao): Promise<ClientPublic> {
+  private async aplicar(id: string, dto: UpdateClientDto, actorId: string | null, limites: LimitesDaEdicao, aoChegar?: ClientRecord): Promise<ClientPublic> {
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('cliente não encontrado');
+    if (dto.versao !== undefined && dto.versao !== existing.updatedAt) throw new ConflictException(MUDOU);
     const apiType = dto.apiType ?? existing.apiType;
     // Valida tudo antes de gravar: se a troca de modo falhar nos segredos, o
     // cliente não pode ficar salvo pela metade (modo novo sem as chaves dele).
@@ -437,6 +444,9 @@ export class ClientsService {
     const novasCredenciais = changedApiType || (limites.exigeCredencial && this.mudaDestino(existing, dto));
     const completeSecrets = novasCredenciais ? this.pickSecrets(apiType, dto as any, true) : null;
     const rotated = novasCredenciais ? {} : this.pickSecrets(apiType, dto as any, false);
+
+    // credencial parcial (só a senha, por exemplo) foi digitada para o servidor de quando o pedido chegou
+    if (Object.keys(rotated).length && aoChegar && destinoDe(aoChegar) !== destinoDe(existing)) throw new ConflictException(MUDOU);
 
     const updated: ClientRecord = {
       ...existing,
@@ -472,7 +482,8 @@ export class ClientsService {
       branding: dto.branding === undefined ? existing.branding ?? null : this.normalizeBranding(dto.branding, existing.branding ?? null),
       // glossário: ausente mantém; null ou [] limpa; recusa (400) com dado sensível
       glossario: dto.glossario === undefined ? existing.glossario ?? null : normalizeGlossario(dto.glossario),
-      updatedAt: new Date().toISOString(),
+      // sempre crescente: duas edições no mesmo milissegundo não podem ter a mesma versão
+      updatedAt: new Date(Math.max(Date.now(), Date.parse(existing.updatedAt) + 1 || 0)).toISOString(),
     };
 
     if (limites.travaSeguranca && segurancaEfetiva(updated.features) !== segurancaEfetiva(existing.features)) {

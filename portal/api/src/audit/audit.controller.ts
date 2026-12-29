@@ -31,7 +31,7 @@ function num(v: unknown): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-/** Quantos eventos são lidos para achar os do gerente (o filtro é feito depois da leitura). */
+/** Quantos eventos do gerente e da equipe dele são lidos, no máximo (o filtro por cliente vem depois). */
 const LEITURA_GERENTE = 5000;
 
 /** Painel de segurança: log de API (só admin), auditoria e testes (gerente: só o alcance dele). */
@@ -50,7 +50,8 @@ export class AuditController {
   /** Eventos que a pessoa pode ver, do mais novo ao mais antigo. */
   private async eventosDe(ator: AuthUser, limite: number) {
     if (ator.role === 'admin') return this.audit.recent(limite);
-    return (await this.alcance.filtrarEventos(ator, await this.audit.recent(LEITURA_GERENTE))).slice(0, limite);
+    const atores = [ator.sub, ...((await this.alcance.pessoas(ator)) ?? [])];
+    return (await this.alcance.filtrarEventos(ator, await this.audit.recent(LEITURA_GERENTE, atores))).slice(0, limite);
   }
 
   private async doAlcance<T extends { clientId: string }>(ator: AuthUser, rows: T[]): Promise<T[]> {

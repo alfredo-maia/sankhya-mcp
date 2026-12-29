@@ -5,9 +5,9 @@ import { Pessoa, Portal } from './gerente-apoio';
 describe('gerente: VPN e auditoria', () => {
   let p: Portal; let ana: Pessoa; let maria: string; let meu: string; let recebido: string; let antigo: string;
   const rede = async (label: string) => (await p.admin.pedir('POST', '/vpn-networks', { label, type: 'fortinet-ssl', gateway: 'vpn.exemplo.com:443', username: 'u', password: 'senha-da-vpn', notes: 'anotação interna' })).body.id as string;
-  const estado = (id: string, state: string, lastError: string | null = null) => p.store.mutate<any, true>('vpn_state', (rows) => {
+  const estado = (id: string, state: string, lastError: string | null = null, haMs = 0) => p.store.mutate<any, true>('vpn_state', (rows) => {
     const s = rows[0] ?? { id: 'singleton', active: {}, agents: {} };
-    const at = new Date().toISOString();
+    const at = new Date(Date.now() - haMs).toISOString();
     return { rows: [{ ...s, active: { ...s.active, [id]: at }, agents: { ...s.agents, [id]: { networkId: id, state, lastError, routes: [], connectedAt: at, reportedAt: at } } }], result: true };
   });
   const pedidoDe = async (id: string) => (await p.store.readAll<any>('vpn_state'))[0]?.active[id];
@@ -43,9 +43,14 @@ describe('gerente: VPN e auditoria', () => {
   });
 
   it('não reinicia nem desconecta a que outra empresa também usa; a só do alcance, desconecta', async () => {
-    await estado(dividida, 'up');
+    // conectada; com o informe atrasado; conectando; com erro: em nenhum caso o pedido de conexão muda
+    for (const [s, haMs] of [['up', 60_000], ['connecting', 60_000], ['auth_failed', 0], ['up', 0]] as [string, number][]) {
+      await estado(dividida, s, null, haMs);
+      const pedido = await pedidoDe(dividida);
+      const r = await ana.pedir('POST', `/vpn-networks/${dividida}/test`);
+      expect([s, haMs, r.status, r.body.ok, await pedidoDe(dividida)]).toEqual([s, haMs, 200, s === 'up' && haMs === 0, pedido]);
+    }
     const antes = await pedidoDe(dividida);
-    expect((await ana.pedir('POST', `/vpn-networks/${dividida}/test`)).body.ok).toBe(true);
     expect((await ana.pedir('POST', `/vpn-networks/${dividida}/disconnect`)).status).toBe(403);
     expect(await pedidoDe(dividida)).toBe(antes);
     await estado(deRecebido, 'up');
@@ -72,6 +77,10 @@ describe('gerente: VPN e auditoria', () => {
     expect((await ana.pedir('GET', '/audit/events?limit=1')).body).toHaveLength(1);
     expect((await ana.pedir('GET', '/audit/retention')).body.counts.audit).toBe(3);
     expect((await p.admin.pedir('GET', '/audit/events')).body).toHaveLength(7);
+    // movimento de outras empresas não esconde o dele nem altera o total
+    await p.store.mutate<any, true>('audit', (rows) => ({ rows: [...rows, ...Array.from({ length: 6000 }, (_, i) => ({ id: `r${i}`, at: new Date(Date.now() + 1000 + i).toISOString(), actorUserId: p.admin.id, tokenId: null, clientId: antigo, action: 'ruido', result: 'ok' }))], result: true }));
+    expect((await ana.pedir('GET', '/audit/events')).body).toHaveLength(3);
+    expect((await ana.pedir('GET', '/audit/retention')).body.counts.audit).toBe(3);
     expect((await ana.pedir('GET', '/audit/api-log')).status).toBe(403);
   });
 

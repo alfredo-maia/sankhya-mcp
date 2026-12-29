@@ -42,6 +42,34 @@ describe('edições simultâneas do mesmo cliente', () => {
     }
   });
 
+  it('só a senha, digitada para o endereço antigo, é recusada se outra pessoa troca o endereço no mesmo instante', async () => {
+    let recusadas = 0;
+    for (let i = 0; i < 10; i++) {
+      const velho = p.urlErp; const novo = velho.replace('127.0.0.1', 'localhost');
+      const id = await p.cliente(p.admin, { baseUrl: velho });
+      p.recebido = [];
+      const [, r] = await Promise.all([
+        p.admin.pedir('PATCH', `/clients/${id}`, { baseUrl: novo, erpUser: 'U', erpPassword: 'senha-do-novo' }),
+        p.admin.pedir('PATCH', `/clients/${id}`, { erpPassword: 'senha-do-velho' }),
+      ]);
+      if (r.status === 409) recusadas++; else expect(r.status).toBe(200);
+      await p.admin.pedir('POST', `/clients/${id}/test`);
+      expect(p.recebido.filter((x) => x.startsWith(new URL(novo).host)).join()).not.toContain('senha-do-velho');
+    }
+    expect(recusadas).toBeGreaterThan(0);
+  });
+
+  it('a tela informa a versão que abriu: quem salva depois é avisado, em vez de desfazer', async () => {
+    const id = await p.cliente(p.admin);
+    const versao = (await p.admin.pedir('GET', `/clients/${id}`)).body.updatedAt;
+    const r = await Promise.all(['Um', 'Dois'].map((name) => p.admin.pedir('PATCH', `/clients/${id}`, { name, versao })));
+    expect(r.map((x) => x.status).sort()).toEqual([200, 409]);
+    const c = (await p.admin.pedir('GET', `/clients/${id}`)).body;
+    expect(c.name).toBe(r.find((x) => x.status === 200)!.body.name);
+    expect(r.find((x) => x.status === 409)!.body.message).toMatch(/abra de novo/);
+    expect((await p.admin.pedir('PATCH', `/clients/${id}`, { name: 'Três', versao: c.updatedAt })).status).toBe(200);
+  });
+
   it('excluir junto com editar não deixa resto do cliente', async () => {
     for (let i = 0; i < 5; i++) {
       const id = await p.cliente(p.admin);

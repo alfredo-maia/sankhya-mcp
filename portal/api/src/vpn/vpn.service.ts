@@ -318,7 +318,7 @@ export class VpnService {
   /**
    * "Testar": marca esta rede como ativa (o agente sobe ou reinicia o túnel
    * dela, sem derrubar os outros) e espera até ~30 s um estado final.
-   * `reiniciar` false: se já está conectada, só devolve o estado.
+   * `reiniciar` false: com conexão já pedida, só devolve o estado, mesmo com o informe do agente atrasado.
    */
   async test(id: string, waitMs = TEST_WAIT_MS, reiniciar = true): Promise<VpnTestResult> {
     const rec = await this.findRecord(id);
@@ -328,11 +328,12 @@ export class VpnService {
       throw new BadRequestException('informe usuário e senha da VPN antes de testar');
     }
     const antes = await this.readState();
-    const st = !reiniciar && this.statusFromState(rec, antes) === 'up' ? antes : await this.setActive(id, true);
+    const soInforma = !reiniciar && !!antes.active[id];
+    const st = soInforma ? antes : await this.setActive(id, true);
     const requestedAt = Date.parse(st.active[id]);
     const started = Date.now();
     let cur = st;
-    while (Date.now() - started < waitMs) {
+    while (!soInforma && Date.now() - started < waitMs) {
       cur = await this.readState();
       const a = cur.agents[id];
       if (a && Date.parse(a.reportedAt) >= requestedAt && FINAL_STATES.includes(a.state)) break;

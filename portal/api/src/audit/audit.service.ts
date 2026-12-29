@@ -78,10 +78,13 @@ export class AuditService implements OnModuleDestroy {
   /**
    * Os N eventos mais recentes, do mais novo ao mais antigo. Lê só os N últimos do banco
    * (query com limite, sem ler a coleção inteira) e junta as contagens da hora em curso.
+   * `atores`: só os feitos por essas pessoas.
    */
-  async recent(limit = 100): Promise<AuditEntry[]> {
-    const gravadas = await this.store.query<AuditEntry>(AUDIT, { limit });
-    const pendentes = [...this.baldes.values()].map((b) => this.linhaDe(b));
+  async recent(limit = 100, atores?: string[]): Promise<AuditEntry[]> {
+    const gravadas = await this.store.query<AuditEntry>(AUDIT, { limit, ...(atores ? { in: { actorUserId: atores } } : {}) });
+    const pendentes = [...this.baldes.values()]
+      .filter((b) => !atores || atores.includes(b.row.actorUserId ?? ''))
+      .map((b) => this.linhaDe(b));
     return [...pendentes, ...gravadas]
       .sort((a, b) => b.at.localeCompare(a.at))
       .slice(0, limit);

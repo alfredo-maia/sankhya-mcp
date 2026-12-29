@@ -293,6 +293,16 @@ try {
         for (const c of [cSocial, cZapi]) await semDadoDe(so, c.id, /SOCIAL|svc-social|svc-zapi/);
         await assert.rejects(loginMcp(jGer, cSocial.id), /40[034]/);
     });
+    check('gerente, login de um cliente: acesso retirado vale na chamada seguinte, com a sessão aberta', async () => {
+        const m = await connect(await loginMcp(jGer, cZapi.id));
+        assert.match(text(await query(m)), /USUARIO_ERP=svc-zapi/, 'controle: lê a recebida');
+        const g = (await api('GET', `/grants/user/${uGer.id}`, null, adm)).find((x) => x.clientId === cZapi.id);
+        await api('DELETE', `/grants/${g.id}`, null, adm);
+        try {
+            const r = await query(m).then((x) => ({ erro: x.isError, t: text(x) }), (e) => ({ erro: true, t: e.message }));
+            assert.equal(r.erro, true); assert.doesNotMatch(r.t, /EMPRESA=/);
+        } finally { await receber(); }
+    });
     // ── canal WhatsApp: o token do assistente usado DIRETO no MCP (simula IA enganada
     //    por injeção de prompt ou alguém que obteve o token). As travas são do servidor. ──
     await api('PATCH', `/clients/${cZapi.id}`, { features: { whatsapp: { enabled: true } } }, adm);
