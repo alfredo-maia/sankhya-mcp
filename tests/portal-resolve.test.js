@@ -180,6 +180,13 @@ try {
     // chave interna enviada corretamente (nunca vem do agente)
     assert.equal(received.key, 'chave-interna-de-teste-123456');
 
+    // pausa depois de senha recusada: pessoas diferentes usam pastas de sessão diferentes e a mesma pasta de pausa
+    const um = await resolveViaPortalClient('smcp_um_x', 'cli-legacy');
+    const dois = await resolveViaPortalClient('smcp_dois_x', 'cli-legacy');
+    assert.notEqual(um.env.SANKHYA_COOKIES_PATH, dois.env.SANKHYA_COOKIES_PATH);
+    assert.ok(um.env.SANKHYA_LOGIN_PARADA_DIR);
+    assert.equal(um.env.SANKHYA_LOGIN_PARADA_DIR, dois.env.SANKHYA_LOGIN_PARADA_DIR);
+
     console.log('portal-resolve: OK');
 } finally {
     server.close();

@@ -4,21 +4,18 @@
 // verifica a classe) — sem depender do broadcast best-effort (Hazelcast ITopic) nem de
 // processador registrado por nó. A confirmação vem de cada nó, de forma determinística.
 import axios from 'axios';
-import { SANKHYA_USER, SANKHYA_PASS, HTTP_TIMEOUT_MS } from './config.js';
+import { BASE_URL, SANKHYA_USER, SANKHYA_PASS, HTTP_TIMEOUT_MS } from './config.js';
 import { parseActivatorResponse, validateClasses } from './module-activation.js';
 import { nodeTargets } from './activation-config.js';
 import { relayDefaultResource } from './relay.js';
 import { assertClientVpnActive } from './vpn-guard.js';
+import { entrarNoSankhya } from './login-sankhya.js';
 
 async function loginNode(url) {
     await assertClientVpnActive();
     if (!SANKHYA_USER || !SANKHYA_PASS) throw new Error('Credenciais do ERP ausentes para login por nó.');
-    const r = await axios.post(`${url}/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login`,
-        { serviceName: 'MobileLoginSP.login', requestBody: { NOMUSU: { $: SANKHYA_USER }, INTERNO: { $: SANKHYA_PASS } } },
-        { headers: { 'Content-Type': 'application/json;charset=UTF-8', Accept: 'application/json' }, timeout: HTTP_TIMEOUT_MS });
-    const session = r.data?.responseBody?.jsessionid?.$;
-    if (!session) throw new Error(`login recusado pelo nó (status ${String(r.data?.status)})`);
-    return session;
+    const data = await entrarNoSankhya({ baseUrl: BASE_URL, host: url, usuario: SANKHYA_USER, senha: SANKHYA_PASS, manterConectado: false });
+    return data.responseBody.jsessionid.$;
 }
 
 async function logoutNode(url, session) {

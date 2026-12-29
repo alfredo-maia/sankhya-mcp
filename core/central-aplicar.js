@@ -2,6 +2,7 @@
 // a pessoa recebe só as linhas que o usuário dela vê no Sankhya. Filha, neta e cruzamento seguem as
 // donas (core/central-cadeia-source.js). Quem não tem regra que esconde linhas não é tocado.
 // Na dúvida, recusa: nunca devolve a consulta sem filtro.
+import { LoginRecusado, textoLoginRecusado } from './login-block.js';
 import { MAPA_CADASTRO, colunasDaTabela, escondeLinhas, filtroDaTabela, normalizar, regrasDaTabela } from './central-certificacao.js';
 import { referenciasDoSql } from './sql-tables.js';
 import { ligacoesCitadas } from './perm-guard.js';
@@ -188,6 +189,7 @@ export async function aplicarCentral({ name, args, codUsu, certificacao, cadeia,
         return await outras(name, args ?? {}, f, sel);
     } catch (e) {
         if (e instanceof SemFiltro) return R(`a tabela ${e.message} não tem como ser filtrada pelo MCP ainda. Consulte pela tela do Sankhya.`);
+        if (e instanceof LoginRecusado) return { recusa: textoLoginRecusado(e) };
         return { recusa: 'RECUSADO: não foi possível ler agora as regras de acesso desta pessoa no Sankhya. Diga para tentar de novo em instantes.' };
     }
 }

@@ -14,11 +14,11 @@
 // (sobrescrever a sessão em cache + persistir no cookies file) sem violar
 // essa regra do ESM, foi adicionado `setCachedSession()` abaixo — é só um
 // setter trivial, nenhuma lógica nova.
-import axios from "axios";
 import fs from "fs";
-import { BASE_URL, SANKHYA_USER, SANKHYA_PASS, COOKIES_PATH, HTTP_TIMEOUT_MS, log } from "./config.js";
+import { BASE_URL, SANKHYA_USER, SANKHYA_PASS, COOKIES_PATH, log } from "./config.js";
 import { assertClientVpnActive } from "./vpn-guard.js";
 import { isGatewayTransport } from "./gateway.js";
+import { entrarNoSankhya } from "./login-sankhya.js";
 
 // No modo API Gateway não existe sessão JSESSIONID: só as chamadas de serviço
 // (callJson/callXml) passam pelo Gateway. Upload, download de arquivo e log do
@@ -72,24 +72,8 @@ function writeSessionToCookiesFile(jsessionid) {
 async function doLogin() {
     // Não manda a senha deste cliente se a VPN dele não está conectada.
     await assertClientVpnActive();
-    const url = `${BASE_URL}/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login`;
-    const payload = {
-        serviceName: "MobileLoginSP.login",
-        requestBody: {
-            NOMUSU: { "$": SANKHYA_USER },
-            INTERNO: { "$": SANKHYA_PASS },
-            KEEPCONNECTED: { "$": "S" }
-        }
-    };
-    const r = await axios.post(url, payload, {
-        headers: { "Content-Type": "application/json;charset=UTF-8", "Accept": "application/json" },
-        timeout: HTTP_TIMEOUT_MS
-    });
-    const jsess = r.data?.responseBody?.jsessionid?.["$"];
-    if (!jsess || String(r.data?.status) !== "1") {
-        log({ level: "error", msg: "login Sankhya falhou", response: r.data });
-        throw new Error(`Falha no login Sankhya (usuário ${SANKHYA_USER}): ${JSON.stringify(r.data)}`);
-    }
+    const data = await entrarNoSankhya({ baseUrl: BASE_URL, usuario: SANKHYA_USER, senha: SANKHYA_PASS });
+    const jsess = data.responseBody.jsessionid.$;
     cachedSession = { jsessionid: jsess, obtainedAt: Date.now() };
     writeSessionToCookiesFile(jsess);
     log({ level: "info", msg: "login realizado com sucesso", user: SANKHYA_USER });
