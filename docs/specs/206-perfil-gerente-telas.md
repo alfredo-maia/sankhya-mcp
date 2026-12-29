@@ -8,13 +8,16 @@ O menu do gerente traz Clientes, Integrações, Usuários, VPN, Ativador e Segur
 **Prova:** `cd portal/web && npm test -- gerente`
 
 ### AC-02: trocar o perfil de um usuário
-O administrador troca o perfil de outra pessoa entre administrador, gerente, operador e leitor, na tela de Usuários, com confirmação quando entra ou sai um administrador. Vale na hora, sem novo login, e fica na auditoria: a troca e o registro dela são gravados juntos, e uma queda no meio não deixa a troca sem registro. Se o perfil mudou depois que a tela abriu, o portal recusa e a tela mostra o atual. Quem deixa de ser administrador fica só com os clientes concedidos a ele. Ninguém troca o próprio perfil, e o portal nunca fica sem administrador. Gerente, operador e leitor não trocam perfil.
+O administrador troca o perfil de outra pessoa entre administrador, gerente, operador e leitor, na tela de Usuários, com confirmação quando entra ou sai um administrador. Vale na hora, sem novo login, e fica na auditoria: a troca e o registro dela entram no banco na mesma transação, e uma queda no meio não deixa uma sem o outro. Em produção os dados ficam só no Postgres: sem ele configurado, o portal não sobe. Se o perfil mudou depois que a tela abriu, o portal recusa e a tela mostra o atual. Quem deixa de ser administrador fica só com os clientes concedidos a ele. Ninguém troca o próprio perfil, e o portal nunca fica sem administrador. Gerente, operador e leitor não trocam perfil.
 
-**Prova:** `cd portal/api && npx jest trocar-perfil && cd ../web && npm test -- perfil`
+**Prova:** `cd portal/api && npx jest trocar-perfil store.service && cd ../web && npm test -- perfil`
 
 ### AC-03: depois do aviso de conflito
 Quando o portal avisa que o cliente mudou, a tela busca os dados de novo: reabrir o formulário mostra a versão atual.
 
 **Prova:** `cd portal/web && npm test -- conflito`
+
+## Fora da garantia
+O modo de arquivos existe só para desenvolvimento e teste, e não tem transação. Se a gravação falhar, ele desfaz o registro; se o processo for encerrado entre os dois arquivos, sobra o registro de uma troca que não houve, nunca uma troca sem registro.
 
 Esta entrega cria o comando `npm test` do portal web e o inclui no CI.
