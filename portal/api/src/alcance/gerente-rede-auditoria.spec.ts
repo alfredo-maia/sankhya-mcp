@@ -77,8 +77,8 @@ describe('gerente: VPN e auditoria', () => {
     expect((await ana.pedir('GET', '/audit/events?limit=1')).body).toHaveLength(1);
     expect((await ana.pedir('GET', '/audit/retention')).body.counts.audit).toBe(3);
     expect((await p.admin.pedir('GET', '/audit/events')).body).toHaveLength(7);
-    // movimento de outras empresas não esconde o dele nem altera o total
-    await p.store.mutate<any, true>('audit', (rows) => ({ rows: [...rows, ...Array.from({ length: 6000 }, (_, i) => ({ id: `r${i}`, at: new Date(Date.now() + 1000 + i).toISOString(), actorUserId: p.admin.id, tokenId: null, clientId: antigo, action: 'ruido', result: 'ok' }))], result: true }));
+    // nem o movimento de outras empresas, nem o da equipe em cliente que ele não alcança mais, esconde o que ele pode ver
+    await p.store.mutate<any, true>('audit', (rows) => ({ rows: [...rows, ...Array.from({ length: 12000 }, (_, i) => ({ id: `r${i}`, at: new Date(Date.now() + 1000 + i).toISOString(), actorUserId: i % 2 ? p.admin.id : maria, tokenId: null, clientId: antigo, action: 'ruido', result: 'ok' }))], result: true }));
     expect((await ana.pedir('GET', '/audit/events')).body).toHaveLength(3);
     expect((await ana.pedir('GET', '/audit/retention')).body.counts.audit).toBe(3);
     expect((await ana.pedir('GET', '/audit/api-log')).status).toBe(403);

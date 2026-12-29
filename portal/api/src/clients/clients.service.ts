@@ -54,8 +54,6 @@ export interface LimitesDaEdicao {
 }
 
 const MUDOU = 'Outra pessoa alterou este cliente enquanto você editava. Nada foi salvo: abra de novo e refaça a mudança.';
-/** Para onde a credencial guardada é enviada. */
-const destinoDe = (c: ClientRecord) => JSON.stringify([c.apiType, c.baseUrl, c.vpnNetworkId ?? null]);
 
 const CLIENTS = 'clients';
 const SECRETS = 'client_secrets';
@@ -445,8 +443,10 @@ export class ClientsService {
     const completeSecrets = novasCredenciais ? this.pickSecrets(apiType, dto as any, true) : null;
     const rotated = novasCredenciais ? {} : this.pickSecrets(apiType, dto as any, false);
 
-    // credencial parcial (só a senha, por exemplo) foi digitada para o servidor de quando o pedido chegou
-    if (Object.keys(rotated).length && aoChegar && destinoDe(aoChegar) !== destinoDe(existing)) throw new ConflictException(MUDOU);
+    // mexe na senha ou no servidor, e o cliente mudou desde que o pedido chegou: uma edição não pode
+    // juntar a senha digitada para um servidor com o endereço de outro
+    const mexeNoAcesso = Object.keys(rotated).length > 0 || changedApiType || this.mudaDestino(existing, dto);
+    if (mexeNoAcesso && aoChegar && aoChegar.updatedAt !== existing.updatedAt) throw new ConflictException(MUDOU);
 
     const updated: ClientRecord = {
       ...existing,

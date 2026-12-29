@@ -59,6 +59,20 @@ describe('edições simultâneas do mesmo cliente', () => {
     expect(recusadas).toBeGreaterThan(0);
   });
 
+  it('só o endereço, trocado no mesmo instante em que outra pessoa troca só a senha, não leva a senha nova junto', async () => {
+    let recusadas = 0;
+    for (let i = 0; i < 10; i++) {
+      const velho = p.urlErp; const novo = velho.replace('127.0.0.1', 'localhost');
+      const id = await p.cliente(p.admin, { baseUrl: velho });
+      p.recebido = [];
+      const r = await Promise.all([{ erpPassword: 'senha-do-velho' }, { baseUrl: novo }].map((c) => p.admin.pedir('PATCH', `/clients/${id}`, c)));
+      recusadas += r.filter((x) => x.status === 409).length;
+      await p.admin.pedir('POST', `/clients/${id}/test`);
+      expect(p.recebido.filter((x) => x.startsWith(new URL(novo).host)).join()).not.toContain('senha-do-velho');
+    }
+    expect(recusadas).toBeGreaterThan(0);
+  });
+
   it('a tela informa a versão que abriu: quem salva depois é avisado, em vez de desfazer', async () => {
     const id = await p.cliente(p.admin);
     const versao = (await p.admin.pedir('GET', `/clients/${id}`)).body.updatedAt;

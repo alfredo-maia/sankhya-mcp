@@ -31,8 +31,8 @@ function num(v: unknown): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-/** Quantos eventos do gerente e da equipe dele são lidos, no máximo (o filtro por cliente vem depois). */
-const LEITURA_GERENTE = 5000;
+/** Teto da contagem do gerente: já filtrada, só com os eventos que ele pode ver. */
+const CONTAGEM_GERENTE = 100_000;
 
 /** Painel de segurança: log de API (só admin), auditoria e testes (gerente: só o alcance dele). */
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -50,8 +50,9 @@ export class AuditController {
   /** Eventos que a pessoa pode ver, do mais novo ao mais antigo. */
   private async eventosDe(ator: AuthUser, limite: number) {
     if (ator.role === 'admin') return this.audit.recent(limite);
-    const atores = [ator.sub, ...((await this.alcance.pessoas(ator)) ?? [])];
-    return (await this.alcance.filtrarEventos(ator, await this.audit.recent(LEITURA_GERENTE, atores))).slice(0, limite);
+    const [pessoas, clientes] = await Promise.all([this.alcance.pessoas(ator), this.alcance.clientes(ator)]);
+    const so = { atores: [ator.sub, ...(pessoas ?? [])], clientes: [...(clientes?.keys() ?? [])] };
+    return this.alcance.filtrarEventos(ator, await this.audit.recent(limite, so));
   }
 
   private async doAlcance<T extends { clientId: string }>(ator: AuthUser, rows: T[]): Promise<T[]> {
@@ -128,7 +129,7 @@ export class AuditController {
     const info = this.retention.info();
     if (ator.role !== 'admin') {
       const [eventos, tests] = await Promise.all([
-        this.eventosDe(ator, LEITURA_GERENTE),
+        this.eventosDe(ator, CONTAGEM_GERENTE),
         this.store.readAll<ClientTestRecord>(TESTS).then((r) => this.doAlcance(ator, r)),
       ]);
       return { ...info, counts: { audit: eventos.length, tests: tests.length } };

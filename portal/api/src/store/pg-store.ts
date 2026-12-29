@@ -144,7 +144,9 @@ export class PgStore implements StoreBackend {
     for (const [field, values] of Object.entries(q.in ?? {})) {
       assertField(field);
       params.push(values);
-      where.push(`doc->>'${field}' = ANY($${params.length}::text[])`);
+      // '' vale para nulo ou ausente, como em matchesQuery; sem '', mantém a forma que usa o índice
+      const valor = values.includes('') ? `coalesce(doc->>'${field}', '')` : `doc->>'${field}'`;
+      where.push(`${valor} = ANY($${params.length}::text[])`);
     }
     if (q.range) {
       assertField(q.range.field);
