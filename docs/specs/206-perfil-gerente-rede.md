@@ -18,7 +18,7 @@ Um teste percorre todas as rotas do portal com dois gerentes e um administrador.
 **Prova:** `cd portal/api && npx jest gerente-rotas`
 
 ### AC-04: edições simultâneas do mesmo cliente
-Duas pessoas salvando o mesmo cliente no mesmo instante não desfazem a mudança uma da outra, e a senha de uma nunca fica com o endereço da outra. Nas telas, que enviam o formulário inteiro, quem salva depois é avisado de que o cliente mudou, e nada dele é gravado. Vale para um servidor do portal, como é hoje.
+Duas pessoas salvando o mesmo cliente no mesmo instante não desfazem a mudança uma da outra, e a senha de uma nunca fica com o endereço da outra. Nas telas, que enviam o formulário inteiro, quem salva depois é avisado de que o cliente mudou, e nada dele é gravado. Se o portal cair no meio de uma troca de endereço e senha, o cliente fica sem credencial, nunca com a senha de um servidor no outro. Vale para um servidor do portal, como é hoje.
 
 **Prova:** `cd portal/api && npx jest edicoes-simultaneas`
 

@@ -84,6 +84,33 @@ describe('edições simultâneas do mesmo cliente', () => {
     expect((await p.admin.pedir('PATCH', `/clients/${id}`, { name: 'Três', versao: c.updatedAt })).status).toBe(200);
   });
 
+  it('administrador troca endereço e senha e o portal cai no meio: nenhuma senha fica com o servidor errado', async () => {
+    const velho = p.urlErp; const novo = velho.replace('127.0.0.1', 'localhost');
+    const em = (url: string) => p.recebido.filter((r) => r.startsWith(new URL(url).host)).join();
+    for (const troca of [{ baseUrl: novo, erpUser: 'NOVO', erpPassword: 'digitada-agora' }, { baseUrl: novo, erpPassword: 'digitada-agora' }]) {
+      let quedas = 0;
+      for (const interrompida of [1, 2, 3]) {
+        const id = await p.cliente(p.admin, { baseUrl: velho });
+        const normal = p.store.mutate; let n = 0;
+        p.store.mutate = (async (c: string, fn: any) => {
+          if (['clients', 'client_secrets'].includes(c) && ++n === interrompida) throw new Error('queda');
+          return normal.call(p.store, c, fn);
+        }) as any;
+        const r = await p.admin.pedir('PATCH', `/clients/${id}`, troca);
+        p.store.mutate = normal;
+        if (r.status === 500) quedas++;
+        p.recebido = [];
+        await p.admin.pedir('POST', `/clients/${id}/test`);
+        expect([interrompida, em(novo).includes(SENHA_ERP), em(velho).includes('digitada-agora')]).toEqual([interrompida, false, false]);
+        expect((await p.admin.pedir('PATCH', `/clients/${id}`, { ...troca, erpUser: 'NOVO' })).status).toBe(200);
+        p.recebido = [];
+        await p.admin.pedir('POST', `/clients/${id}/test`);
+        expect([em(novo).includes('digitada-agora'), em(velho)]).toEqual([true, '']);
+      }
+      expect(quedas).toBeGreaterThan(1);
+    }
+  });
+
   it('excluir junto com editar não deixa resto do cliente', async () => {
     for (let i = 0; i < 5; i++) {
       const id = await p.cliente(p.admin);

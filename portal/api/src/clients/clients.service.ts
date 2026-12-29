@@ -493,8 +493,12 @@ export class ClientsService {
     if (dto.whatsappNumber !== undefined) this.checkWhatsapp([], id, dto.whatsappNumber);
     // Destino novo: a credencial antiga sai antes, e a nova só entra depois do endereço. Numa queda no
     // meio, o cliente fica sem credencial, nunca com a de um servidor e o endereço do outro.
-    if (novasCredenciais) {
-      await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => ({ rows: rows.filter((r) => r.clientId !== id), result: true }));
+    let anteriores: Record<string, string> = {};
+    if (novasCredenciais || (Object.keys(rotated).length > 0 && this.mudaDestino(existing, dto))) {
+      await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
+        anteriores = rows.find((r) => r.clientId === id)?.fields ?? {};
+        return { rows: rows.filter((r) => r.clientId !== id), result: true };
+      });
     }
 
     await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
@@ -513,7 +517,7 @@ export class ClientsService {
     if (novasCredenciais || Object.keys(rotated).length > 0) {
       await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
         const idx = rows.findIndex((r) => r.clientId === id);
-        const prevFields = idx >= 0 ? rows[idx].fields : {};
+        const prevFields = idx >= 0 ? rows[idx].fields : anteriores;
         let fields: Record<string, string>;
         if (completeSecrets) {
           // começa do zero: só campos válidos para o novo apiType
@@ -607,10 +611,10 @@ export class ClientsService {
     let user = input.erpUser?.trim();
     let pass = input.erpPassword;
     if (input.clientId) {
-      const rec = await this.findRecord(input.clientId);
+      const cliente = input.clientId;
+      const { rec, secrets } = await this.naVez(cliente, async () => ({ rec: await this.findRecord(cliente), secrets: await this.resolveSecrets(cliente) }));
       if (!rec) throw new NotFoundException('cliente não encontrado');
       baseUrl = rec.baseUrl;
-      const secrets = await this.resolveSecrets(input.clientId);
       user = secrets.erpUser;
       pass = secrets.erpPassword;
     }
