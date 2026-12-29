@@ -49,7 +49,7 @@ export class VpnController {
     // quem cadastrou, e as anotações das que não são dele, são do administrador; o erro de conflito cita a VPN de outra empresa
     return todas
       .filter((r) => minhas.has(r.id))
-      .map(({ notes, createdBy: _c, ...r }) => {
+      .map(({ notes, createdBy: _c, versaoDaSenha: _v, ...r }) => {
         const { propria, compartilhada } = minhas.get(r.id)!;
         return { ...r, ...(propria ? { notes } : {}), lastError: semOutraVpn(r.tunnelState, r.lastError), podeDesconectar: !compartilhada, podeEditar: propria && !compartilhada };
       });

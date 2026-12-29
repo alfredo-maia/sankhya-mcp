@@ -39,6 +39,31 @@ describe('VPN do gerente', () => {
     await waitFor(() => expect(criar).toHaveBeenCalledWith({ label: 'nova', type: 'fortinet-ssl', gateway: 'vpn.exemplo.com:443', username: 'u', password: 's' }));
   });
 
+  it('ele salva a edição e exclui, com confirmação, e a lista acompanha', async () => {
+    portal({ redes: [rede('minha', { podeEditar: true })] });
+    const salvar = vi.spyOn(api, 'updateVpn').mockResolvedValue(rede('minha'));
+    const excluir = vi.spyOn(api, 'deleteVpn').mockResolvedValue(undefined);
+    render(<VpnNetworks admin={false} />);
+    const u = userEvent.setup();
+    await u.click(within(await linha('minha')).getByText('Editar'));
+    const gateway = screen.getByLabelText(/^Gateway/);
+    await u.clear(gateway);
+    await u.type(gateway, 'nova.exemplo.com:443');
+    portal({ redes: [rede('minha', { podeEditar: true, gateway: 'nova.exemplo.com:443', pendente: true, ...PARADA })] });
+    await u.click(screen.getByRole('button', { name: /^Salvar/ }));
+    await waitFor(() => expect(salvar).toHaveBeenCalledWith('minha', expect.objectContaining({ gateway: 'nova.exemplo.com:443' })));
+    expect(salvar.mock.calls[0][1]).not.toHaveProperty('password');
+    await screen.findByText('Aguardando aprovação');
+    screen.getByText('nova.exemplo.com:443');
+
+    await u.click(screen.getByRole('button', { name: 'Excluir a rede minha' }));
+    expect(excluir).not.toHaveBeenCalled();
+    portal({ redes: [] });
+    await u.click(screen.getByRole('button', { name: 'Excluir rede' }));
+    await waitFor(() => expect(excluir.mock.calls).toEqual([['minha']]));
+    await waitFor(() => expect(screen.queryByText('nova.exemplo.com:443')).toBeNull());
+  });
+
   it('o administrador vê quem cadastrou e aprova, com confirmação, a versão que viu', async () => {
     portal({ usuarios: [pessoa('ana', 'gerente'), pessoa('chefe', 'admin')], redes: [rede('nova', { createdBy: 'ana', pendente: true, updatedAt: 'v1', ...PARADA }), rede('comum', { createdBy: 'chefe' })] });
     const aprovar = vi.spyOn(api, 'aprovarVpn').mockResolvedValue(rede('nova'));

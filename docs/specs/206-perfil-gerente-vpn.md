@@ -5,7 +5,7 @@
 A VPN entra na rede do servidor inteiro. Com o administrador como único a cadastrar, isso é aceitável. Uma VPN do gerente poderia receber o tráfego de outra empresa, então passa pela mesma conferência.
 
 ### AC-01: aprovação
-A VPN cadastrada pelo gerente nasce aguardando aprovação e não conecta. Só o administrador aprova. Se o gerente mudar o endereço, o tipo, o usuário, a senha ou o certificado, ou religar uma VPN desligada, ela desconecta e volta a aguardar. Mudar o nome ou a observação não pede nova aprovação. A aprovação vale para o que o administrador viu: se a VPN mudou depois que a tela abriu, ele precisa conferir de novo. As VPNs do administrador continuam como hoje. Cadastro, mudança, aprovação e exclusão ficam na auditoria.
+A VPN cadastrada pelo gerente nasce aguardando aprovação e não conecta. Só o administrador aprova. Se o gerente mudar o endereço, o tipo, o usuário, a senha ou o certificado, ou religar uma VPN desligada, ela desconecta e volta a aguardar. Mudar o nome ou a observação não pede nova aprovação. A aprovação vale para o que o administrador viu: se a VPN mudou depois que a tela abriu, ele precisa conferir de novo. As VPNs do administrador continuam como hoje. Se o portal cair no meio de um salvamento, a VPN não conecta nem pode ser aprovada até o usuário e a senha serem informados de novo. Cadastro, mudança, aprovação e exclusão ficam na auditoria.
 
 **Prova:** `cd portal/api && npx jest gerente-vpn`
 
@@ -15,7 +15,7 @@ O gerente cadastra VPN e edita e exclui só as que criou. Se um cliente fora do 
 **Prova:** `cd portal/api && npx jest gerente-vpn gerente-rotas gerente-rede-auditoria`
 
 ### AC-03: endereço do cliente
-No cliente do gerente, os endereços do próprio servidor são recusados, e um endereço de rede interna só é aceito se a VPN do cliente estiver conectada e alcançar esse endereço. Vale também para um nome de site que aponta para dentro, para os nós do ativador e para localizar botões. A conferência é feita ao salvar e de novo toda vez que o portal entrega a senha (teste, vínculo e sessão do MCP). Para o cliente cadastrado pelo administrador, nada muda.
+No cliente do gerente, os endereços do próprio servidor são recusados (se o portal não consegue conferir quais são, recusa também), e um endereço de rede interna só é aceito se a VPN do cliente estiver conectada e alcançar esse endereço. Vale também para um nome de site que aponta para dentro, para os nós do ativador e para localizar botões. A conferência é feita ao salvar e de novo toda vez que o portal entrega a senha (teste, vínculo e sessão do MCP). Para o cliente cadastrado pelo administrador, nada muda.
 
 **Prova:** `cd portal/api && npx jest gerente-destino gerente-credencial`
 

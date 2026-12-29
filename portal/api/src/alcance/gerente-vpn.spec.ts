@@ -80,6 +80,36 @@ describe('gerente: VPN própria', () => {
     expect([r.status, (await aprovacao!).status]).toEqual([200, 200]);
   });
 
+  it('se o portal cai antes de gravar a senha, a VPN não é aprovada nem conecta até informar a senha de novo', async () => {
+    /** Queda entre o cadastro e a senha: a gravação da senha não acontece. */
+    const cair = async (fn: () => Promise<{ status: number }>) => {
+      const original = p.store.mutate.bind(p.store);
+      const queda = jest.spyOn(p.store, 'mutate').mockImplementation((async (c: string, f: any) => { if (c === 'vpn_secrets') throw new Error('queda'); return original(c, f); }) as any);
+      const r = await fn();
+      queda.mockRestore();
+      expect(r.status).toBe(500);
+    };
+    const id = await criar(ana, { label: 'editada' });
+    await aprovar(id); await pedirConexao(id);
+    await cair(() => ana.pedir('PATCH', `/vpn-networks/${id}`, { gateway: 'nova.exemplo.com:443', password: 'senha-nova' }));
+    await cair(() => ana.pedir('POST', '/vpn-networks', corpo({ label: 'criada' })));
+    const nova = (await ana.pedir('GET', '/vpn-networks')).body.find((r: any) => r.label === 'criada').id;
+    for (const alvo of [id, nova]) {
+      const r = await aprovar(alvo);
+      expect([r.status, r.body.message]).toEqual([409, expect.stringContaining('usuário e a senha')]);
+      expect((await ana.pedir('PATCH', `/vpn-networks/${alvo}`, { notes: 'x' })).status).toBe(200);
+      expect((await aprovar(alvo)).status).toBe(409);
+      expect((await ana.pedir('PATCH', `/vpn-networks/${alvo}`, { username: 'so-o-usuario' })).status).toBe(400);
+      await pedirConexao(alvo);
+      expect(await conectar()).not.toContain(alvo);
+      expect((await ana.pedir('PATCH', `/vpn-networks/${alvo}`, { username: 'u2', password: 'completa' })).status).toBe(200);
+      expect((await aprovar(alvo)).status).toBe(200);
+      await pedirConexao(alvo);
+      const d = (await p.internoGet('/internal/vpn/active')).body.desired.find((x: any) => x.networkId === alvo);
+      expect([d.username, d.password]).toEqual(['u2', 'completa']);
+    }
+  });
+
   it('a do administrador nasce aprovada, e as que já existiam continuam valendo', async () => {
     const id = await criar(p.admin);
     expect(!!(await ver(p.admin, id)).pendente).toBe(false);

@@ -29,6 +29,8 @@ export interface VpnNetworkRecord {
   createdBy?: string | null;
   /** Cadastrada ou mudada por gerente e ainda não aprovada pelo administrador: não conecta. */
   pendente?: boolean;
+  /** Versão da senha que vale para este cadastro. Se a gravada é outra, o salvamento parou no meio: não conecta. */
+  versaoDaSenha?: string;
   createdAt: string;
   updatedAt: string;
 }

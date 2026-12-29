@@ -83,6 +83,8 @@ interface VpnSecretRecord {
   password: string; // cifrado
   trustedCert: string | null; // em claro (é o hash público do certificado)
   updatedAt: string;
+  /** Igual ao `versaoDaSenha` do cadastro a que esta senha pertence. */
+  versao?: string;
 }
 
 const FINAL_STATES: AgentTunnelState[] = [
@@ -132,6 +134,14 @@ function normalizeCert(v: string | null | undefined): string | null {
 
 /** Sempre crescente: duas mudanças no mesmo milissegundo não podem ter a mesma versão. */
 const versaoDepoisDe = (r: { updatedAt: string }) => new Date(Math.max(Date.now(), Date.parse(r.updatedAt) + 1 || 0)).toISOString();
+
+/** Vai gravar algo da credencial? */
+const trazSenha = (i: VpnCredentialInput) => !!i.username?.trim() || !!i.password || i.trustedCert !== undefined;
+
+/** O cadastro e a senha ficam em coleções separadas: se o portal caiu entre as duas gravações, a senha não é a deste cadastro. */
+const senhaIncompleta = (r: VpnNetworkRecord, s: VpnSecretRecord | undefined) => !!r.versaoDaSenha && r.versaoDaSenha !== s?.versao;
+
+const SALVE_DE_NOVO = 'O último salvamento desta VPN não terminou. Edite a VPN e informe o usuário e a senha de novo.';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -187,6 +197,7 @@ export class VpnService {
       notes: input.notes?.trim() || null,
       createdBy: autor.id,
       pendente: !!autor.aprovacao,
+      versaoDaSenha: trazSenha(input) ? now : undefined,
       createdAt: now,
       updatedAt: now,
     };
@@ -195,7 +206,7 @@ export class VpnService {
       result: true,
       junto: evento('vpn.create', autor, rec),
     }));
-    await this.saveCredential(rec.id, input);
+    await this.saveCredential(rec.id, input, now);
     return rec;
   }
 
@@ -232,13 +243,17 @@ export class VpnService {
 
   /** `versao`: o updatedAt que o administrador viu. */
   aprovar(id: string, versao: string, autor: AutorDaVpn): Promise<void> {
-    return this.naVez(id, () => this.store.mutate<VpnNetworkRecord, void>(VPN, (rows) => {
-      const atual = rows.find((r) => r.id === id);
-      if (!atual) throw new NotFoundException('rede VPN não encontrada');
-      if (atual.updatedAt !== versao) throw new ConflictException('Esta VPN mudou depois que você abriu a tela. Confira os dados e aprove de novo.');
-      const aprovada = { ...atual, pendente: false, updatedAt: versaoDepoisDe(atual) };
-      return { rows: rows.map((r) => (r.id === id ? aprovada : r)), result: undefined, junto: evento('vpn.aprovar', autor, aprovada) };
-    }));
+    return this.naVez(id, async () => {
+      const senha = await this.readSecret(id);
+      return this.store.mutate<VpnNetworkRecord, void>(VPN, (rows) => {
+        const atual = rows.find((r) => r.id === id);
+        if (!atual) throw new NotFoundException('rede VPN não encontrada');
+        if (atual.updatedAt !== versao) throw new ConflictException('Esta VPN mudou depois que você abriu a tela. Confira os dados e aprove de novo.');
+        if (senhaIncompleta(atual, senha)) throw new ConflictException(SALVE_DE_NOVO);
+        const aprovada = { ...atual, pendente: false, updatedAt: versaoDepoisDe(atual) };
+        return { rows: rows.map((r) => (r.id === id ? aprovada : r)), result: undefined, junto: evento('vpn.aprovar', autor, aprovada) };
+      });
+    });
   }
 
   update(id: string, input: UpdateVpnNetworkInput, autor: AutorDaVpn = { id: null }): Promise<VpnNetworkRecord> {
@@ -249,6 +264,8 @@ export class VpnService {
     this.validate(input);
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('rede VPN não encontrada');
+    const trocaSenha = trazSenha(input);
+    if (trocaSenha && !(input.username?.trim() && input.password) && senhaIncompleta(existing, await this.readSecret(id))) throw new BadRequestException(SALVE_DE_NOVO);
     const updated: VpnNetworkRecord = {
       ...existing,
       label: input.label?.trim() ?? existing.label,
@@ -268,6 +285,7 @@ export class VpnService {
     };
     const repete = !!autor.aprovacao && this.mudaConexao(existing, updated, input);
     if (repete) updated.pendente = true;
+    if (trocaSenha) updated.versaoDaSenha = updated.updatedAt;
     await this.store.mutate<VpnNetworkRecord, true>(VPN, (rows) => {
       const idx = rows.findIndex((r) => r.id === id);
       if (idx < 0) throw new NotFoundException('rede VPN não encontrada');
@@ -277,7 +295,7 @@ export class VpnService {
     });
     // Desabilitada ou aguardando aprovação não continua conectada, e cai antes de a senha nova entrar.
     if (updated.active === false || repete) await this.setActive(id, false);
-    await this.saveCredential(id, input);
+    await this.saveCredential(id, input, updated.updatedAt);
     return updated;
   }
 
@@ -304,11 +322,11 @@ export class VpnService {
    * Grava a credencial da VPN cifrada. Campo vazio ou ausente mantém o valor
    * salvo (a senha é só de escrita: a tela nunca a recebe de volta).
    */
-  private async saveCredential(networkId: string, input: VpnCredentialInput): Promise<void> {
+  private async saveCredential(networkId: string, input: VpnCredentialInput, versao: string): Promise<void> {
     const username = input.username?.trim();
     const password = input.password;
     const certGiven = input.trustedCert !== undefined;
-    if (!username && !password && !certGiven) return;
+    if (!trazSenha(input)) return;
     const now = new Date().toISOString();
     await this.store.mutate<VpnSecretRecord, true>(SECRETS, (rows) => {
       const idx = rows.findIndex((r) => r.networkId === networkId);
@@ -318,6 +336,7 @@ export class VpnService {
         username: username ? this.vault.encrypt(username) : prev?.username ?? '',
         password: password ? this.vault.encrypt(password) : prev?.password ?? '',
         trustedCert: certGiven ? normalizeCert(input.trustedCert) : prev?.trustedCert ?? null,
+        versao,
         updatedAt: now,
       };
       const next = [...rows];
@@ -481,7 +500,7 @@ export class VpnService {
     for (const [id, requestedAt] of Object.entries(st.active)) {
       const rec = rows.find((r) => r.id === id);
       const sec = secrets.find((x) => x.networkId === id);
-      if (!rec || !rec.active || rec.pendente || !VpnService.hasCredential(sec)) continue;
+      if (!rec || !rec.active || rec.pendente || senhaIncompleta(rec, sec) || !VpnService.hasCredential(sec)) continue;
       const hp = parseHostPort(rec.gateway);
       if (!hp) continue;
       out.push({

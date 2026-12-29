@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { lookup } from 'dns/promises';
 import { BlockList, isIP } from 'net';
 import { networkInterfaces } from 'os';
@@ -24,15 +24,13 @@ export interface RedeDoCliente {
   rotas: string[];
 }
 
-/** Endereços do servidor do portal na internet. */
+/** Endereços do servidor do portal na internet. Sem conseguir saber quais são, não há como conferir: recusa. */
 async function publicosDoPortal(): Promise<string[]> {
   const url = process.env.PORTAL_PUBLIC_URL;
   if (!url) return [];
-  try {
-    return await redeLocal.resolver(new URL(url).hostname);
-  } catch {
-    return []; // sem DNS, o endereço do cliente também não é encontrado
-  }
+  const ips = await redeLocal.resolver(new URL(url).hostname).catch(() => [] as string[]);
+  if (ips.length === 0) throw new ServiceUnavailableException('Não consegui conferir este endereço agora. Tente de novo em instantes.');
+  return ips;
 }
 
 function recusaDoIp(ip: string, publicos: string[], vpn: RedeDoCliente | null): string | null {

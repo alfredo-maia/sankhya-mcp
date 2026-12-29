@@ -35,6 +35,18 @@ describe('gerente: endereço do cliente', () => {
     for (const alvo of ['ftp://203.0.113.10', 'nao-e-url', 'http://inventado.exemplo.com']) expect([alvo, (await criar({ baseUrl: alvo })).status]).toEqual([alvo, 400]);
   });
 
+  it('sem conseguir conferir o endereço do próprio portal, recusa em vez de deixar passar', async () => {
+    const guardado = nomes['portal.exemplo.com'];
+    try {
+      delete nomes['portal.exemplo.com'];
+      for (const alvo of ['198.51.100.7', '203.0.113.10', 'erp.exemplo.com']) expect([alvo, (await criar({ baseUrl: `http://${alvo}` })).status]).toEqual([alvo, 503]);
+      nomes['portal.exemplo.com'] = [];
+      expect((await criar({ baseUrl: 'http://198.51.100.7' })).status).toBe(503);
+      expect((await criar({ baseUrl: 'http://198.51.100.7' }, p.admin)).status).toBe(201);
+    } finally { nomes['portal.exemplo.com'] = guardado; }
+    expect((await criar({ baseUrl: 'http://203.0.113.10' })).status).toBe(201);
+  });
+
   it('endereço público é aceito', async () => {
     for (const alvo of ['https://203.0.113.10:8443', 'http://erp.exemplo.com/mge']) expect([alvo, (await criar({ baseUrl: alvo })).status]).toEqual([alvo, 201]);
   });
