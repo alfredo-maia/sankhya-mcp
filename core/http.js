@@ -57,7 +57,7 @@ function gatewayRejectionOf(e) {
 // de mgeSession/cookie. Repete UMA vez, com token novo, só quando a chamada não
 // chegou a rodar: HTTP 401 do Gateway (token recusado) ou status 3 do ERP. Nunca
 // repete depois de a ação responder (mesma regra do retrySession 'status3', #137).
-async function postViaGateway(serviceName, body, { module, resourceID, retrySession, timeoutMs, json, charset = "UTF-8" }) {
+async function postViaGateway(serviceName, body, { module, resourceID, retrySession, timeoutMs, prazo, json, charset = "UTF-8" }) {
     let force = false;
     for (let attempt = 0; ; attempt++) {
         const token = await getGatewayToken({ force });
@@ -67,7 +67,7 @@ async function postViaGateway(serviceName, body, { module, resourceID, retrySess
             : { "Authorization": `Bearer ${token}`, "Content-Type": `text/xml;charset=${charset}` };
         const start = Date.now();
         try {
-            const r = await axios.post(url, json ? { serviceName, requestBody: body } : body, { headers, timeout: timeoutMs });
+            const r = await noPrazo(prazo, timeoutMs, (timeout) => axios.post(url, json ? { serviceName, requestBody: body } : body, { headers, timeout }));
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: json ? r.data?.status : undefined, via: "gateway" });
             if (attempt === 0 && retrySession && isStatus3(r.data)) { force = true; continue; }
             return r;
@@ -80,12 +80,20 @@ async function postViaGateway(serviceName, body, { module, resourceID, retrySess
     }
 }
 
+// Envia dentro do prazo e desconta só o tempo do envio: login e token não gastam o prazo da consulta.
+async function noPrazo(prazo, timeoutMs, enviar) {
+    if (!prazo) return enviar(timeoutMs);
+    const inicio = Date.now();
+    try { return await enviar(Math.max(1, prazo.restaMs)); } finally { prazo.restaMs -= Date.now() - inicio; }
+}
+
+// prazo: { restaMs } dividido entre várias chamadas (core/relay.js); vale no lugar de timeoutMs.
 // timeoutMs: limite desta chamada; o padrão é SANKHYA_HTTP_TIMEOUT_MS. Serviços que montam
 // arquivos no servidor (ex.: AdministracaoServidorSP.getLog) passam um limite maior.
-async function callJson(serviceName, requestBody, { module = "mge", resourceID = null, retrySession = true, timeoutMs = HTTP_TIMEOUT_MS } = {}) {
+async function callJson(serviceName, requestBody, { module = "mge", resourceID = null, retrySession = true, timeoutMs = HTTP_TIMEOUT_MS, prazo = null } = {}) {
     if (isGatewayTransport()) {
         try {
-            const r = await postViaGateway(serviceName, requestBody, { module, resourceID, retrySession, timeoutMs, json: true });
+            const r = await postViaGateway(serviceName, requestBody, { module, resourceID, retrySession, timeoutMs, prazo, json: true });
             return { ok: isSuccessStatus(r.data), data: r.data, error: extractErrorMessage(r.data) };
         } catch (e) {
             // recusa do Gateway vira resultado com erro, como o status 0 do ERP
@@ -109,7 +117,7 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
         const payload = { serviceName, requestBody };
         const start = Date.now();
         try {
-            const r = await axios.post(url, payload, { headers, timeout: timeoutMs });
+            const r = await noPrazo(prazo, timeoutMs, (timeout) => axios.post(url, payload, { headers, timeout }));
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: r.data?.status });
             if (sessionRejected(r.data, retrySession) && attempt < MAX_RELOGIN_RETRIES) {
                 session = await getSession(true);

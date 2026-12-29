@@ -10,7 +10,7 @@ Tempo esgotado, ou HTTP 408, 504 e 524, no caminho principal não aciona a reser
 **Prova:** `node tests/consulta-lenta.test.js uma-vez`
 
 ### AC-02: o mesmo prazo de antes, para um envio só
-A consulta tem 40 s no total, somados os dois caminhos. Uma que leva 30 s agora termina, em vez de ser cortada aos 20 s. A reserva usa só o tempo que sobrou.
+A consulta tem 40 s no total, somados os dois caminhos. Uma que leva 30 s agora termina, em vez de ser cortada aos 20 s. A reserva usa só o tempo que sobrou, e não é acionada se sobrou menos de meio segundo. O tempo de login não gasta esse prazo, nem quando a sessão vence no meio. O gateway espera 90 s, para a mensagem chegar mesmo com login lento.
 
 **Prova:** `node tests/consulta-lenta.test.js prazo`
 
@@ -27,6 +27,5 @@ O erro informa quanto tempo esperou, que a consulta ainda pode estar rodando no 
 ## Limites aceitos
 - O MCP não cancela no Sankhya a consulta que passou do prazo.
 - O agente ainda pode insistir: a mensagem orienta, não bloqueia.
-- Tempo de login não entra no prazo da consulta.
-- `SANKHYA_QUERY_TIMEOUT_MS` muda o prazo; precisa ficar abaixo dos 60 s do gateway.
+- `SANKHYA_QUERY_TIMEOUT_MS` muda o prazo; somado a dois logins, precisa ficar abaixo dos 90 s do gateway.
 - Gravação sem resposta fica para a próxima entrega da #193.

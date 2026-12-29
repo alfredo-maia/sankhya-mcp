@@ -9,6 +9,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { falhaDeLogin } from '../core/login-block.js';
+import { callOptionsFor } from '../core/tool-timeouts.js';
 
 const RELAY = 'ActionButtonsSP.executeJava';
 const DIRETO = 'DbExplorerSP.executeQuery';
@@ -20,7 +21,8 @@ const erp = createServer(async (req, res) => {
     for await (const _ of req); // consome o corpo
     const servico = new URL(req.url, 'http://x').searchParams.get('serviceName');
     if (servico !== 'MobileLoginSP.login') recebidas.push(servico);
-    const { espera = 0, http = 200, corpo } = regra[servico] ?? {};
+    const r = regra[servico];
+    const { espera = 0, http = 200, corpo } = (Array.isArray(r) ? r.shift() : r) ?? {};
     await new Promise((r) => setTimeout(r, espera));
     if (res.destroyed) return;
     res.writeHead(http, { 'Content-Type': 'application/json' });
@@ -73,6 +75,21 @@ const grupos = {
         assert.equal(r.isError, true);
         assert.ok(r.ms < 2900, `os dois caminhos juntos respeitam o prazo: ${r.ms} ms`);
         assert.match(r.texto, /Não repita a mesma consulta/);
+        // login lento não gasta o prazo da consulta: nem o primeiro, nem o refeito porque a sessão venceu
+        const venceu = { corpo: { status: '3', statusMessage: 'Não autorizado.' } };
+        for (const regras of [
+            { 'MobileLoginSP.login': { espera: 900 }, [RELAY]: { espera: 600, http: 500, corpo: {} }, [DIRETO]: { espera: 1000 } },
+            { 'MobileLoginSP.login': [{}, { espera: 900 }], [RELAY]: [venceu, { espera: 600, http: 500, corpo: {} }], [DIRETO]: { espera: 1000 } },
+        ]) {
+            const ok = await consultar(regras);
+            assert.ok(!ok.isError, ok.texto);
+            assert.equal(recebidas.at(-1), DIRETO);
+        }
+        // quase sem tempo, a reserva não é acionada: a consulta seria cortada logo depois de chegar ao ERP
+        assert.equal((await consultar({ [RELAY]: { espera: 700, http: 500, corpo: {} } }, { SANKHYA_QUERY_TIMEOUT_MS: '1000' })).isError, true);
+        assert.deepEqual(recebidas, [RELAY]);
+        // o gateway espera o pior caso (dois logins de 20 s e a consulta de 40 s): a pessoa recebe esta mensagem, e não um corte cru
+        assert.ok(callOptionsFor('mge_dbexplorer_query').timeout > 80000);
     },
     async reserva() {
         for (const falha of [{ http: 500, corpo: {} }, { corpo: { status: '0', statusMessage: 'sem permissão no botão' } }]) {

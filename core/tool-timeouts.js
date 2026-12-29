@@ -6,6 +6,10 @@ export const LONG_TOOL_TIMEOUT_MS = 300000;
 
 const LONGAS = new Set(["mge_servidor_log", "mge_relatorio_gerar", "mge_modulo_baixar_jar", "mge_modulo_descompilar_jar"]);
 
+// Consulta SQL: até 40 s (core/relay.js), mais dois logins de até 20 s (o primeiro e o refeito se a sessão venceu).
+const CONSULTA_MS = 90000;
+
 export function callOptionsFor(name) {
+    if (name === "mge_dbexplorer_query") return { timeout: CONSULTA_MS };
     return LONGAS.has(name) ? { timeout: LONG_TOOL_TIMEOUT_MS } : undefined;
 }
