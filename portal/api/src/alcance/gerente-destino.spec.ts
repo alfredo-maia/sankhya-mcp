@@ -51,6 +51,24 @@ describe('gerente: endereço do cliente', () => {
     expect((await criar({ baseUrl: 'http://203.0.113.10' })).status).toBe(201);
   });
 
+  it('IPv6 não é aceito: o portal não sabe quais são os do servidor; o nome que também tem IPv4 vale por ele', async () => {
+    Object.assign(nomes, {
+      'so6.exemplo.com': ['2606:4700::10'], 'duplo.exemplo.com': ['203.0.113.10', '2606:4700::10'], 'duplo-dentro.exemplo.com': ['172.31.0.7', '2606:4700::10'],
+      'disfarcado.exemplo.com': ['203.0.113.10', '::ffff:172.31.0.7'], 'local6.exemplo.com': ['203.0.113.10', 'fd00::7'],
+    });
+    const situacao = async (alvo: string) => (await criar({ baseUrl: `http://${alvo}` })).status;
+    const faixas = jest.spyOn(redeLocal, 'faixas');
+    try {
+      for (const alvo of ['[2606:4700::10]', '[2a02:4780::1]', 'so6.exemplo.com', 'duplo-dentro.exemplo.com', 'disfarcado.exemplo.com', 'local6.exemplo.com']) expect([alvo, await situacao(alvo)]).toEqual([alvo, 400]);
+      faixas.mockReturnValue(['172.31.0.0/16', 'fe80::1/64']);
+      expect(await situacao('duplo.exemplo.com')).toBe(201);
+      // com IPv6 no servidor, a conexão poderia sair por ele
+      faixas.mockReturnValue(['172.31.0.0/16', '2a02:4780::1/48']);
+      for (const alvo of ['duplo.exemplo.com', '[2a02:4780::1]']) expect([alvo, await situacao(alvo)]).toEqual([alvo, 400]);
+      expect(await situacao('203.0.113.10')).toBe(201);
+    } finally { faixas.mockReturnValue(['172.31.0.0/16']); }
+  });
+
   it('endereço público é aceito', async () => {
     for (const alvo of ['https://203.0.113.10:8443', 'http://erp.exemplo.com/mge']) expect([alvo, (await criar({ baseUrl: alvo })).status]).toEqual([alvo, 201]);
   });

@@ -15,7 +15,7 @@ O gerente cadastra VPN e edita e exclui só as que criou. Se um cliente fora do 
 **Prova:** `cd portal/api && npx jest gerente-vpn gerente-rotas gerente-rede-auditoria`
 
 ### AC-03: endereço do cliente
-No cliente do gerente, os endereços do próprio servidor são recusados (se o portal não consegue conferir quais são, recusa também), e um endereço de rede interna só é aceito se a VPN do cliente estiver conectada e alcançar esse endereço. Vale também para um nome de site que aponta para dentro, para os nós do ativador e para localizar botões. A conferência é feita ao salvar e de novo toda vez que o portal entrega a senha (teste, vínculo e sessão do MCP). Para o cliente cadastrado pelo administrador, nada muda.
+No cliente do gerente, os endereços do próprio servidor são recusados (se o portal não consegue conferir quais são, recusa também), e um endereço de rede interna só é aceito se a VPN do cliente estiver conectada e alcançar esse endereço. Endereço IPv6 não é aceito, porque o portal não enxerga os do próprio servidor; um nome que também tem IPv4 vale por ele. Vale também para um nome de site que aponta para dentro, para os nós do ativador e para localizar botões. A conferência é feita ao salvar e de novo toda vez que o portal entrega a senha (teste, vínculo e sessão do MCP). Para o cliente cadastrado pelo administrador, nada muda.
 
 **Prova:** `cd portal/api && npx jest gerente-destino gerente-credencial`
 

@@ -18,6 +18,14 @@ for (const [rede, bits] of [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0',
 
 const PROPRIO = 'Este endereço é do próprio servidor do portal ou não é acessível de fora. Informe o endereço do Sankhya da empresa.';
 
+const SEM_IPV6 = 'Endereço IPv6 não é aceito aqui. Informe o endereço IPv4 ou o nome do Sankhya da empresa.';
+
+/**
+ * O contêiner não enxerga os IPv6 da máquina, então não dá para saber se um deles é do próprio servidor.
+ * Sem IPv6 no portal, a conexão de um nome com os dois sai pelo IPv4, que é conferido.
+ */
+const saiPorIpv6 = () => redeLocal.faixas().some((f) => f.includes(':') && !/^(fe80|::1\/)/i.test(f));
+
 /** VPN do cliente: as rotas valem só com ela conectada. */
 export interface RedeDoCliente {
   conectada: boolean;
@@ -36,8 +44,11 @@ async function publicosDoPortal(): Promise<string[]> {
 
 function recusaDoIp(ip: string, publicos: string[], vpn: RedeDoCliente | null): string | null {
   if (publicos.includes(ip)) return PROPRIO;
-  // IPv6: só internet. As outras faixas incluem o IPv4 disfarçado (::ffff:a.b.c.d, 64:ff9b::, 2002::)
-  if (isIP(ip) === 6) return /^[23]/.test(ip) && !ip.startsWith('2002:') && !isBlockedIp(ip) ? null : PROPRIO;
+  // As faixas de IPv6 fora da internet incluem o IPv4 disfarçado (::ffff:a.b.c.d, 64:ff9b::, 2002::)
+  if (isIP(ip) === 6) {
+    if (!/^[23]/.test(ip) || ip.startsWith('2002:') || isBlockedIp(ip)) return PROPRIO;
+    return saiPorIpv6() ? SEM_IPV6 : null;
+  }
   if (redeLocal.faixas().some((f) => ipInCidr(ip, f))) return PROPRIO;
   if (!INTERNAS.check(ip)) return isBlockedIp(ip) ? PROPRIO : null;
   if (!vpn) return 'Este endereço é de rede interna: escolha a VPN da empresa no cadastro do cliente.';
@@ -66,4 +77,5 @@ export async function conferirDestino(alvo: string, vpn: RedeDoCliente | null): 
     const recusa = recusaDoIp(ip, publicos, vpn);
     if (recusa) throw new BadRequestException(recusa);
   }
+  if (!ips.some((ip) => isIP(ip) === 4)) throw new BadRequestException(SEM_IPV6);
 }
