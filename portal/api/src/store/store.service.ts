@@ -11,7 +11,9 @@ import { PgStore } from './pg-store';
 /**
  * Fachada de persistência. Escolhe o backend em tempo de construção:
  *   - PORTAL_DATABASE_URL definido  -> Postgres (PgStore)
- *   - caso contrário                -> arquivos JSON (JsonStore)  [default/dev/CI]
+ *   - caso contrário                -> arquivos JSON (JsonStore), só em desenvolvimento e teste
+ *
+ * Em produção, sem o banco o portal não sobe: os arquivos ficariam no contêiner e sumiriam na próxima publicação.
  *
  * A interface (readAll / mutate) é idêntica à original, então os serviços de
  * domínio não mudam ao trocar de backend.
@@ -22,7 +24,10 @@ export class StoreService implements OnModuleInit, OnApplicationShutdown {
   private readonly backend: StoreBackend;
 
   constructor() {
-    const url = process.env.PORTAL_DATABASE_URL;
+    const url = process.env.PORTAL_DATABASE_URL?.trim();
+    if (!url && process.env.NODE_ENV === 'production') {
+      throw new Error('PORTAL_DATABASE_URL não definido: em produção os dados do portal ficam no Postgres.');
+    }
     this.backend = url ? new PgStore(url) : new JsonStore();
   }
 
