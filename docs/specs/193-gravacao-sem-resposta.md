@@ -9,7 +9,7 @@ Quando o Sankhya demora mais de 20 s, o MCP desiste de esperar, mas a gravação
 ### AC-01: a gravação sem resposta é enviada uma vez só
 O caminho direto só é usado com prova de que nada foi gravado: o próprio Sankhya negou o acesso à ação interna (resposta identificada como dele, com uma recusa de acesso conhecida), ou a ação recusou o pedido ao validar, antes de gravar. Qualquer outra falha encerra ali: tempo esgotado, conexão que cai, erro HTTP, resposta vazia, em HTML, ilegível ou desconhecida (mesmo com HTTP 200), ou erro no meio da ação.
 
-A repetição automática por sessão vencida ou token recusado também exige prova: a recusa precisa vir do próprio Sankhya (status 3 com a mensagem de sessão) ou do API Gateway (com o código dele). Sem prova, a sessão é renovada para a próxima chamada e a gravação não é reenviada. Leituras continuam como antes.
+A repetição automática por sessão vencida ou token recusado também exige prova: a recusa precisa vir do próprio Sankhya (status 3 com a mensagem de sessão) ou do API Gateway (com o código dele). Sem prova, a sessão é renovada para a próxima chamada e a gravação não é reenviada. Quando o Sankhya pede o token do Gateway, a gravação também não é reenviada: a próxima chamada já sai com o token. Leituras continuam como antes.
 
 **Prova:** `node tests/gravacao-sem-resposta.test.js uma-vez`
 

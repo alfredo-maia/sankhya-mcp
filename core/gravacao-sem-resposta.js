@@ -45,9 +45,6 @@ export function acaoRecusada(data, servico) {
     return !!r?.identificada && ['0', '3'].includes(r.status) && acessoNegado(r.mensagem);
 }
 
-/** A resposta é uma recusa (status 0 ou 3) do próprio Sankhya? */
-export const recusaDoSankhya = (data, servico) => ['0', '3'].includes(respostaDoSankhya(data, servico)?.status);
-
 /** Página no lugar da resposta de uma gravação: não diz se ela foi recebida. */
 export function conferirPagina(data, servico, opcoes) {
     if (typeof data === 'string' && /<html/i.test(data) && !/^\s*<(\?xml|serviceResponse)/i.test(data) && ehGravacao(servico, opcoes)) throw new GravacaoSemResposta(`${servico} foi enviado ao Sankhya, mas voltou uma página no lugar da resposta.`);

@@ -3,12 +3,12 @@
 // para o arquivo monolítico original).
 import axios from "axios";
 import { mesmoServidor } from "./mesmo-servidor.js";
-import { GravacaoSemResposta, conferirPagina, ehGravacao, erroDeEnvio, recusaDoSankhya, sessaoRecusada } from "./gravacao-sem-resposta.js";
+import { GravacaoSemResposta, conferirPagina, ehGravacao, erroDeEnvio, sessaoRecusada } from "./gravacao-sem-resposta.js";
 import FormData from "form-data";
 import { BASE_URL, HTTP_TIMEOUT_MS, MAX_RELOGIN_RETRIES, ALLOW_WRITE, log, xmlEscape } from "./config.js";
 import { getSession, looksLikeSessionExpired, isSuccessStatus, extractErrorMessage } from "./session.js";
 import { precisaPaginar, paginarLoadRecords } from "./gateway-paging.js";
-import { isGatewayConfigured, gatewayAttachMode, gatewayTokenHeader, looksLikeGatewayGate, noteGate, getGatewayToken, isGatewayTransport, gatewayApiBase } from "./gateway.js";
+import { isGatewayConfigured, gatewayAttachMode, gatewayTokenHeader, looksLikeGatewayGate, noteGate, pediuToken, getGatewayToken, isGatewayTransport, gatewayApiBase } from "./gateway.js";
 
 // resourceID (opcional) vai na URL, como os clientes Flex/HTML5 do produto fazem:
 // em versões com a camada de autorização, gravar entidades do dicionário
@@ -114,7 +114,7 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
     }
     let session = await getSession();
     let lastResult = null;
-    let attachToken = gatewayAttachMode() === "always" && isGatewayConfigured();
+    let attachToken = (gatewayAttachMode() === "always" || pediuToken()) && isGatewayConfigured();
     let gwRetried = false;
     for (let attempt = 0; attempt <= MAX_RELOGIN_RETRIES; attempt++) {
         // mgeSession na URL é obrigatório para o módulo mgecom (o Cookie sozinho não
@@ -136,9 +136,10 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
             }
             conferirPagina(r.data, serviceName, { leitura });
             // Opção C: trava do Gateway detectada -> obtém o access_token e re-tenta uma vez com o header `token`.
+            // Gravação não é reenviada: o texto não prova que ela foi barrada. A próxima chamada já leva o token.
             if (!isSuccessStatus(r.data) && looksLikeGatewayGate(r.data)) {
                 noteGate(r.data, serviceName);
-                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES && (!ehGravacao(serviceName) || recusaDoSankhya(r.data, serviceName))) {
+                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES && !ehGravacao(serviceName, { leitura })) {
                     gwRetried = true;
                     attachToken = true;
                     try { await getGatewayToken({ force: true }); continue; }
@@ -169,7 +170,7 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
         return { ok: true, data: await post(xmlBody) };
     }
     let session = await getSession();
-    let attachToken = gatewayAttachMode() === "always" && isGatewayConfigured();
+    let attachToken = (gatewayAttachMode() === "always" || pediuToken()) && isGatewayConfigured();
     let gwRetried = false;
     for (let attempt = 0; attempt <= MAX_RELOGIN_RETRIES; attempt++) {
         const url = `${BASE_URL}/${module}/service.sbr?serviceName=${serviceName}&mgeSession=${session}${resParam(resourceID)}`;
@@ -190,7 +191,7 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
             // Opção C: trava do Gateway detectada na resposta XML -> token + re-tenta uma vez.
             if (looksLikeGatewayGate(r.data)) {
                 noteGate(r.data, serviceName);
-                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES && (!ehGravacao(serviceName) || recusaDoSankhya(r.data, serviceName))) {
+                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES && !ehGravacao(serviceName)) {
                     gwRetried = true;
                     attachToken = true;
                     try { await getGatewayToken({ force: true }); continue; }

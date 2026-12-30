@@ -21,10 +21,11 @@ const gravou = protocolo({ ok: true, saved: true, responseBody: '<r><NUCAMPO>555
 const recusa = (statusMessage, extra) => ({ serviceName: RELAY, status: '0', pendingPrinting: 'false', transactionId: 'BC0D03791D9959E3A08154735B2BBB46', statusMessage, ...extra });
 let regra = {}; // serviço -> { espera, http, corpo, cai }
 let recebidas = [];
+let tokens = [];
 const erp = createServer(async (req, res) => {
     for await (const _ of req); // consome o corpo
     const servico = new URL(req.url, 'http://x').searchParams.get('serviceName');
-    if (servico !== LOGIN) recebidas.push(servico);
+    if (servico !== LOGIN) { recebidas.push(servico); if (servico) tokens.push(req.headers.token); }
     const daVez = regra[servico] ?? (servico === LOGIN ? {} : regra['*']);
     const { espera = 0, http = 200, corpo, cai, desvio } = (Array.isArray(daVez) ? daVez.shift() : daVez) ?? {};
     if (desvio) return res.writeHead(307, { location: desvio }).end();
@@ -98,28 +99,36 @@ const grupos = {
         // [resposta, o agente é avisado]
         const semProva = {
             json: [...paginas.map((p) => [p, true]), ...[{ status: 3, statusMessage: 'desconhecida' }, { status: 3, statusMessage: NEGADO }, { status: '3', statusMessage: 'desconhecida' }, { status: '3' }, { status: '0', statusMessage: NEGADO }, { status: '7', statusMessage: NEGADO },
-                { serviceName: 'OutroSP.x', status: '3', statusMessage: NEGADO }, { status: 504, statusMessage: TRAVA }, { serviceName: 'OutroSP.x', status: '0', statusMessage: TRAVA }].map((corpo) => [{ corpo }, false])],
-            xml: [...paginas.map((p) => [p, true]), ...[xml(3, 'desconhecida'), xml(3, ''), xml(3, NEGADO, 'OutroSP.x'), xml(1, TRAVA), `erro ${TRAVA}`].map((corpo) => [{ corpo }, false])],
+                { serviceName: 'OutroSP.x', status: '3', statusMessage: NEGADO }, { status: 504, statusMessage: TRAVA }, { status: '0', statusMessage: TRAVA }, { serviceName: 'CACSP.incluirNota', status: '0', statusMessage: `Erro na integração: ${TRAVA}` }].map((corpo) => [{ corpo }, false])],
+            xml: [...paginas.map((p) => [p, true]), ...[xml(3, 'desconhecida'), xml(3, ''), xml(3, NEGADO, 'OutroSP.x'), xml(1, TRAVA), xml(0, TRAVA), `erro ${TRAVA}`].map((corpo) => [{ corpo }, false])],
             relay: [...paginas, { corpo: { status: 3, statusMessage: 'desconhecida' } }, { corpo: { status: 3, statusMessage: NEGADO } }, { corpo: { status: '3', statusMessage: 'desconhecida' } }, { corpo: { status: 504, statusMessage: TRAVA } }].map((p) => [p, true]),
             fixa: [...paginas.map((p) => [p, true]), ...[xml(3, 'desconhecida'), xml(3, NEGADO, 'OutroSP.x'), { status: '0', statusMessage: NEGADO }].map((corpo) => [{ corpo }, false])],
         };
         const comProva = {
-            json: [{ corpo: { status: '3', statusMessage: NEGADO } }, { http: 401, corpo: { status: '3', statusMessage: NEGADO } }, { corpo: { serviceName: 'CACSP.incluirNota', status: '3', statusMessage: 'Sessão expirada' } }, { corpo: { status: '0', statusMessage: TRAVA } }],
-            xml: [{ corpo: xml(3, NEGADO) }, { corpo: xml(3, Buffer.from(NEGADO, 'latin1').toString('base64') + '\n', 'CACSP.incluirNota') }, { http: 403, corpo: xml(3, NEGADO) }, { corpo: xml(0, TRAVA) }],
+            json: [{ corpo: { status: '3', statusMessage: NEGADO } }, { http: 401, corpo: { status: '3', statusMessage: NEGADO } }, { corpo: { serviceName: 'CACSP.incluirNota', status: '3', statusMessage: 'Sessão expirada' } }],
+            xml: [{ corpo: xml(3, NEGADO) }, { corpo: xml(3, Buffer.from(NEGADO, 'latin1').toString('base64') + '\n', 'CACSP.incluirNota') }, { http: 403, corpo: xml(3, NEGADO) }],
             relay: [{ corpo: { status: '3', statusMessage: NEGADO } }],
             fixa: [{ corpo: xml(3, NEGADO) }, { http: 401, corpo: xml(3, NEGADO) }],
         };
         const trava = { SANKHYA_GATEWAY_CLIENT_ID: 'c', SANKHYA_GATEWAY_CLIENT_SECRET: 's', SANKHYA_GATEWAY_X_TOKEN: 'x', SANKHYA_GATEWAY_CONFIG: path.join(raiz, 'nao-existe'), SANKHYA_GATEWAY_AUTH_URL: `http://127.0.0.1:${erp.address().port}/authenticate` };
         for (const [forma, [name, args, alvo]] of Object.entries(formas)) await comMcp({}, trava, async (client) => {
             const enviar = async (p) => {
-                recebidas = [];
+                recebidas = []; tokens = [];
                 regra = { [alvo]: [p], null: forma === 'fixa' ? upload : { corpo: { access_token: 't', expires_in: 300 } } };
                 const r = await client.callTool({ name, arguments: args });
-                return { envios: recebidas.filter((s) => s), erro: r.isError === true, texto: r.content.map((c) => c.text ?? '').join('') };
+                return { tokens, envios: recebidas.filter((s) => s), erro: r.isError === true, texto: r.content.map((c) => c.text ?? '').join('') };
             };
             for (const [p, avisa] of semProva[forma]) {
                 const r = await enviar(p);
                 assert.deepEqual([forma, p, r.envios, avisa ? AVISO.test(r.texto) && r.erro : AVISO.test(r.texto)], [forma, p, [alvo], avisa]);
+            }
+            if (forma === 'json' || forma === 'xml') {
+                // o Sankhya pediu o token do Gateway: esta gravação não é reenviada, e a próxima já sai com ele
+                assert.deepEqual((await enviar({})).tokens, ['t']);
+                // consulta não duplica nada e continua repetindo na hora
+                recebidas = []; regra = { 'DbExplorerSP.executeQuery': [{ corpo: forma === 'xml' ? xml(0, TRAVA) : { status: '0', statusMessage: TRAVA } }], null: { corpo: { access_token: 't', expires_in: 300 } } };
+                await client.callTool({ name, arguments: { ...args, serviceName: 'DbExplorerSP.executeQuery' } });
+                assert.deepEqual(recebidas.filter((s) => s), ['DbExplorerSP.executeQuery', 'DbExplorerSP.executeQuery']);
             }
             for (const p of comProva[forma]) {
                 const r = await enviar(p);

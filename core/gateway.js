@@ -208,6 +208,9 @@ export function noteGate(data, service) {
     return reason;
 }
 
+/** Este Sankhya já pediu o token do Gateway? Então as próximas chamadas saem com ele. */
+export const pediuToken = () => lastGate !== null;
+
 // Snapshot para diagnóstico/tool: como "nos identificamos isso no futuro".
 export function gatewayStatus() {
     const cfg = gatewayConfig();
