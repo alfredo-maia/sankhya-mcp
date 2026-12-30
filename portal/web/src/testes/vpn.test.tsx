@@ -52,7 +52,8 @@ describe('VPN do gerente', () => {
     portal({ redes: [rede('minha', { podeEditar: true, gateway: 'nova.exemplo.com:443', pendente: true, ...PARADA })] });
     await u.click(screen.getByRole('button', { name: /^Salvar/ }));
     await waitFor(() => expect(salvar).toHaveBeenCalledWith('minha', expect.objectContaining({ gateway: 'nova.exemplo.com:443' })));
-    expect(salvar.mock.calls[0][1]).not.toHaveProperty('password');
+    // nem a senha nem a anotação que ele não mudou vão no envio
+    for (const campo of ['password', 'notes']) expect(salvar.mock.calls[0][1]).not.toHaveProperty(campo);
     await screen.findByText('Aguardando aprovação');
     screen.getByText('nova.exemplo.com:443');
 

@@ -31,10 +31,11 @@ Não aparece na lista de pessoas, nos superiores, nos acessos, nas consultas nem
 
 ## O que continua
 - Trocar endereço, VPN ou tipo de conexão de um cliente exige digitar de novo as credenciais (Administrador).
-- Se um Cliente Especial usa a mesma VPN de um cliente comum, o Administrador vê e testa essa VPN, mas não a muda, não exclui nem desconecta.
+- Se um Cliente Especial usa a mesma VPN de um cliente comum, o Administrador vê e testa essa VPN, mas não a muda, não exclui nem desconecta, e não recebe as observações dela. Em qualquer VPN, a observação que cita Cliente Especial ou Master também não aparece.
 - Ninguém troca o próprio perfil, e sempre sobra um Master.
 
 ## Limites aceitos
+- Texto que o Master digita no cadastro de algo comum (nome e endereço de VPN dividida, nome de pessoa, dados de cliente comum) aparece como foi digitado. O que é dividido com um Cliente Especial deve ter nome neutro.
 - Nome de usuário, número de WhatsApp e endereço curto são únicos: repetir um que é de Master ou de Cliente Especial revela que está em uso, mas não por quem.
 - Quem viu um cliente antes de ele ser marcado continua sabendo que ele existia. Por isso o Master marca já no cadastro.
 - O valor gravado dos perfis e os textos das telas do Master estão no código da página, que é o mesmo para todos.

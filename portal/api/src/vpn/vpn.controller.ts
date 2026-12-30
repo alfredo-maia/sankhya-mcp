@@ -45,14 +45,15 @@ export class VpnController {
   @Get()
   @Roles('admin', 'gerente')
   async list(@CurrentUser() ator: AuthUser): Promise<RedeVista[]> {
-    const [todas, minhas] = await Promise.all([this.vpn.listPublicWithStatus(), this.alcance.redes(ator)]);
-    if (!minhas) return todas;
-    // quem cadastrou só o Master vê; a anotação e o erro de conflito podem citar um Cliente Especial
+    const [todas, minhas, cita] = await Promise.all([this.vpn.listPublicWithStatus(), this.alcance.redes(ator), this.alcance.citaDeFora(ator)]);
+    if (!minhas || !cita) return todas;
+    // quem cadastrou só o Master vê; a anotação e o erro de conflito podem citar um Cliente Especial,
+    // mesmo na VPN que ele cadastrou, porque o Master também escreve nela
     return todas
       .filter((r) => minhas.has(r.id))
       .map(({ notes, createdBy: _c, versaoDaSenha: _v, ...r }) => {
-        const { propria, compartilhada } = minhas.get(r.id)!;
-        return { ...r, ...(propria || !compartilhada ? { notes } : {}), lastError: semOutraVpn(r.tunnelState, r.lastError), podeDesconectar: !compartilhada, podeEditar: !compartilhada };
+        const { compartilhada } = minhas.get(r.id)!;
+        return { ...r, ...(compartilhada || cita(notes) ? {} : { notes }), lastError: semOutraVpn(r.tunnelState, r.lastError), podeDesconectar: !compartilhada, podeEditar: !compartilhada };
       });
   }
 

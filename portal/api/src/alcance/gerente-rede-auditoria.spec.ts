@@ -38,6 +38,24 @@ describe('gerente: VPN e auditoria', () => {
     expect((await p.admin.pedir('GET', '/vpn-networks')).body).toHaveLength(3);
   });
 
+  it('a anotação some da VPN dividida e da que cita alguém de fora, mesmo na que ele cadastrou', async () => {
+    const dela = (await ana.pedir('POST', '/vpn-networks', { label: 'vpn-da-ana', type: 'fortinet-ssl', gateway: 'vpn.exemplo.com:443', username: 'u', password: 's', notes: 'da ana' })).body.id;
+    const nota = async (q = ana) => (await q.pedir('GET', '/vpn-networks')).body.find((x: any) => x.id === dela).notes;
+    expect(await nota()).toBe('da ana');
+    const comum = await p.cliente(ana, { vpnNetworkId: dela });
+    const esp = await p.cliente(p.admin, { name: 'Oculta SA', vpnNetworkId: dela, especial: true });
+    await p.admin.pedir('PATCH', `/vpn-networks/${dela}`, { notes: 'também liga o servidor novo' });
+    expect(await nota()).toBeUndefined();
+    await p.admin.pedir('PATCH', `/vpn-networks/${dela}`, { notes: 'era também da OCULTA SA' });
+    expect((await p.editar(p.admin, esp, { vpnNetworkId: '' })).status).toBe(200);
+    expect(await nota()).toBeUndefined();
+    // e a edição dele, sem mexer na anotação, não a apaga
+    const editada = await ana.pedir('PATCH', `/vpn-networks/${dela}`, { label: 'vpn-da-ana-2' });
+    expect([editada.status, editada.body.label, editada.body.notes, await nota(p.admin)]).toEqual([200, 'vpn-da-ana-2', undefined, 'era também da OCULTA SA']);
+    for (const c of [comum, esp]) await p.admin.pedir('DELETE', `/clients/${c}`);
+    await p.admin.pedir('DELETE', `/vpn-networks/${dela}`);
+  });
+
   it('VPN de fora responde igual a uma inventada', async () => {
     for (const [m, r] of [['GET', 'status'], ['POST', 'test'], ['POST', 'disconnect']]) {
       const falso = await ana.pedir(m, `/vpn-networks/${randomUUID()}/${r}`);

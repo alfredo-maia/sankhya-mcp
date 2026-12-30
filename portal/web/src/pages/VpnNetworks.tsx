@@ -211,7 +211,8 @@ export function VpnNetworks({ admin }: { admin: boolean }) {
       if (form.password) dto.password = form.password;
       if (form.trustedCert.trim()) dto.trustedCert = form.trustedCert.trim();
       if (editing) {
-        dto.notes = form.notes.trim(); // vazio limpa o campo na API (vira null)
+        // vazio limpa o campo; sem mudança não vai, porque pode haver anotação que a pessoa não vê
+        if (form.notes.trim() !== (editing.notes ?? '')) dto.notes = form.notes.trim();
         await api.updateVpn(editing.id, dto);
       } else {
         if (form.notes.trim()) dto.notes = form.notes.trim();

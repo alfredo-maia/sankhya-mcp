@@ -16,8 +16,6 @@ export interface ClienteAlcancado {
 export interface RedeAlcancada {
   /** Também atende cliente fora do alcance dele: desconectar pararia o trabalho de outra empresa. */
   compartilhada: boolean;
-  /** Cadastrada por ele. */
-  propria: boolean;
 }
 
 /**
@@ -89,7 +87,7 @@ export class AlcanceService {
       const usam = clients.filter((c) => c.vpnNetworkId === r.id);
       const semCliente = usam.length === 0 && !!r.createdBy && administradores.has(r.createdBy);
       if (semCliente || usam.some((c) => meus.has(c.id))) {
-        alcance.set(r.id, { compartilhada: usam.some((c) => !meus.has(c.id)), propria: r.createdBy === ator.sub });
+        alcance.set(r.id, { compartilhada: usam.some((c) => !meus.has(c.id)) });
       }
     }
     return alcance;
