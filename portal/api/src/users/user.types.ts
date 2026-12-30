@@ -65,6 +65,11 @@ export interface UserPublic {
   createdBy: string | null;
 }
 
+/** O que a pessoa recebe de si mesma: quem a cadastrou e o superior podem ser um Master, que só outro Master vê. */
+export function toProprio(u: UserRecord): UserPublic {
+  return u.role === 'admin' ? toPublic(u) : { ...toPublic(u), createdBy: null, reportsTo: null };
+}
+
 export function toPublic(u: UserRecord): UserPublic {
   const {
     passwordHash: _p,

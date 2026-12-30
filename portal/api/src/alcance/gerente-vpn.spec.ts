@@ -127,8 +127,11 @@ describe('gerente: VPN própria', () => {
     const pode = async (quem: Pessoa, id: string) => [(await quem.pedir('PATCH', `/vpn-networks/${id}`, { label: 'z' })).status, (await quem.pedir('DELETE', `/vpn-networks/${id}`)).status];
     expect((await ver(ana, doChefe)).podeEditar).toBe(true);
     const deFora = await p.cliente(p.admin, { vpnNetworkId: minha, especial: true });
-    expect([(await ver(ana, minha)).podeEditar, await pode(ana, minha), await pode(beto, minha)]).toEqual([false, [403, 403], [404, 404]]);
-    await p.admin.pedir('DELETE', `/clients/${deFora}`);
+    // só o especial usa: some até para quem a cadastrou
+    expect([await ver(ana, minha), await pode(ana, minha), (await ana.pedir('POST', `/vpn-networks/${minha}/test`)).status]).toEqual([undefined, [404, 404], 404]);
+    const dividido = await p.cliente(p.admin, { vpnNetworkId: minha });
+    expect([(await ver(ana, minha)).podeEditar, await pode(ana, minha), await pode(beto, minha)]).toEqual([false, [403, 403], [403, 403]]);
+    for (const c of [deFora, dividido]) await p.admin.pedir('DELETE', `/clients/${c}`);
     expect(await pode(beto, minha)).toEqual([200, 204]);
     await p.marcar(comum);
     expect([await ver(ana, doChefe), await pode(ana, doChefe)]).toEqual([undefined, [404, 404]]);

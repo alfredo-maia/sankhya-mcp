@@ -70,7 +70,8 @@ export class AlcanceService {
   }
 
   /**
-   * VPNs do alcance; null = todas (Master). Fora: a usada só por Cliente Especial e a que um Master
+   * VPNs do alcance; null = todas (Master). Fora: a usada só por Cliente Especial,
+   * mesmo que ele a tenha cadastrado, e a que um Master
    * cadastrou e ainda não ligou a cliente nenhum, que pode ser de um especial a caminho.
    */
   async redes(ator: AuthUser): Promise<Map<string, RedeAlcancada> | null> {
@@ -85,10 +86,9 @@ export class AlcanceService {
     const alcance = new Map<string, RedeAlcancada>();
     for (const r of redes) {
       const usam = clients.filter((c) => c.vpnNetworkId === r.id);
-      const propria = r.createdBy === ator.sub;
       const semCliente = usam.length === 0 && !!r.createdBy && administradores.has(r.createdBy);
-      if (propria || semCliente || usam.some((c) => meus.has(c.id))) {
-        alcance.set(r.id, { compartilhada: usam.some((c) => !meus.has(c.id)), propria });
+      if (semCliente || usam.some((c) => meus.has(c.id))) {
+        alcance.set(r.id, { compartilhada: usam.some((c) => !meus.has(c.id)), propria: r.createdBy === ator.sub });
       }
     }
     return alcance;

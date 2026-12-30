@@ -97,4 +97,29 @@ describe('gerente: usuários', () => {
     expect((await ana.pedir('GET', `/me/consultas?usuario=${p.admin.id}`)).texto).toBe((await ana.pedir('GET', `/me/consultas?usuario=${randomUUID()}`)).texto);
     expect((await p.admin.pedir('GET', '/me/consultas')).texto).toContain('do-master');
   });
+
+  it('nem o próprio perfil, nem o login, nem os relatórios salvos dizem que há um Master', async () => {
+    await p.admin.pedir('PATCH', `/users/${ana.id}/profile`, { reportsTo: p.admin.id });
+    const eu = await ana.pedir('GET', '/auth/me');
+    expect([eu.body.id, eu.body.createdBy, eu.body.reportsTo]).toEqual([ana.id, null, null]);
+    expect((await p.login(ana.id)).user).toMatchObject({ id: ana.id, createdBy: null, reportsTo: null });
+    const cliente = await p.cliente(p.admin);
+    const receita = (id: string, userId: string) => ({ id, clientId: cliente, userId, nome: id, descricao: '', escopo: 'empresa', passos: [], criadaEm: '', atualizadaEm: '', usos: 0, ultimoUso: null });
+    await p.store.append('receitas', receita('do-master', p.admin.id)); await p.store.append('receitas', receita('de-beto', beto.id));
+    const donos = async (q: Pessoa) => Object.fromEntries((await q.pedir('GET', `/clients/${cliente}/receitas`)).body.map((r: any) => [r.id, r.dono]));
+    const nomeDeBeto = (await p.users.findById(beto.id))!.username;
+    expect(await donos(ana)).toEqual({ 'do-master': '(usuário removido)', 'de-beto': nomeDeBeto });
+    expect(await donos(p.admin)).toEqual({ 'do-master': 'chefe', 'de-beto': nomeDeBeto });
+  });
+
+  it('salva e apaga relatório da empresa pelo MCP, como o Master; o operador, não', async () => {
+    const clientId = await p.cliente(p.admin);
+    const salvar = async (quem: Pessoa) => {
+      const agentToken = (await quem.pedir('POST', '/me/tokens', { name: 'x' })).body.plaintext;
+      return p.interno('/internal/receitas/salvar', { agentToken, clientId, nome: 'Vendas', descricao: 'vendas do mês', escopo: 'empresa', passos: [{ tool: 'mge_dbexplorer_query', args: { sql: 'SELECT 1 FROM DUAL' } }] });
+    };
+    const operador = await p.pessoa('operador');
+    await p.conceder(p.admin, operador.id, clientId, 'write');
+    expect([(await salvar(ana)).status, (await salvar(operador)).status]).toEqual([200, 403]);
+  });
 });

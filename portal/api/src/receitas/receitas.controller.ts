@@ -66,7 +66,7 @@ export class ReceitasAdminController {
   @Get()
   async listar(@Param('clientId', new ParseUUIDPipe()) clientId: string, @CurrentUser() user: AuthUser) {
     await this.alcance.exigirCliente(user, clientId);
-    return this.receitas.listarDaEmpresa(clientId);
+    return this.receitas.listarDaEmpresa(clientId, await this.alcance.pessoas(user));
   }
 
   @Delete(':id')

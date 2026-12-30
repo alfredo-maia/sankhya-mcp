@@ -115,6 +115,7 @@ describe('gerente: todas as rotas do portal', () => {
     p = await Portal.subir();
     [ana, beto] = [await p.pessoa('gerente'), await p.pessoa('gerente')];
     await p.cliente(ana);
+    await p.admin.pedir('PATCH', `/users/${ana.id}/profile`, { reportsTo: p.admin.id });
     fora.rede = (await p.admin.pedir('POST', '/vpn-networks', { label: 'segredo-vpn', type: 'fortinet-ssl', gateway: 'vpn.exemplo.com:443' })).body.id;
     fora.cliente = await p.cliente(p.admin, { name: 'Segredo SA', vpnNetworkId: fora.rede });
     fora.pessoa = await p.usuario(p.admin, { name: 'Segredo Silva', username: 'segredo-pessoa', role: 'admin' });
@@ -170,7 +171,7 @@ describe('gerente: todas as rotas do portal', () => {
     for (const r of LISTAS) {
       const x = await ana.pedir('GET', r.slice(4));
       expect([r, x.status]).toEqual([r, r === 'GET /activator/info' || r === 'GET /trainings/manifest' ? x.status : 200]);
-      for (const s of [...Object.values(fora), 'Segredo', 'segredo', p.admin.id]) expect([r, s, x.texto.includes(s)]).toEqual([r, s, false]);
+      for (const s of [...Object.values(fora), 'Segredo', 'segredo', p.admin.id, 'chefe']) expect([r, s, x.texto.includes(s)]).toEqual([r, s, false]);
     }
     // o teste não passa no vazio: o administrador vê
     expect((await p.admin.pedir('GET', '/clients')).texto).toContain('Segredo SA');

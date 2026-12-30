@@ -15,7 +15,7 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 import { CurrentUser } from './current-user.decorator';
 import { AuthUser } from './jwt.types';
 import { UsersService } from '../users/users.service';
-import { toPublic, UserPublic } from '../users/user.types';
+import { toProprio, UserPublic } from '../users/user.types';
 import { clientIp } from '../common/client-ip';
 
 @Controller('auth')
@@ -60,6 +60,6 @@ export class AuthController {
   async me(@CurrentUser() current: AuthUser): Promise<UserPublic> {
     const user = await this.users.findById(current.sub);
     // guard garante existência/ativo; non-null assertion segura aqui
-    return toPublic(user!);
+    return toProprio(user!);
   }
 }

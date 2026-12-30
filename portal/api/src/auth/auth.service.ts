@@ -7,7 +7,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { toDataURL } from 'qrcode';
 import { UsersService } from '../users/users.service';
-import { toPublic, UserPublic, UserRecord } from '../users/user.types';
+import { toProprio, UserPublic, UserRecord } from '../users/user.types';
 import { hashPassword, verifyPassword } from '../users/password';
 import { VaultService } from '../vault/vault.service';
 import { AuditService } from '../audit/audit.service';
@@ -197,7 +197,7 @@ export class AuthService {
     const decoded = this.jwt.decode(accessToken) as { exp?: number; iat?: number };
     const expiresIn = decoded?.exp && decoded?.iat ? decoded.exp - decoded.iat : 0;
     this.log.log(`login: ${user.username} (${user.role})`);
-    return { accessToken, tokenType: 'Bearer', expiresIn, user: toPublic(user) };
+    return { accessToken, tokenType: 'Bearer', expiresIn, user: toProprio(user) };
   }
 
   /** Verifica um token de ACESSO; recusa o token curto da 2ª etapa e tokens sem 2FA. */

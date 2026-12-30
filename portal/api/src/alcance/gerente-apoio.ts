@@ -126,9 +126,11 @@ export class Portal {
 
   /** Direto no serviço: o portal só aceita cadastrar gerente na última entrega. */
   async pessoa(role: Role): Promise<Pessoa> {
-    const u = await this.users.create({ username: `${role}-${++this.n}`, role, password: 'senha-ficticia-1' } as any);
+    const u = await this.users.create({ username: `${role}-${++this.n}`, role, password: 'senha-ficticia-1' } as any, this.admin.id); // como na vida real: um Master cadastra
     return Portal.entrar(this.app, this.url, u.id);
   }
+  /** A resposta que o login devolve à tela. */
+  async login(id: string): Promise<any> { return (this.app.get(AuthService) as any).issue(await this.users.findById(id)); }
   entrarComo(id: string): Promise<Pessoa> { return Portal.entrar(this.app, this.url, id); }
 
   novoCliente(extra: object = {}) {
