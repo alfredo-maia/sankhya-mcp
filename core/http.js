@@ -77,7 +77,10 @@ async function postViaGateway(serviceName, body, { module, resourceID, retrySess
         } catch (e) {
             const status = e.response?.status;
             log({ level: "error", tool: serviceName, error: e.message, httpStatus: status, via: "gateway" });
-            const erro = gatewayRejectionOf(e) || erroDeEnvio(e, serviceName, { leitura });
+            const recusa = gatewayRejectionOf(e);
+            // 401 sem o código do Gateway (GTW...) não prova que a gravação foi barrada antes do ERP
+            const semProva = status === 401 && !/^GTW\d+$/.test(recusa?.codigo ?? '') && ehGravacao(serviceName, { leitura });
+            const erro = (!semProva && recusa) || erroDeEnvio(e, serviceName, { leitura });
             if (attempt === 0 && status === 401) {
                 if (!(erro instanceof GravacaoSemResposta)) { force = true; continue; }
                 await getGatewayToken({ force: true }).catch(() => {}); // a próxima chamada já sai com token novo

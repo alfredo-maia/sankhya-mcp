@@ -97,6 +97,7 @@ function reset() { posts = []; auths = 0; tokenSeq = 0; expiresIn = 300; resetGa
 // 4b. gravação: só repete quando a recusa é do próprio Gateway ou do Sankhya
 for (const [resposta, vezes] of [
     [{ http: 401 }, 1], [{ http: 401, data: '<html>proibido</html>' }, 1], [{ http: 401, data: { error: { codigo: 'GTW3403', descricao: 'Token expirado' } } }, 2],
+    [{ http: 401, data: { error: { descricao: 'Token expirado' } } }, 1], [{ http: 401, data: { error: { codigo: '401', descricao: 'Unauthorized' } } }, 1], [{ http: 401, data: '<erro><descricao>Token expirado</descricao></erro>' }, 1], [{ http: 401, data: '<erro><codigo>GTW3403</codigo></erro>' }, 2],
     [{ data: { status: 3, statusMessage: 'desconhecida' } }, 1], [{ data: { status: '3' } }, 1], [{ data: '<html>login</html>' }, 1], [{ data: { status: '3', statusMessage: 'Não autorizado.' } }, 2],
 ]) {
     reset();
