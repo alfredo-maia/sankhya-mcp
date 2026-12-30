@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -33,8 +34,13 @@ export class ClientsController {
 
   /** Quem cadastrou só o administrador vê; o gerente sabe se é dele e com que acesso. */
   private paraGerente(c: ClientPublic, a: ClienteAlcancado): ClientPublic & ClienteAlcancado {
-    const { createdBy: _dono, ...resto } = c;
+    const { createdBy: _dono, especial: _marca, ...resto } = c;
     return { ...resto, ...a };
+  }
+
+  /** Para quem não é administrador, a marca de cliente especial não existe: mesma recusa de um campo inventado. */
+  private exigirAdminNaMarca(ator: AuthUser, dto: { especial?: boolean }): void {
+    if (dto.especial !== undefined && ator.role !== 'admin') throw new BadRequestException(['property especial should not exist']);
   }
 
   private async ver(ator: AuthUser, c: ClientPublic): Promise<ClientPublic> {
@@ -56,6 +62,7 @@ export class ClientsController {
 
   @Post()
   async create(@Body() dto: CreateClientDto, @CurrentUser() ator: AuthUser): Promise<ClientPublic> {
+    this.exigirAdminNaMarca(ator, dto);
     if (ator.role !== 'gerente') return this.clients.create(dto, ator.sub);
     if (dto.vpnNetworkId?.trim()) await this.alcance.exigirVpn(ator, dto.vpnNetworkId.trim());
     const novo = await this.clients.create(dto, ator.sub, { confereDestino: true });
@@ -77,10 +84,11 @@ export class ClientsController {
     @CurrentUser() ator: AuthUser,
   ): Promise<ClientPublic> {
     await this.alcance.exigirCliente(ator, id, 'editar');
+    this.exigirAdminNaMarca(ator, dto);
     if (dto.vpnNetworkId?.trim()) await this.alcance.exigirVpn(ator, dto.vpnNetworkId.trim());
     // o ator vai para a auditoria do glossário (sem o conteúdo)
     const meus = await this.alcance.clientes(ator);
-    const limites = { exigeVersao: true, ...(meus ? { exigeCredencial: true, confereDestino: true, travaSeguranca: !meus.get(id)?.proprio } : {}) };
+    const limites = { exigeVersao: true, ...(meus ? { exigeCredencial: true, confereDestino: true } : {}) };
     return this.ver(ator, await this.clients.update(id, dto, ator.sub, limites));
   }
 

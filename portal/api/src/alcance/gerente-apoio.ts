@@ -140,6 +140,11 @@ export class Portal {
   async cliente(de: Pessoa, extra: object = {}): Promise<string> { return this.criado(await de.pedir('POST', '/clients', this.novoCliente(extra))); }
   async usuario(de: Pessoa, extra: object = {}): Promise<string> { return this.criado(await de.pedir('POST', '/users', this.novoUsuario(extra))); }
   async conceder(de: Pessoa, userId: string, clientId: string, access = 'read'): Promise<string> { return this.criado(await de.pedir('POST', '/grants', { userId, clientId, access })); }
+  /** O administrador marca (ou desmarca) o cliente especial. */
+  async marcar(clientId: string, especial = true): Promise<void> {
+    const r = await this.admin.pedir('PATCH', `/clients/${clientId}`, { especial });
+    if (r.status !== 200) throw new Error(`esperava marcar: ${r.status} ${r.texto}`);
+  }
   private criado(r: Resposta): string {
     if (r.status !== 201) throw new Error(`esperava criar: ${r.status} ${r.texto}`);
     return r.body.id;

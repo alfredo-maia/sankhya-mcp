@@ -51,7 +51,7 @@ describe('GrantsService', () => {
     await grants.upsert('u2', 'c1', 'write');
     await grants.upsert('u1', 'c2', 'read');
     await grants.removeByClient('c1');
-    expect(await grants.listByClient('c1')).toHaveLength(0);
+    expect((await grants.gravadas()).filter((g) => g.clientId === 'c1')).toHaveLength(0);
     expect(await grants.listByUser('u1')).toHaveLength(1); // c2 ainda
     await grants.removeByUser('u1');
     expect(await grants.listByUser('u1')).toHaveLength(0);

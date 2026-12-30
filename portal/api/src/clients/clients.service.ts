@@ -30,7 +30,6 @@ import {
   toClientPublic,
   ClientBranding,
   slugify, opcoesDeDados,
-  segurancaEfetiva,
 } from './client.types';
 import { ActivatorDto, FeaturesDto } from './dto';
 import {
@@ -52,8 +51,6 @@ export interface LimitesDaEdicao {
   exigeCredencial?: boolean;
   /** Recusa endereço do próprio servidor ou de rede que a VPN do cliente não alcança. */
   confereDestino?: boolean;
-  /** Recusa mudar a segurança: o cliente não foi cadastrado por ele. */
-  travaSeguranca?: boolean;
   /** Mexer na senha ou no servidor só com `versao`. Vale para toda edição que vem de fora do portal. */
   exigeVersao?: boolean;
 }
@@ -116,6 +113,10 @@ export class ClientsService {
       result: 'ok',
       detail: `termos=${depois?.length ?? 0} antes=${antes?.length ?? 0}`,
     });
+  }
+
+  private async auditEspecial(actorUserId: string | null, clientId: string, marcado: boolean): Promise<void> {
+    await this.audit?.log({ actorUserId, tokenId: null, clientId, action: 'cliente.especial', result: 'ok', detail: marcado ? 'marcado' : 'desmarcado' });
   }
 
   /** Normaliza o DTO do ativador para o metadado persistido (com defaults). */
@@ -325,6 +326,7 @@ export class ClientsService {
       apiType: dto.apiType,
       databaseType: dto.databaseType ?? null,
       active: true,
+      ...(dto.especial ? { especial: true } : {}),
       vpnNetworkId: dto.apiType === 'gateway' ? null : dto.vpnNetworkId?.trim() || null,
       relayActionId: dto.relayActionId?.trim() || null,
       writeStrategy: dto.writeStrategy ?? null,
@@ -357,6 +359,7 @@ export class ClientsService {
       rows: [...rows, secretRec],
       result: true,
     }));
+    if (record.especial) await this.auditEspecial(actorId, record.id, true);
     await this.auditGlossario(actorId, record.id, null, record.glossario ?? null);
     return toClientPublic(record, Object.keys(fields));
   }
@@ -470,6 +473,7 @@ export class ClientsService {
           ? existing.databaseType ?? null
           : dto.databaseType,
       active: dto.active ?? existing.active,
+      especial: dto.especial ?? existing.especial,
       // no modo gateway não há rede do ERP: a VPN não se aplica
       vpnNetworkId: apiType === 'gateway' ? null :
         dto.vpnNetworkId === undefined
@@ -502,9 +506,6 @@ export class ClientsService {
       if (updated.activator && dto.activator?.expectedNodes === undefined) updated.activator = { ...updated.activator, expectedNodes: [] };
     }
     if (limites.confereDestino && outroDestino) await this.conferirDestinoDe(updated, dto.activator?.expectedNodes !== undefined);
-    if (limites.travaSeguranca && segurancaEfetiva(updated.features) !== segurancaEfetiva(existing.features)) {
-      throw new ForbiddenException('só o administrador muda a segurança deste cliente');
-    }
     // número inválido recusa antes de gravar qualquer coisa
     if (dto.whatsappNumber !== undefined) this.checkWhatsapp([], id, dto.whatsappNumber);
     // Destino novo: a credencial antiga sai antes, e a nova só entra depois do endereço. Numa queda no
@@ -553,6 +554,7 @@ export class ClientsService {
       });
     }
 
+    if (!!updated.especial !== !!existing.especial) await this.auditEspecial(actorId, id, !!updated.especial);
     if (dto.glossario !== undefined) await this.auditGlossario(actorId, id, existing.glossario, updated.glossario ?? null);
     return this.findPublic(id);
   }

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -35,29 +36,30 @@ export class GrantsController {
   @Post()
   async create(@Body() dto: CreateGrantDto, @CurrentUser() ator: AuthUser): Promise<GrantRecord> {
     await this.alcance.exigirPessoa(ator, dto.userId);
-    await this.alcance.exigirCliente(ator, dto.clientId, 'dono');
+    await this.alcance.exigirCliente(ator, dto.clientId, 'editar');
     const user = await this.users.findById(dto.userId);
     if (!user) throw new NotFoundException('usuário não encontrado');
     const client = await this.clients.findRecord(dto.clientId);
     if (!client) throw new NotFoundException('cliente não encontrado');
+    if (client.especial) throw new BadRequestException('cliente especial: só o administrador tem acesso');
     return this.grants.upsert(dto.userId, dto.clientId, dto.access, ator.sub, ator.role === 'gerente');
   }
 
   @Get()
   async listAll(@CurrentUser() ator: AuthUser): Promise<GrantRecord[]> {
-    return this.alcance.filtrarConcessoes(ator, await this.grants.listAll());
+    return this.alcance.filtrarConcessoes(ator, await this.grants.gravadas());
   }
 
   @Get('user/:userId')
   async listByUser(@Param('userId') userId: string, @CurrentUser() ator: AuthUser): Promise<GrantRecord[]> {
     await this.alcance.exigirPessoa(ator, userId);
-    return this.alcance.filtrarConcessoes(ator, await this.grants.listByUser(userId));
+    return this.alcance.filtrarConcessoes(ator, (await this.grants.gravadas()).filter((g) => g.userId === userId));
   }
 
   @Get('client/:clientId')
   async listByClient(@Param('clientId') clientId: string, @CurrentUser() ator: AuthUser): Promise<GrantRecord[]> {
     await this.alcance.exigirCliente(ator, clientId, 'ver');
-    return this.alcance.filtrarConcessoes(ator, await this.grants.listByClient(clientId));
+    return this.alcance.filtrarConcessoes(ator, (await this.grants.gravadas()).filter((g) => g.clientId === clientId));
   }
 
   @Delete(':id')
@@ -66,7 +68,7 @@ export class GrantsController {
     if (ator.role !== 'gerente') return this.grants.remove(id);
     const g = await this.grants.findById(id);
     if (!g || (await this.alcance.filtrarConcessoes(ator, [g])).length === 0) throw new NotFoundException('concessão não encontrada');
-    await this.alcance.exigirCliente(ator, g.clientId, 'dono');
+    await this.alcance.exigirCliente(ator, g.clientId, 'editar');
     await this.grants.remove(id, ator.sub);
   }
 }

@@ -18,10 +18,9 @@ describe('gerente: VPN e auditoria', () => {
     maria = await p.usuario(ana);
     [deRecebido, deFora, dividida] = [await rede('vpn-recebida'), await rede('vpn-secreta'), await rede('vpn-dividida')];
     recebido = await p.cliente(p.admin, { vpnNetworkId: deRecebido });
-    antigo = await p.cliente(p.admin, { vpnNetworkId: dividida });
-    await p.cliente(p.admin, { vpnNetworkId: deFora });
-    const outro = await p.cliente(p.admin, { vpnNetworkId: dividida });
-    for (const c of [recebido, outro]) await p.conceder(p.admin, ana.id, c, 'write');
+    antigo = await p.cliente(p.admin, { vpnNetworkId: dividida, especial: true });
+    await p.cliente(p.admin, { vpnNetworkId: deFora, especial: true });
+    await p.cliente(p.admin, { vpnNetworkId: dividida });
     meu = await p.cliente(ana);
   }, 60000);
   afterAll(() => p.descer());

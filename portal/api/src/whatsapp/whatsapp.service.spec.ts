@@ -108,6 +108,12 @@ describe('WhatsappService', () => {
     await wa.reportStatus(link.instance, { status: 'connected' });
     expect((await wa.mine({ sub: 'u2', role: 'operador' })).link?.status).toBe('connected');
 
+    // cliente especial (#213): deixa de ser atendido, e volta ao desmarcar
+    clientsList[1].especial = true;
+    expect((await wa.serviceLinks())[0]).toMatchObject({ clientId: SOCIAL, empresa: expect.not.stringContaining(clientsList[1].name) });
+    clientsList[1].especial = false;
+    expect((await wa.serviceLinks())[0].clientId).toBeNull();
+
     // recurso desligado na empresa: o serviço deixa de atender aquela empresa
     clientsList[1].features = null;
     expect((await wa.serviceLinks())[0].clientId).toBe(SOCIAL);

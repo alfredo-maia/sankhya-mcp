@@ -151,6 +151,9 @@ export class GlossarioItemDto {
 const URL_OPTS = { require_tld: false, require_protocol: true } as const;
 
 export class CreateClientDto {
+  /** Só o administrador envia. */
+  @IsOptional() @IsBoolean() especial?: boolean;
+
   @IsString()
   @MinLength(1)
   @MaxLength(120)
@@ -222,6 +225,8 @@ export class UpdateClientDto {
   @IsOptional() @IsIn(API_TYPES) apiType?: ApiType;
   // banco do ERP: ausente mantém, null limpa
   @IsOptional() @IsIn(DATABASE_TYPES) databaseType?: DatabaseType | null;
+  /** Só o administrador envia. */
+  @IsOptional() @IsBoolean() especial?: boolean;
   @IsOptional() @IsBoolean() active?: boolean;
   // rede VPN: string vazia desvincula; ausente mantém
   @IsOptional() @IsString() @MaxLength(64) vpnNetworkId?: string;

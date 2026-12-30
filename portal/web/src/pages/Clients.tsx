@@ -30,6 +30,7 @@ import {
   AccessBadge,
   PageHeader,
   Segmented,
+  Switch,
   Status,
   LoadError,
   Skeleton,
@@ -41,7 +42,7 @@ import {
 } from '../ui';
 import { ToolTestModal } from './ToolTestModal';
 import { useLeaveGuard } from '../leave-guard';
-import { ehDono, podeEditar, podeMudarAcesso } from '../perfil';
+import { ehDono, podeConceder, podeEditar, podeMudarAcesso, precisaDeConcessao } from '../perfil';
 
 type LocatableClass = 'McpRelayAction' | 'ModuleActivationAction';
 
@@ -258,6 +259,7 @@ const EMPTY = {
   environment: '',
   baseUrl: '',
   apiType: 'legacy' as ApiType,
+  especial: false,
   databaseType: '' as '' | 'oracle' | 'sqlserver',
   vpnNetworkId: '',
   relayActionId: '',
@@ -479,6 +481,7 @@ export function Clients({ eu }: { eu: UserPublic }) {
       ...EMPTY,
       name: c.name,
       environment: c.environment,
+      especial: !!c.especial,
       // cliente API Gateway: a URL gravada é a do Gateway; ao mudar para legado, pede a do ERP
       baseUrl: c.apiType === 'gateway' ? '' : c.baseUrl,
       apiType: c.apiType,
@@ -562,6 +565,7 @@ export function Clients({ eu }: { eu: UserPublic }) {
         apiType: form.apiType,
       };
       if (editing) dto.versao = editing.updatedAt;
+      if (eu.role === 'admin') dto.especial = form.especial;
       // no modo API Gateway o ERP não tem URL própria, nem usuário e senha
       if (!gwOnly) dto.baseUrl = form.baseUrl.trim();
       // banco: no cadastro só se escolhido; na edição '' limpa (null)
@@ -803,6 +807,14 @@ export function Clients({ eu }: { eu: UserPublic }) {
                 <span id={errId('environment')} {...stylex.props(s.fieldErr)}>
                   {fieldError('environment')}
                 </span>
+              )}
+              {eu.role === 'admin' && (
+                <Field
+                  label="Cliente especial"
+                  hint="Ligado, só os administradores veem e usam este cliente. Ele some para gerentes, operadores e leitores, mesmo para quem já tinha acesso, no portal, no MCP e no WhatsApp."
+                >
+                  <Switch checked={form.especial} onChange={(v) => set('especial', v)} on="Sim" off="Não" />
+                </Field>
               )}
             </div>
           </Section>
@@ -1211,7 +1223,7 @@ export function Clients({ eu }: { eu: UserPublic }) {
                 users={users}
                 vpns={vpns}
                 vpnsFailed={vpnsFailed}
-                grants={allGrants === null ? null : grantsByClient.get(c.id) ?? []}
+                grants={allGrants === null ? null : c.especial ? [] : (grantsByClient.get(c.id) ?? []).filter((g) => precisaDeConcessao(users.find((u) => u.id === g.userId)?.role ?? 'leitor'))}
                 open={openId === c.id}
                 onToggle={() => setOpenId((cur) => (cur === c.id ? null : c.id))}
                 editing={editing?.id === c.id}
@@ -1226,11 +1238,8 @@ export function Clients({ eu }: { eu: UserPublic }) {
       {/* escrita implícita dos admins: dita uma vez, junto da coluna Acesso */}
       {visible.length > 0 && adminCount > 0 && (
         <p id="clients-admin-note" {...stylex.props(ui.muted, s.adminNote)}>
-          O acesso de cada cliente não conta{' '}
-          {adminCount === 1
-            ? 'o administrador: ele tem'
-            : `os ${adminCount} administradores: eles têm`}{' '}
-          escrita em todos, inclusive produção, sem concessão.
+          O acesso de cada cliente não conta administradores e gerentes: eles têm escrita, inclusive em
+          produção, sem concessão. Cliente especial é só dos administradores.
         </p>
       )}
       {loaded && clients.length > 0 && visible.length === 0 && (
@@ -1455,7 +1464,7 @@ function ClientRow({
   const detailId = `cli-${client.id}-detalhe`;
 
   const userName = (id: string) => users.find((u) => u.id === id)?.username ?? id;
-  const dono = ehDono(client);
+  const concede = podeConceder(client);
   // o administrador vê quem cadastrou; sem registro (clientes antigos), foi ele
   const autor = !client.createdBy
     ? 'administrador'
@@ -1478,7 +1487,7 @@ function ClientRow({
   const [pendingGrant, setPendingGrant] = useState<{ userIds: string[]; access: 'read' | 'write' } | null>(null);
   // admin tem escrita implícita (dito no topo da página); não entra na concessão
   const grantable = users.filter(
-    (u) => u.role !== 'admin' && u.active && podeMudarAcesso(grants.find((g) => g.userId === u.id), eu),
+    (u) => precisaDeConcessao(u.role) && u.active && podeMudarAcesso(grants.find((g) => g.userId === u.id), eu),
   );
 
   /** Escrita em produção passa por confirmação nomeando pessoas e cliente. */
@@ -1619,7 +1628,7 @@ function ClientRow({
           <span {...stylex.props(s.rowName)}>{client.name}</span>
           <EnvBadge environment={client.environment} />
           {!client.active && <Badge tone="off">inativo</Badge>}
-          {client.proprio === false && <Badge>{podeEditar(client) ? 'recebido' : 'recebido, só leitura'}</Badge>}
+          {client.especial && <Badge>especial</Badge>}
         </button>
         <div {...stylex.props(s.facts)}>
           <span {...stylex.props(s.cell, s.hostCell)}>
@@ -1666,7 +1675,7 @@ function ClientRow({
             {!grantsLoaded
               ? 'carregando…'
               : grants.length === 0
-                ? eu.role === 'admin' ? 'só administradores' : 'só você'
+                ? eu.role !== 'admin' ? 'ninguém da equipe' : client.especial ? 'só administradores' : 'administradores e gerentes'
                 : `${grants.length} ${grants.length === 1 ? 'pessoa' : 'pessoas'}${
                     writers > 0 ? ` · ${writers} com escrita` : ' · só leitura'
                   }`}
@@ -1708,7 +1717,7 @@ function ClientRow({
             <span {...stylex.props(s.blockTitle, ui.grow)}>
               Acesso{grants.length > 0 ? ` (${grants.length})` : ''}
             </span>
-            {dono && (
+            {concede && (
               <Button
                 variant="ghost"
                 onClick={() => {
@@ -1732,11 +1741,11 @@ function ClientRow({
             </span>
           ) : grants.length === 0 ? (
             <span {...stylex.props(ui.muted)}>
-              {eu.role === 'admin'
-                ? 'Só os administradores. Nenhuma concessão para outras pessoas ainda.'
-                : dono
-                  ? 'Ninguém da sua equipe tem acesso ainda.'
-                  : 'Cliente recebido do administrador: é ele quem dá acesso a outras pessoas.'}
+              {client.especial
+                ? 'Cliente especial: só os administradores. Quem já tinha acesso volta a ter se você desmarcar.'
+                : eu.role === 'admin'
+                  ? 'Só os administradores e os gerentes. Nenhuma concessão para outras pessoas ainda.'
+                  : 'Ninguém da sua equipe tem acesso ainda.'}
             </span>
           ) : (
             <>
@@ -1758,7 +1767,7 @@ function ClientRow({
                           <span {...stylex.props(s.grantWas)}>Antes: {LEVEL_LABEL[g.access]}</span>
                         )}
                       </span>
-                      {!(dono && podeMudarAcesso(g, eu)) ? (
+                      {!(concede && podeMudarAcesso(g, eu)) ? (
                         <span {...stylex.props(ui.rowWrap)}>
                           <AccessBadge access={g.access} />
                           <span {...stylex.props(ui.muted)}>definido pelo administrador</span>
@@ -1843,7 +1852,7 @@ function ClientRow({
           </Field>
           <span {...stylex.props(ui.muted)}>
             Quem já tem acesso fica com o nível escolhido aqui.
-            {eu.role === 'admin' && ' Administradores não aparecem: já têm escrita em todos os clientes.'}
+            {eu.role === 'admin' && ' Administradores e gerentes não aparecem: já têm escrita.'}
           </span>
           <ul {...stylex.props(s.grantList)}>
             {grantable.map((u) => {
@@ -1874,7 +1883,7 @@ function ClientRow({
               <li>
                 <span {...stylex.props(ui.muted)}>
                   {eu.role === 'admin'
-                    ? 'Nenhuma pessoa ativa sem papel de administrador. Crie usuários em Usuários.'
+                    ? 'Nenhum operador ou leitor ativo. Crie usuários em Usuários.'
                     : 'Ninguém da sua equipe para conceder. Crie usuários em Usuários.'}
                 </span>
               </li>

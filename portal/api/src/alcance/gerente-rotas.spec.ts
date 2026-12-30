@@ -122,6 +122,7 @@ describe('gerente: todas as rotas do portal', () => {
     fora.concessao = await p.conceder(p.admin, fora.pessoa, fora.cliente, 'read');
     fora.token = (await beto.pedir('POST', '/me/tokens', { name: 'segredo-token' })).body.token.id;
     await p.admin.pedir('POST', `/clients/${fora.cliente}/test`);
+    await p.marcar(fora.cliente);
   }, 60000);
   afterAll(() => p.descer());
 

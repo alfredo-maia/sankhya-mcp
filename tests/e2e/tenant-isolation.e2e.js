@@ -244,15 +244,19 @@ try {
         await assert.rejects(query(s), /401|revogad|mudou/);
         await api('POST', '/grants', { userId: uZapi.id, clientId: cZapi.id, access: 'write' }, adm);
     });
-    // ── perfil gerente (#206): cadastra a Filial, recebe a Zapi e não alcança a Social ──
+    // ── perfil gerente (#206 e #213): cadastra a Filial, entra na Zapi sem concessão e não alcança a especial ──
     const uGer = await mkUser('ger-zapi');
     // o portal só aceita cadastrar gerente na última entrega: aqui o perfil é trocado no arquivo
     const usuarios = path.join(dataDir, 'users.json');
     writeFileSync(usuarios, JSON.stringify(JSON.parse(readFileSync(usuarios, 'utf8')).map((u) => (u.id === uGer.id ? { ...u, role: 'gerente' } : u))));
     const jGer = await login('ger-zapi', 'senha-forte-123');
     const cFilial = await api('POST', '/clients', { name: 'Filial', environment: 'producao', baseUrl: zapi.url, apiType: 'legacy', databaseType: 'oracle', erpUser: 'svc-filial', erpPassword: 'senha-svc-filial' }, jGer);
-    const receber = () => api('POST', '/grants', { userId: uGer.id, clientId: cZapi.id, access: 'read' }, adm);
-    await receber();
+    // marcado como especial pelo administrador só durante o caso
+    const comEspecial = async (c, fn) => {
+        const marcar = (especial) => api('PATCH', `/clients/${c.id}`, { especial }, adm);
+        await marcar(true); await prazo();
+        try { await fn(); } finally { await marcar(false); await prazo(); }
+    };
     for (const c of [cFilial, cZapi]) await confirmarSankhya(jGer, c.id, 'GERENTE', 52);
     // login do MCP pelo navegador: amplo (sem clientId) ou de um cliente
     async function loginMcp(jwt, clientId) {
@@ -271,7 +275,7 @@ try {
         if (m) assert.doesNotMatch(text(await query(m)), proibido);
     };
     for (const [como, credencial] of Object.entries(amplos)) {
-        check(`gerente, ${como}: lista e lê só os clientes do alcance`, async () => {
+        check(`gerente, ${como}: lista e lê todos, menos o especial`, () => comEspecial(cSocial, async () => {
             const m = await connect(credencial);
             const lista = text(await m.callTool({ name: 'sankhya_listar_clientes', arguments: {} }));
             assert.match(lista, /Filial/); assert.match(lista, /Zapi/); assert.doesNotMatch(lista, /Social/);
@@ -279,34 +283,30 @@ try {
             assert.notEqual((await selecionar(m, cFilial.id)).isError, true);
             assert.match(text(await query(m)), /USUARIO_ERP=svc-filial/, 'controle: lê a própria');
             await semDadoDe(credencial, cSocial.id, /SOCIAL|svc-social/);
-        });
-        check(`gerente, ${como}: acesso retirado vale em até 3 s, com a sessão aberta`, async () => {
+        }));
+        check(`gerente, ${como}: marcar especial vale em até 3 s, com a sessão aberta`, async () => {
             const m = await connect(credencial);
             await selecionar(m, cZapi.id);
-            assert.match(text(await query(m)), /USUARIO_ERP=svc-zapi/, 'controle: lê a recebida');
-            const g = (await api('GET', `/grants/user/${uGer.id}`, null, adm)).find((x) => x.clientId === cZapi.id);
-            await retirar(g.id);
-            try {
+            assert.match(text(await query(m)), /USUARIO_ERP=svc-zapi/, 'controle: lê a comum');
+            await comEspecial(cZapi, async () => {
                 const r = await query(m).then((x) => ({ erro: x.isError, t: text(x) }), (e) => ({ erro: true, t: e.message }));
                 assert.equal(r.erro, true); assert.doesNotMatch(r.t, /EMPRESA=/);
-            } finally { await receber(); }
+            });
         });
     }
-    check('gerente, login de um cliente: só abre esse, e não autoriza a Social', async () => {
+    check('gerente, login de um cliente: só abre esse, e não autoriza o especial', () => comEspecial(cSocial, async () => {
         const so = await loginMcp(jGer, cFilial.id);
         assert.match(text(await query(await connect(so, cFilial.id))), /USUARIO_ERP=svc-filial/);
         for (const c of [cSocial, cZapi]) await semDadoDe(so, c.id, /SOCIAL|svc-social|svc-zapi/);
         await assert.rejects(loginMcp(jGer, cSocial.id), /40[034]/);
-    });
-    check('gerente, login de um cliente: acesso retirado vale em até 3 s, com a sessão aberta', async () => {
+    }));
+    check('gerente, login de um cliente: marcar especial vale em até 3 s, com a sessão aberta', async () => {
         const m = await connect(await loginMcp(jGer, cZapi.id));
-        assert.match(text(await query(m)), /USUARIO_ERP=svc-zapi/, 'controle: lê a recebida');
-        const g = (await api('GET', `/grants/user/${uGer.id}`, null, adm)).find((x) => x.clientId === cZapi.id);
-        await retirar(g.id);
-        try {
+        assert.match(text(await query(m)), /USUARIO_ERP=svc-zapi/, 'controle: lê a comum');
+        await comEspecial(cZapi, async () => {
             const r = await query(m).then((x) => ({ erro: x.isError, t: text(x) }), (e) => ({ erro: true, t: e.message }));
             assert.equal(r.erro, true); assert.doesNotMatch(r.t, /EMPRESA=/);
-        } finally { await receber(); }
+        });
     });
     // ── canal WhatsApp: o token do assistente usado DIRETO no MCP (simula IA enganada
     //    por injeção de prompt ou alguém que obteve o token). As travas são do servidor. ──
