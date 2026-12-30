@@ -16,6 +16,7 @@ O acesso que vale é calculado num lugar só (`GrantsService`), a partir da marc
 Some na hora para gerente, operador e leitor, mesmo com concessão ou token. Na sessão do MCP já aberta, em até 3 segundos, o prazo que já vale para qualquer acesso retirado. No portal responde igual a um código inventado; no MCP, acesso negado. O nome também não aparece em listas, VPNs, auditoria, no número de WhatsApp compartilhado, no token criado pelo login do WhatsApp nem no histórico do que a pessoa já consultou nele. O administrador continua vendo e usando.
 
 **Prova:** `cd portal/api && npx jest cliente-especial gerente-clientes gerente-rotas gerente-rede-auditoria gerente-vpn`
+**Prova:** `cd portal/api && npm run build && cd ../.. && node tests/e2e/tenant-isolation.e2e.js`
 
 ### AC-02: o gerente trabalha nos demais como o administrador
 Edita qualquer cliente que não é especial, inclusive a segurança, e dá e retira acesso de operadores e leitores que ele criou.

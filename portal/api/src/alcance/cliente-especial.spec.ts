@@ -80,11 +80,15 @@ describe('cliente especial', () => {
       return jest.spyOn(p.store, metodo).mockImplementation((async (c: string, x: any) => { if (c === colecao) throw new Error('queda'); return original(c, x); }) as any);
     };
     await p.marcar(nova);
-    // auditoria fora do ar: não desmarca
+    // auditoria fora do ar: não desmarca nem mexe na credencial, mesmo trocando o endereço junto
+    const credencial = async () => (await p.store.readAll<any>('client_secrets')).find((s) => s.clientId === nova);
+    const guardada = await credencial();
+    const v = (await p.admin.pedir('GET', `/clients/${nova}`)).body.updatedAt;
     let queda = falhar('append', 'audit');
     expect((await trocar(false)).status).toBe(500);
+    expect((await trocar(false, { baseUrl: 'http://203.0.113.9:8180', erpUser: 'u2', erpPassword: 'outra', versao: v })).status).toBe(500);
     queda.mockRestore();
-    expect(await marcado()).toBe(true);
+    expect([await marcado(), await credencial()]).toEqual([true, guardada]);
     // cadastro não grava: continua marcado, e a tentativa fica registrada
     let antes = (await eventos()).length;
     queda = falhar('mutate', 'clients');
