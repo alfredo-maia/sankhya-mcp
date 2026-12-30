@@ -2,6 +2,8 @@
 
 **Situação:** issue #206. Decisões do responsável em 29/12/2026: o gerente usa a VPN que criou ou a dos clientes a que tem acesso, e a VPN dele só conecta depois que o administrador aprova. As regras gerais estão em `206-perfil-gerente.md`.
 
+> **Mudou na #215:** `admin` passou a se chamar Master e `gerente`, Administrador, que agora administra todas as pessoas, clientes e VPNs, menos os Masters e os Clientes Especiais. Onde este arquivo limita o gerente ao que ele cadastrou, vale `215-perfil-master.md`.
+
 A VPN entra na rede do servidor inteiro. Com o administrador como único a cadastrar, isso é aceitável. Uma VPN do gerente poderia receber o tráfego de outra empresa, então passa pela mesma conferência.
 
 ### AC-01: aprovação

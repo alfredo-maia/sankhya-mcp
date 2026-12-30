@@ -65,8 +65,8 @@ export class ReceitasAdminController {
 
   @Get()
   async listar(@Param('clientId', new ParseUUIDPipe()) clientId: string, @CurrentUser() user: AuthUser) {
-    await this.alcance.exigirCliente(user, clientId, 'ver');
-    return this.receitas.listarDaEmpresa(clientId);
+    await this.alcance.exigirCliente(user, clientId);
+    return this.receitas.listarDaEmpresa(clientId, await this.alcance.pessoas(user));
   }
 
   @Delete(':id')
@@ -75,7 +75,7 @@ export class ReceitasAdminController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @CurrentUser() user: AuthUser,
   ) {
-    await this.alcance.exigirCliente(user, clientId, 'editar');
+    await this.alcance.exigirCliente(user, clientId);
     return this.receitas.apagarDaEmpresa(user.sub, clientId, id);
   }
 }

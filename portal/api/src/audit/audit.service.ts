@@ -86,9 +86,9 @@ export class AuditService implements OnModuleDestroy {
    * `so`: só os feitos por essas pessoas, nesses clientes ou em nenhum. O limite vale depois do filtro.
    */
   async recent(limit = 100, so?: { atores: string[]; clientes: string[] }): Promise<AuditEntry[]> {
-    const gravadas = await this.store.query<AuditEntry>(AUDIT, { limit, ...(so ? { in: { actorUserId: so.atores, clientId: [...so.clientes, ''] } } : {}) });
+    const gravadas = await this.store.query<AuditEntry>(AUDIT, { limit, ...(so ? { in: { actorUserId: [...so.atores, ''], clientId: [...so.clientes, ''] } } : {}) });
     const pendentes = [...this.baldes.values()]
-      .filter(({ row }) => !so || (so.atores.includes(row.actorUserId ?? '') && (!row.clientId || so.clientes.includes(row.clientId))))
+      .filter(({ row }) => !so || ((!row.actorUserId || so.atores.includes(row.actorUserId)) && (!row.clientId || so.clientes.includes(row.clientId))))
       .map((b) => this.linhaDe(b));
     return [...pendentes, ...gravadas]
       .sort((a, b) => b.at.localeCompare(a.at))

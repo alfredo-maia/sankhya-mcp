@@ -68,13 +68,13 @@ export class WaCadernoAdminController {
 
   @Get()
   async listar(@Param('clientId', new ParseUUIDPipe()) clientId: string, @CurrentUser() user: AuthUser) {
-    await this.alcance.exigirCliente(user, clientId, 'ver');
+    await this.alcance.exigirCliente(user, clientId);
     return this.caderno.listarDaEmpresa(clientId);
   }
 
   @Delete(':id')
   async apagar(@Param('clientId', new ParseUUIDPipe()) clientId: string, @Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() user: AuthUser) {
-    await this.alcance.exigirCliente(user, clientId, 'editar');
+    await this.alcance.exigirCliente(user, clientId);
     return this.caderno.apagarDaEmpresa(user.sub, clientId, id);
   }
 }

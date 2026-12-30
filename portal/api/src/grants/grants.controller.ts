@@ -36,13 +36,13 @@ export class GrantsController {
   @Post()
   async create(@Body() dto: CreateGrantDto, @CurrentUser() ator: AuthUser): Promise<GrantRecord> {
     await this.alcance.exigirPessoa(ator, dto.userId);
-    await this.alcance.exigirCliente(ator, dto.clientId, 'editar');
+    await this.alcance.exigirCliente(ator, dto.clientId);
     const user = await this.users.findById(dto.userId);
     if (!user) throw new NotFoundException('usuário não encontrado');
     const client = await this.clients.findRecord(dto.clientId);
     if (!client) throw new NotFoundException('cliente não encontrado');
-    if (client.especial) throw new BadRequestException('cliente especial: só o administrador tem acesso');
-    return this.grants.upsert(dto.userId, dto.clientId, dto.access, ator.sub, ator.role === 'gerente');
+    if (client.especial) throw new BadRequestException('Cliente Especial: só o Master tem acesso');
+    return this.grants.upsert(dto.userId, dto.clientId, dto.access, ator.sub);
   }
 
   @Get()
@@ -58,7 +58,7 @@ export class GrantsController {
 
   @Get('client/:clientId')
   async listByClient(@Param('clientId') clientId: string, @CurrentUser() ator: AuthUser): Promise<GrantRecord[]> {
-    await this.alcance.exigirCliente(ator, clientId, 'ver');
+    await this.alcance.exigirCliente(ator, clientId);
     return this.alcance.filtrarConcessoes(ator, (await this.grants.gravadas()).filter((g) => g.clientId === clientId));
   }
 
@@ -68,7 +68,7 @@ export class GrantsController {
     if (ator.role !== 'gerente') return this.grants.remove(id);
     const g = await this.grants.findById(id);
     if (!g || (await this.alcance.filtrarConcessoes(ator, [g])).length === 0) throw new NotFoundException('concessão não encontrada');
-    await this.alcance.exigirCliente(ator, g.clientId, 'editar');
-    await this.grants.remove(id, ator.sub);
+    await this.alcance.exigirPessoa(ator, g.userId);
+    await this.grants.remove(id);
   }
 }

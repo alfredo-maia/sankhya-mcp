@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { Pessoa, Portal } from './gerente-apoio';
 
-/** AC-01 e AC-02 da #213: o gerente alcança todo cliente que não é especial; o especial não existe para ele. */
+/** AC-01 e AC-02 da #215: o gerente alcança todo cliente que não é especial; o especial não existe para ele. */
 describe('gerente: clientes', () => {
   let p: Portal; let ana: Pessoa; let beto: Pessoa;
   let antigo: string; let daAna: string; let doChefe: string; let soLeitura: string;
@@ -48,19 +48,17 @@ describe('gerente: clientes', () => {
       expect(r.texto).not.toContain(p.admin.id);
     }
     const lista = (await ana.pedir('GET', '/clients')).body;
-    const por = Object.fromEntries(lista.map((c: any) => [c.id, [c.proprio, c.access]]));
-    expect(por).toEqual({ [daAna]: [true, 'write'], [doChefe]: [false, 'write'], [soLeitura]: [false, 'write'] });
+    const por = Object.fromEntries(lista.map((c: any) => [c.id, c.access]));
+    expect(por).toEqual({ [daAna]: 'write', [doChefe]: 'write', [soLeitura]: 'write' });
     const todos = (await p.admin.pedir('GET', '/clients')).body;
     expect(todos.find((c: any) => c.id === daAna).createdBy).toBe(ana.id);
     expect(todos.map((c: any) => c.id)).toContain(antigo);
   });
 
-  it('edita qualquer um; exclui só o que cadastrou', async () => {
+  it('edita e exclui qualquer um', async () => {
     for (const id of [daAna, doChefe, soLeitura]) expect((await ana.pedir('PATCH', `/clients/${id}`, { name: 'Novo nome' })).body.name).toBe('Novo nome');
-    expect((await ana.pedir('DELETE', `/clients/${doChefe}`)).status).toBe(403);
-    expect((await p.admin.pedir('GET', `/clients/${doChefe}`)).status).toBe(200);
-    const meu = await p.cliente(ana);
-    expect((await ana.pedir('DELETE', `/clients/${meu}`)).status).toBe(204);
+    for (const id of [daAna, doChefe]) expect((await ana.pedir('DELETE', `/clients/${id}`)).status).toBe(204);
+    expect((await p.admin.pedir('GET', `/clients/${doChefe}`)).status).toBe(404);
   });
 
   it('operador e leitor continuam fora da administração', async () => {

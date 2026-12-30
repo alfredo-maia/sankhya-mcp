@@ -31,9 +31,9 @@ describe('trocar o perfil de um usuário', () => {
     expect([await abre(comConcessao), await abre(sem)]).toEqual([200, 403]);
   });
 
-  it('só o administrador troca, nunca o próprio perfil, e só para um perfil que existe', async () => {
+  it('só quem administra troca, nunca o próprio perfil, e só para um perfil que existe', async () => {
     const alvo = await p.usuario(p.admin, { role: 'leitor' });
-    for (const role of ['gerente', 'operador', 'leitor'] as const) expect((await trocar(await p.pessoa(role), alvo, 'operador')).status).toBe(403);
+    for (const role of ['operador', 'leitor'] as const) expect((await trocar(await p.pessoa(role), alvo, 'operador')).status).toBe(403);
     expect((await trocar(p.admin, p.admin.id, 'leitor')).status).toBe(403);
     for (const role of ['dono', '']) expect((await trocar(p.admin, alvo, role)).status).toBe(400);
     expect((await trocar(p.admin, '00000000-0000-4000-8000-000000000000', 'leitor')).status).toBe(404);

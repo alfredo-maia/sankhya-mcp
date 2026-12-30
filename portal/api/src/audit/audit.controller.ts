@@ -49,10 +49,10 @@ export class AuditController {
 
   /** Eventos que a pessoa pode ver, do mais novo ao mais antigo. */
   private async eventosDe(ator: AuthUser, limite: number) {
-    if (ator.role === 'admin') return this.audit.recent(limite);
     const [pessoas, clientes] = await Promise.all([this.alcance.pessoas(ator), this.alcance.clientes(ator)]);
-    const so = { atores: [ator.sub, ...(pessoas ?? [])], clientes: [...(clientes?.keys() ?? [])] };
-    return this.alcance.filtrarEventos(ator, await this.audit.recent(limite, so));
+    if (!pessoas || !clientes) return this.audit.recent(limite);
+    // o corte pelo limite vem depois do filtro: o movimento de fora não esconde o que ele pode ver
+    return this.alcance.filtrarEventos(ator, await this.audit.recent(limite, { atores: [...pessoas], clientes: [...clientes.keys()] }));
   }
 
   private async doAlcance<T extends { clientId: string }>(ator: AuthUser, rows: T[]): Promise<T[]> {
@@ -86,21 +86,25 @@ export class AuditController {
   @Get('events')
   @Roles('admin', 'gerente')
   async events(@CurrentUser() ator: AuthUser, @Query('limit') limit?: string) {
-    const [rows, agentTokens, oauthTokens, oauthClients] = await Promise.all([
+    const [rows, rotulo, cita, agentTokens, oauthTokens, oauthClients] = await Promise.all([
       this.eventosDe(ator, Math.min(num(limit) ?? 200, 5000)),
+      this.alcance.rotuloDeToken(ator),
+      this.alcance.citaDeFora(ator),
       this.store.readAll<AgentTokenRecord>('agent_tokens'),
       this.store.readAll<OauthTokenRecord>('oauth_tokens'),
       this.store.readAll<OauthClientRecord>('oauth_clients'),
     ]);
+    // além de Cliente Especial, o nome pode citar Master ou VPN de fora
+    const visivel = (nome: string, generico: string) => (cita?.(nome) ? generico : nome);
     const connector = new Map(oauthClients.map((c) => [c.id, c.clientName]));
     const tokens = new Map<string, AuditTokenInfo>();
     for (const t of agentTokens) {
-      tokens.set(t.id, { kind: 'agent', name: t.name, readOnly: t.maxAccess === 'read' });
+      tokens.set(t.id, { kind: 'agent', name: visivel(rotulo(t).name, 'token'), readOnly: t.maxAccess === 'read' });
     }
     for (const t of oauthTokens) {
       tokens.set(t.id, {
         kind: 'oauth',
-        name: connector.get(t.oauthClientId) ?? 'conector OAuth',
+        name: visivel(connector.get(t.oauthClientId) ?? 'conector OAuth', 'conector OAuth'),
         readOnly: t.maxAccess === 'read',
       });
     }

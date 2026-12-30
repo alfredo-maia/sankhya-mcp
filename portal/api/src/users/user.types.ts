@@ -1,3 +1,4 @@
+/** Na tela: `admin` é Master e `gerente` é Administrador (docs/specs/215-perfil-master.md). */
 export type Role = 'admin' | 'gerente' | 'operador' | 'leitor';
 
 export const ROLES: Role[] = ['admin', 'gerente', 'operador', 'leitor'];
@@ -62,6 +63,11 @@ export interface UserPublic {
   cargo: Cargo | null;
   reportsTo: string | null;
   createdBy: string | null;
+}
+
+/** O que a pessoa recebe de si mesma: quem a cadastrou e o superior podem ser um Master, que só outro Master vê. */
+export function toProprio(u: UserRecord): UserPublic {
+  return u.role === 'admin' ? toPublic(u) : { ...toPublic(u), createdBy: null, reportsTo: null };
 }
 
 export function toPublic(u: UserRecord): UserPublic {

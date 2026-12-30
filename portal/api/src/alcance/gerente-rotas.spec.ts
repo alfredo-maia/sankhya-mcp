@@ -9,7 +9,6 @@ const linhas = (t: string) => t.trim().split('\n').map((l) => l.trim());
 
 /** Só o administrador: 403 para o gerente. */
 const ADMIN = linhas(`
-  PATCH /users/:id/role
   GET /audit/api-log
   POST /vpn-networks/:id/aprovar
   POST /vpn-networks/disconnect
@@ -34,6 +33,7 @@ const POR_CODIGO = linhas(`
   DELETE /grants/:id
   PATCH /users/:id/active
   PATCH /users/:id/password
+  PATCH /users/:id/role
   PATCH /users/:id/profile
   POST /users/:id/mfa/reset
   DELETE /users/:id
@@ -115,9 +115,10 @@ describe('gerente: todas as rotas do portal', () => {
     p = await Portal.subir();
     [ana, beto] = [await p.pessoa('gerente'), await p.pessoa('gerente')];
     await p.cliente(ana);
+    await p.admin.pedir('PATCH', `/users/${ana.id}/profile`, { reportsTo: p.admin.id });
     fora.rede = (await p.admin.pedir('POST', '/vpn-networks', { label: 'segredo-vpn', type: 'fortinet-ssl', gateway: 'vpn.exemplo.com:443' })).body.id;
     fora.cliente = await p.cliente(p.admin, { name: 'Segredo SA', vpnNetworkId: fora.rede });
-    fora.pessoa = await p.usuario(beto, { name: 'Segredo Silva', username: 'segredo-pessoa' });
+    fora.pessoa = await p.usuario(p.admin, { name: 'Segredo Silva', username: 'segredo-pessoa', role: 'admin' });
     await p.conceder(p.admin, beto.id, fora.cliente, 'write');
     fora.concessao = await p.conceder(p.admin, fora.pessoa, fora.cliente, 'read');
     fora.token = (await beto.pedir('POST', '/me/tokens', { name: 'segredo-token' })).body.token.id;
@@ -149,7 +150,7 @@ describe('gerente: todas as rotas do portal', () => {
   it('código de fora do alcance responde igual a um inventado', async () => {
     const corpos: Record<string, unknown> = {
       'PATCH /clients/:id': { name: 'x' }, 'POST /clients/:id/branding/suggest': { website: 'https://exemplo.com' },
-      'PATCH /users/:id/active': { active: false }, 'PATCH /users/:id/password': { password: 'trocada-por-ana' }, 'PATCH /users/:id/profile': { name: 'x' },
+      'PATCH /users/:id/active': { active: false }, 'PATCH /users/:id/role': { role: 'leitor' }, 'PATCH /users/:id/password': { password: 'trocada-por-ana' }, 'PATCH /users/:id/profile': { name: 'x' },
     };
     const alvo = (rota: string) => rota.startsWith('/users') || rota.includes('/user/') ? fora.pessoa
       : rota.startsWith('/vpn') ? fora.rede : rota === '/grants/:id' ? fora.concessao : rota.includes('oken') ? fora.token : fora.cliente;
@@ -170,7 +171,7 @@ describe('gerente: todas as rotas do portal', () => {
     for (const r of LISTAS) {
       const x = await ana.pedir('GET', r.slice(4));
       expect([r, x.status]).toEqual([r, r === 'GET /activator/info' || r === 'GET /trainings/manifest' ? x.status : 200]);
-      for (const s of [...Object.values(fora), 'Segredo', 'segredo', p.admin.id, beto.id]) expect([r, s, x.texto.includes(s)]).toEqual([r, s, false]);
+      for (const s of [...Object.values(fora), 'Segredo', 'segredo', p.admin.id, 'chefe']) expect([r, s, x.texto.includes(s)]).toEqual([r, s, false]);
     }
     // o teste não passa no vazio: o administrador vê
     expect((await p.admin.pedir('GET', '/clients')).texto).toContain('Segredo SA');

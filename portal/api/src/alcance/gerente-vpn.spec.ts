@@ -1,6 +1,6 @@
 import { Pessoa, Portal } from './gerente-apoio';
 
-/** AC-01 e AC-02 da #206 (VPN): o gerente cadastra a própria VPN, e ela só conecta depois de aprovada. */
+/** AC-01 e AC-02 da #206 (VPN): o gerente cadastra e muda VPN, e ela só conecta depois de aprovada. */
 describe('gerente: VPN própria', () => {
   let p: Portal; let ana: Pessoa; let beto: Pessoa;
   const corpo = (extra: object = {}) => ({ label: 'vpn-da-ana', type: 'fortinet-ssl', gateway: 'vpn.exemplo.com:443', username: 'u', password: 'senha-da-vpn', ...extra });
@@ -120,17 +120,21 @@ describe('gerente: VPN própria', () => {
     expect(await conectar()).toContain(id);
   });
 
-  it('edita e exclui só as que criou, e só enquanto nenhuma empresa de fora usa', async () => {
+  it('edita e exclui qualquer uma que vê, enquanto nenhum cliente de fora usa', async () => {
     const minha = await criar(ana);
     const doChefe = await criar(p.admin);
-    await p.cliente(p.admin, { vpnNetworkId: doChefe });
+    const comum = await p.cliente(p.admin, { vpnNetworkId: doChefe });
     const pode = async (quem: Pessoa, id: string) => [(await quem.pedir('PATCH', `/vpn-networks/${id}`, { label: 'z' })).status, (await quem.pedir('DELETE', `/vpn-networks/${id}`)).status];
-    expect((await ver(ana, doChefe)).podeEditar).toBe(false);
-    expect([await pode(ana, doChefe), await pode(beto, minha)]).toEqual([[403, 403], [404, 404]]);
+    expect((await ver(ana, doChefe)).podeEditar).toBe(true);
     const deFora = await p.cliente(p.admin, { vpnNetworkId: minha, especial: true });
-    expect([(await ver(ana, minha)).podeEditar, await pode(ana, minha)]).toEqual([false, [403, 403]]);
-    await p.admin.pedir('DELETE', `/clients/${deFora}`);
-    expect([(await ver(ana, minha)).podeEditar, await pode(ana, minha)]).toEqual([true, [200, 204]]);
+    // só o especial usa: some até para quem a cadastrou
+    expect([await ver(ana, minha), await pode(ana, minha), (await ana.pedir('POST', `/vpn-networks/${minha}/test`)).status]).toEqual([undefined, [404, 404], 404]);
+    const dividido = await p.cliente(p.admin, { vpnNetworkId: minha });
+    expect([(await ver(ana, minha)).podeEditar, await pode(ana, minha), await pode(beto, minha)]).toEqual([false, [403, 403], [403, 403]]);
+    for (const c of [deFora, dividido]) await p.admin.pedir('DELETE', `/clients/${c}`);
+    expect(await pode(beto, minha)).toEqual([200, 204]);
+    await p.marcar(comum);
+    expect([await ver(ana, doChefe), await pode(ana, doChefe)]).toEqual([undefined, [404, 404]]);
   });
 
   it('tudo fica na auditoria, sem senha', async () => {

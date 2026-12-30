@@ -36,8 +36,6 @@ export interface UserPublic {
   cargo?: Cargo | null;
   /** Superior imediato (id de usuário). */
   reportsTo?: string | null;
-  /** Só na lista do gerente: o que ele pode nesta pessoa. */
-  pode?: { entrar: boolean; reativar: boolean };
 }
 
 export type Cargo = 'diretor' | 'gerente' | 'supervisor' | 'usuario';
@@ -270,13 +268,12 @@ export interface ClientPublic {
   /** Glossário da empresa: definições de negócio para o assistente e o MCP. null = sem glossário. */
   glossario?: GlossarioItem[] | null;
   secretFields: string[];
-  /** Cliente especial: só o administrador vê o cliente e a marca. */
+  /** Cliente Especial: só o Master vê o cliente e a marca. */
   especial?: boolean;
-  /** Quem cadastrou (só para o administrador); null = o administrador. */
+  /** Quem cadastrou (só para o Master); null = o Master. */
   createdBy?: string | null;
-  /** Só para o gerente: o acesso dele e se foi ele quem cadastrou. */
+  /** Só para o gerente: o acesso dele. */
   access?: Access;
-  proprio?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -347,7 +344,7 @@ export interface VpnNetwork {
   hasCredential: boolean;
   /** Só para o gerente: false quando a VPN atende também empresa de fora do alcance dele. */
   podeDesconectar?: boolean;
-  /** Só para o gerente: true na que ele cadastrou e nenhuma empresa de fora usa. */
+  /** Só para o gerente: false na que atende também empresa de fora do alcance dele. */
   podeEditar?: boolean;
   /** Cadastrada ou mudada por gerente: só conecta depois que o administrador aprovar. */
   pendente?: boolean;

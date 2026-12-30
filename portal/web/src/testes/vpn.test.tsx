@@ -27,10 +27,10 @@ describe('VPN do gerente', () => {
     render(<VpnNetworks admin={false} />);
     const u = userEvent.setup();
     await u.click(within(await linha('minha')).getByText('Editar'));
-    screen.getByText(/desconecta esta VPN até o administrador aprovar de novo/);
+    screen.getByText(/desconecta esta VPN até ela ser aprovada de novo/);
     await u.click(screen.getByRole('button', { name: 'Cancelar' }));
     await u.click(screen.getByRole('button', { name: 'Adicionar rede VPN' }));
-    screen.getByText('A VPN só conecta depois que o administrador aprovar.');
+    screen.getByText('A VPN só conecta depois de aprovada.');
     await u.type(screen.getByLabelText(/^Rótulo/), 'nova');
     await u.type(screen.getByLabelText(/^Gateway/), 'vpn.exemplo.com:443');
     await u.type(screen.getByLabelText(/^Usuário da VPN/), 'u');
@@ -52,7 +52,8 @@ describe('VPN do gerente', () => {
     portal({ redes: [rede('minha', { podeEditar: true, gateway: 'nova.exemplo.com:443', pendente: true, ...PARADA })] });
     await u.click(screen.getByRole('button', { name: /^Salvar/ }));
     await waitFor(() => expect(salvar).toHaveBeenCalledWith('minha', expect.objectContaining({ gateway: 'nova.exemplo.com:443' })));
-    expect(salvar.mock.calls[0][1]).not.toHaveProperty('password');
+    // nem a senha nem a anotação que ele não mudou vão no envio
+    for (const campo of ['password', 'notes']) expect(salvar.mock.calls[0][1]).not.toHaveProperty(campo);
     await screen.findByText('Aguardando aprovação');
     screen.getByText('nova.exemplo.com:443');
 

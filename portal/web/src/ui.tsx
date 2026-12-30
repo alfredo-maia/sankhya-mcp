@@ -1569,8 +1569,8 @@ export function Switch({
 
 /** Um nome só para cada papel, em todo o portal. */
 export const ROLE_LABEL: Record<string, string> = {
-  admin: 'Administrador',
-  gerente: 'Gerente',
+  admin: 'Master',
+  gerente: 'Administrador',
   operador: 'Operador',
   leitor: 'Leitor',
 };

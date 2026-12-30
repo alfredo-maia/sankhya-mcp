@@ -115,7 +115,7 @@ export class ReceitasService {
     if (!client || !client.active) throw new ForbiddenException('cliente inexistente ou inativo');
     if (fixedToken && client.features?.security?.oauthOnly) throw new ForbiddenException('esta empresa só aceita agentes conectados por login');
     if (sessionExpiredFor(sessionStartedAt, client.features ?? null)) throw new UnauthorizedException('a sessão expirou para esta empresa');
-    return { userId, tokenId, isAdmin, clientId };
+    return { userId, tokenId, isAdmin: isAdmin || user.role === 'gerente', clientId };
   }
 
   /** A pessoa enxerga: as da empresa e as pessoais dela, sempre só desta empresa. */
@@ -216,9 +216,10 @@ export class ReceitasService {
 
   // ===== Página da empresa (admin do portal, autenticado por JWT) =====
 
-  async listarDaEmpresa(clientId: string): Promise<ReceitaAdmin[]> {
+  /** `pessoas`: o alcance de quem lê; o autor de fora aparece como quem não existe mais. */
+  async listarDaEmpresa(clientId: string, pessoas: Set<string> | null = null): Promise<ReceitaAdmin[]> {
     const rows = (await this.store.readAll<ReceitaRecord>(RECEITAS_COLLECTION)).filter((r) => r.clientId === clientId);
-    const nomes = new Map((await this.users.list()).map((u) => [u.id, u.username]));
+    const nomes = new Map((await this.users.list()).filter((u) => !pessoas || pessoas.has(u.id)).map((u) => [u.id, u.username]));
     return rows
       .sort((a, b) => b.usos - a.usos || a.nome.localeCompare(b.nome, 'pt-BR'))
       .map((r) => ({

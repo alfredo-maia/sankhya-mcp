@@ -15,8 +15,8 @@ vi.mock('../auth', () => ({ useAuth: () => ({ user: logado.user, loading: false,
 
 const ana = pessoa('ana', 'gerente');
 const chefe = pessoa('chefe', 'admin');
-const meu = cliente('meu', { access: 'write', proprio: true });
-const recebido = cliente('recebido', { access: 'write', proprio: false });
+const meu = cliente('meu', { access: 'write' });
+const recebido = cliente('recebido', { access: 'write' });
 
 const linha = async (nome: string) => (await screen.findByText(nome)).closest('li, tr') as HTMLElement;
 const botoes = (el: HTMLElement) => within(el).queryAllByRole('button').map((b) => b.textContent);
@@ -39,38 +39,35 @@ describe('menu', () => {
 });
 
 describe('clientes', () => {
-  it('edita e dá acesso em qualquer um; exclui só o que cadastrou, e não vê a marca de especial', async () => {
+  it('edita, exclui e dá acesso em qualquer um, e nada na tela fala de Cliente Especial nem de Master', async () => {
     portal({ clientes: [meu, recebido], usuarios: [pessoa('rui', 'leitor')] });
     render(<Clients eu={ana} />);
     const u = userEvent.setup();
-    for (const [c, exclui] of [[meu, true], [recebido, false]] as const) {
+    for (const c of [meu, recebido]) {
       const li = await linha(c.name);
       await u.click(within(li).getByText(c.name));
       expect([c.id, botoes(li).includes('Editar'), botoes(li).includes('Conceder acesso')]).toEqual([c.id, true, true]);
       expect(within(li).queryByText('Cadastrado por')).toBeNull();
       await u.click(within(li).getByText('Editar'));
-      expect([c.id, !!screen.queryByText('Excluir cliente'), !!screen.queryByText('Cliente especial')]).toEqual([c.id, exclui, false]);
+      expect([c.id, !!screen.queryByText('Excluir cliente'), /especial|master/i.test(document.body.textContent!)]).toEqual([c.id, true, false]);
       await u.click(screen.getByText('Cancelar'));
     }
   });
 
-  it('o acesso dado pelo administrador aparece, mas não muda', async () => {
-    portal({ clientes: [meu], usuarios: [pessoa('rui', 'leitor'), pessoa('eva', 'leitor')], acessos: [acesso('rui', 'meu', { grantedBy: 'ana' }), acesso('eva', 'meu', { grantedBy: 'chefe' })] });
+  it('muda qualquer acesso, inclusive o que ele não sabe quem deu', async () => {
+    portal({ clientes: [meu], usuarios: [pessoa('rui', 'leitor'), pessoa('eva', 'leitor')], acessos: [acesso('rui', 'meu', { grantedBy: 'ana' }), acesso('eva', 'meu', { grantedBy: null })] });
     render(<Clients eu={ana} />);
     const u = userEvent.setup();
     const li = await linha(meu.name);
     await u.click(within(li).getByText(meu.name));
-    expect(within(li).queryByRole('radiogroup', { name: /Acesso de rui/ })).not.toBeNull();
-    expect(within(li).queryByRole('radiogroup', { name: /Acesso de eva/ })).toBeNull();
-    await u.click(within(li).getByText('Conceder acesso'));
-    expect(screen.getAllByRole('checkbox').map((x) => x.closest('label')!.textContent)).toEqual([expect.stringContaining('rui')]);
+    for (const nome of ['rui', 'eva']) expect(within(li).queryByRole('radiogroup', { name: new RegExp(`Acesso de ${nome}`) })).not.toBeNull();
   });
 
   it('o administrador vê quem cadastrou cada cliente e continua podendo tudo', async () => {
     portal({ clientes: [cliente('antigo', { createdBy: null }), cliente('dela', { createdBy: 'ana' }), cliente('orfao', { createdBy: 'sumiu' })], usuarios: [chefe, ana] });
     render(<Clients eu={chefe} />);
     const u = userEvent.setup();
-    for (const [id, quem] of [['antigo', 'administrador'], ['dela', 'ana'], ['orfao', 'usuário excluído']]) {
+    for (const [id, quem] of [['antigo', 'Master'], ['dela', 'ana'], ['orfao', 'usuário excluído']]) {
       const li = await linha(`Empresa ${id}`);
       await u.click(within(li).getByText(`Empresa ${id}`));
       expect([id, within(li).getByText('Cadastrado por').nextSibling!.textContent]).toEqual([id, quem]);
@@ -99,18 +96,17 @@ describe('usuários', () => {
     await u.keyboard('{Escape}');
     return r;
   };
-  it('cria só operador e leitor, e o menu não oferece o que o servidor recusa', async () => {
-    portal({ usuarios: [
-      pessoa('rui', 'leitor', { pode: { entrar: true, reativar: true } }),
-      pessoa('eva', 'leitor', { pode: { entrar: false, reativar: true } }),
-      pessoa('leo', 'leitor', { active: false, pode: { entrar: true, reativar: false } }),
-    ] });
+  it('administra todas as pessoas, e a tela não oferece nem cita o Master', async () => {
+    portal({ usuarios: [ana, pessoa('rui', 'leitor'), pessoa('beto', 'gerente')] });
     render(<Users eu={ana} />);
-    expect(await menu('rui')).toEqual(['Perfil e WhatsApp', 'Trocar senha', 'Redefinir 2FA', 'Desativar', 'Excluir usuário']);
-    expect(await menu('eva')).toEqual(['Perfil e WhatsApp', 'Desativar']);
-    expect(await menu('leo')).toEqual(['Perfil e WhatsApp', 'Trocar senha', 'Redefinir 2FA', 'Excluir usuário']);
+    const tudo = ['Perfil e WhatsApp', 'Trocar perfil', 'Trocar senha', 'Redefinir 2FA', 'Desativar', 'Excluir usuário'];
+    expect([await menu('rui'), await menu('beto')]).toEqual([tudo, tudo]);
+    expect(await menu('ana')).toEqual(['Perfil e WhatsApp', 'Trocar senha', 'Redefinir 2FA']);
     await userEvent.click(screen.getByText('Novo usuário', { selector: 'button, button *' }));
-    expect(within(screen.getByRole('radiogroup', { name: 'Papel' })).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Leitor', 'Operador']);
+    const papeis = within(screen.getByRole('radiogroup', { name: 'Papel' })).getAllByRole('radio');
+    expect(papeis.map((r) => r.textContent)).toEqual(['Leitor', 'Operador', 'Administrador']);
+    await userEvent.click(papeis[2]);
+    expect(document.body.textContent).not.toMatch(/especial|master/i);
   });
 
   it('dá acesso a qualquer cliente que vê', async () => {
@@ -120,14 +116,13 @@ describe('usuários', () => {
     expect(screen.getAllByRole('radiogroup').map((r) => r.getAttribute('aria-label'))).toEqual(['Acesso de rui a Empresa meu', 'Acesso de rui a Empresa recebido']);
   });
 
-  it('salvar o perfil não mexe no superior que o gerente não vê, nem no telefone travado', async () => {
-    portal({ usuarios: [pessoa('eva', 'leitor', { phone: '5562991230496', whatsappAllowed: true, reportsTo: null, pode: { entrar: false, reativar: true } })] });
+  it('salvar o perfil não mexe no superior que ele não vê', async () => {
+    portal({ usuarios: [pessoa('eva', 'leitor', { reportsTo: null })] });
     const salvar = vi.spyOn(api, 'setUserProfile').mockResolvedValue(pessoa('eva', 'leitor'));
     render(<Users eu={ana} />);
     const u = userEvent.setup();
     await u.click(await screen.findByRole('button', { name: 'Mais ações para eva' }));
     await u.click(screen.getByText('Perfil e WhatsApp'));
-    expect((screen.getByPlaceholderText('(62) 99123-0496') as HTMLInputElement).disabled).toBe(true);
     await u.selectOptions(screen.getByLabelText('Cargo'), 'supervisor');
     await u.click(screen.getByText('Salvar perfil'));
     await waitFor(() => expect(salvar).toHaveBeenCalled());

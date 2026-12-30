@@ -2,6 +2,8 @@
 
 **Situação:** issue #213. Pedido do responsável em 30/12/2026. Substitui, na #206, a regra em que o gerente só via os clientes que cadastrou ou recebeu.
 
+> **Mudou na #215:** `admin` passou a se chamar Master e `gerente`, Administrador, que agora administra todas as pessoas, clientes e VPNs, menos os Masters e os Clientes Especiais. Onde este arquivo limita o gerente ao que ele cadastrou, vale `215-perfil-master.md`.
+
 O administrador marca no cadastro os clientes **especiais**. O especial existe só para os administradores. Todos os outros clientes, atuais e futuros, o gerente vê, usa e edita sem precisar de liberação.
 
 | | Administrador | Gerente | Operador e leitor |

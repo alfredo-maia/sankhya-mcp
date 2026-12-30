@@ -179,7 +179,7 @@ export function Guide({ isAdmin = false }: { isAdmin?: boolean }) {
           <div>
             <dt {...stylex.props(s.dt)}>Controle de acesso</dt>
             <dd {...stylex.props(s.dd)}>
-              Papéis {roleLabel('admin')}, {roleLabel('gerente')}, {roleLabel('operador')} e {roleLabel('leitor')}, e
+              Papéis {roleLabel('gerente')}, {roleLabel('operador')} e {roleLabel('leitor')}, e
               concessões por cliente (leitura ou escrita). Quem administra libera; cada pessoa só vê o
               que lhe foi concedido. Um token pode ficar abaixo da concessão: só leitura.
             </dd>

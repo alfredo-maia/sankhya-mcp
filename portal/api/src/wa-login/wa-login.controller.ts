@@ -59,7 +59,7 @@ export class WaNumberAdminController {
 
   @Get()
   async status(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
-    await this.alcance.exigirCliente(user, id, 'ver');
+    await this.alcance.exigirCliente(user, id);
     const meus = await this.alcance.clientes(user);
     return this.wa.numberStatus(id, (outro) => !meus || meus.has(outro));
   }
@@ -67,14 +67,14 @@ export class WaNumberAdminController {
   @Post('pair')
   @HttpCode(200)
   async pair(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
-    await this.alcance.exigirCliente(user, id, 'editar');
+    await this.alcance.exigirCliente(user, id);
     return this.wa.pairNumber(id, user.sub);
   }
 
   @Post('qr')
   @HttpCode(200)
   async qr(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
-    await this.alcance.exigirCliente(user, id, 'editar');
+    await this.alcance.exigirCliente(user, id);
     return this.wa.numberQr(id);
   }
 }

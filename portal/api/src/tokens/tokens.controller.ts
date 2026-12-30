@@ -12,6 +12,7 @@ import {
 import { TokensService, CreatedToken } from './tokens.service';
 import { CreateTokenDto } from './dto';
 import { AgentTokenPublic } from './token.types';
+import { AlcanceService } from '../alcance/alcance.service';
 import { GrantsService } from '../grants/grants.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -24,15 +25,13 @@ export class TokensController {
   constructor(
     private readonly tokens: TokensService,
     private readonly grants: GrantsService,
+    private readonly alcance: AlcanceService,
   ) {}
 
   @Get()
   async list(@CurrentUser() user: AuthUser): Promise<AgentTokenPublic[]> {
-    const tokens = await this.tokens.listByUser(user.sub);
-    if (user.role === 'admin') return tokens;
-    // o login pelo WhatsApp põe o nome da empresa no token: sem acesso a ela, o nome não aparece
-    const meus = new Set((await this.grants.listByUser(user.sub)).map((g) => g.clientId));
-    return tokens.map((t) => (t.purpose === 'whatsapp' && t.clientIds?.some((id) => !meus.has(id)) ? { ...t, name: 'WhatsApp' } : t));
+    const [tokens, rotulo] = await Promise.all([this.tokens.listByUser(user.sub), this.alcance.rotuloDeToken(user)]);
+    return tokens.map(rotulo);
   }
 
   @Post()

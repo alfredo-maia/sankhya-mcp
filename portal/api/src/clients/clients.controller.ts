@@ -32,13 +32,13 @@ export class ClientsController {
     private readonly alcance: AlcanceService,
   ) {}
 
-  /** Quem cadastrou só o administrador vê; o gerente sabe se é dele e com que acesso. */
+  /** Quem cadastrou e a marca, só o Master vê. */
   private paraGerente(c: ClientPublic, a: ClienteAlcancado): ClientPublic & ClienteAlcancado {
     const { createdBy: _dono, especial: _marca, ...resto } = c;
     return { ...resto, ...a };
   }
 
-  /** Para quem não é administrador, a marca de cliente especial não existe: mesma recusa de um campo inventado. */
+  /** Para quem não é Master, a marca de Cliente Especial não existe: mesma recusa de um campo inventado. */
   private exigirAdminNaMarca(ator: AuthUser, dto: { especial?: boolean }): void {
     if (dto.especial !== undefined && ator.role !== 'admin') throw new BadRequestException(['property especial should not exist']);
   }
@@ -56,7 +56,7 @@ export class ClientsController {
 
   @Get(':id')
   async get(@Param('id') id: string, @CurrentUser() ator: AuthUser): Promise<ClientPublic> {
-    await this.alcance.exigirCliente(ator, id, 'ver');
+    await this.alcance.exigirCliente(ator, id);
     return this.ver(ator, await this.clients.findPublic(id));
   }
 
@@ -73,7 +73,7 @@ export class ClientsController {
   @Post('locate-button')
   @HttpCode(200)
   async locateButton(@Body() dto: LocateButtonDto, @CurrentUser() ator: AuthUser): Promise<LocateButtonResult> {
-    if (dto.clientId) await this.alcance.exigirCliente(ator, dto.clientId, 'editar');
+    if (dto.clientId) await this.alcance.exigirCliente(ator, dto.clientId);
     return this.clients.locateButton(dto, { confereDestino: ator.role === 'gerente' });
   }
 
@@ -83,7 +83,7 @@ export class ClientsController {
     @Body() dto: UpdateClientDto,
     @CurrentUser() ator: AuthUser,
   ): Promise<ClientPublic> {
-    await this.alcance.exigirCliente(ator, id, 'editar');
+    await this.alcance.exigirCliente(ator, id);
     this.exigirAdminNaMarca(ator, dto);
     if (dto.vpnNetworkId?.trim()) await this.alcance.exigirVpn(ator, dto.vpnNetworkId.trim());
     // o ator vai para a auditoria do glossário (sem o conteúdo)
@@ -96,27 +96,27 @@ export class ClientsController {
   @Post(':id/branding/suggest')
   @HttpCode(200)
   async suggestBranding(@Param('id') id: string, @Body() dto: SuggestBrandingDto, @CurrentUser() ator: AuthUser) {
-    await this.alcance.exigirCliente(ator, id, 'editar');
+    await this.alcance.exigirCliente(ator, id);
     return this.clients.suggestBranding(id, dto.website);
   }
 
   @Post(':id/test')
   @HttpCode(200)
   async test(@Param('id') id: string, @CurrentUser() ator: AuthUser) {
-    await this.alcance.exigirCliente(ator, id, 'ver');
+    await this.alcance.exigirCliente(ator, id);
     return this.clients.testConnection(id);
   }
 
   @Get(':id/tests')
   async tests(@Param('id') id: string, @CurrentUser() ator: AuthUser) {
-    await this.alcance.exigirCliente(ator, id, 'ver');
+    await this.alcance.exigirCliente(ator, id);
     return this.clients.getTestHistory(id);
   }
 
   @Delete(':id')
   @HttpCode(204)
   async remove(@Param('id') id: string, @CurrentUser() ator: AuthUser): Promise<void> {
-    await this.alcance.exigirCliente(ator, id, 'dono');
+    await this.alcance.exigirCliente(ator, id);
     await this.clients.remove(id);
     await this.grants.removeByClient(id); // cascata: limpa concessões órfãs
   }

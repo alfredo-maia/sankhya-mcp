@@ -196,6 +196,7 @@ export class VpnService {
       active: true,
       notes: input.notes?.trim() || null,
       createdBy: autor.id,
+      deAdministrador: !!autor.aprovacao,
       pendente: !!autor.aprovacao,
       versaoDaSenha: trazSenha(input) ? now : undefined,
       createdAt: now,
@@ -402,7 +403,7 @@ export class VpnService {
   async test(id: string, waitMs = TEST_WAIT_MS, reiniciar = true): Promise<VpnTestResult> {
     const rec = await this.findRecord(id);
     if (!rec) throw new NotFoundException('rede VPN não encontrada');
-    if (rec.pendente) throw new BadRequestException('Esta VPN aguarda a aprovação do administrador.');
+    if (rec.pendente) throw new BadRequestException('Esta VPN aguarda aprovação.');
     if (!rec.active) throw new BadRequestException('rede VPN desabilitada: habilite antes de testar');
     if (!VpnService.hasCredential(await this.readSecret(id))) {
       throw new BadRequestException('informe usuário e senha da VPN antes de testar');

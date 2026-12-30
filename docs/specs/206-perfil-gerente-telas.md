@@ -2,6 +2,8 @@
 
 **Situação:** issue #206, aprovada em 29/12/2026. Entrega das telas; o cadastro de VPN pelo gerente vem na seguinte. As regras gerais estão em `206-perfil-gerente.md`.
 
+> **Mudou na #215:** `admin` passou a se chamar Master e `gerente`, Administrador, que agora administra todas as pessoas, clientes e VPNs, menos os Masters e os Clientes Especiais. Onde este arquivo limita o gerente ao que ele cadastrou, vale `215-perfil-master.md`.
+
 ### AC-01: telas
 O menu do gerente traz Clientes, Integrações, Usuários, VPN, Ativador e Segurança, só com o que é dele e sem botão que o servidor recusaria. O administrador vê quem cadastrou cada cliente. Administrador, operador e leitor continuam como hoje.
 
