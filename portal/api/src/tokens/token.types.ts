@@ -33,6 +33,14 @@ export interface AgentTokenPublic {
   lastUsedAt: string | null;
 }
 
+/**
+ * Nome do token para quem só pode ver os clientes de `meus` (null = todos): o login pelo WhatsApp põe o nome
+ * da empresa nele, então o token preso a um cliente de fora perde o nome.
+ */
+export function nomeDoToken(t: AgentTokenRecord | AgentTokenPublic, meus: { has(id: string): boolean } | null): string {
+  return meus && t.purpose === 'whatsapp' && t.clientIds?.some((id) => !meus.has(id)) ? 'WhatsApp' : t.name;
+}
+
 export function toTokenPublic(t: AgentTokenRecord): AgentTokenPublic {
   const { secretHash: _omit, ...pub } = t;
   return { ...pub, maxAccess: t.maxAccess ?? null, purpose: t.purpose ?? null };

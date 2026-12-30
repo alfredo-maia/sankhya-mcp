@@ -107,13 +107,10 @@ export class AlcanceService {
     return rede;
   }
 
-  /**
-   * Eventos de auditoria visíveis: de pessoas do alcance (ou sem pessoa), em cliente do alcance ou em
-   * nenhum. O texto livre sai se cita Master, cliente ou VPN de fora, ou se não há pessoa nem cliente.
-   */
-  async filtrarEventos(ator: AuthUser, rows: AuditEntry[]): Promise<AuditEntry[]> {
+  /** Diz se um texto livre cita Master, cliente ou VPN de fora do alcance; null = a pessoa vê tudo. */
+  async citaDeFora(ator: AuthUser): Promise<((texto: string | null | undefined) => boolean) | null> {
     const [meus, pessoas, minhasRedes] = await Promise.all([this.clientes(ator), this.pessoas(ator), this.redes(ator)]);
-    if (!meus || !pessoas || !minhasRedes) return rows;
+    if (!meus || !pessoas || !minhasRedes) return null;
     const [clients, redes, users] = await Promise.all([
       this.store.readAll<ClientRecord>('clients'),
       this.store.readAll<VpnNetworkRecord>('vpn_networks'),
@@ -124,7 +121,16 @@ export class AlcanceService {
       ...redes.filter((r) => !minhasRedes.has(r.id)).flatMap((r) => [r.id, r.label, r.gateway]),
       ...users.filter((u) => !pessoas.has(u.id)).flatMap((u) => [u.id, u.username]),
     ].filter(Boolean).map((t) => t.toLowerCase());
-    const cita = (texto: string | null | undefined) => !!texto && segredos.some((t) => texto.toLowerCase().includes(t));
+    return (texto) => !!texto && segredos.some((t) => texto.toLowerCase().includes(t));
+  }
+
+  /**
+   * Eventos de auditoria visíveis: de pessoas do alcance (ou sem pessoa), em cliente do alcance ou em
+   * nenhum. O texto livre sai se cita algo de fora, ou se não há pessoa nem cliente.
+   */
+  async filtrarEventos(ator: AuthUser, rows: AuditEntry[]): Promise<AuditEntry[]> {
+    const [meus, pessoas, cita] = await Promise.all([this.clientes(ator), this.pessoas(ator), this.citaDeFora(ator)]);
+    if (!meus || !pessoas || !cita) return rows;
     return rows
       .filter((e) => (!e.actorUserId || pessoas.has(e.actorUserId)) && (!e.clientId || meus.has(e.clientId)))
       .map(({ detail, ...e }) => ((e.clientId || e.actorUserId) && !cita(detail) ? { ...e, detail } : e));

@@ -13,7 +13,7 @@ import type {
   ClientTestRecord,
   ClientToolSnapshot,
 } from '../clients/clients.service';
-import type { AgentTokenRecord } from '../tokens/token.types';
+import { AgentTokenRecord, nomeDoToken } from '../tokens/token.types';
 import type { OauthClientRecord, OauthTokenRecord } from '../oauth/oauth.types';
 
 /** Token de um evento, legível: nome dado pela pessoa ou nome do conector. */
@@ -86,21 +86,25 @@ export class AuditController {
   @Get('events')
   @Roles('admin', 'gerente')
   async events(@CurrentUser() ator: AuthUser, @Query('limit') limit?: string) {
-    const [rows, agentTokens, oauthTokens, oauthClients] = await Promise.all([
+    const [rows, meus, cita, agentTokens, oauthTokens, oauthClients] = await Promise.all([
       this.eventosDe(ator, Math.min(num(limit) ?? 200, 5000)),
+      this.alcance.clientes(ator),
+      this.alcance.citaDeFora(ator),
       this.store.readAll<AgentTokenRecord>('agent_tokens'),
       this.store.readAll<OauthTokenRecord>('oauth_tokens'),
       this.store.readAll<OauthClientRecord>('oauth_clients'),
     ]);
+    // o nome do token é texto livre, e o do WhatsApp traz o da empresa
+    const visivel = (nome: string, generico: string) => (cita?.(nome) ? generico : nome);
     const connector = new Map(oauthClients.map((c) => [c.id, c.clientName]));
     const tokens = new Map<string, AuditTokenInfo>();
     for (const t of agentTokens) {
-      tokens.set(t.id, { kind: 'agent', name: t.name, readOnly: t.maxAccess === 'read' });
+      tokens.set(t.id, { kind: 'agent', name: visivel(nomeDoToken(t, meus), 'token'), readOnly: t.maxAccess === 'read' });
     }
     for (const t of oauthTokens) {
       tokens.set(t.id, {
         kind: 'oauth',
-        name: connector.get(t.oauthClientId) ?? 'conector OAuth',
+        name: visivel(connector.get(t.oauthClientId) ?? 'conector OAuth', 'conector OAuth'),
         readOnly: t.maxAccess === 'read',
       });
     }
