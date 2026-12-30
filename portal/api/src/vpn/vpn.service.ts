@@ -196,6 +196,7 @@ export class VpnService {
       active: true,
       notes: input.notes?.trim() || null,
       createdBy: autor.id,
+      deAdministrador: !!autor.aprovacao,
       pendente: !!autor.aprovacao,
       versaoDaSenha: trazSenha(input) ? now : undefined,
       createdAt: now,

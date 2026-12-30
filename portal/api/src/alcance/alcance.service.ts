@@ -18,6 +18,9 @@ export interface RedeAlcancada {
   compartilhada: boolean;
 }
 
+/** Nome de conta que é só o de um perfil não identifica ninguém, e esconderia todo texto que o usa. */
+const NOMES_DE_PERFIL = new Set(['administrador', 'admin', 'operador', 'leitor']);
+
 /**
  * O que cada pessoa administra (docs/specs/215-perfil-master.md). Na tela, `admin` é o Master e
  * `gerente` é o Administrador. Master: tudo. Administrador: tudo, menos o que é de
@@ -69,23 +72,20 @@ export class AlcanceService {
   }
 
   /**
-   * VPNs do alcance; null = todas (Master). Fora: a usada só por Cliente Especial,
-   * mesmo que ele a tenha cadastrado, e a que um Master
-   * cadastrou e ainda não ligou a cliente nenhum, que pode ser de um especial a caminho.
+   * VPNs do alcance; null = todas (Master). Fora: a usada só por Cliente Especial, mesmo que ele a tenha
+   * cadastrado, e a sem cliente que nasceu de um Master, que pode ser de um especial a caminho.
    */
   async redes(ator: AuthUser): Promise<Map<string, RedeAlcancada> | null> {
     const meus = await this.clientes(ator);
     if (!meus) return null;
-    const [redes, clients, users] = await Promise.all([
+    const [redes, clients] = await Promise.all([
       this.store.readAll<VpnNetworkRecord>('vpn_networks'),
       this.store.readAll<ClientRecord>('clients'),
-      this.store.readAll<UserRecord>('users'),
     ]);
-    const administradores = new Set(users.filter((u) => u.role === 'gerente').map((u) => u.id));
     const alcance = new Map<string, RedeAlcancada>();
     for (const r of redes) {
       const usam = clients.filter((c) => c.vpnNetworkId === r.id);
-      const semCliente = usam.length === 0 && !!r.createdBy && administradores.has(r.createdBy);
+      const semCliente = usam.length === 0 && r.deAdministrador === true;
       if (semCliente || usam.some((c) => meus.has(c.id))) {
         alcance.set(r.id, { compartilhada: usam.some((c) => !meus.has(c.id)) });
       }
@@ -144,8 +144,8 @@ export class AlcanceService {
     const segredos = [
       ...clients.filter((c) => !meus.has(c.id)).flatMap((c) => [c.id, c.name]),
       ...redes.filter((r) => !minhasRedes.has(r.id)).flatMap((r) => [r.id, r.label, r.gateway]),
-      ...users.filter((u) => !pessoas.has(u.id)).flatMap((u) => [u.id, u.username]),
-    ].filter(Boolean).map((t) => t.toLowerCase());
+      ...users.filter((u) => !pessoas.has(u.id)).flatMap((u) => [u.id, u.username, NOMES_DE_PERFIL.has((u.name ?? '').trim().toLowerCase()) ? '' : u.name]),
+    ].filter((t): t is string => !!t?.trim()).map((t) => t.toLowerCase());
     return (texto) => !!texto && segredos.some((t) => texto.toLowerCase().includes(t));
   }
 

@@ -51,7 +51,7 @@ export class VpnController {
     // mesmo na VPN que ele cadastrou, porque o Master também escreve nela
     return todas
       .filter((r) => minhas.has(r.id))
-      .map(({ notes, createdBy: _c, versaoDaSenha: _v, ...r }) => {
+      .map(({ notes, createdBy: _c, deAdministrador: _a, versaoDaSenha: _v, ...r }) => {
         const { compartilhada } = minhas.get(r.id)!;
         return { ...r, ...(compartilhada || cita(notes) ? {} : { notes }), lastError: semOutraVpn(r.tunnelState, r.lastError), podeDesconectar: !compartilhada, podeEditar: !compartilhada };
       });

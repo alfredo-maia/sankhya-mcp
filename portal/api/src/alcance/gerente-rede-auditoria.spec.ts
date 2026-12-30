@@ -98,6 +98,29 @@ describe('gerente: VPN e auditoria', () => {
     expect((await ana.pedir('PATCH', `/vpn-networks/${solta}`, { label: 'x' })).texto).toBe((await ana.pedir('PATCH', `/vpn-networks/${randomUUID()}`, { label: 'x' })).texto);
   });
 
+  it('a VPN sem cliente segue quem a cadastrou na hora, mesmo que o perfil da pessoa mude depois', async () => {
+    const criar = async (q: Pessoa, label: string) => (await q.pedir('POST', '/vpn-networks', { label, type: 'fortinet-ssl', gateway: 'vpn.exemplo.com:443', username: 'u', password: 's' })).body.id;
+    const [exMaster, novoMaster] = [await p.pessoa('admin'), await p.pessoa('gerente')];
+    const [deMaster, deAdministrador] = [await criar(exMaster, 'vpn-de-master'), await criar(novoMaster, 'vpn-de-administrador')];
+    await p.users.setRole(exMaster.id, 'gerente', p.admin.id);
+    await p.users.setRole(novoMaster.id, 'admin', p.admin.id);
+    for (const q of [ana, await p.entrarComo(exMaster.id)]) {
+      const r = await q.pedir('GET', '/vpn-networks');
+      const ids = r.body.map((x: any) => x.id);
+      expect([ids.includes(deMaster), ids.includes(deAdministrador), r.texto.includes('deAdministrador')]).toEqual([false, true, false]);
+      for (const m of ['PATCH', 'DELETE']) expect((await q.pedir(m, `/vpn-networks/${deMaster}`, m === 'PATCH' ? { label: 'x' } : undefined)).status).toBe(404);
+    }
+  });
+
+  it('a anotação que cita o nome completo de um Master não aparece', async () => {
+    const m = await p.usuario(p.admin, { role: 'admin', name: 'Fulano de Tal', username: 'login-diferente' });
+    const id = await rede('vpn-com-nota');
+    const c = await p.cliente(p.admin, { vpnNetworkId: id });
+    const nota = async (notes: string) => { await p.admin.pedir('PATCH', `/vpn-networks/${id}`, { notes }); return (await ana.pedir('GET', '/vpn-networks')).body.find((x: any) => x.id === id).notes; };
+    expect([await nota('ligar para fulano de tal'), await nota('falar com o administrador da rede')]).toEqual([undefined, 'falar com o administrador da rede']);
+    await p.admin.pedir('DELETE', `/clients/${c}`); await p.admin.pedir('DELETE', `/vpn-networks/${id}`); await p.admin.pedir('DELETE', `/users/${m}`);
+  });
+
   it('auditoria: tudo, menos o de Master e o de cliente de fora, inclusive nos totais', async () => {
     await p.store.mutate<any, true>('audit', () => ({ rows: [], result: true }));
     const ev = (actorUserId: string | null, clientId: string | null, action: string) => p.store.append('audit', { id: randomUUID(), at: new Date().toISOString(), actorUserId, tokenId: null, clientId, action, result: 'ok', detail: `detalhe-de-${action}` });

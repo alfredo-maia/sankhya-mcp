@@ -15,7 +15,7 @@ describe('gerente: credencial guardada', () => {
   const ativador = (expectedNodes: string[]) => ({ activator: { actionId: '1', moduleId: '1', cluster: true, enabled: true, expectedNodes } });
 
   it('trocar endereço, tipo, nós ou VPN sem as credenciais é recusado e não muda nada', async () => {
-    const rede = await p.store.mutate<any, string>('vpn_networks', (rows) => ({ rows: [...rows, { id: 'rede-da-ana', label: 'x', createdBy: ana.id }], result: 'rede-da-ana' }));
+    const rede = await p.store.mutate<any, string>('vpn_networks', (rows) => ({ rows: [...rows, { id: 'rede-da-ana', label: 'x', createdBy: ana.id, deAdministrador: true }], result: 'rede-da-ana' }));
     const antes = (await p.admin.pedir('GET', `/clients/${recebido}`)).body;
     for (const c of [{ baseUrl: p.urlErp }, { baseUrl: p.urlErp, erpUser: 'OUTRO' }, { apiType: 'legacy_token' }, ativador(['127.0.0.1']), { vpnNetworkId: rede }]) {
       const r = await mudar(c);
