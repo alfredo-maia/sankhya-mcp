@@ -13,7 +13,7 @@
 //   direct -> somente DbExplorer direto.
 import { callJson, callXml, wrapServiceRequest } from './http.js';
 import { HTTP_TIMEOUT_MS, log } from './config.js';
-import { GravacaoSemResposta, NadaGravado } from './gravacao-sem-resposta.js';
+import { GravacaoSemResposta, NadaGravado, acaoRecusada } from './gravacao-sem-resposta.js';
 
 const RELAY_PREFIX = 'DM_MCP_RELAY_V1:';
 const RELAY_CLASS = 'br.com.dm.sankhya.mcp.McpRelayAction';
@@ -84,10 +84,6 @@ function rootEntityOf(innerXml) {
     return m ? m[1] : null;
 }
 
-/** O Sankhya barrou a ação antes de executá-la? Só vale a resposta dele, com uma recusa de acesso conhecida. */
-const recusadaAntes = (data) => data?.serviceName === 'ActionButtonsSP.executeJava' && ['0', '3'].includes(data.status)
-    && /^(FORBIDDEN|(Erro interno\. )?Não autorizado\.?)$/i.test(String(data.statusMessage?.$ ?? data.statusMessage ?? '').trim());
-
 // ilegivel: erro usado quando a resposta não prova o que aconteceu.
 function parseRelayResponse(data, operation, ilegivel = (motivo) => new Error(motivo)) {
     // vazia ou HTML: a ação pode ter rodado
@@ -95,7 +91,7 @@ function parseRelayResponse(data, operation, ilegivel = (motivo) => new Error(mo
     if (!['1', '2'].includes(String(data.status))) {
         let message = data?.statusMessage?.$ ?? data?.statusMessage ?? 'sem mensagem';
         const motivo = `Relay recusado pelo servico nativo: ${String(message).slice(0, 600)}`;
-        throw recusadaAntes(data) ? new NadaGravado(motivo) : ilegivel(motivo);
+        throw acaoRecusada(data, 'ActionButtonsSP.executeJava') ? new NadaGravado(motivo) : ilegivel(motivo);
     }
     let message = data?.statusMessage?.$ ?? data?.statusMessage;
     if (typeof message !== 'string') throw ilegivel('Retorno do relay sem protocolo verificavel.');

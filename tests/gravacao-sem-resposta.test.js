@@ -1,6 +1,6 @@
 // Gravação sem resposta: o Sankhya a recebe uma vez só, e o agente sabe que precisa conferir antes de repetir.
 // Processo real do MCP (index.js) contra um Sankhya falso que conta cada envio recebido.
-// Uso: node tests/gravacao-sem-resposta.test.js [uma-vez|aviso|leitura|gateway]
+// Uso: node tests/gravacao-sem-resposta.test.js [uma-vez|sessao|aviso|leitura|gateway]
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -83,6 +83,49 @@ const grupos = {
             assert.deepEqual([corpo, recebidas], [corpo, [RELAY, SALVAR]]);
             assert.ok(!r.isError, r.texto);
         }
+    },
+    // AC-01: a repetição por sessão vencida exige a recusa do próprio Sankhya
+    async sessao() {
+        const NEGADO = 'Não autorizado.';
+        const xml = (status, msg, nome) => `<?xml version="1.0"?><serviceResponse${nome ? ` serviceName="${nome}"` : ''} status="${status}"><statusMessage><![CDATA[${msg}]]></statusMessage></serviceResponse>`;
+        const TRAVA = 'Bearer Token gerado pelo Autenticador';
+        const upload = { corpo: '<script>if (true) { window.close(); }</script>' };
+        const AJUDA = 'HelpTelasAdicionaisSP.salvaArquivo';
+        const bruto = (contentType) => ['mge_generic_raw_service', { serviceName: 'CACSP.incluirNota', payload: contentType === 'xml' ? '<nota/>' : '{}', contentType, confirm: true }, 'CACSP.incluirNota'];
+        const formas = { json: bruto('json'), xml: bruto('xml'), relay: ['mge_dd_criar_campo', CAMPO, RELAY],
+            fixa: ['mge_tela_ajuda_salvar', { caminho: '/x', pdfBase64: Buffer.from('%PDF-1').toString('base64'), confirm: true }, AJUDA] };
+        const paginas = [401, 403].flatMap((http) => [{ http, corpo: '<html>proibido</html>' }, { http, corpo: {} }, { http, corpo: { status: 3, statusMessage: NEGADO } }]).concat({ corpo: '<html>login</html>' });
+        // [resposta, o agente é avisado]
+        const semProva = {
+            json: [...paginas.map((p) => [p, true]), ...[{ status: 3, statusMessage: 'desconhecida' }, { status: 3, statusMessage: NEGADO }, { status: '3', statusMessage: 'desconhecida' }, { status: '3' }, { status: '0', statusMessage: NEGADO }, { status: '7', statusMessage: NEGADO },
+                { serviceName: 'OutroSP.x', status: '3', statusMessage: NEGADO }, { status: 504, statusMessage: TRAVA }, { serviceName: 'OutroSP.x', status: '0', statusMessage: TRAVA }].map((corpo) => [{ corpo }, false])],
+            xml: [...paginas.map((p) => [p, true]), ...[xml(3, 'desconhecida'), xml(3, ''), xml(3, NEGADO, 'OutroSP.x'), xml(1, TRAVA), `erro ${TRAVA}`].map((corpo) => [{ corpo }, false])],
+            relay: [...paginas, { corpo: { status: 3, statusMessage: 'desconhecida' } }, { corpo: { status: 3, statusMessage: NEGADO } }, { corpo: { status: '3', statusMessage: 'desconhecida' } }, { corpo: { status: 504, statusMessage: TRAVA } }].map((p) => [p, true]),
+            fixa: [...paginas.map((p) => [p, true]), ...[xml(3, 'desconhecida'), xml(3, NEGADO, 'OutroSP.x'), { status: '0', statusMessage: NEGADO }].map((corpo) => [{ corpo }, false])],
+        };
+        const comProva = {
+            json: [{ corpo: { status: '3', statusMessage: NEGADO } }, { http: 401, corpo: { status: '3', statusMessage: NEGADO } }, { corpo: { serviceName: 'CACSP.incluirNota', status: '3', statusMessage: 'Sessão expirada' } }, { corpo: { status: '0', statusMessage: TRAVA } }],
+            xml: [{ corpo: xml(3, NEGADO) }, { corpo: xml(3, Buffer.from(NEGADO, 'latin1').toString('base64') + '\n', 'CACSP.incluirNota') }, { http: 403, corpo: xml(3, NEGADO) }, { corpo: xml(0, TRAVA) }],
+            relay: [{ corpo: { status: '3', statusMessage: NEGADO } }],
+            fixa: [{ corpo: xml(3, NEGADO) }, { http: 401, corpo: xml(3, NEGADO) }],
+        };
+        const trava = { SANKHYA_GATEWAY_CLIENT_ID: 'c', SANKHYA_GATEWAY_CLIENT_SECRET: 's', SANKHYA_GATEWAY_X_TOKEN: 'x', SANKHYA_GATEWAY_CONFIG: path.join(raiz, 'nao-existe'), SANKHYA_GATEWAY_AUTH_URL: `http://127.0.0.1:${erp.address().port}/authenticate` };
+        for (const [forma, [name, args, alvo]] of Object.entries(formas)) await comMcp({}, trava, async (client) => {
+            const enviar = async (p) => {
+                recebidas = [];
+                regra = { [alvo]: [p], null: forma === 'fixa' ? upload : { corpo: { access_token: 't', expires_in: 300 } } };
+                const r = await client.callTool({ name, arguments: args });
+                return { envios: recebidas.filter((s) => s), erro: r.isError === true, texto: r.content.map((c) => c.text ?? '').join('') };
+            };
+            for (const [p, avisa] of semProva[forma]) {
+                const r = await enviar(p);
+                assert.deepEqual([forma, p, r.envios, avisa ? AVISO.test(r.texto) && r.erro : AVISO.test(r.texto)], [forma, p, [alvo], avisa]);
+            }
+            for (const p of comProva[forma]) {
+                const r = await enviar(p);
+                assert.deepEqual([forma, p, r.envios, r.erro, AVISO.test(r.texto)], [forma, p, [alvo, alvo], false, false]);
+            }
+        });
     },
     // AC-02
     async aviso() {

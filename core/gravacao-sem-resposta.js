@@ -14,6 +14,45 @@ const LEITURAS = new Set([
 ]);
 const soLe = (servico) => LEITURAS.has(servico) || /\.(get|load|list|find|verifica|abre|exportar)([A-Z]|$)/.test(servico);
 
+export const ehGravacao = (servico, { leitura = false } = {}) => !leitura && !READ_TOOLS.has(ferramenta.getStore()) && !soLe(servico);
+
+// O acento pode chegar trocado e a mensagem, em base64.
+const NEGADO = /^(FORBIDDEN|(Erro interno[.:] )?N.{1,3}o autorizado\.?|Sess.{1,3}o (expirada|inv.{1,3}lida)\.?)$/i;
+const acessoNegado = (msg) => typeof msg === 'string' && (NEGADO.test(msg.trim()) || NEGADO.test(Buffer.from(msg, 'base64').toString('latin1').trim()));
+
+/** Lê a resposta (JSON ou XML) só se ela for do Sankhya para este serviço; senão devolve null. */
+function respostaDoSankhya(data, servico) {
+    let r = data;
+    if (typeof data === 'string') {
+        const atributos = /^\s*(?:<\?xml[^>]*\?>\s*)?<serviceResponse\b([^>]*)>/i.exec(data)?.[1];
+        if (atributos === undefined) return null;
+        r = { serviceName: /\bserviceName="([^"]*)"/.exec(atributos)?.[1], status: /\bstatus="([^"]*)"/.exec(atributos)?.[1],
+            statusMessage: /<statusMessage>\s*(?:<!\[CDATA\[)?([^\]<]*)/i.exec(data)?.[1] };
+    }
+    if (typeof r?.status !== 'string' || (r.serviceName !== undefined && r.serviceName !== servico)) return null;
+    return { identificada: r.serviceName === servico, status: r.status, mensagem: r.statusMessage?.$ ?? r.statusMessage };
+}
+
+/** Prova de que a sessão foi recusada antes de o serviço rodar: status 3 do Sankhya com a mensagem conhecida. */
+export function sessaoRecusada(data, servico) {
+    const r = respostaDoSankhya(data, servico);
+    return r?.status === '3' && acessoNegado(r.mensagem);
+}
+
+/** O Sankhya negou o acesso à ação antes de executá-la. */
+export function acaoRecusada(data, servico) {
+    const r = respostaDoSankhya(data, servico);
+    return !!r?.identificada && ['0', '3'].includes(r.status) && acessoNegado(r.mensagem);
+}
+
+/** A resposta é uma recusa (status 0 ou 3) do próprio Sankhya? */
+export const recusaDoSankhya = (data, servico) => ['0', '3'].includes(respostaDoSankhya(data, servico)?.status);
+
+/** Página no lugar da resposta de uma gravação: não diz se ela foi recebida. */
+export function conferirPagina(data, servico, opcoes) {
+    if (typeof data === 'string' && /<html/i.test(data) && !/^\s*<(\?xml|serviceResponse)/i.test(data) && ehGravacao(servico, opcoes)) throw new GravacaoSemResposta(`${servico} foi enviado ao Sankhya, mas voltou uma página no lugar da resposta.`);
+}
+
 // Conexão que nem abriu, certificado recusado ou desvio para outro servidor: nada foi gravado.
 const naoSaiu = (e) => /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPROTO)$|CERT|TLS|SSL|REDIRECT/.test(e.code ?? '') || /outro servidor/.test(e.message);
 // Erro do servidor ou de um intermediário: não diz se o Sankhya chegou a gravar.
@@ -33,12 +72,13 @@ export class GravacaoSemResposta extends Error {
 export class NadaGravado extends Error {}
 
 /** Troca o erro do envio pelo aviso quando era gravação e ela ficou sem resposta; senão devolve o mesmo erro. */
-export function erroDeEnvio(e, servico, { leitura = false } = {}) {
-    if (leitura || READ_TOOLS.has(ferramenta.getStore()) || soLe(servico)) return e;
+export function erroDeEnvio(e, servico, opcoes) {
+    if (!ehGravacao(servico, opcoes)) return e;
     // login e token também passam por aqui; se foram eles que falharam, a gravação não saiu
     if (!String(e?.config?.url ?? '').includes(`serviceName=${servico}`)) return e;
     const http = e.response?.status;
-    if (http ? !semResposta(http) : naoSaiu(e) || !e.request) return e;
+    const semProva = [401, 403].includes(http) && !sessaoRecusada(e.response.data, servico);
+    if (http ? !semResposta(http) && !semProva : naoSaiu(e) || !e.request) return e;
     const motivo = http ? `a resposta foi HTTP ${http}` : ['ECONNABORTED', 'ETIMEDOUT'].includes(e.code) ? `não houve resposta em ${Math.round(e.config.timeout / 1000)} s` : 'a conexão caiu antes da resposta';
     return new GravacaoSemResposta(`${servico} foi enviado ao Sankhya, mas ${motivo}.`, e);
 }

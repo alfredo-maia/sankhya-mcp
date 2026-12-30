@@ -251,7 +251,7 @@ async function importarMetadados(xml, { args, toolName, extra = {} }) {
             const r = await comSessaoFixa(async (session) => {
                 const key = await uploadFileToSessionKey(bytes, { fileName: "metadata.xml", session, contentType: "text/xml" });
                 return callXmlInSession("TelasAdicionais.importarEntidade", wrapServiceRequest("TelasAdicionais.importarEntidade", inner(key), { withClientEventList: false }), session);
-            });
+            }, { grava: "TelasAdicionais.importarEntidade" });
             return jsonResult(r.data);
         }
     });
@@ -388,7 +388,7 @@ tools.push({
                 const r = await comSessaoFixa(async (session) => {
                     const key = await uploadFileToSessionKey(bytes, { fileName: "help.pdf", session, contentType: "application/pdf" });
                     return callXmlInSession("HelpTelasAdicionaisSP.salvaArquivo", wrapServiceRequest("HelpTelasAdicionaisSP.salvaArquivo", inner(key), { withClientEventList: false }), session);
-                });
+                }, { grava: "HelpTelasAdicionaisSP.salvaArquivo" });
                 return jsonResult(r.data);
             }
         });

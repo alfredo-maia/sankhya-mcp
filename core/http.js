@@ -3,7 +3,7 @@
 // para o arquivo monolítico original).
 import axios from "axios";
 import { mesmoServidor } from "./mesmo-servidor.js";
-import { erroDeEnvio } from "./gravacao-sem-resposta.js";
+import { GravacaoSemResposta, conferirPagina, ehGravacao, erroDeEnvio, recusaDoSankhya, sessaoRecusada } from "./gravacao-sem-resposta.js";
 import FormData from "form-data";
 import { BASE_URL, HTTP_TIMEOUT_MS, MAX_RELOGIN_RETRIES, ALLOW_WRITE, log, xmlEscape } from "./config.js";
 import { getSession, looksLikeSessionExpired, isSuccessStatus, extractErrorMessage } from "./session.js";
@@ -71,13 +71,18 @@ async function postViaGateway(serviceName, body, { module, resourceID, retrySess
         try {
             const r = await noPrazo(prazo, timeoutMs, (timeout) => axios.post(url, json ? { serviceName, requestBody: body } : body, { headers, timeout, ...mesmoServidor(url) }));
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: json ? r.data?.status : undefined, via: "gateway" });
-            if (attempt === 0 && retrySession && isStatus3(r.data)) { force = true; continue; }
+            if (attempt === 0 && retrySession && isStatus3(r.data) && (!ehGravacao(serviceName, { leitura }) || sessaoRecusada(r.data, serviceName))) { force = true; continue; }
+            conferirPagina(r.data, serviceName, { leitura });
             return r;
         } catch (e) {
             const status = e.response?.status;
             log({ level: "error", tool: serviceName, error: e.message, httpStatus: status, via: "gateway" });
-            if (attempt === 0 && status === 401) { force = true; continue; }
-            throw gatewayRejectionOf(e) || erroDeEnvio(e, serviceName, { leitura });
+            const erro = gatewayRejectionOf(e) || erroDeEnvio(e, serviceName, { leitura });
+            if (attempt === 0 && status === 401) {
+                if (!(erro instanceof GravacaoSemResposta)) { force = true; continue; }
+                await getGatewayToken({ force: true }).catch(() => {}); // a próxima chamada já sai com token novo
+            }
+            throw erro;
         }
     }
 }
@@ -123,13 +128,14 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
             const r = await noPrazo(prazo, timeoutMs, (timeout) => axios.post(url, payload, { headers, timeout, ...mesmoServidor(url) }));
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: r.data?.status });
             if (sessionRejected(r.data, retrySession) && attempt < MAX_RELOGIN_RETRIES) {
-                session = await getSession(true);
-                continue;
+                if (!ehGravacao(serviceName, { leitura }) || sessaoRecusada(r.data, serviceName)) { session = await getSession(true); continue; }
+                await getSession(true).catch(() => {}); // sem prova da recusa: renova para a próxima, não reenvia
             }
+            conferirPagina(r.data, serviceName, { leitura });
             // Opção C: trava do Gateway detectada -> obtém o access_token e re-tenta uma vez com o header `token`.
             if (!isSuccessStatus(r.data) && looksLikeGatewayGate(r.data)) {
                 noteGate(r.data, serviceName);
-                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES) {
+                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES && (!ehGravacao(serviceName) || recusaDoSankhya(r.data, serviceName))) {
                     gwRetried = true;
                     attachToken = true;
                     try { await getGatewayToken({ force: true }); continue; }
@@ -141,11 +147,12 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
         } catch (e) {
             const status = e.response?.status;
             log({ level: "error", tool: serviceName, error: e.message, httpStatus: status });
+            const erro = erroDeEnvio(e, serviceName, { leitura });
             if (retrySession && (status === 401 || status === 403) && attempt < MAX_RELOGIN_RETRIES) {
-                session = await getSession(true);
-                continue;
+                if (!(erro instanceof GravacaoSemResposta)) { session = await getSession(true); continue; }
+                await getSession(true).catch(() => {});
             }
-            throw erroDeEnvio(e, serviceName, { leitura });
+            throw erro;
         }
     }
     return lastResult;
@@ -173,13 +180,14 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
             const r = await axios.post(url, xmlBody, { headers, timeout: HTTP_TIMEOUT_MS, ...mesmoServidor(url) });
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start });
             if (sessionRejected(r.data, retrySession) && attempt < MAX_RELOGIN_RETRIES) {
-                session = await getSession(true);
-                continue;
+                if (!ehGravacao(serviceName) || sessaoRecusada(r.data, serviceName)) { session = await getSession(true); continue; }
+                await getSession(true).catch(() => {}); // sem prova da recusa: renova para a próxima, não reenvia
             }
+            conferirPagina(r.data, serviceName);
             // Opção C: trava do Gateway detectada na resposta XML -> token + re-tenta uma vez.
             if (looksLikeGatewayGate(r.data)) {
                 noteGate(r.data, serviceName);
-                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES) {
+                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES && (!ehGravacao(serviceName) || recusaDoSankhya(r.data, serviceName))) {
                     gwRetried = true;
                     attachToken = true;
                     try { await getGatewayToken({ force: true }); continue; }
@@ -190,11 +198,12 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
         } catch (e) {
             const status = e.response?.status;
             log({ level: "error", tool: serviceName, error: e.message, httpStatus: status });
+            const erro = erroDeEnvio(e, serviceName);
             if (retrySession && (status === 401 || status === 403) && attempt < MAX_RELOGIN_RETRIES) {
-                session = await getSession(true);
-                continue;
+                if (!(erro instanceof GravacaoSemResposta)) { session = await getSession(true); continue; }
+                await getSession(true).catch(() => {});
             }
-            throw erroDeEnvio(e, serviceName);
+            throw erro;
         }
     }
 }
@@ -283,8 +292,9 @@ async function saveJarInSession(fileBuffer, { fileName, codJar, codModulo }) {
             headers: { Cookie: `JSESSIONID=${session}`, 'Content-Type': 'application/json;charset=UTF-8', Accept: 'application/json' },
             timeout: HTTP_TIMEOUT_MS, maxRedirects: 0
         }).catch((e) => { throw erroDeEnvio(e, serviceName); });
+        conferirPagina(response.data, serviceName);
         return { sessionKey, data: response.data, formato: jarExiste ? "substituicao (com pk)" : "novo JAR (sem pk, como a tela)" };
-    });
+    }, { grava: serviceName });
     if (String(r.data?.status) !== '1') {
         // Antes a resposta do ERP era descartada e só sobrava a frase genérica.
         const rawMsg = String(r.data?.statusMessage || r.data?.responseBody?.statusMessage || "");
@@ -340,6 +350,7 @@ async function callXmlInSession(serviceName, xmlBody, session, { module = "mge" 
         timeout: HTTP_TIMEOUT_MS, ...mesmoServidor(url)
     }).catch((e) => { throw erroDeEnvio(e, serviceName); });
     log({ level: "info", tool: serviceName, durationMs: Date.now() - start, pinnedSession: true });
+    conferirPagina(r.data, serviceName);
     return { ok: true, data: r.data };
 }
 
@@ -347,14 +358,17 @@ async function callXmlInSession(serviceName, xmlBody, session, { module = "mge" 
 // serviço + download). Se a sessão em cache estiver expirada ("Não autorizado",
 // página de login, servlet sem confirmação), abre outra e refaz o fluxo inteiro
 // uma vez. Seguro: com sessão expirada o Sankhya não executou nada.
-async function comSessaoFixa(fluxo) {
+// grava: serviço de gravação chamado no fluxo; com ele, só refaz com prova de que a sessão foi recusada.
+async function comSessaoFixa(fluxo, { grava = null } = {}) {
     let session = await getSession();
     for (let tentativa = 0; ; tentativa++) {
         try {
             const r = await fluxo(session);
-            if (tentativa === 0 && looksLikeSessionExpired(r?.data ?? r)) { session = await getSession(true); continue; }
+            const data = r?.data ?? r;
+            if (tentativa === 0 && (grava ? sessaoRecusada(data, grava) : looksLikeSessionExpired(data))) { session = await getSession(true); continue; }
             return r;
         } catch (e) {
+            if (e instanceof GravacaoSemResposta) throw e;
             const expirou = /não confirmou o upload|sess(ã|a)o/i.test(e.message) || e.response?.status === 401 || e.response?.status === 403;
             if (tentativa === 0 && expirou) { session = await getSession(true); continue; }
             throw e;
