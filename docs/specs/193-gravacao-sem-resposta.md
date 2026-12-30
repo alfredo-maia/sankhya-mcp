@@ -7,7 +7,7 @@ Quando o Sankhya demora mais de 20 s, o MCP desiste de esperar, mas a gravação
 - Nas demais, o agente recebia só "timeout" e tendia a repetir, o que pode duplicar uma nota.
 
 ### AC-01: a gravação sem resposta é enviada uma vez só
-O caminho direto só é usado com prova de que nada foi gravado: o Sankhya recusou a ação interna, ou ela recusou o pedido ao validar, antes de gravar. Qualquer outra falha encerra ali: tempo esgotado, conexão que cai, erro HTTP, resposta vazia, em HTML ou ilegível, ou erro no meio da ação.
+O caminho direto só é usado com prova de que nada foi gravado: o próprio Sankhya negou o acesso à ação interna (resposta identificada como dele, com uma recusa de acesso conhecida), ou a ação recusou o pedido ao validar, antes de gravar. Qualquer outra falha encerra ali: tempo esgotado, conexão que cai, erro HTTP, resposta vazia, em HTML, ilegível ou desconhecida (mesmo com HTTP 200), ou erro no meio da ação.
 
 **Prova:** `node tests/gravacao-sem-resposta.test.js uma-vez`
 

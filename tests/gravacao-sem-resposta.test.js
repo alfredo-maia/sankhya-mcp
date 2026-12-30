@@ -17,6 +17,8 @@ const LOGIN = 'MobileLoginSP.login';
 const AVISO = /pode ter sido conclu[ií]da/;
 const protocolo = (o) => ({ status: '1', statusMessage: 'DM_MCP_RELAY_V1:' + JSON.stringify({ protocol: 1, operation: 'SAVE_RECORD', ...o }) });
 const gravou = protocolo({ ok: true, saved: true, responseBody: '<r><NUCAMPO>555</NUCAMPO></r>' });
+// formato real da recusa do Sankhya (tests/action-button-diagnostic.test.js)
+const recusa = (statusMessage, extra) => ({ serviceName: RELAY, status: '0', pendingPrinting: 'false', transactionId: 'BC0D03791D9959E3A08154735B2BBB46', statusMessage, ...extra });
 let regra = {}; // serviço -> { espera, http, corpo, cai }
 let recebidas = [];
 const erp = createServer(async (req, res) => {
@@ -66,12 +68,17 @@ const grupos = {
             { http: 500, corpo: { status: '0', statusMessage: 'erro depois de gravar' } }, { http: 413, corpo: '<html>grande</html>' },
             { corpo: protocolo({ ok: false, error: 'NullPointerException', message: 'falhou depois de chamar o serviço' }) },
             { corpo: protocolo({ ok: false, error: 'IllegalArgumentException', message: 'erro dentro do serviço' }) },
-            { corpo: '' }, { corpo: '<html>erro</html>' }, { corpo: {} }, { corpo: { status: '1', statusMessage: 'texto que não é do protocolo' } }];
+            { corpo: '' }, { corpo: '<html>erro</html>' }, { corpo: {} }, { corpo: { status: '1', statusMessage: 'texto que não é do protocolo' } },
+            // HTTP 200 com JSON que não é uma recusa conhecida do Sankhya
+            ...[504, 0, null, '', 'error', false, {}].map((status) => ({ corpo: { status, statusMessage: 'FORBIDDEN' } })), { corpo: { status: 504 } }, { corpo: 'null' }, { corpo: '[]' }, { corpo: '"FORBIDDEN"' },
+            { corpo: { status: '0', statusMessage: 'FORBIDDEN' } }, { corpo: recusa('FORBIDDEN', { serviceName: 'OutroSP.x' }) },
+            { corpo: recusa('Erro interno: falha ao concluir a transação') }, { corpo: recusa(undefined) }, { corpo: recusa('FORBIDDEN', { status: '7' }) },
+            { corpo: protocolo({}) }, { corpo: protocolo({ ok: 'x', saved: true }) }, { corpo: protocolo({ ok: true }) }];
         const vistos = [];
         for (const p of perdidas) { const r = await criarCampo({ [RELAY]: p }); vistos.push([p, recebidas, r.isError, AVISO.test(r.texto)]); }
         for (const [p, quais, erro, avisou] of vistos) assert.deepEqual([p, quais, erro, avisou], [p, [RELAY], true, p.http !== 413]); // 413: recusado na entrada
         // a reserva continua quando o caminho interno respondeu que não gravou
-        for (const corpo of [protocolo({ ok: false, error: 'IllegalArgumentException', message: 'ENTITY nao permitida neste relay: Campo' }), { status: '0', statusMessage: 'Ação não encontrada' }]) {
+        for (const corpo of [protocolo({ ok: false, error: 'IllegalArgumentException', message: 'ENTITY nao permitida neste relay: Campo' }), recusa('FORBIDDEN'), recusa('Erro interno. Não autorizado.')]) {
             const r = await criarCampo({ [RELAY]: { corpo } });
             assert.deepEqual([corpo, recebidas], [corpo, [RELAY, SALVAR]]);
             assert.ok(!r.isError, r.texto);

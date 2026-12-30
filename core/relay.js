@@ -84,13 +84,18 @@ function rootEntityOf(innerXml) {
     return m ? m[1] : null;
 }
 
+/** O Sankhya barrou a ação antes de executá-la? Só vale a resposta dele, com uma recusa de acesso conhecida. */
+const recusadaAntes = (data) => data?.serviceName === 'ActionButtonsSP.executeJava' && ['0', '3'].includes(data.status)
+    && /^(FORBIDDEN|(Erro interno\. )?Não autorizado\.?)$/i.test(String(data.statusMessage?.$ ?? data.statusMessage ?? '').trim());
+
 // ilegivel: erro usado quando a resposta não prova o que aconteceu.
 function parseRelayResponse(data, operation, ilegivel = (motivo) => new Error(motivo)) {
     // vazia ou HTML: a ação pode ter rodado
     if (data?.status === undefined) throw ilegivel('Retorno do relay sem status.');
     if (!['1', '2'].includes(String(data.status))) {
         let message = data?.statusMessage?.$ ?? data?.statusMessage ?? 'sem mensagem';
-        throw new NadaGravado(`Relay recusado pelo servico nativo: ${String(message).slice(0, 600)}`);
+        const motivo = `Relay recusado pelo servico nativo: ${String(message).slice(0, 600)}`;
+        throw recusadaAntes(data) ? new NadaGravado(motivo) : ilegivel(motivo);
     }
     let message = data?.statusMessage?.$ ?? data?.statusMessage;
     if (typeof message !== 'string') throw ilegivel('Retorno do relay sem protocolo verificavel.');
@@ -111,6 +116,7 @@ function parseRelayResponse(data, operation, ilegivel = (motivo) => new Error(mo
         const recusouPedido = out.error === 'IllegalArgumentException' && /^(OPERACAO|ENTITY|DATASET|SERVICE|rootEntity) /.test(out.message);
         throw recusouPedido ? new NadaGravado(motivo) : ilegivel(motivo);
     }
+    if (out.ok !== true) throw ilegivel('Relay não confirmou o resultado.');
     return out;
 }
 
@@ -227,10 +233,12 @@ export async function relaySaveRecord(entity, innerXml) {
         },
     }, { retrySession: 'status3', resourceID: cfg.resourceId });
 
-    const out = parseRelayResponse(result.data, 'SAVE_RECORD', (motivo) => new GravacaoSemResposta(`A gravação de ${entity} foi enviada ao Sankhya, mas não houve confirmação. ${motivo}`));
+    const semConfirmacao = (motivo) => new GravacaoSemResposta(`A gravação de ${entity} foi enviada ao Sankhya, mas não houve confirmação. ${motivo}`);
+    const out = parseRelayResponse(result.data, 'SAVE_RECORD', semConfirmacao);
     if (out.saved === false) {
         return { status: out.serviceStatus || '0', statusMessage: out.serviceMessage || 'saveRecord recusado pelo serviço interno.', __via: 'relay' };
     }
+    if (out.saved !== true) throw semConfirmacao('O relay não disse se gravou.');
     return { status: '1', responseBody: out.responseBody ?? null, __via: 'relay' };
 }
 
