@@ -5,6 +5,7 @@ import { ClientRecord } from '../clients/client.types';
 import { Access, GrantRecord } from '../grants/grant.types';
 import { GrantsService } from '../grants/grants.service';
 import { StoreService } from '../store/store.service';
+import type { AgentTokenRecord } from '../tokens/token.types';
 import { UserRecord } from '../users/user.types';
 import { VpnNetworkRecord } from '../vpn/vpn.types';
 
@@ -105,6 +106,32 @@ export class AlcanceService {
     const rede = redes.get(vpnId);
     if (!rede) throw new NotFoundException('rede VPN não encontrada');
     return rede;
+  }
+
+  /** Tira de uma lista guardada antes os Clientes Especiais e os já excluídos; o Master vê a lista inteira. */
+  async semEspecial(ator: Pick<AuthUser, 'role'>, ids: string[]): Promise<string[]> {
+    if (ator.role === 'admin') return ids;
+    const visiveis = new Set((await this.store.readAll<ClientRecord>('clients')).filter((c) => !c.especial).map((c) => c.id));
+    return ids.filter((id) => visiveis.has(id));
+  }
+
+  /**
+   * Como qualquer pessoa vê um token, dela ou da equipe: o nome é texto livre (o do WhatsApp traz o da empresa),
+   * então vira genérico se cita Cliente Especial ou se o token está preso a um, a um cliente excluído ou, no do
+   * WhatsApp, a um que ela não acessa. O código do especial e o do excluído saem da lista de clientes.
+   */
+  async rotuloDeToken(ator: AuthUser): Promise<<T extends Pick<AgentTokenRecord, 'name' | 'clientIds' | 'purpose'>>(t: T) => T> {
+    if (ator.role === 'admin') return (t) => t;
+    const [grants, clients] = await Promise.all([this.grants.listByUser(ator.sub), this.store.readAll<ClientRecord>('clients')]);
+    const meus = new Set(grants.map((g) => g.clientId));
+    const visiveis = new Set(clients.filter((c) => !c.especial).map((c) => c.id));
+    const segredos = clients.filter((c) => c.especial).flatMap((c) => [c.id, c.name.toLowerCase()]);
+    return (t) => {
+      const clientIds = t.clientIds?.filter((id) => visiveis.has(id)) ?? null;
+      const preso = (t.clientIds ?? []).some((id) => !visiveis.has(id) || (t.purpose === 'whatsapp' && !meus.has(id)));
+      const oculto = preso || segredos.some((s) => t.name.toLowerCase().includes(s));
+      return { ...t, clientIds, name: oculto ? (t.purpose === 'whatsapp' ? 'WhatsApp' : 'token') : t.name };
+    };
   }
 
   /** Diz se um texto livre cita Master, cliente ou VPN de fora do alcance; null = a pessoa vê tudo. */

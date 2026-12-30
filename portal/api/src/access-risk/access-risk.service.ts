@@ -4,7 +4,6 @@ import { StoreService } from '../store/store.service';
 import { AuditService } from '../audit/audit.service';
 import { TokensService } from '../tokens/tokens.service';
 import { AgentTokenRecord } from '../tokens/token.types';
-import { nomeDoToken } from '../tokens/token.types';
 import { isPrivateIp, networkOf } from './network';
 
 const NETWORKS = 'credential_networks';
@@ -178,12 +177,12 @@ export class AccessRiskService {
     return rec;
   }
 
-  async view(id: string, userId: string, now = Date.now(), meus: Set<string> | null = null): Promise<ChallengeView> {
+  async view(id: string, userId: string, now = Date.now(), rotulo: (t: AgentTokenRecord) => AgentTokenRecord = (t) => t): Promise<ChallengeView> {
     const rec = await this.findChallenge(id, userId);
     const token = await this.tokens.findById(rec.tokenId);
     const expired = rec.status === 'pending' && Date.parse(rec.expiresAt) <= now;
     return {
-      tokenName: token ? nomeDoToken(token, meus) : '(token removido)',
+      tokenName: token ? rotulo(token).name : '(token removido)',
       tokenActive: !!token?.active,
       network: rec.network,
       ip: rec.ip,

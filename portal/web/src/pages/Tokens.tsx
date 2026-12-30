@@ -118,6 +118,7 @@ export function Tokens() {
         </span>
       );
     }
+    if (ids.length === 0) return <span {...stylex.props(ui.muted)}>Nenhum cliente</span>;
     return (
       <span {...stylex.props(s.reach)}>
         {ids.map((id) => {

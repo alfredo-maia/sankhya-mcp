@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { AlcanceService } from '../alcance/alcance.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
@@ -10,11 +11,15 @@ import { LinkWhatsappDto, ReportStatusDto } from './dto';
 @Controller('me/whatsapp')
 @UseGuards(JwtAuthGuard)
 export class WhatsappController {
-  constructor(private readonly wa: WhatsappService) {}
+  constructor(
+    private readonly wa: WhatsappService,
+    private readonly alcance: AlcanceService,
+  ) {}
 
   @Get()
-  mine(@CurrentUser() user: AuthUser) {
-    return this.wa.mine({ sub: user.sub, role: user.role });
+  async mine(@CurrentUser() user: AuthUser) {
+    const { link, ...resto } = await this.wa.mine({ sub: user.sub, role: user.role });
+    return { ...resto, link: link && { ...link, clientIds: await this.alcance.semEspecial(user, link.clientIds) } };
   }
 
   @Post()

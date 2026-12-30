@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
+import { AccessRiskService } from '../access-risk/access-risk.service';
 import { Pessoa, Portal } from './gerente-apoio';
 
 /** #213: o cliente especial só existe para o administrador, mesmo para quem já tinha acesso. */
@@ -121,29 +122,44 @@ describe('cliente especial', () => {
     expect((await p.admin.pedir('POST', '/grants', { userId: leitor.id, clientId: nova, access: 'write' })).status).toBe(400);
   });
 
-  it('na auditoria e na confirmação de acesso, o nome do token não diz a empresa de fora', async () => {
-    const [ger, master] = [await p.pessoa('gerente'), p.admin];
-    const x = await p.cliente(master, { name: 'Sigilo Ltda' });
-    const dono = await p.pessoa('leitor');
-    await p.conceder(master, dono.id, x, 'read');
-    const criar = async (nome: string, clientIds: string[] | null, purpose: string | null) => {
-      const id = (await dono.pedir('POST', '/me/tokens', { name: nome })).body.token.id;
-      await p.store.mutate<any, true>('agent_tokens', (rows) => ({ rows: rows.map((r) => (r.id === id ? { ...r, clientIds, purpose } : r)), result: true }));
-      return id;
-    };
-    // o do WhatsApp guarda o nome da época: a empresa pode ter mudado de nome depois
-    const ids = [await criar('WhatsApp da empresa · Nome Antigo', [x], 'whatsapp'), await criar('robô da Sigilo Ltda', null, null), await criar('meu robô', null, null)];
-    for (const tokenId of ids) await p.store.append('audit', { id: randomUUID(), at: new Date().toISOString(), actorUserId: dono.id, tokenId, clientId: null, action: 'my-clients', result: 'ok', detail: 'itens=1' });
-    await p.store.append('access_challenges', { idHash: createHash('sha256').update('pedido-1').digest('hex'), userId: dono.id, tokenId: ids[0], network: 'r', ip: 'i', userAgent: '', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60000).toISOString(), status: 'pending' });
-    const nomes = async (q: Pessoa) => { const ev = (await q.pedir('GET', '/audit/events')).body; return ids.map((id) => ev.find((e: any) => e.tokenId === id).token.name); };
-    const confirmacao = async () => (await dono.pedir('GET', '/me/access/challenges/pedido-1')).body.tokenName;
-    const reais = ['WhatsApp da empresa · Nome Antigo', 'robô da Sigilo Ltda', 'meu robô'];
-    expect([await nomes(ger), await confirmacao()]).toEqual([reais, reais[0]]);
+  it('nome de token não diz o cliente especial: lista, auditoria e confirmação de acesso', async () => {
+    const [ger, dono, master] = [await p.pessoa('gerente'), await p.pessoa('leitor'), p.admin];
+    const [x, y] = [await p.cliente(master, { name: 'Sigilo Ltda' }), await p.cliente(master, { name: 'Aberta SA' })];
+    for (const c of [x, y]) await p.conceder(master, dono.id, c, 'read');
+    const casos: [string, string[] | null, string | null, string, string[] | null][] = [ // nome, clientes, uso → nome e clientes depois
+      ['WhatsApp da empresa · Nome Antigo', [x], 'whatsapp', 'WhatsApp', []], // guarda o nome da época
+      ['robô da Sigilo Ltda', null, null, 'token', null],
+      ['SIGILO LTDA e outra', [y], null, 'token', [y]],
+      ['nome antigo', [x, y], null, 'token', [y]],
+      ['meu robô', [y], null, 'meu robô', [y]],
+    ];
+    const ids: string[] = [];
+    for (const [name, clientIds, purpose] of casos) {
+      const id = (await dono.pedir('POST', '/me/tokens', { name, ...(clientIds ? { clientIds } : {}) })).body.token.id;
+      if (purpose) await p.store.mutate<any, true>('agent_tokens', (rows) => ({ rows: rows.map((r) => (r.id === id ? { ...r, purpose } : r)), result: true }));
+      await p.store.append('audit', { id: randomUUID(), at: new Date().toISOString(), actorUserId: dono.id, tokenId: id, clientId: null, action: 'my-clients', result: 'ok', detail: 'itens=1' });
+      ids.push(id);
+    }
+    // confirmação de rede nova gerada de verdade: a 1ª rede é aceita, a 2ª pede confirmação
+    const risco = p.app.get(AccessRiskService);
+    const links: Record<string, string> = {};
+    for (const [i, id] of ids.entries()) {
+      const token = (await p.store.readAll<any>('agent_tokens')).find((t) => t.id === id);
+      await risco.evaluate({ token, clientIp: '177.20.30.40', userAgent: 'x' } as any);
+      const v: any = await risco.evaluate({ token, clientIp: '200.1.2.3', userAgent: 'x' } as any);
+      if (v.status === 'step_up') links[i] = new URL(v.confirmUrl).searchParams.get('confirmar_acesso')!;
+    }
+    expect(Object.keys(links)).toEqual(['1', '2', '3', '4']); // o do WhatsApp não passa por aqui
+    const auditoria = async (q: Pessoa) => { const ev = (await q.pedir('GET', '/audit/events')).body; return ids.map((id) => ev.find((e: any) => e.tokenId === id && e.action === 'my-clients').token.name); };
+    const lista = async () => { const r = (await dono.pedir('GET', '/me/tokens')).body; return ids.map((id) => r.find((t: any) => t.id === id)).map((t: any) => [t.name, t.clientIds]); };
+    const confirmacao = async () => Promise.all(Object.values(links).map(async (l) => (await dono.pedir('GET', `/me/access/challenges/${l}`)).body.tokenName));
+    const [reais, depois] = [casos.map((c) => c[0]), casos.map((c) => c[3])];
+    expect([await auditoria(ger), await confirmacao(), await lista()]).toEqual([reais, reais.slice(1), casos.map((c) => [c[0], c[1]])]);
     await p.marcar(x);
-    expect([await nomes(ger), await confirmacao()]).toEqual([['WhatsApp', 'token', 'meu robô'], 'WhatsApp']);
-    expect(await nomes(master)).toEqual(reais);
+    expect([await auditoria(ger), await confirmacao(), await lista()]).toEqual([depois, depois.slice(1), casos.map((c) => [c[3], c[4]])]);
+    expect(await auditoria(master)).toEqual(reais);
     await master.pedir('DELETE', `/clients/${x}`);
-    expect((await nomes(ger))[0]).toBe('WhatsApp');
+    expect([(await auditoria(ger))[0], (await lista())[3]]).toEqual(['WhatsApp', ['token', [y]]]);
   });
 
   it('o nome não escapa pelo número de WhatsApp compartilhado', async () => {

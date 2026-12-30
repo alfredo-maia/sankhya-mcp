@@ -25,7 +25,7 @@ export class Portal {
   recebido: string[] = [];
   private n = 0;
   private constructor(
-    private readonly app: INestApplication,
+    readonly app: INestApplication,
     private readonly dir: string,
     private readonly url: string,
     private readonly erp: Server,

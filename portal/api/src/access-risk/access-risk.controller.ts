@@ -2,7 +2,7 @@ import { Controller, Delete, Get, HttpCode, Param, Post, UseGuards } from '@nest
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
-import { GrantsService } from '../grants/grants.service';
+import { AlcanceService } from '../alcance/alcance.service';
 import { AccessRiskService, ChallengeView, CredentialNetworkRecord } from './access-risk.service';
 
 /** Confirmação de acesso de rede nova e redes conhecidas dos tokens do próprio usuário. */
@@ -11,13 +11,12 @@ import { AccessRiskService, ChallengeView, CredentialNetworkRecord } from './acc
 export class AccessRiskController {
   constructor(
     private readonly risk: AccessRiskService,
-    private readonly grants: GrantsService,
+    private readonly alcance: AlcanceService,
   ) {}
 
   @Get('challenges/:id')
   async view(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<ChallengeView> {
-    const meus = user.role === 'admin' ? null : new Set((await this.grants.listByUser(user.sub)).map((g) => g.clientId));
-    return this.risk.view(id, user.sub, Date.now(), meus);
+    return this.risk.view(id, user.sub, Date.now(), await this.alcance.rotuloDeToken(user));
   }
 
   @Post('challenges/:id/approve')
