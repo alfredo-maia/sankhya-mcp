@@ -109,6 +109,9 @@ for (const [resposta, vezes] of [
     };
     const r = await callJson('CACSP.incluirNota', {}).catch((e) => e);
     assert.deepEqual([resposta, n, r.ok === true], [resposta, vezes, vezes === 2]);
+    // recusada ou não, a próxima chamada sai com token novo
+    await callJson('DbExplorerSP.executeQuery', { sql: 'x' });
+    assert.equal(posts.at(-1).headers.Authorization, 'Bearer jwt-2', JSON.stringify(resposta));
     if (resposta.http || typeof resposta.data === 'string') assert.equal(/pode ter sido conclu/.test(r.message ?? ''), vezes === 1);
 }
 

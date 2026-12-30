@@ -22,10 +22,12 @@ const recusa = (statusMessage, extra) => ({ serviceName: RELAY, status: '0', pen
 let regra = {}; // serviço -> { espera, http, corpo, cai }
 let recebidas = [];
 let tokens = [];
+let sessoes = [];
+let logins = 0;
 const erp = createServer(async (req, res) => {
     for await (const _ of req); // consome o corpo
     const servico = new URL(req.url, 'http://x').searchParams.get('serviceName');
-    if (servico !== LOGIN) { recebidas.push(servico); if (servico) tokens.push(req.headers.token); }
+    if (servico !== LOGIN) { recebidas.push(servico); if (servico) { tokens.push(req.headers.token); sessoes.push(req.headers.cookie); } }
     const daVez = regra[servico] ?? (servico === LOGIN ? {} : regra['*']);
     const { espera = 0, http = 200, corpo, cai, desvio } = (Array.isArray(daVez) ? daVez.shift() : daVez) ?? {};
     if (desvio) return res.writeHead(307, { location: desvio }).end();
@@ -34,7 +36,7 @@ const erp = createServer(async (req, res) => {
     if (res.destroyed) return;
     res.writeHead(http, { 'Content-Type': 'application/json' });
     if (typeof corpo === 'string') return res.end(corpo);
-    res.end(JSON.stringify(corpo ?? (servico === LOGIN ? { status: '1', responseBody: { jsessionid: { $: 'S1' } } } : servico === RELAY ? gravou : { status: '1', responseBody: {} })));
+    res.end(JSON.stringify(corpo ?? (servico === LOGIN ? { status: '1', responseBody: { jsessionid: { $: `S${++logins}` } } } : servico === RELAY ? gravou : { status: '1', responseBody: {} })));
 });
 erp.listen(0, '127.0.0.1');
 await new Promise((r) => erp.once('listening', r));
@@ -113,13 +115,17 @@ const grupos = {
         const trava = { SANKHYA_GATEWAY_CLIENT_ID: 'c', SANKHYA_GATEWAY_CLIENT_SECRET: 's', SANKHYA_GATEWAY_X_TOKEN: 'x', SANKHYA_GATEWAY_CONFIG: path.join(raiz, 'nao-existe'), SANKHYA_GATEWAY_AUTH_URL: `http://127.0.0.1:${erp.address().port}/authenticate` };
         for (const [forma, [name, args, alvo]] of Object.entries(formas)) await comMcp({}, trava, async (client) => {
             const enviar = async (p) => {
-                recebidas = []; tokens = [];
+                recebidas = []; tokens = []; sessoes = [];
                 regra = { [alvo]: [p], null: forma === 'fixa' ? upload : { corpo: { access_token: 't', expires_in: 300 } } };
                 const r = await client.callTool({ name, arguments: args });
-                return { tokens, envios: recebidas.filter((s) => s), erro: r.isError === true, texto: r.content.map((c) => c.text ?? '').join('') };
+                return { tokens, sessoes, envios: recebidas.filter((s) => s), erro: r.isError === true, texto: r.content.map((c) => c.text ?? '').join('') };
             };
-            for (const [p, avisa] of semProva[forma]) {
+            let recusada = null; // sessão posta em dúvida pela resposta anterior
+            for (const [p, avisa] of [...semProva[forma], [{}, false]]) {
                 const r = await enviar(p);
+                assert.notEqual(r.sessoes[0], recusada, `${forma}: a sessão não foi renovada antes de ${JSON.stringify(p)}`);
+                const texto = typeof p.corpo === 'string' ? p.corpo : '';
+                recusada = p.http || /<html|status="3"/.test(texto) || String(p.corpo?.status) === '3' ? r.sessoes[0] : null;
                 assert.deepEqual([forma, p, r.envios, avisa ? AVISO.test(r.texto) && r.erro : AVISO.test(r.texto)], [forma, p, [alvo], avisa]);
             }
             if (forma === 'json' || forma === 'xml') {
