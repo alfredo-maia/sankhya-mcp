@@ -115,8 +115,17 @@ export class ClientsService {
     });
   }
 
-  private async auditEspecial(actorUserId: string | null, clientId: string, marcado: boolean): Promise<void> {
-    await this.audit?.log({ actorUserId, tokenId: null, clientId, action: 'cliente.especial', result: 'ok', detail: marcado ? 'marcado' : 'desmarcado' });
+  /** A marca de especial só muda com registro: ele é gravado antes, e a falha da mudança também fica. */
+  private async comRegistroDaMarca<T>(actorUserId: string | null, clientId: string, antes: boolean, depois: boolean, gravar: () => Promise<T>): Promise<T> {
+    if (antes === depois) return gravar();
+    const evento = { actorUserId, tokenId: null, clientId, action: 'cliente.especial', detail: depois ? 'marcado' : 'desmarcado' };
+    await this.audit?.exigir({ ...evento, result: 'ok' });
+    try {
+      return await gravar();
+    } catch (e) {
+      await this.audit?.log({ ...evento, result: 'error', detail: `${evento.detail}: não gravado` });
+      throw e;
+    }
   }
 
   /** Normaliza o DTO do ativador para o metadado persistido (com defaults). */
@@ -345,11 +354,11 @@ export class ClientsService {
     const fields = this.pickSecrets(dto.apiType, dto as any, true);
     if (limites.confereDestino) await this.conferirDestinoDe(record, true);
 
-    await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
+    await this.comRegistroDaMarca(actorId, record.id, false, !!record.especial, () => this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
       record.slug = this.uniqueSlug(rows, `${record.name} ${record.environment}`, record.id);
       record.whatsappNumber = this.checkWhatsapp(rows, record.id, dto.whatsappNumber);
       return { rows: [...rows, record], result: true };
-    });
+    }));
     const secretRec: ClientSecretRecord = {
       clientId: record.id,
       fields,
@@ -359,7 +368,6 @@ export class ClientsService {
       rows: [...rows, secretRec],
       result: true,
     }));
-    if (record.especial) await this.auditEspecial(actorId, record.id, true);
     await this.auditGlossario(actorId, record.id, null, record.glossario ?? null);
     return toClientPublic(record, Object.keys(fields));
   }
@@ -518,7 +526,7 @@ export class ClientsService {
       });
     }
 
-    await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
+    await this.comRegistroDaMarca(actorId, id, !!existing.especial, !!updated.especial, () => this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
       const idx = rows.findIndex((r) => r.id === id);
       if (idx < 0) throw new NotFoundException('cliente não encontrado');
       updated.slug = existing.slug || this.uniqueSlug(rows, `${updated.name} ${updated.environment}`, id);
@@ -528,7 +536,7 @@ export class ClientsService {
       const next = [...rows];
       next[idx] = updated;
       return { rows: next, result: true };
-    });
+    }));
 
     // rotação parcial de segredos; ao trocar apiType, o conjunto novo completo (já validado acima)
     if (novasCredenciais || Object.keys(rotated).length > 0) {
@@ -554,7 +562,6 @@ export class ClientsService {
       });
     }
 
-    if (!!updated.especial !== !!existing.especial) await this.auditEspecial(actorId, id, !!updated.especial);
     if (dto.glossario !== undefined) await this.auditGlossario(actorId, id, existing.glossario, updated.glossario ?? null);
     return this.findPublic(id);
   }

@@ -71,6 +71,47 @@ describe('cliente especial', () => {
     expect(eventos[0]).toMatchObject({ actorUserId: p.admin.id, detail: 'marcado' });
   });
 
+  it('a marca não muda sem registro, e a falha no meio não apaga o rastro', async () => {
+    const eventos = async () => (await p.store.readAll<any>('audit')).filter((e) => e.action === 'cliente.especial' && e.clientId === nova).map((e) => `${e.result} ${e.detail}`);
+    const marcado = async () => !!(await p.store.readAll<any>('clients')).find((c) => c.id === nova).especial;
+    const trocar = (especial: boolean, mais = {}) => p.admin.pedir('PATCH', `/clients/${nova}`, { especial, ...mais });
+    const falhar = (metodo: 'append' | 'mutate', colecao: string) => {
+      const original = (p.store[metodo] as any).bind(p.store);
+      return jest.spyOn(p.store, metodo).mockImplementation((async (c: string, x: any) => { if (c === colecao) throw new Error('queda'); return original(c, x); }) as any);
+    };
+    await p.marcar(nova);
+    // auditoria fora do ar: não desmarca
+    let queda = falhar('append', 'audit');
+    expect((await trocar(false)).status).toBe(500);
+    queda.mockRestore();
+    expect(await marcado()).toBe(true);
+    // cadastro não grava: continua marcado, e a tentativa fica registrada
+    let antes = (await eventos()).length;
+    queda = falhar('mutate', 'clients');
+    expect((await trocar(false)).status).toBe(500);
+    queda.mockRestore();
+    expect([await marcado(), (await eventos()).slice(antes)]).toEqual([true, ['ok desmarcado', 'error desmarcado: não gravado']]);
+    // cai depois do cadastro, ao gravar a credencial: desmarcou, e está registrado
+    antes = (await eventos()).length;
+    const versao = (await p.admin.pedir('GET', `/clients/${nova}`)).body.updatedAt;
+    queda = falhar('mutate', 'client_secrets');
+    expect((await trocar(false, { erpPassword: 'outra', versao })).status).toBe(500);
+    queda.mockRestore();
+    expect([await marcado(), (await eventos()).slice(antes)]).toEqual([false, ['ok desmarcado']]);
+  });
+
+  it('o token do login pelo WhatsApp, feito antes, não mostra mais o nome da empresa', async () => {
+    const criado = (await operador.pedir('POST', '/me/tokens', { name: 'x', clientIds: [nova] })).body.token.id;
+    // como o login pelo WhatsApp grava (wa-login.service.ts)
+    await p.store.mutate<any, true>('agent_tokens', (rows) => ({ rows: rows.map((r) => (r.id === criado ? { ...r, purpose: 'whatsapp', name: 'WhatsApp da empresa · Segredo SA' } : r)), result: true }));
+    const nome = async () => (await operador.pedir('GET', '/me/tokens')).body.find((x: any) => x.id === criado).name;
+    expect(await nome()).toBe('WhatsApp da empresa · Segredo SA');
+    await p.marcar(nova);
+    expect(await nome()).toBe('WhatsApp');
+    await p.marcar(nova, false);
+    expect(await nome()).toBe('WhatsApp da empresa · Segredo SA');
+  });
+
   it('não aceita liberação nova enquanto for especial', async () => {
     await p.marcar(nova);
     expect((await p.admin.pedir('POST', '/grants', { userId: leitor.id, clientId: nova, access: 'write' })).status).toBe(400);

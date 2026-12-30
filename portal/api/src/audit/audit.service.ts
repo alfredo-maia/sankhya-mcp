@@ -148,6 +148,11 @@ export class AuditService implements OnModuleDestroy {
     this.timer = null;
   }
 
+  /** Para mudança que não pode acontecer sem registro: chame antes dela. Se não gravar, falha. */
+  async exigir(entry: Omit<AuditEntry, 'id' | 'at'>): Promise<void> {
+    await this.store.append<AuditEntry>(AUDIT, { id: randomUUID(), at: new Date().toISOString(), ...entry });
+  }
+
   private async gravar(row: AuditEntry): Promise<void> {
     await this.store
       .append<AuditEntry>(AUDIT, row)
