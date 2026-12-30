@@ -1,3 +1,4 @@
+/** Na tela: `admin` é Master e `gerente` é Administrador (docs/specs/215-perfil-master.md). */
 export type Role = 'admin' | 'gerente' | 'operador' | 'leitor';
 
 export const ROLES: Role[] = ['admin', 'gerente', 'operador', 'leitor'];

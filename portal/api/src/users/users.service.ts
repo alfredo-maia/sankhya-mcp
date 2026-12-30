@@ -201,11 +201,13 @@ export class UsersService implements OnModuleInit {
   /** Troca o perfil. Devolve também o anterior, para a auditoria. */
   async setRole(id: string, role: Role, actorId: string, visto?: Role): Promise<UserPublic> {
     return this.store.mutate<UserRecord, UserPublic>(COLLECTION, (rows) => {
-      // conferido na gravação: dois administradores tirando um ao outro juntos deixariam o portal sem nenhum
-      if (!rows.some((r) => r.id === actorId && r.active && r.role === 'admin')) throw new ForbiddenException('só o administrador troca o perfil');
+      // conferido na gravação: dois Masters tirando um ao outro juntos deixariam o portal sem nenhum
+      const ator = rows.find((r) => r.id === actorId && r.active)?.role;
+      if (ator !== 'admin' && ator !== 'gerente') throw new ForbiddenException('só quem administra o portal troca o perfil');
       const idx = rows.findIndex((r) => r.id === id);
       if (idx < 0) throw new NotFoundException('usuário não encontrado');
       const de = rows[idx].role;
+      if (ator !== 'admin' && (de === 'admin' || role === 'admin')) throw new NotFoundException('usuário não encontrado');
       if (visto && visto !== de) throw new ConflictException('o perfil desta pessoa mudou depois que você abriu a tela; confira e escolha de novo');
       const updated: UserRecord = { ...rows[idx], role, updatedAt: new Date().toISOString() };
       const next = [...rows];
@@ -218,22 +220,11 @@ export class UsersService implements OnModuleInit {
     });
   }
 
-  /** `soSua`: recusa reativar quem outra pessoa desativou. */
-  async setActive(id: string, active: boolean, actorId: string | null = null, soSua = false): Promise<UserPublic> {
+  async setActive(id: string, active: boolean, actorId: string | null = null): Promise<UserPublic> {
     return this.store.mutate<UserRecord, UserPublic>(COLLECTION, (rows) => {
       const idx = rows.findIndex((r) => r.id === id);
       if (idx < 0) throw new NotFoundException('usuário não encontrado');
-      const atual = rows[idx];
-      if (soSua && active && !atual.active && atual.deactivatedBy !== actorId) {
-        throw new ForbiddenException('esta pessoa foi desativada pelo administrador; só ele pode reativar');
-      }
-      const updated: UserRecord = {
-        ...atual,
-        active,
-        // desativar de novo não troca o autor: a decisão do administrador continua valendo
-        deactivatedBy: active ? null : atual.active ? actorId : atual.deactivatedBy ?? null,
-        updatedAt: new Date().toISOString(),
-      };
+      const updated: UserRecord = { ...rows[idx], active, deactivatedBy: active ? null : actorId, updatedAt: new Date().toISOString() };
       const next = [...rows];
       next[idx] = updated;
       return { rows: next, result: toPublic(updated) };

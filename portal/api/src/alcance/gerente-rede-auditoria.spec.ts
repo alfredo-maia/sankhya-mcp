@@ -25,14 +25,16 @@ describe('gerente: VPN e auditoria', () => {
   }, 60000);
   afterAll(() => p.descer());
 
-  it('vê só as VPNs dos clientes do alcance, sem anotações nem o nome da VPN de outra empresa', async () => {
+  it('vê só as VPNs dos clientes do alcance, sem o nome da VPN de fora, nem a anotação da dividida', async () => {
     await estado(deRecebido, 'route_conflict', 'a rota 10.0.0.0/8 se sobrepõe a 10.1.0.0/16 da VPN "vpn-secreta"');
     const r = await ana.pedir('GET', '/vpn-networks');
     expect(r.body.map((x: any) => x.id).sort()).toEqual([deRecebido, dividida].sort());
     // a tela só oferece desconectar a que nenhuma empresa de fora usa
     expect(r.body.find((x: any) => x.id === dividida).podeDesconectar).toBe(false);
     expect(r.body.find((x: any) => x.id === deRecebido).podeDesconectar).toBe(true);
-    expect(r.texto).not.toMatch(/vpn-secreta|anotação|createdBy|senha-da-vpn/);
+    expect(r.texto).not.toMatch(/vpn-secreta|createdBy|senha-da-vpn/);
+    expect(r.body.find((x: any) => x.id === dividida).notes).toBeUndefined();
+    expect(r.body.find((x: any) => x.id === deRecebido).notes).toBe('anotação interna');
     expect((await p.admin.pedir('GET', '/vpn-networks')).body).toHaveLength(3);
   });
 
@@ -60,28 +62,43 @@ describe('gerente: VPN e auditoria', () => {
     expect(await pedidoDe(deRecebido)).toBeUndefined();
   });
 
-  it('não edita nem exclui a do administrador, nem desconecta todas', async () => {
-    for (const [m, r, c] of [['PATCH', `/vpn-networks/${deRecebido}`, { label: 'x' }], ['DELETE', `/vpn-networks/${deRecebido}`], ['POST', '/vpn-networks/disconnect']] as [string, string, unknown?][]) {
+  it('edita e exclui a cadastrada pelo Master que não é de especial; a dividida e "desconectar todas", não', async () => {
+    for (const [m, r, c] of [['PATCH', `/vpn-networks/${dividida}`, { label: 'x' }], ['DELETE', `/vpn-networks/${dividida}`], ['POST', '/vpn-networks/disconnect']] as [string, string, unknown?][]) {
       expect([m, r, (await ana.pedir(m, r, c)).status]).toEqual([m, r, 403]);
     }
+    const outra = await rede('vpn-comum');
+    const c = await p.cliente(p.admin, { vpnNetworkId: outra });
+    expect((await ana.pedir('PATCH', `/vpn-networks/${outra}`, { label: 'novo nome' })).body.label).toBe('novo nome');
+    await p.admin.pedir('DELETE', `/clients/${c}`);
   });
 
-  it('auditoria: só ele e quem criou, nos clientes do alcance, inclusive nos totais', async () => {
+  it('a que o Master cadastrou e ainda não ligou a cliente nenhum não aparece; a de um Administrador, sim', async () => {
+    const solta = await rede('vpn-a-caminho');
+    const deBeto = (await (await p.pessoa('gerente')).pedir('POST', '/vpn-networks', { label: 'vpn-do-beto', type: 'fortinet-ssl', gateway: 'vpn.exemplo.com:443', username: 'u', password: 's' })).body.id;
+    const ids = (await ana.pedir('GET', '/vpn-networks')).body.map((x: any) => x.id);
+    expect([ids.includes(solta), ids.includes(deBeto)]).toEqual([false, true]);
+    expect((await ana.pedir('PATCH', `/vpn-networks/${solta}`, { label: 'x' })).texto).toBe((await ana.pedir('PATCH', `/vpn-networks/${randomUUID()}`, { label: 'x' })).texto);
+  });
+
+  it('auditoria: tudo, menos o de Master e o de cliente de fora, inclusive nos totais', async () => {
     await p.store.mutate<any, true>('audit', () => ({ rows: [], result: true }));
     const ev = (actorUserId: string | null, clientId: string | null, action: string) => p.store.append('audit', { id: randomUUID(), at: new Date().toISOString(), actorUserId, tokenId: null, clientId, action, result: 'ok', detail: `detalhe-de-${action}` });
+    await ev(maria, null, 'cita vpn-secreta');
     await ev(ana.id, meu, 'dela'); await ev(maria, recebido, 'de-maria'); await ev(maria, null, 'maria-sem-cliente');
     await ev(maria, antigo, 'maria-fora'); await ev(p.admin.id, recebido, 'do-chefe'); await ev(null, recebido, 'sem-autor'); await ev(p.admin.id, null, 'chefe-sem-cliente');
     const r = await ana.pedir('GET', '/audit/events');
-    expect(r.body.map((e: any) => e.action).sort()).toEqual(['de-maria', 'dela', 'maria-sem-cliente']);
-    expect(r.texto).not.toContain('detalhe-de-maria-sem-cliente');
+    expect(r.body.map((e: any) => e.action).sort()).toEqual(['cita vpn-secreta', 'de-maria', 'dela', 'maria-sem-cliente', 'sem-autor']);
+    expect(r.texto).toContain('detalhe-de-maria-sem-cliente');
+    expect(r.texto).not.toContain('detalhe-de-cita');
+    expect(r.texto).not.toContain(p.admin.id);
     expect(r.texto).not.toContain(antigo);
     expect((await ana.pedir('GET', '/audit/events?limit=1')).body).toHaveLength(1);
-    expect((await ana.pedir('GET', '/audit/retention')).body.counts.audit).toBe(3);
-    expect((await p.admin.pedir('GET', '/audit/events')).body).toHaveLength(7);
+    expect((await ana.pedir('GET', '/audit/retention')).body.counts.audit).toBe(5);
+    expect((await p.admin.pedir('GET', '/audit/events')).body).toHaveLength(8);
     // nem o movimento de outras empresas, nem o da equipe em cliente que ele não alcança mais, esconde o que ele pode ver
     await p.store.mutate<any, true>('audit', (rows) => ({ rows: [...rows, ...Array.from({ length: 12000 }, (_, i) => ({ id: `r${i}`, at: new Date(Date.now() + 1000 + i).toISOString(), actorUserId: i % 2 ? p.admin.id : maria, tokenId: null, clientId: antigo, action: 'ruido', result: 'ok' }))], result: true }));
-    expect((await ana.pedir('GET', '/audit/events')).body).toHaveLength(3);
-    expect((await ana.pedir('GET', '/audit/retention')).body.counts.audit).toBe(3);
+    expect((await ana.pedir('GET', '/audit/events')).body).toHaveLength(5);
+    expect((await ana.pedir('GET', '/audit/retention')).body.counts.audit).toBe(5);
     expect((await ana.pedir('GET', '/audit/api-log')).status).toBe(403);
   });
 

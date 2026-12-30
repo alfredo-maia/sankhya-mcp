@@ -34,7 +34,7 @@ import {
   ROLE_LABEL,
   ui,
 } from '../ui';
-import { perfisQueCria, podeConceder, podeMudarAcesso, precisaDeConcessao } from '../perfil';
+import { administra, perfisQueCria, podeConceder, precisaDeConcessao } from '../perfil';
 import { envLabel, isProductionEnv } from '../env';
 
 const MOBILE = '@media (max-width: 640px)';
@@ -145,10 +145,13 @@ const ROLE_HELP: Record<Role, string> = {
   operador:
     'Hoje tem as mesmas permissões de Leitor no portal. O que pode fazer em cada ERP depende da concessão.',
   gerente:
-    'Vê e edita todos os clientes, menos os marcados como especiais, sem precisar de concessão, e cria operadores e leitores.',
+    'Gerencia clientes, usuários, acessos e VPNs, e tem escrita em todos os clientes, inclusive produção, sem precisar de concessão.',
   admin:
-    'Gerencia clientes, usuários e concessões, e tem escrita em todos os clientes, inclusive produção, sem precisar de concessão.',
+    'Faz tudo o que o Administrador faz e é o único que vê os Clientes Especiais, aprova VPNs e administra outros Masters.',
 };
+
+/** O que falta ao Administrador só é dito ao Master: para os outros, esses assuntos não existem. */
+const roleHelp = (r: Role, eu: UserPublic) => ROLE_HELP[r] + (r === 'gerente' && eu.role === 'admin' ? ' Não vê Cliente Especial nem Master.' : '');
 
 // Sem caracteres que se confundem ao ler ou ditar (0/O/o, 1/l/I).
 const PW_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789-_!@#$%*+=?';
@@ -273,7 +276,7 @@ export function Users({ eu }: { eu: UserPublic }) {
   const [newPhone, setNewPhone] = useState('');
   const [newWa, setNewWa] = useState(false);
   const [confirmAdmin, setConfirmAdmin] = useState(false);
-  // troca de perfil: escolhe na gaveta; entrar ou sair um administrador pede confirmação
+  // troca de perfil: escolhe na gaveta; entrar ou sair de um perfil que administra pede confirmação
   const [roleUser, setRoleUser] = useState<UserPublic | null>(null);
   const [newRole, setNewRole] = useState<Role>('leitor');
   const [roleErr, setRoleErr] = useState<string | null>(null);
@@ -395,7 +398,7 @@ export function Users({ eu }: { eu: UserPublic }) {
 
   function requestRole() {
     if (!roleUser) return;
-    if (roleUser.role === 'admin' || newRole === 'admin') setConfirmRole(true);
+    if (administra(roleUser.role) || administra(newRole)) setConfirmRole(true);
     else void saveRole();
   }
 
@@ -552,9 +555,7 @@ export function Users({ eu }: { eu: UserPublic }) {
       <PageHeader
         title="Usuários"
         lede={
-          eu.role === 'admin'
-            ? 'Quem entra no portal e em quais clientes cada pessoa tem leitura ou escrita.'
-            : 'As pessoas que você cadastrou e em quais clientes cada uma tem leitura ou escrita.'
+          'Quem entra no portal e em quais clientes cada pessoa tem leitura ou escrita.'
         }
         actions={
           <Button variant="primary" onClick={openCreate}>
@@ -634,7 +635,7 @@ export function Users({ eu }: { eu: UserPublic }) {
                     <td {...stylex.props(ui.td, s.td, s.tdAccess)}>
                       {!precisaDeConcessao(u.role) ? (
                         <span {...stylex.props(ui.muted)}>
-                          {u.role === 'admin' ? 'Todos os clientes, com escrita' : 'Todos os clientes, menos os especiais, com escrita'}
+                          {u.role === 'gerente' && eu.role === 'admin' ? 'Todos os clientes, menos os especiais, com escrita' : 'Todos os clientes, com escrita'}
                         </span>
                       ) : gs.length === 0 ? (
                         <span {...stylex.props(ui.muted)}>Nenhum cliente</span>
@@ -692,19 +693,17 @@ export function Users({ eu }: { eu: UserPublic }) {
                           ariaLabel={`Mais ações para ${u.username}`}
                           actions={[
                             { label: 'Perfil e WhatsApp', onSelect: () => setProfileUser(u) },
-                            ...(eu.role === 'admin' && u.id !== meId
+                            ...(u.id !== meId
                               ? [{ label: 'Trocar perfil', onSelect: () => openRole(u) }]
                               : []),
-                            ...(u.pode?.entrar !== false
-                              ? [{ label: 'Trocar senha', onSelect: () => openPassword(u) }]
-                              : []),
-                            ...(u.mfaEnabled && u.pode?.entrar !== false
+                            { label: 'Trocar senha', onSelect: () => openPassword(u) },
+                            ...(u.mfaEnabled
                               ? [{ label: 'Redefinir 2FA', onSelect: () => setMfaUser(u) }]
                               : []),
-                            ...(u.id !== meId && u.pode?.reativar !== false
+                            ...(u.id !== meId
                               ? [{ label: u.active ? 'Desativar' : 'Reativar', onSelect: () => setToggleUser(u) }]
                               : []),
-                            ...(u.id !== meId && u.pode?.entrar !== false
+                            ...(u.id !== meId
                               ? [{ label: 'Excluir usuário', danger: true, onSelect: () => setDelUser(u) }]
                               : []),
                           ]}
@@ -777,7 +776,7 @@ export function Users({ eu }: { eu: UserPublic }) {
             />
           </div>
           <span id="role-help" {...stylex.props(s.roleHelp)} aria-live="polite">
-            {ROLE_HELP[role]}
+            {roleHelp(role, eu)}
           </span>
         </div>
         <Field label="Telefone (WhatsApp)" hint="Com DDD. Opcional; necessário para usar o WhatsApp da empresa.">
@@ -854,9 +853,6 @@ export function Users({ eu }: { eu: UserPublic }) {
                     <span {...stylex.props(s.pickWas)}>Antes: {LEVEL_LABEL[was]}</span>
                   )}
                 </div>
-                {!podeMudarAcesso(currentOf(c.id), eu) ? (
-                  <span {...stylex.props(ui.muted)}>{LEVEL_LABEL[was]}, definido pelo administrador</span>
-                ) : (
                 <Segmented<Level>
                   label={`Acesso de ${grantFor?.username ?? ''} a ${c.name}`}
                   value={now}
@@ -874,7 +870,6 @@ export function Users({ eu }: { eu: UserPublic }) {
                     { id: 'write', label: LEVEL_LABEL.write, tone: prod ? 'prod' : 'warn' },
                   ]}
                 />
-                )}
               </li>
             );
           })}
@@ -937,8 +932,8 @@ export function Users({ eu }: { eu: UserPublic }) {
       <ConfirmDialog
         open={confirmAdmin}
         tone="primary"
-        title={`Criar ${username.trim() || 'este usuário'} como Administrador?`}
-        confirmLabel="Criar administrador"
+        title={`Criar ${username.trim() || 'este usuário'} como Master?`}
+        confirmLabel="Criar Master"
         busy={busy}
         onConfirm={create}
         onCancel={() => setConfirmAdmin(false)}
@@ -977,11 +972,11 @@ export function Users({ eu }: { eu: UserPublic }) {
               label="Novo perfil"
               value={newRole}
               onChange={setNewRole}
-              items={perfisQueCria('admin').map((r) => ({ id: r, label: ROLE_LABEL[r] }))}
+              items={perfisQueCria(eu.role).map((r) => ({ id: r, label: ROLE_LABEL[r] }))}
             />
           </div>
           <span {...stylex.props(s.roleHelp)} aria-live="polite">
-            {ROLE_HELP[newRole]}
+            {roleHelp(newRole, eu)}
           </span>
         </div>
         <span {...stylex.props(ui.muted)}>Vale na hora, sem novo login. Os acessos já concedidos continuam.</span>
@@ -989,22 +984,22 @@ export function Users({ eu }: { eu: UserPublic }) {
 
       <ConfirmDialog
         open={confirmRole}
-        tone={newRole === 'admin' ? 'primary' : 'danger'}
+        tone={administra(newRole) && roleUser?.role !== 'admin' ? 'primary' : 'danger'}
         title={
           roleUser
-            ? newRole === 'admin'
-              ? `Tornar ${roleUser.username} Administrador?`
-              : `Tirar ${roleUser.username} de Administrador?`
+            ? administra(newRole)
+              ? `Tornar ${roleUser.username} ${roleLabel(newRole)}?`
+              : `Tirar ${roleUser.username} de ${roleLabel(roleUser.role)}?`
             : ''
         }
-        confirmLabel={newRole === 'admin' ? 'Tornar administrador' : `Mudar para ${roleLabel(newRole)}`}
+        confirmLabel={administra(newRole) ? `Tornar ${roleLabel(newRole)}` : `Mudar para ${roleLabel(newRole)}`}
         busy={dlgBusy}
         onConfirm={saveRole}
         onCancel={() => setConfirmRole(false)}
       >
         <span>
-          {newRole === 'admin'
-            ? ROLE_HELP.admin
+          {administra(newRole)
+            ? roleHelp(newRole, eu)
             : 'A pessoa deixa de ver todos os clientes e fica só com os que foram concedidos a ela. Os agentes dela param de acessar os demais na próxima chamada.'}
         </span>
       </ConfirmDialog>

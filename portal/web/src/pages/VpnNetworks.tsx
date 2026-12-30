@@ -97,7 +97,7 @@ const EMPTY = {
   notes: '',
 };
 
-/** `admin`: muda qualquer rede e aprova as dos gerentes; o gerente muda só as dele (`podeEditar`). */
+/** `admin`: (Master) muda qualquer rede e aprova; o Administrador muda as que o servidor deixar (`podeEditar`). */
 export function VpnNetworks({ admin }: { admin: boolean }) {
   const [nets, setNets] = useState<VpnNetwork[]>([]);
   const [clients, setClients] = useState<ClientPublic[]>([]);
@@ -352,7 +352,7 @@ export function VpnNetworks({ admin }: { admin: boolean }) {
       {loaded && !loadErr && nets.length === 0 && (
         <Card>
           <EmptyState action={<Button onClick={openForm}>Cadastrar a primeira rede</Button>}>
-            {admin ? 'Nenhuma rede VPN cadastrada.' : 'Você não cadastrou VPN, e nenhum dos seus clientes usa uma.'}
+            Nenhuma rede VPN cadastrada.
           </EmptyState>
         </Card>
       )}
@@ -504,8 +504,8 @@ export function VpnNetworks({ admin }: { admin: boolean }) {
         {!admin && (
           <span {...stylex.props(s.hint)}>
             {editing && !editing.pendente
-              ? 'Mudar o gateway, o tipo, o usuário, a senha ou o certificado desconecta esta VPN até o administrador aprovar de novo.'
-              : 'A VPN só conecta depois que o administrador aprovar.'}
+              ? 'Mudar o gateway, o tipo, o usuário, a senha ou o certificado desconecta esta VPN até ela ser aprovada de novo.'
+              : 'A VPN só conecta depois de aprovada.'}
           </span>
         )}
         <Field label="Rótulo">

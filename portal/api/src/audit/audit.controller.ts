@@ -49,10 +49,10 @@ export class AuditController {
 
   /** Eventos que a pessoa pode ver, do mais novo ao mais antigo. */
   private async eventosDe(ator: AuthUser, limite: number) {
-    if (ator.role === 'admin') return this.audit.recent(limite);
     const [pessoas, clientes] = await Promise.all([this.alcance.pessoas(ator), this.alcance.clientes(ator)]);
-    const so = { atores: [ator.sub, ...(pessoas ?? [])], clientes: [...(clientes?.keys() ?? [])] };
-    return this.alcance.filtrarEventos(ator, await this.audit.recent(limite, so));
+    if (!pessoas || !clientes) return this.audit.recent(limite);
+    // o corte pelo limite vem depois do filtro: o movimento de fora não esconde o que ele pode ver
+    return this.alcance.filtrarEventos(ator, await this.audit.recent(limite, { atores: [...pessoas], clientes: [...clientes.keys()] }));
   }
 
   private async doAlcance<T extends { clientId: string }>(ator: AuthUser, rows: T[]): Promise<T[]> {

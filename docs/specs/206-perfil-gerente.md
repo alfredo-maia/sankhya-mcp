@@ -2,6 +2,8 @@
 
 **Situação:** issue #206. Pedido e decisões do responsável em 29/12/2026. SPEC aprovada em 29/12/2026. Este arquivo é o contrato da primeira entrega.
 
+> **Mudou na #215:** `admin` passou a se chamar Master e `gerente`, Administrador, que agora administra todas as pessoas, clientes e VPNs, menos os Masters e os Clientes Especiais. Onde este arquivo limita o gerente ao que ele cadastrou, vale `215-perfil-master.md`.
+
 > **Mudou na #213:** o gerente alcança todos os clientes, menos os especiais. “Fora do alcance” passou a ser o cliente especial, e as linhas de cliente recebido abaixo não valem mais. Veja `213-cliente-especial.md`.
 
 O gerente trabalha como o administrador, mas só enxerga os clientes que cadastrou (**próprios**) e os que o administrador liberou (**recebidos**). Os clientes atuais ficam com o administrador, que continua vendo tudo.

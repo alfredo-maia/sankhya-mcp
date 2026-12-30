@@ -93,6 +93,8 @@ export class ConsultasService {
       companiesOf.get(g.userId)!.add(g.clientId);
     }
     const mine = companiesOf.get(requester.id) ?? new Set<string>();
+    // o Administrador vê a equipe toda, nas empresas do alcance dele
+    if (requester.role === 'gerente') return { requester, isAdmin: false, clientIds: mine, members: new Map(all.filter((u) => u.role !== 'admin').map((u) => [u.id, u])) };
     const children = new Map<string, UserRecord[]>();
     for (const u of all) {
       if (!u.reportsTo) continue;

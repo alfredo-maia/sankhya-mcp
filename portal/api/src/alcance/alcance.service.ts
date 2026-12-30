@@ -10,8 +10,6 @@ import { VpnNetworkRecord } from '../vpn/vpn.types';
 
 export interface ClienteAlcancado {
   access: Access;
-  /** Cadastrado por ele (excluir os demais é do administrador). */
-  proprio: boolean;
 }
 
 export interface RedeAlcancada {
@@ -21,20 +19,10 @@ export interface RedeAlcancada {
   propria: boolean;
 }
 
-/** O que o gerente pode em cada pessoa: a tela não oferece o que o servidor recusaria. */
-export interface PodeNaPessoa {
-  /** Senha, 2FA, telefone do WhatsApp e exclusão. */
-  entrar: boolean;
-  reativar: boolean;
-}
-
-/** Perfis que o gerente cria e administra. */
-const EQUIPE = ['operador', 'leitor'];
-
 /**
- * O que cada pessoa administra (docs/specs/213-cliente-especial.md). Administrador: tudo. Gerente: todos
- * os clientes, menos os especiais, mais direitos nos que cadastrou, e as pessoas que criou. O que está
- * fora responde como inexistente, para não revelar que existe.
+ * O que cada pessoa administra (docs/specs/215-perfil-master.md). Na tela, `admin` é o Master e
+ * `gerente` é o Administrador. Master: tudo. Administrador: tudo, menos o que é de
+ * Cliente Especial e os próprios Masters, que respondem como inexistentes para não revelar que existem.
  */
 @Injectable()
 export class AlcanceService {
@@ -43,7 +31,7 @@ export class AlcanceService {
     private readonly grants: GrantsService,
   ) {}
 
-  /** Clientes do alcance; null = todos (administrador). */
+  /** Clientes do alcance; null = todos (Master). */
   async clientes(ator: AuthUser): Promise<Map<string, ClienteAlcancado> | null> {
     if (ator.role === 'admin') return null;
     if (ator.role !== 'gerente') return new Map();
@@ -51,99 +39,64 @@ export class AlcanceService {
       this.grants.listByUser(ator.sub),
       this.store.readAll<ClientRecord>('clients'),
     ]);
-    const dono = new Map(clients.map((c) => [c.id, c.createdBy ?? null]));
-    return new Map(
-      grants
-        .filter((g) => dono.has(g.clientId))
-        .map((g) => [g.clientId, { access: g.access, proprio: dono.get(g.clientId) === ator.sub }]),
-    );
+    const existe = new Set(clients.map((c) => c.id));
+    return new Map(grants.filter((g) => existe.has(g.clientId)).map((g) => [g.clientId, { access: g.access }]));
   }
 
-  /** ver: qualquer acesso; editar: acesso de escrita; dono: cadastrado por ele, com escrita. */
-  async exigirCliente(ator: AuthUser, clientId: string, nivel: 'ver' | 'editar' | 'dono'): Promise<void> {
+  async exigirCliente(ator: AuthUser, clientId: string): Promise<void> {
     const meus = await this.clientes(ator);
-    if (!meus) return;
-    const c = meus.get(clientId);
-    if (!c) throw new NotFoundException('cliente não encontrado');
-    if (nivel !== 'ver' && c.access !== 'write') throw new ForbiddenException('seu acesso a este cliente é só de leitura');
-    if (nivel === 'dono' && !c.proprio) throw new ForbiddenException('só o administrador faz isso neste cliente');
+    if (meus && !meus.has(clientId)) throw new NotFoundException('cliente não encontrado');
   }
 
-  /** Pessoas que ele administra; null = todas (administrador). */
+  /** Pessoas que ele administra; null = todas (Master). */
   async pessoas(ator: AuthUser): Promise<Set<string> | null> {
     if (ator.role === 'admin') return null;
     if (ator.role !== 'gerente') return new Set();
-    const rows = await this.store.readAll<UserRecord>('users');
-    return new Set(rows.filter((u) => u.createdBy === ator.sub && EQUIPE.includes(u.role)).map((u) => u.id));
+    return new Set((await this.store.readAll<UserRecord>('users')).filter((u) => u.role !== 'admin').map((u) => u.id));
   }
 
-  /** Quem tem algum acesso maior que o dele. */
-  private async alcancamMais(ator: AuthUser): Promise<Set<string>> {
-    const [meus, grants] = await Promise.all([this.clientes(ator), this.grants.gravadas()]);
-    if (!meus) return new Set();
-    return new Set(
-      grants
-        .filter((g) => {
-          const c = meus.get(g.clientId);
-          return !c || (g.access === 'write' && c.access !== 'write');
-        })
-        .map((g) => g.userId),
-    );
+  async exigirPessoa(ator: AuthUser, userId: string): Promise<void> {
+    const pessoas = await this.pessoas(ator);
+    if (pessoas && !pessoas.has(userId)) throw new NotFoundException('usuário não encontrado');
   }
 
-  /** O que ele pode em cada pessoa que administra; null = tudo (administrador). */
-  async permissoes(ator: AuthUser): Promise<Map<string, PodeNaPessoa> | null> {
-    const minhas = await this.pessoas(ator);
-    if (!minhas) return null;
-    const [alem, rows] = await Promise.all([this.alcancamMais(ator), this.store.readAll<UserRecord>('users')]);
-    return new Map(
-      rows
-        .filter((u) => minhas.has(u.id))
-        .map((u) => [u.id, { entrar: !alem.has(u.id), reativar: u.active || u.deactivatedBy === ator.sub }]),
-    );
+  /** Concessões visíveis: de clientes e pessoas do alcance. */
+  async filtrarConcessoes(ator: AuthUser, rows: GrantRecord[]): Promise<GrantRecord[]> {
+    const [meus, pessoas] = await Promise.all([this.clientes(ator), this.pessoas(ator)]);
+    if (!meus || !pessoas) return rows;
+    return rows
+      .filter((g) => meus.has(g.clientId) && pessoas.has(g.userId))
+      .map((g) => (g.grantedBy && !pessoas.has(g.grantedBy) ? { ...g, grantedBy: null } : g));
   }
 
   /**
-   * `entrar`: a mudança permitiria entrar como a pessoa (senha, 2FA, telefone do WhatsApp) ou apagá-la.
-   * Recusada se ela alcança mais do que ele: o acesso dela viraria o dele.
+   * VPNs do alcance; null = todas (Master). Fora: a usada só por Cliente Especial e a que um Master
+   * cadastrou e ainda não ligou a cliente nenhum, que pode ser de um especial a caminho.
    */
-  async exigirPessoa(ator: AuthUser, userId: string, opts: { entrar?: boolean } = {}): Promise<void> {
-    const minhas = await this.pessoas(ator);
-    if (!minhas) return;
-    if (!minhas.has(userId)) throw new NotFoundException('usuário não encontrado');
-    if (!opts.entrar) return;
-    if ((await this.alcancamMais(ator)).has(userId)) throw new ForbiddenException('esta pessoa tem acessos dados pelo administrador; peça a ele esta mudança');
-  }
-
-  /** Concessões visíveis: de clientes do alcance e de pessoas que ele administra. */
-  async filtrarConcessoes(ator: AuthUser, rows: GrantRecord[]): Promise<GrantRecord[]> {
-    const [meus, minhas] = await Promise.all([this.clientes(ator), this.pessoas(ator)]);
-    if (!meus || !minhas) return rows;
-    return rows.filter((g) => meus.has(g.clientId) && minhas.has(g.userId));
-  }
-
-  /** VPNs do alcance: as que criou e as dos clientes do alcance; null = todas (administrador). */
   async redes(ator: AuthUser): Promise<Map<string, RedeAlcancada> | null> {
     const meus = await this.clientes(ator);
     if (!meus) return null;
-    const [redes, clients] = await Promise.all([
+    const [redes, clients, users] = await Promise.all([
       this.store.readAll<VpnNetworkRecord>('vpn_networks'),
       this.store.readAll<ClientRecord>('clients'),
+      this.store.readAll<UserRecord>('users'),
     ]);
+    const administradores = new Set(users.filter((u) => u.role === 'gerente').map((u) => u.id));
     const alcance = new Map<string, RedeAlcancada>();
     for (const r of redes) {
       const usam = clients.filter((c) => c.vpnNetworkId === r.id);
-      if (r.createdBy === ator.sub || usam.some((c) => meus.has(c.id))) {
-        alcance.set(r.id, { compartilhada: usam.some((c) => !meus.has(c.id)), propria: r.createdBy === ator.sub });
+      const propria = r.createdBy === ator.sub;
+      const semCliente = usam.length === 0 && !!r.createdBy && administradores.has(r.createdBy);
+      if (propria || semCliente || usam.some((c) => meus.has(c.id))) {
+        alcance.set(r.id, { compartilhada: usam.some((c) => !meus.has(c.id)), propria });
       }
     }
     return alcance;
   }
 
-  /** Mudar ou excluir: só a que cadastrou, e só enquanto nenhuma empresa de fora depende dela. */
-  async exigirVpnPropria(ator: AuthUser, vpnId: string): Promise<void> {
-    const rede = await this.exigirVpn(ator, vpnId);
-    if (rede && (!rede.propria || rede.compartilhada)) throw new ForbiddenException('só o administrador muda esta VPN');
+  /** Mudar ou excluir: só enquanto nenhum cliente de fora do alcance depende dela. */
+  async exigirVpnEditavel(ator: AuthUser, vpnId: string): Promise<void> {
+    if ((await this.exigirVpn(ator, vpnId))?.compartilhada) throw new ForbiddenException('esta VPN não pode ser alterada agora');
   }
 
   async exigirVpn(ator: AuthUser, vpnId: string): Promise<RedeAlcancada | null> {
@@ -155,14 +108,25 @@ export class AlcanceService {
   }
 
   /**
-   * Eventos de auditoria visíveis: feitos por ele ou por quem ele criou, em cliente do alcance ou em
-   * nenhum. Sem cliente, o texto livre do evento dos outros sai: pode citar empresa de fora.
+   * Eventos de auditoria visíveis: de pessoas do alcance (ou sem pessoa), em cliente do alcance ou em
+   * nenhum. O texto livre sai se cita Master, cliente ou VPN de fora, ou se não há pessoa nem cliente.
    */
   async filtrarEventos(ator: AuthUser, rows: AuditEntry[]): Promise<AuditEntry[]> {
-    const [meus, minhas] = await Promise.all([this.clientes(ator), this.pessoas(ator)]);
-    if (!meus || !minhas) return rows;
+    const [meus, pessoas, minhasRedes] = await Promise.all([this.clientes(ator), this.pessoas(ator), this.redes(ator)]);
+    if (!meus || !pessoas || !minhasRedes) return rows;
+    const [clients, redes, users] = await Promise.all([
+      this.store.readAll<ClientRecord>('clients'),
+      this.store.readAll<VpnNetworkRecord>('vpn_networks'),
+      this.store.readAll<UserRecord>('users'),
+    ]);
+    const segredos = [
+      ...clients.filter((c) => !meus.has(c.id)).flatMap((c) => [c.id, c.name]),
+      ...redes.filter((r) => !minhasRedes.has(r.id)).flatMap((r) => [r.id, r.label, r.gateway]),
+      ...users.filter((u) => !pessoas.has(u.id)).flatMap((u) => [u.id, u.username]),
+    ].filter(Boolean).map((t) => t.toLowerCase());
+    const cita = (texto: string | null | undefined) => !!texto && segredos.some((t) => texto.toLowerCase().includes(t));
     return rows
-      .filter((e) => !!e.actorUserId && (e.actorUserId === ator.sub || minhas.has(e.actorUserId)) && (!e.clientId || meus.has(e.clientId)))
-      .map(({ detail, ...e }) => (e.clientId || e.actorUserId === ator.sub ? { ...e, detail } : e));
+      .filter((e) => (!e.actorUserId || pessoas.has(e.actorUserId)) && (!e.clientId || meus.has(e.clientId)))
+      .map(({ detail, ...e }) => ((e.clientId || e.actorUserId) && !cita(detail) ? { ...e, detail } : e));
   }
 }

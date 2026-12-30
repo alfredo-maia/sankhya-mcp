@@ -27,10 +27,10 @@ describe('VPN do gerente', () => {
     render(<VpnNetworks admin={false} />);
     const u = userEvent.setup();
     await u.click(within(await linha('minha')).getByText('Editar'));
-    screen.getByText(/desconecta esta VPN até o administrador aprovar de novo/);
+    screen.getByText(/desconecta esta VPN até ela ser aprovada de novo/);
     await u.click(screen.getByRole('button', { name: 'Cancelar' }));
     await u.click(screen.getByRole('button', { name: 'Adicionar rede VPN' }));
-    screen.getByText('A VPN só conecta depois que o administrador aprovar.');
+    screen.getByText('A VPN só conecta depois de aprovada.');
     await u.type(screen.getByLabelText(/^Rótulo/), 'nova');
     await u.type(screen.getByLabelText(/^Gateway/), 'vpn.exemplo.com:443');
     await u.type(screen.getByLabelText(/^Usuário da VPN/), 'u');

@@ -20,12 +20,13 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
 import { AlcanceService } from '../alcance/alcance.service';
 
-// Redes VPN: o gerente vê, testa e desconecta as do alcance dele (docs/specs/206-perfil-gerente-rede.md)
-// e cadastra as próprias, que só conectam depois de aprovadas (206-perfil-gerente-vpn.md). A credencial fica cifrada no cofre e nunca volta para a
+// Redes VPN (docs/specs/215-perfil-master.md): o Administrador vê, cadastra e muda as que não são de
+// Cliente Especial; o que ele muda só conecta depois que o Master aprova (206-perfil-gerente-vpn.md).
+// A credencial fica cifrada no cofre e nunca volta para a
 // tela. "Testar" marca a rede como ativa e o vpn-agent sobe um túnel para ela,
 // sem derrubar os outros (recusa só se as rotas conflitarem, issue #121).
 const semOutraVpn = (estado: string | null | undefined, erro: string | null | undefined): string | null =>
-  estado === 'route_conflict' ? 'As rotas desta VPN conflitam com as de outra já conectada. Fale com o administrador.' : erro ?? null;
+  estado === 'route_conflict' ? 'As rotas desta VPN conflitam com as de outra já conectada. Fale com quem administra o portal.' : erro ?? null;
 
 const autor = (ator: AuthUser): AutorDaVpn => ({ id: ator.sub, aprovacao: ator.role !== 'admin' });
 
@@ -46,12 +47,12 @@ export class VpnController {
   async list(@CurrentUser() ator: AuthUser): Promise<RedeVista[]> {
     const [todas, minhas] = await Promise.all([this.vpn.listPublicWithStatus(), this.alcance.redes(ator)]);
     if (!minhas) return todas;
-    // quem cadastrou, e as anotações das que não são dele, são do administrador; o erro de conflito cita a VPN de outra empresa
+    // quem cadastrou só o Master vê; a anotação e o erro de conflito podem citar um Cliente Especial
     return todas
       .filter((r) => minhas.has(r.id))
       .map(({ notes, createdBy: _c, versaoDaSenha: _v, ...r }) => {
         const { propria, compartilhada } = minhas.get(r.id)!;
-        return { ...r, ...(propria ? { notes } : {}), lastError: semOutraVpn(r.tunnelState, r.lastError), podeDesconectar: !compartilhada, podeEditar: propria && !compartilhada };
+        return { ...r, ...(propria || !compartilhada ? { notes } : {}), lastError: semOutraVpn(r.tunnelState, r.lastError), podeDesconectar: !compartilhada, podeEditar: !compartilhada };
       });
   }
 
@@ -87,7 +88,7 @@ export class VpnController {
   @Roles('admin', 'gerente')
   async disconnect(@Param('id') id: string, @CurrentUser() ator: AuthUser): Promise<void> {
     if ((await this.alcance.exigirVpn(ator, id))?.compartilhada) {
-      throw new ForbiddenException('esta VPN só pode ser desconectada pelo administrador');
+      throw new ForbiddenException('esta VPN não pode ser desconectada agora');
     }
     await this.vpn.disconnect(id);
   }
@@ -102,12 +103,12 @@ export class VpnController {
   @Patch(':id')
   @Roles('admin', 'gerente')
   async update(@Param('id') id: string, @Body() dto: UpdateVpnNetworkDto, @CurrentUser() ator: AuthUser) {
-    await this.alcance.exigirVpnPropria(ator, id);
+    await this.alcance.exigirVpnEditavel(ator, id);
     await this.vpn.update(id, dto, autor(ator));
     return this.vista(ator, id);
   }
 
-  /** Só o administrador (regra da classe). */
+  /** Só o Master (regra da classe). */
   @Post(':id/aprovar')
   @HttpCode(200)
   async aprovar(@Param('id') id: string, @Body() dto: AprovarVpnDto, @CurrentUser() ator: AuthUser) {
@@ -124,7 +125,7 @@ export class VpnController {
   @HttpCode(204)
   @Roles('admin', 'gerente')
   async remove(@Param('id') id: string, @CurrentUser() ator: AuthUser): Promise<void> {
-    await this.alcance.exigirVpnPropria(ator, id);
+    await this.alcance.exigirVpnEditavel(ator, id);
     await this.vpn.remove(id, autor(ator));
   }
 }

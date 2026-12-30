@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type { ClientRecord } from '../clients/client.types';
 import { StoreService } from '../store/store.service';
@@ -6,11 +6,10 @@ import type { UserRecord } from '../users/user.types';
 import { Access, GrantRecord } from './grant.types';
 
 const GRANTS = 'grants';
-const DO_ADMIN = 'este acesso foi dado pelo administrador; só ele pode mudar';
 
 /**
- * As consultas daqui dão o acesso que vale agora (docs/specs/213-cliente-especial.md): cliente
- * especial é só do administrador, e o gerente tem escrita em todos os outros. As `gravadas` são as
+ * As consultas daqui dão o acesso que vale agora (docs/specs/215-perfil-master.md): Cliente
+ * Especial é só do Master (`admin`), e o Administrador (`gerente`) tem escrita em todos os outros. As `gravadas` são as
  * concessões como estão no banco, para a tela que as administra.
  */
 @Injectable()
@@ -38,16 +37,12 @@ export class GrantsService {
     return this.store.readAll<GrantRecord>(GRANTS);
   }
 
-  /**
-   * Cria ou atualiza (upsert) a concessão de um usuário a um cliente. `soSua`: recusa mudar a que
-   * outra pessoa concedeu (o gerente não mexe na do administrador).
-   */
+  /** Cria ou atualiza (upsert) a concessão de um usuário a um cliente. */
   async upsert(
     userId: string,
     clientId: string,
     access: Access,
     grantedBy: string | null = null,
-    soSua = false,
   ): Promise<GrantRecord> {
     const now = new Date().toISOString();
     return this.store.mutate<GrantRecord, GrantRecord>(GRANTS, (rows) => {
@@ -55,7 +50,6 @@ export class GrantsService {
         (r) => r.userId === userId && r.clientId === clientId,
       );
       if (idx >= 0) {
-        if (soSua && rows[idx].grantedBy !== grantedBy) throw new ForbiddenException(DO_ADMIN);
         const updated: GrantRecord = { ...rows[idx], access, grantedBy, updatedAt: now };
         const next = [...rows];
         next[idx] = updated;
@@ -78,12 +72,10 @@ export class GrantsService {
     return (await this.store.readAll<GrantRecord>(GRANTS)).find((r) => r.id === id);
   }
 
-  /** `soDe`: só remove se foi essa pessoa quem concedeu. */
-  async remove(id: string, soDe?: string): Promise<void> {
+  async remove(id: string): Promise<void> {
     const removed = await this.store.mutate<GrantRecord, boolean>(
       GRANTS,
       (rows) => {
-        if (soDe && rows.some((r) => r.id === id && r.grantedBy !== soDe)) throw new ForbiddenException(DO_ADMIN);
         const next = rows.filter((r) => r.id !== id);
         return { rows: next, result: next.length !== rows.length };
       },
