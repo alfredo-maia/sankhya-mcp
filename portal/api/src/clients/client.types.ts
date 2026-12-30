@@ -220,16 +220,6 @@ export function sessionHoursOf(features: FeaturesConfig | null | undefined): num
   return Math.min(MAX_SESSION_HOURS, Math.max(1, Math.floor(h)));
 }
 
-/** O que vale de segurança na empresa, com os padrões aplicados: duas configurações iguais dão o mesmo texto. */
-export function segurancaEfetiva(features: FeaturesConfig | null | undefined): string {
-  const s = features?.security;
-  return JSON.stringify([
-    sessionHoursOf(features), !!s?.oauthOnly, s?.erpPermissions !== false, s?.centralCertificacao ?? null,
-    s?.dadosPessoais ?? null, !!s?.mascararDados, !!s?.bloquearSensiveis,
-    [...(features?.whatsapp?.blockedTables ?? WHATSAPP_DEFAULT_BLOCKED_TABLES)].sort(), waLoginDaysOf(features),
-  ]);
-}
-
 /** true quando a sessão de login (OAuth) já passou do prazo desta empresa. */
 export function sessionExpiredFor(
   sessionStartedAt: string | null,
@@ -299,6 +289,8 @@ export interface ClientRecord {
   glossario?: GlossarioItem[] | null;
   /** Quem cadastrou. Ausente = administrador. */
   createdBy?: string | null;
+  /** Cliente especial: só o administrador vê e usa (docs/specs/213-cliente-especial.md). */
+  especial?: boolean;
   /** O endereço foi definido por um gerente: é conferido toda vez que a senha sai (ver destino.ts). */
   destinoDoGerente?: boolean;
   createdAt: string;

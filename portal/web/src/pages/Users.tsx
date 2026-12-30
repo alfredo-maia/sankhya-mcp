@@ -34,7 +34,7 @@ import {
   ROLE_LABEL,
   ui,
 } from '../ui';
-import { ehDono, perfisQueCria, podeMudarAcesso } from '../perfil';
+import { perfisQueCria, podeConceder, podeMudarAcesso, precisaDeConcessao } from '../perfil';
 import { envLabel, isProductionEnv } from '../env';
 
 const MOBILE = '@media (max-width: 640px)';
@@ -137,7 +137,7 @@ function breakableName(name: string) {
 }
 
 // Fato da API: "admin" gerencia tudo e tem escrita em todos os clientes; "gerente"
-// administra só o que cadastrou ou recebeu. Operador e leitor têm as mesmas permissões no portal;
+// administra todos os clientes que não são especiais. Operador e leitor têm as mesmas permissões no portal;
 // o que cada um pode no ERP vem das concessões (leitura ou escrita).
 const ROLE_HELP: Record<Role, string> = {
   leitor:
@@ -145,7 +145,7 @@ const ROLE_HELP: Record<Role, string> = {
   operador:
     'Hoje tem as mesmas permissões de Leitor no portal. O que pode fazer em cada ERP depende da concessão.',
   gerente:
-    'Administra só os clientes que cadastrar e os que você liberar para ele, e cria operadores e leitores. Não vê os outros clientes.',
+    'Vê e edita todos os clientes, menos os marcados como especiais, sem precisar de concessão, e cria operadores e leitores.',
   admin:
     'Gerencia clientes, usuários e concessões, e tem escrita em todos os clientes, inclusive produção, sem precisar de concessão.',
 };
@@ -486,7 +486,7 @@ export function Users({ eu }: { eu: UserPublic }) {
     setStaged({});
   }
 
-  const activeClients = clients.filter((c) => c.active && ehDono(c));
+  const activeClients = clients.filter((c) => c.active && podeConceder(c));
   const currentGrants = grantFor ? grantsByUser[grantFor.id] ?? [] : [];
   const currentOf = (clientId: string) => currentGrants.find((g) => g.clientId === clientId);
   const currentLevel = (clientId: string): Level => currentOf(clientId)?.access ?? 'none';
@@ -554,7 +554,7 @@ export function Users({ eu }: { eu: UserPublic }) {
         lede={
           eu.role === 'admin'
             ? 'Quem entra no portal e em quais clientes cada pessoa tem leitura ou escrita.'
-            : 'As pessoas que você cadastrou e em quais dos seus clientes cada uma tem leitura ou escrita.'
+            : 'As pessoas que você cadastrou e em quais clientes cada uma tem leitura ou escrita.'
         }
         actions={
           <Button variant="primary" onClick={openCreate}>
@@ -632,8 +632,10 @@ export function Users({ eu }: { eu: UserPublic }) {
                       <Badge>{roleLabel(u.role)}</Badge>
                     </td>
                     <td {...stylex.props(ui.td, s.td, s.tdAccess)}>
-                      {u.role === 'admin' ? (
-                        <span {...stylex.props(ui.muted)}>Todos os clientes, com escrita</span>
+                      {!precisaDeConcessao(u.role) ? (
+                        <span {...stylex.props(ui.muted)}>
+                          {u.role === 'admin' ? 'Todos os clientes, com escrita' : 'Todos os clientes, menos os especiais, com escrita'}
+                        </span>
                       ) : gs.length === 0 ? (
                         <span {...stylex.props(ui.muted)}>Nenhum cliente</span>
                       ) : (
@@ -643,6 +645,7 @@ export function Users({ eu }: { eu: UserPublic }) {
                             return (
                               <li key={g.id} {...stylex.props(s.accessItem)}>
                                 {c ? c.name : 'cliente excluído'}
+                                {c?.especial && ' (especial, sem acesso)'}
                                 <span {...stylex.props(s.accessTags)}>
                                   {c && <EnvBadge environment={c.environment} />}
                                   <AccessBadge access={g.access} />
@@ -675,7 +678,7 @@ export function Users({ eu }: { eu: UserPublic }) {
                     <td {...stylex.props(ui.td, s.td, s.tdActions)}>
                       {/* uma ação à vista; as demais (e a destrutiva) no menu */}
                       <span {...stylex.props(s.actions)}>
-                        {u.role !== 'admin' && (
+                        {precisaDeConcessao(u.role) && (
                           <button
                             type="button"
                             onClick={() => openGrant(u)}
@@ -880,7 +883,7 @@ export function Users({ eu }: { eu: UserPublic }) {
               <span {...stylex.props(ui.muted)}>
                 {eu.role === 'admin'
                   ? 'Nenhum cliente ativo cadastrado.'
-                  : 'Você ainda não cadastrou nenhum cliente. Nos que recebeu, quem dá acesso é o administrador.'}
+                  : 'Nenhum cliente ativo.'}
               </span>
             </li>
           )}

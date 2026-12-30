@@ -27,8 +27,12 @@ export class TokensController {
   ) {}
 
   @Get()
-  list(@CurrentUser() user: AuthUser): Promise<AgentTokenPublic[]> {
-    return this.tokens.listByUser(user.sub);
+  async list(@CurrentUser() user: AuthUser): Promise<AgentTokenPublic[]> {
+    const tokens = await this.tokens.listByUser(user.sub);
+    if (user.role === 'admin') return tokens;
+    // o login pelo WhatsApp põe o nome da empresa no token: sem acesso a ela, o nome não aparece
+    const meus = new Set((await this.grants.listByUser(user.sub)).map((g) => g.clientId));
+    return tokens.map((t) => (t.purpose === 'whatsapp' && t.clientIds?.some((id) => !meus.has(id)) ? { ...t, name: 'WhatsApp' } : t));
   }
 
   @Post()

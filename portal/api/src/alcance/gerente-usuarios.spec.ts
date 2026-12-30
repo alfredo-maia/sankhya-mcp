@@ -55,6 +55,7 @@ describe('gerente: usuários', () => {
     const secreto = await p.cliente(p.admin, { name: 'Segredo SA' });
     const u = await p.usuario(ana);
     await p.conceder(p.admin, u, secreto, 'read');
+    await p.marcar(secreto);
     for (const [m, r, c] of deEntrar(u)) {
       const x = await ana.pedir(m, r, c);
       expect([m, r, x.status]).toEqual([m, r, 403]);
@@ -63,16 +64,6 @@ describe('gerente: usuários', () => {
     expect((await ana.pedir('GET', `/grants/user/${u}`)).body).toEqual([]);
     expect((await ana.pedir('GET', '/grants')).texto).not.toContain(secreto);
     expect((await ana.pedir('PATCH', `/users/${u}/active`, { active: false })).status).toBe(200);
-  });
-
-  it('vale também quando a pessoa grava onde ele só lê', async () => {
-    const c = await p.cliente(p.admin);
-    const u = await p.usuario(ana);
-    await p.conceder(p.admin, ana.id, c, 'read');
-    await p.conceder(p.admin, u, c, 'write');
-    for (const [m, r, x] of deEntrar(u)) expect([m, r, (await ana.pedir(m, r, x)).status]).toEqual([m, r, 403]);
-    await p.conceder(p.admin, ana.id, c, 'write');
-    expect((await ana.pedir('POST', `/users/${u}/mfa/reset`)).status).toBe(200);
   });
 
   it('não reativa quem o administrador desativou, nem desativando de novo antes', async () => {
@@ -99,7 +90,9 @@ describe('gerente: usuários', () => {
   it('a lista diz o que ele pode em cada pessoa, igual ao que o servidor aceita', async () => {
     const eu = await p.pessoa('gerente');
     const [livre, comAcesso, parada] = [await p.usuario(eu, { role: 'leitor' }), await p.usuario(eu, { role: 'leitor' }), await p.usuario(eu, { role: 'leitor' })];
-    await p.conceder(p.admin, comAcesso, await p.cliente(p.admin), 'read');
+    const secreto = await p.cliente(p.admin);
+    await p.conceder(p.admin, comAcesso, secreto, 'read');
+    await p.marcar(secreto);
     await p.admin.pedir('PATCH', `/users/${parada}/active`, { active: false });
     const lista = (await eu.pedir('GET', '/users')).body;
     expect(lista).toHaveLength(3);

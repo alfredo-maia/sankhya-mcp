@@ -30,7 +30,6 @@ import {
   toClientPublic,
   ClientBranding,
   slugify, opcoesDeDados,
-  segurancaEfetiva,
 } from './client.types';
 import { ActivatorDto, FeaturesDto } from './dto';
 import {
@@ -52,8 +51,6 @@ export interface LimitesDaEdicao {
   exigeCredencial?: boolean;
   /** Recusa endereço do próprio servidor ou de rede que a VPN do cliente não alcança. */
   confereDestino?: boolean;
-  /** Recusa mudar a segurança: o cliente não foi cadastrado por ele. */
-  travaSeguranca?: boolean;
   /** Mexer na senha ou no servidor só com `versao`. Vale para toda edição que vem de fora do portal. */
   exigeVersao?: boolean;
 }
@@ -116,6 +113,19 @@ export class ClientsService {
       result: 'ok',
       detail: `termos=${depois?.length ?? 0} antes=${antes?.length ?? 0}`,
     });
+  }
+
+  /** A marca de especial só muda com registro: ele é gravado antes, e a falha da mudança também fica. */
+  private async comRegistroDaMarca<T>(actorUserId: string | null, clientId: string, antes: boolean, depois: boolean, gravar: () => Promise<T>): Promise<T> {
+    if (antes === depois) return gravar();
+    const evento = { actorUserId, tokenId: null, clientId, action: 'cliente.especial', detail: depois ? 'marcado' : 'desmarcado' };
+    await this.audit?.exigir({ ...evento, result: 'ok' });
+    try {
+      return await gravar();
+    } catch (e) {
+      await this.audit?.log({ ...evento, result: 'error', detail: `${evento.detail}: não gravado` });
+      throw e;
+    }
   }
 
   /** Normaliza o DTO do ativador para o metadado persistido (com defaults). */
@@ -325,6 +335,7 @@ export class ClientsService {
       apiType: dto.apiType,
       databaseType: dto.databaseType ?? null,
       active: true,
+      ...(dto.especial ? { especial: true } : {}),
       vpnNetworkId: dto.apiType === 'gateway' ? null : dto.vpnNetworkId?.trim() || null,
       relayActionId: dto.relayActionId?.trim() || null,
       writeStrategy: dto.writeStrategy ?? null,
@@ -343,11 +354,11 @@ export class ClientsService {
     const fields = this.pickSecrets(dto.apiType, dto as any, true);
     if (limites.confereDestino) await this.conferirDestinoDe(record, true);
 
-    await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
+    await this.comRegistroDaMarca(actorId, record.id, false, !!record.especial, () => this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
       record.slug = this.uniqueSlug(rows, `${record.name} ${record.environment}`, record.id);
       record.whatsappNumber = this.checkWhatsapp(rows, record.id, dto.whatsappNumber);
       return { rows: [...rows, record], result: true };
-    });
+    }));
     const secretRec: ClientSecretRecord = {
       clientId: record.id,
       fields,
@@ -470,6 +481,7 @@ export class ClientsService {
           ? existing.databaseType ?? null
           : dto.databaseType,
       active: dto.active ?? existing.active,
+      especial: dto.especial ?? existing.especial,
       // no modo gateway não há rede do ERP: a VPN não se aplica
       vpnNetworkId: apiType === 'gateway' ? null :
         dto.vpnNetworkId === undefined
@@ -502,31 +514,30 @@ export class ClientsService {
       if (updated.activator && dto.activator?.expectedNodes === undefined) updated.activator = { ...updated.activator, expectedNodes: [] };
     }
     if (limites.confereDestino && outroDestino) await this.conferirDestinoDe(updated, dto.activator?.expectedNodes !== undefined);
-    if (limites.travaSeguranca && segurancaEfetiva(updated.features) !== segurancaEfetiva(existing.features)) {
-      throw new ForbiddenException('só o administrador muda a segurança deste cliente');
-    }
     // número inválido recusa antes de gravar qualquer coisa
     if (dto.whatsappNumber !== undefined) this.checkWhatsapp([], id, dto.whatsappNumber);
     // Destino novo: a credencial antiga sai antes, e a nova só entra depois do endereço. Numa queda no
     // meio, o cliente fica sem credencial, nunca com a de um servidor e o endereço do outro.
     let anteriores: Record<string, string> = {};
-    if (novasCredenciais || (Object.keys(rotated).length > 0 && this.mudaDestino(existing, dto))) {
-      await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
-        anteriores = rows.find((r) => r.clientId === id)?.fields ?? {};
-        return { rows: rows.filter((r) => r.clientId !== id), result: true };
-      });
-    }
+    await this.comRegistroDaMarca(actorId, id, !!existing.especial, !!updated.especial, async () => {
+      if (novasCredenciais || (Object.keys(rotated).length > 0 && this.mudaDestino(existing, dto))) {
+        await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
+          anteriores = rows.find((r) => r.clientId === id)?.fields ?? {};
+          return { rows: rows.filter((r) => r.clientId !== id), result: true };
+        });
+      }
 
-    await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
-      const idx = rows.findIndex((r) => r.id === id);
-      if (idx < 0) throw new NotFoundException('cliente não encontrado');
-      updated.slug = existing.slug || this.uniqueSlug(rows, `${updated.name} ${updated.environment}`, id);
-      updated.whatsappNumber = dto.whatsappNumber === undefined
-        ? existing.whatsappNumber ?? null
-        : this.checkWhatsapp(rows, id, dto.whatsappNumber);
-      const next = [...rows];
-      next[idx] = updated;
-      return { rows: next, result: true };
+      await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
+        const idx = rows.findIndex((r) => r.id === id);
+        if (idx < 0) throw new NotFoundException('cliente não encontrado');
+        updated.slug = existing.slug || this.uniqueSlug(rows, `${updated.name} ${updated.environment}`, id);
+        updated.whatsappNumber = dto.whatsappNumber === undefined
+          ? existing.whatsappNumber ?? null
+          : this.checkWhatsapp(rows, id, dto.whatsappNumber);
+        const next = [...rows];
+        next[idx] = updated;
+        return { rows: next, result: true };
+      });
     });
 
     // rotação parcial de segredos; ao trocar apiType, o conjunto novo completo (já validado acima)

@@ -40,7 +40,7 @@ import { Aprendizados } from './Aprendizados';
 import { DadosPessoais } from './DadosPessoais';
 import { SegurancaEmpresa } from './SegurancaEmpresa';
 import { segurancaDoCadastro, segurancaParaSalvar, type SegurancaForm } from '../seguranca';
-import { manterSeguranca, podeEditar, segurancaTravada } from '../perfil';
+import { podeEditar } from '../perfil';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
@@ -350,7 +350,6 @@ export function Integracoes() {
   const current = () => JSON.stringify([form, company, glossario]);
   const dirty = formOpen && current() !== snapshot.current;
   const listView = !(formOpen && editing);
-  const travada = !!editing && segurancaTravada(editing);
 
   // Voltar do navegador: sai da empresa (pergunta se houver alteração não salva)
   const clientsRef = useRef(clients);
@@ -456,7 +455,7 @@ export function Integracoes() {
     setErr(null);
     setBusy(true);
     try {
-      const features = travada ? manterSeguranca(featuresFrom(form), editing.features) : featuresFrom(form);
+      const features = featuresFrom(form);
       const b = company.branding;
       const hasBranding = !!(b.displayName || b.primaryColor || b.logoDataUrl || b.iconDataUrl);
       const saved = await api.updateClient(editing.id, {
@@ -724,7 +723,7 @@ export function Integracoes() {
                       >
                         <Input
                           value={form.waBlocked}
-                          disabled={!form.waEnabled || travada}
+                          disabled={!form.waEnabled}
                           onChange={(e) => set('waBlocked', e.target.value)}
                           placeholder="TSIUSU, TFP*, TSICTA, TSIPAR"
                           spellCheck={false}
@@ -740,7 +739,7 @@ export function Integracoes() {
                           min={1}
                           max={90}
                           value={form.waLoginDays}
-                          disabled={!form.waEnabled || travada}
+                          disabled={!form.waEnabled}
                           onChange={(e) => set('waLoginDays', e.target.value)}
                           placeholder="7"
                         />
@@ -813,9 +812,9 @@ export function Integracoes() {
                 </>
               )}
               {tab === 'dados-pessoais' && (
-                <DadosPessoais key={editing.id} clientId={editing.id} form={form} features={editing.features} travada={travada} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />
+                <DadosPessoais key={editing.id} clientId={editing.id} form={form} features={editing.features} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />
               )}
-              {tab === 'seguranca' && <SegurancaEmpresa form={form} travada={travada} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />}
+              {tab === 'seguranca' && <SegurancaEmpresa form={form} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />}
             </div>
           </Card>
           <div {...stylex.props(s.saveBar)}>

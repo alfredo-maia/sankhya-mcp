@@ -10,7 +10,7 @@ import { VpnNetworkRecord } from '../vpn/vpn.types';
 
 export interface ClienteAlcancado {
   access: Access;
-  /** Cadastrado por ele (os demais foram liberados pelo administrador). */
+  /** Cadastrado por ele (excluir os demais é do administrador). */
   proprio: boolean;
 }
 
@@ -32,8 +32,8 @@ export interface PodeNaPessoa {
 const EQUIPE = ['operador', 'leitor'];
 
 /**
- * O que cada pessoa administra (docs/specs/206-perfil-gerente.md). Administrador: tudo. Gerente: os
- * clientes com concessão dele, mais direitos nos que cadastrou, e as pessoas que criou. O que está
+ * O que cada pessoa administra (docs/specs/213-cliente-especial.md). Administrador: tudo. Gerente: todos
+ * os clientes, menos os especiais, mais direitos nos que cadastrou, e as pessoas que criou. O que está
  * fora responde como inexistente, para não revelar que existe.
  */
 @Injectable()
@@ -79,7 +79,7 @@ export class AlcanceService {
 
   /** Quem tem algum acesso maior que o dele. */
   private async alcancamMais(ator: AuthUser): Promise<Set<string>> {
-    const [meus, grants] = await Promise.all([this.clientes(ator), this.grants.listAll()]);
+    const [meus, grants] = await Promise.all([this.clientes(ator), this.grants.gravadas()]);
     if (!meus) return new Set();
     return new Set(
       grants

@@ -188,7 +188,7 @@ export class WhatsappService {
     const out: WhatsappServiceLink[] = [];
     for (const r of rows) {
       const user = await this.users.findById(r.userId);
-      const active = r.clientIds.map((id) => byId.get(id)).filter((c) => c && c.active && c.features?.whatsapp?.enabled);
+      const active = r.clientIds.map((id) => byId.get(id)).filter((c) => c && c.active && c.features?.whatsapp?.enabled && (!c.especial || user?.role === 'admin'));
       if (!user || !user.active || active.length === 0) continue; // usuário inativo ou recurso desligado: não atende
       const limits = active.map((c) => c!.features?.whatsapp?.maxPerDay).filter((n): n is number => typeof n === 'number');
       out.push({

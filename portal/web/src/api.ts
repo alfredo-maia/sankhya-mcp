@@ -270,6 +270,8 @@ export interface ClientPublic {
   /** Glossário da empresa: definições de negócio para o assistente e o MCP. null = sem glossário. */
   glossario?: GlossarioItem[] | null;
   secretFields: string[];
+  /** Cliente especial: só o administrador vê o cliente e a marca. */
+  especial?: boolean;
   /** Quem cadastrou (só para o administrador); null = o administrador. */
   createdBy?: string | null;
   /** Só para o gerente: o acesso dele e se foi ele quem cadastrou. */

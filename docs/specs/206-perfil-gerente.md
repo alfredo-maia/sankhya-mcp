@@ -2,6 +2,8 @@
 
 **Situação:** issue #206. Pedido e decisões do responsável em 29/12/2026. SPEC aprovada em 29/12/2026. Este arquivo é o contrato da primeira entrega.
 
+> **Mudou na #213:** o gerente alcança todos os clientes, menos os especiais. “Fora do alcance” passou a ser o cliente especial, e as linhas de cliente recebido abaixo não valem mais. Veja `213-cliente-especial.md`.
+
 O gerente trabalha como o administrador, mas só enxerga os clientes que cadastrou (**próprios**) e os que o administrador liberou (**recebidos**). Os clientes atuais ficam com o administrador, que continua vendo tudo.
 
 | | Administrador | Gerente, cliente próprio | Gerente, cliente recebido |
@@ -30,12 +32,12 @@ O gerente cria operador e leitor, e vê e altera só quem ele criou. Não cria n
 **Prova:** `cd portal/api && npx jest gerente-usuarios`
 
 ### AC-04: concessões e tokens
-O gerente concede e retira acesso só em cliente próprio e só para quem criou. Concessão feita pelo administrador ele não retira. Gera token para si, só com clientes do alcance dele, e o token perde o cliente no momento em que a concessão é retirada.
+O gerente concede e retira acesso só para quem criou, em qualquer cliente do alcance dele (#213). Concessão feita pelo administrador ele não retira. Gera token para si, só com clientes do alcance dele, e o token perde o cliente no momento em que a concessão é retirada.
 
 **Prova:** `cd portal/api && npx jest gerente-concessoes`
 
-### AC-05: a segurança do cliente liberado é do administrador
-No cliente que não cadastrou, o gerente não muda as configurações de segurança: prazo da sessão, só login, permissões do Sankhya, Central de Certificações, medição e máscara de dados pessoais, bloqueio de dados sensíveis, tabelas proibidas e validade do login no WhatsApp. Apagar ou omitir também conta como mudança. As outras funções continuam editáveis, e no cliente que ele cadastrou nada muda.
+### AC-05: segurança do cliente
+Substituído pela #213: o gerente também muda a segurança dos clientes que não são especiais.
 
 **Prova:** `cd portal/api && npx jest gerente-seguranca`
 
@@ -50,6 +52,4 @@ O portal só aceita criar um gerente na última. Até lá, nada muda para quem u
 ## Limites aceitos
 - Nome de usuário e número de WhatsApp são únicos no sistema: ao repetir um, o gerente descobre que está em uso, mas não por quem.
 - O endereço curto da página da empresa é único: um nome repetido ganha "-2", o que indica que já existe outro igual.
-- Retirado o acesso do gerente a um cliente próprio, as pessoas a quem ele concedeu continuam com o acesso, até o administrador retirar.
-- Não há troca de perfil de usuário existente. Para virar gerente, a pessoa recebe um cadastro novo, feito pelo administrador.
 - Se o gerente for desativado, os clientes e usuários dele continuam ativos e ficam com o administrador.

@@ -123,12 +123,11 @@ describe('gerente: VPN própria', () => {
   it('edita e exclui só as que criou, e só enquanto nenhuma empresa de fora usa', async () => {
     const minha = await criar(ana);
     const doChefe = await criar(p.admin);
-    const recebido = await p.cliente(p.admin, { vpnNetworkId: doChefe });
-    await p.conceder(p.admin, ana.id, recebido, 'write');
+    await p.cliente(p.admin, { vpnNetworkId: doChefe });
     const pode = async (quem: Pessoa, id: string) => [(await quem.pedir('PATCH', `/vpn-networks/${id}`, { label: 'z' })).status, (await quem.pedir('DELETE', `/vpn-networks/${id}`)).status];
     expect((await ver(ana, doChefe)).podeEditar).toBe(false);
     expect([await pode(ana, doChefe), await pode(beto, minha)]).toEqual([[403, 403], [404, 404]]);
-    const deFora = await p.cliente(p.admin, { vpnNetworkId: minha });
+    const deFora = await p.cliente(p.admin, { vpnNetworkId: minha, especial: true });
     expect([(await ver(ana, minha)).podeEditar, await pode(ana, minha)]).toEqual([false, [403, 403]]);
     await p.admin.pedir('DELETE', `/clients/${deFora}`);
     expect([(await ver(ana, minha)).podeEditar, await pode(ana, minha)]).toEqual([true, [200, 204]]);

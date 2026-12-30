@@ -1,7 +1,7 @@
 import * as stylex from '@stylexjs/stylex';
 import { space } from '../tokens.stylex';
-import { SEGURANCA_TRAVADA, SESSAO_PADRAO_HORAS, type SegurancaForm } from '../seguranca';
-import { Alert, Field, Input, Section, ui } from '../ui';
+import { SESSAO_PADRAO_HORAS, type SegurancaForm } from '../seguranca';
+import { Field, Input, Section, ui } from '../ui';
 
 const s = stylex.create({
   formGrid: {
@@ -19,12 +19,9 @@ const s = stylex.create({
 /** Aba "Segurança" da empresa em Integrações. */
 export function SegurancaEmpresa({
   form,
-  travada,
   onChange,
 }: {
   form: SegurancaForm;
-  /** Cliente recebido do administrador: só ele muda. */
-  travada?: boolean;
   onChange: (patch: Partial<SegurancaForm>) => void;
 }) {
   return (
@@ -32,8 +29,7 @@ export function SegurancaEmpresa({
       title="Segurança de acesso"
       desc="Quanto tempo um agente conectado por login fica autorizado, se esta empresa ainda aceita tokens fixos e se as consultas seguem as permissões do Sankhya."
     >
-      {travada && <Alert kind="warn">{SEGURANCA_TRAVADA}</Alert>}
-      <fieldset disabled={travada} {...stylex.props(s.formGrid, ui.fieldsetLimpo)}>
+      <fieldset {...stylex.props(s.formGrid, ui.fieldsetLimpo)}>
         <Field
           label="Duração do login do agente (horas)"
           hint={`Depois desse prazo o agente pede login de novo, mesmo em uso. Vazio usa o padrão (${SESSAO_PADRAO_HORAS} h). De 1 a 24.`}

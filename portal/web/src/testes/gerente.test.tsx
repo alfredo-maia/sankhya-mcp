@@ -10,11 +10,6 @@ import { Users } from '../pages/Users';
 import { VpnNetworks } from '../pages/VpnNetworks';
 import { acesso, cliente, pessoa, portal, rede } from './apoio';
 
-// a conta do servidor, carregada só no teste: a conferência de tipos do portal web não depende da API instalada
-const [segurancaEfetiva] = Object.values(
-  import.meta.glob<(f: unknown) => string>('../../../api/src/clients/client.types.ts', { eager: true, import: 'segurancaEfetiva' }),
-);
-
 const logado = vi.hoisted(() => ({ user: null as unknown }));
 vi.mock('../auth', () => ({ useAuth: () => ({ user: logado.user, loading: false, logout: () => {} }) }));
 
@@ -22,7 +17,6 @@ const ana = pessoa('ana', 'gerente');
 const chefe = pessoa('chefe', 'admin');
 const meu = cliente('meu', { access: 'write', proprio: true });
 const recebido = cliente('recebido', { access: 'write', proprio: false });
-const leitura = cliente('leitura', { access: 'read', proprio: false });
 
 const linha = async (nome: string) => (await screen.findByText(nome)).closest('li, tr') as HTMLElement;
 const botoes = (el: HTMLElement) => within(el).queryAllByRole('button').map((b) => b.textContent);
@@ -45,18 +39,17 @@ describe('menu', () => {
 });
 
 describe('clientes', () => {
-  it('no recebido não dá acesso nem exclui; só leitura nem edita', async () => {
-    portal({ clientes: [meu, recebido, leitura], usuarios: [pessoa('rui', 'leitor')] });
+  it('edita e dá acesso em qualquer um; exclui só o que cadastrou, e não vê a marca de especial', async () => {
+    portal({ clientes: [meu, recebido], usuarios: [pessoa('rui', 'leitor')] });
     render(<Clients eu={ana} />);
     const u = userEvent.setup();
-    for (const [c, edita, concede] of [[meu, true, true], [recebido, true, false], [leitura, false, false]] as const) {
+    for (const [c, exclui] of [[meu, true], [recebido, false]] as const) {
       const li = await linha(c.name);
       await u.click(within(li).getByText(c.name));
-      expect([c.id, botoes(li).includes('Editar'), botoes(li).includes('Conceder acesso')]).toEqual([c.id, edita, concede]);
+      expect([c.id, botoes(li).includes('Editar'), botoes(li).includes('Conceder acesso')]).toEqual([c.id, true, true]);
       expect(within(li).queryByText('Cadastrado por')).toBeNull();
-      if (!edita) continue;
       await u.click(within(li).getByText('Editar'));
-      expect([c.id, !!screen.queryByText('Excluir cliente')]).toEqual([c.id, concede]);
+      expect([c.id, !!screen.queryByText('Excluir cliente'), !!screen.queryByText('Cliente especial')]).toEqual([c.id, exclui, false]);
       await u.click(screen.getByText('Cancelar'));
     }
   });
@@ -88,36 +81,12 @@ describe('clientes', () => {
 
 describe('integrações', () => {
   const features = { security: { sessionHours: 6, mascararDados: true }, whatsapp: { enabled: true, blockedTables: ['TSIUSU', 'TGFPAR'], loginValidityDays: 3 } };
-  it('no recebido a segurança aparece travada, e desligar o assistente não a apaga', async () => {
-    portal({ clientes: [{ ...recebido, features }, leitura] });
-    const salvar = vi.spyOn(api, 'updateClient').mockResolvedValue(recebido);
+  it('no cliente que não cadastrou, o gerente também muda a segurança', async () => {
+    portal({ clientes: [{ ...recebido, features } as never] });
     render(<Integracoes />);
     const u = userEvent.setup();
-    expect(botoes(await linha(leitura.name))).toEqual([]);
     await u.click(within(await linha(recebido.name)).getByText('Configurar'));
     await u.click(screen.getByRole('tab', { name: 'Segurança' }));
-    screen.getByText('Só o administrador muda a segurança deste cliente.');
-    for (const campo of within(screen.getByRole('tabpanel')).getAllByRole('combobox')) expect(campo.matches(':disabled')).toBe(true);
-    await u.click(screen.getByRole('tab', { name: 'Dados pessoais' }));
-    for (const chave of screen.getAllByRole('switch')) expect(chave.matches(':disabled')).toBe(true);
-    await u.click(screen.getByRole('tab', { name: 'WhatsApp' }));
-    expect((screen.getByPlaceholderText(/TSIUSU/) as HTMLInputElement).disabled).toBe(true);
-    await u.click(screen.getAllByRole('switch')[0]);
-    await u.click(screen.getByText('Salvar'));
-    await waitFor(() => expect(salvar).toHaveBeenCalled());
-    const enviado = JSON.parse(JSON.stringify(salvar.mock.calls[0][1])).features;
-    expect(enviado.whatsapp.enabled).toBe(false);
-    // a mesma conta que o servidor faz para recusar
-    expect(segurancaEfetiva(enviado)).toBe(segurancaEfetiva(features));
-  });
-
-  it('no próprio, a segurança muda', async () => {
-    portal({ clientes: [{ ...meu, features } as never] });
-    render(<Integracoes />);
-    const u = userEvent.setup();
-    await u.click(within(await linha(meu.name)).getByText('Configurar'));
-    await u.click(screen.getByRole('tab', { name: 'Segurança' }));
-    expect(screen.queryByText('Só o administrador muda a segurança deste cliente.')).toBeNull();
     for (const campo of within(screen.getByRole('tabpanel')).getAllByRole('combobox')) expect(campo.matches(':disabled')).toBe(false);
   });
 });
@@ -144,11 +113,11 @@ describe('usuários', () => {
     expect(within(screen.getByRole('radiogroup', { name: 'Papel' })).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Leitor', 'Operador']);
   });
 
-  it('dá acesso só aos clientes que cadastrou', async () => {
-    portal({ usuarios: [pessoa('rui', 'leitor')], clientes: [meu, recebido, leitura] });
+  it('dá acesso a qualquer cliente que vê', async () => {
+    portal({ usuarios: [pessoa('rui', 'leitor')], clientes: [meu, recebido] });
     render(<Users eu={ana} />);
     await userEvent.click(await screen.findByText('Acessos', { selector: 'button' }));
-    expect(screen.getAllByRole('radiogroup').map((r) => r.getAttribute('aria-label'))).toEqual(['Acesso de rui a Empresa meu']);
+    expect(screen.getAllByRole('radiogroup').map((r) => r.getAttribute('aria-label'))).toEqual(['Acesso de rui a Empresa meu', 'Acesso de rui a Empresa recebido']);
   });
 
   it('salvar o perfil não mexe no superior que o gerente não vê, nem no telefone travado', async () => {

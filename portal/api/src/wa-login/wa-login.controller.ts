@@ -60,7 +60,8 @@ export class WaNumberAdminController {
   @Get()
   async status(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     await this.alcance.exigirCliente(user, id, 'ver');
-    return this.wa.numberStatus(id);
+    const meus = await this.alcance.clientes(user);
+    return this.wa.numberStatus(id, (outro) => !meus || meus.has(outro));
   }
 
   @Post('pair')

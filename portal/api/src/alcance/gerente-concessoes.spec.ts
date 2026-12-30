@@ -1,17 +1,16 @@
 import { randomUUID } from 'crypto';
 import { Pessoa, Portal } from './gerente-apoio';
 
-/** AC-04 da #206: concede só no que é dele, a quem criou; tokens seguem a concessão. */
+/** AC-04 da #206: concede em qualquer cliente não especial (#213), só a quem criou; tokens seguem a concessão. */
 describe('gerente: concessões e tokens', () => {
   let p: Portal; let ana: Pessoa; let beto: Pessoa; let maria: string; let meu: string; let recebido: string; let antigo: string;
   beforeAll(async () => {
     p = await Portal.subir();
-    antigo = await p.cliente(p.admin);
+    antigo = await p.cliente(p.admin, { especial: true });
     [ana, beto] = [await p.pessoa('gerente'), await p.pessoa('gerente')];
     maria = await p.usuario(ana);
     meu = await p.cliente(ana);
     recebido = await p.cliente(p.admin);
-    await p.conceder(p.admin, ana.id, recebido, 'write');
   }, 60000);
   afterAll(() => p.descer());
   const dar = (de: Pessoa, userId: string, clientId: string, access = 'read') => de.pedir('POST', '/grants', { userId, clientId, access });
@@ -24,20 +23,16 @@ describe('gerente: concessões e tokens', () => {
     expect((await (await p.entrarComo(maria)).pedir('GET', '/me/clients')).body).toEqual([]);
   });
 
-  it('não repassa o recebido, não alcança o de fora e não concede a quem não criou', async () => {
-    expect((await dar(ana, maria, recebido)).status).toBe(403);
+  it('concede no cadastrado pelo administrador; não alcança o especial nem concede a quem não criou', async () => {
+    const dado = await dar(ana, maria, recebido);
+    expect(dado.status).toBe(201);
+    expect((await ana.pedir('DELETE', `/grants/${dado.body.id}`)).status).toBe(204);
     const falso = await dar(ana, maria, randomUUID());
     expect([(await dar(ana, maria, antigo)).texto, falso.status]).toEqual([falso.texto, 404]);
     const ninguem = await dar(ana, randomUUID(), meu);
     for (const id of [beto.id, p.admin.id, ana.id, await p.usuario(p.admin)]) expect((await dar(ana, id, meu)).texto).toBe(ninguem.texto);
     // nem dá a si mesmo um cliente de fora
     expect((await dar(ana, ana.id, antigo, 'write')).status).toBe(404);
-  });
-
-  it('rebaixado para leitura no próprio cliente, não concede mais', async () => {
-    const c = await p.cliente(ana);
-    await p.conceder(p.admin, ana.id, c, 'read');
-    expect((await dar(ana, maria, c, 'write')).status).toBe(403);
   });
 
   it('não muda nem retira a concessão do administrador, e não vê a de quem não criou', async () => {
@@ -53,7 +48,7 @@ describe('gerente: concessões e tokens', () => {
       expect(v.body.map((x: any) => x.userId)).toEqual([maria]);
       expect(v.texto).not.toContain(beto.id);
     }
-    expect((await p.admin.pedir('GET', '/grants')).body.length).toBeGreaterThan(3);
+    expect((await p.admin.pedir('GET', '/grants')).body.length).toBeGreaterThan(2);
   });
 
   it('gera token só com clientes do alcance', async () => {
@@ -61,14 +56,13 @@ describe('gerente: concessões e tokens', () => {
     expect((await ana.pedir('POST', '/me/tokens', { name: 'a', clientIds: [meu, recebido] })).status).toBe(201);
   });
 
-  it('o token aberto perde o cliente quando o acesso é retirado', async () => {
+  it('o token aberto perde o cliente quando ele vira especial', async () => {
     const dez = await p.pessoa('gerente');
-    const g = await p.conceder(p.admin, dez.id, recebido, 'write');
     const proprio = await p.cliente(dez);
     const { plaintext: token } = (await dez.pedir('POST', '/me/tokens', { name: 'amplo' })).body;
     const vistos = async () => (await p.interno('/internal/my-clients', { agentToken: token })).body.clients.map((c: any) => c.clientId).sort();
-    expect(await vistos()).toEqual([proprio, recebido].sort());
-    await p.admin.pedir('DELETE', `/grants/${g}`);
-    expect(await vistos()).toEqual([proprio]);
+    expect(await vistos()).toEqual([meu, proprio, recebido].sort());
+    await p.marcar(recebido);
+    expect(await vistos()).toEqual([meu, proprio].sort());
   });
 });
