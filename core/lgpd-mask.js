@@ -156,11 +156,17 @@ function comCabecalhos(v, regra, listasEmTexto = []) {
                 if (EH_CABECALHO.test(chave)) declarar(nomes);
                 else if (x[0] && typeof x[0] === 'object' && !Array.isArray(x[0]) && soNomes(nomes)) guardar(nomes);
             }
-            if (Array.isArray(x[0]) && !tamanhos.includes(x[0].length)) { const nomes = nomesDe(x[0]); if (soNomes(nomes)) guardar(nomes); }
+            // os nomes podem vir depois de um título e ter coluna em branco
+            for (const y of x.slice(0, 3)) {
+                const linha = Array.isArray(y) ? y : y && typeof y === 'object' && y.f0 !== undefined ? Object.keys(y).filter((k) => /^f\d{1,3}$/.test(k)).reduce((l, k) => { l[Number(k.slice(1))] = y[k]; return l; }, []) : [];
+                if (!linha.length || linha.length > 500 || tamanhos.includes(linha.length)) continue;
+                const nomes = Array.from(linha, nomeDoCampo);
+                if (nomes.every((n, i) => IDENTIFICADOR.test(n) || emBranco(linha[i]))) guardar(nomes);
+            }
             for (const y of x) if (y && typeof y === 'object') andar(y, chave, tamanhos);
             return;
         }
-        const daqui = Object.entries(x).filter(([k]) => EH_CABECALHO.test(k)).map(([, y]) => nomesDe(y).length).filter(Boolean);
+        const daqui = [...Object.entries(x).filter(([k]) => EH_CABECALHO.test(k)).map(([, y]) => y), x.metadata?.fields?.field].map((y) => nomesDe(y).length).filter(Boolean);
         for (const [k, y] of Object.entries(x)) andar(y, k, daqui.length ? [...tamanhos, ...daqui] : tamanhos);
     }(v, '', []));
     for (const x of listasEmTexto) guardar(separarNomes(x));
@@ -169,6 +175,8 @@ function comCabecalhos(v, regra, listasEmTexto = []) {
     const daResposta = [...(regra.daResposta ?? []), ...achados.values()];
     return { ...regra, listas, daResposta, daLinha: regra.daLinha && ((chave) => ({ ...regra.daLinha(chave), listas, daResposta })) };
 }
+
+const emBranco = (c) => c === null || c === undefined || (typeof c === 'string' ? !c.trim() : typeof c === 'object' && Object.values(c).every(emBranco));
 
 /** Objeto que diz de que campo é o valor: {CODUSU: 7}, {f0: 7} ou {nome, valor}. */
 const ehLinha = (x, listas) => !!x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).some((k) => /^f\d+$/i.test(k) || EH_NOME.has(k.toLowerCase())

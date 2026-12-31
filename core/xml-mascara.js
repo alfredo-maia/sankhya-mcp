@@ -108,6 +108,29 @@ function blocosDeNomes(partes) {
 }
 
 /**
+ * Posições protegidas em qualquer leitura possível do cabeçalho: a tabela vazia não tem linhas que a separem da seguinte
+ * (<field/><field/><rows/><field/>), e sem cabeçalho algum os nomes podem vir na primeira linha (<f0>COD</f0><f1>SENHA</f1>).
+ */
+function posicoesNaDuvida(partes, blocos, regra, protegido) {
+    const finos = []; let fim = -1; let ultimo = false;
+    partes.forEach((p, i) => {
+        if (!p.tag || i < fim) return;
+        if (p.fecha || p.tag.toLowerCase() !== 'field') { ultimo = false; return; }
+        if (!ultimo) finos.push([]);
+        ultimo = true; finos.at(-1).push(nomesNosAtributos(p.attrs)[0] ?? ''); fim = p.vazia ? i : (p.fim ?? i) + 1;
+    });
+    const out = new Map(); const por = (n, i) => { if (protegido(n) && !out.has(i)) out.set(i, n); };
+    if (finos.filter((l) => l.some(Boolean)).length > blocos.length) for (const l of finos) l.forEach(por);
+    if (!blocos.length && !regra.daResposta?.length) partes.forEach((p, i) => {
+        if (!p.tag || p.fecha) return;
+        const f = /^f(\d{1,6})$/i.exec(p.tag); const v = partes[i + 1]?.valor?.trim();
+        if (f && v && v.length <= 128) por(v, Number(f[1]));
+        for (const m of p.attrs.matchAll(ATRIBUTO)) { const g = /^f(\d{1,6})$/i.exec(m[2]); if (g && m[3].length <= 130) por(semAspas(m[3]).trim(), Number(g[1])); }
+    });
+    return out;
+}
+
+/**
  * @param regra {campo, listas, padrao} de core/lgpd-mask.js
  * @param troca (nome, valor) => marca | null
  */
@@ -117,13 +140,14 @@ export function mascararXml(s, regra, troca, nomeNaPosicao) {
     const blocos = blocosDeNomes(partes); let bloco = -1;
     const vistos = new Map();
     const protegido = (n) => { if (!n) return false; if (!vistos.has(n)) vistos.set(n, !!regra.campo(n)); return vistos.get(n); };
+    const naDuvida = posicoesNaDuvida(partes, blocos, regra, protegido);
     // null: não é posição, ou é de campo comum | {nome} | {tudo: true}: posição desconhecida, nada passa
     const daPosicao = (tag) => {
         const n = /^f(\d{1,6})$/i.exec(tag); if (!n) return null;
         const nome = (blocos[bloco] ?? blocos[0])?.nomes[Number(n[1])];
         if (protegido(nome)) return { nome };
         // várias tabelas na mesma resposta: na dúvida de qual cabeçalho vale, basta um deles proteger a posição
-        const outro = regra.daResposta?.map((l) => l[Number(n[1])]).find(protegido);
+        const outro = naDuvida.get(Number(n[1])) ?? regra.daResposta?.map((l) => l[Number(n[1])]).find(protegido);
         if (outro) return { nome: outro };
         if (nome) return null;
         if (!regra.listas) return null;

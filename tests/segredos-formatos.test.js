@@ -90,6 +90,12 @@ for (const [n, ent, s] of casos) {
         for (const x of [`<r>${lista}${campos}</r>`, `<r>${campos}${lista}</r>`]) assert.ok(!(await chama('mge_crud_find', ent, x, s)).includes(VAZOU), x);
     }
 }
+// nomes na primeira linha com coluna em branco ou depois de um título; tabela vazia antes da que tem dados
+for (const [n, ent, s] of casos) {
+    for (const o of [[[null, n], ['7', V]], [['', n], ['7', V]], [[{}, n], ['7', V]], [['RELATORIO'], ['COD', n], ['7', V]], { data: [[null, n], ['7', V]] }, [{ f0: 'COD', f1: n }, { f0: '7', f1: V }]]) assert.ok(!(await chama('mge_crud_find', ent, JSON.stringify(o), s)).includes(VAZOU), JSON.stringify(o));
+    const c = (...l) => l.map((x) => `<field name="${x}"/>`).join('');
+    for (const e of [(a, b) => `<e f0="${a}" f1="${b}"/>`, (a, b) => `<e><f0>${a}</f0><f1>${b}</f1></e>`]) for (const x of [`<r>${c('COD', 'STATUS')}</r><r>${c('COD', n)}${e('7', V)}</r>`, `<r>${c('COD')}<rows/>${c('COD', n)}${e('7', V)}</r>`, `<r>${c(n, 'COD')}</r><r>${c('COD', n)}${e('7', V)}</r>`, `<r>${e('COD', n)}${e('7', V)}</r>`]) assert.ok(!(await chama('mge_crud_find', ent, x, s)).includes(VAZOU), x);
+}
 // a palavra INTERNO como valor de uma coluna comum não esconde a coluna
 for (const o of [{ columns: ['STATUS', 'TIPO'], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }, { fieldsMetadata: [{ name: 'STATUS' }, { name: 'TIPO' }], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }]) for (const [tool, args] of [['mge_crud_find', {}], [SQL, { sql: 'SELECT STATUS, TIPO FROM AD_LISTA' }]]) assert.equal(await chama(tool, args, JSON.stringify(o)), JSON.stringify(o));
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }
