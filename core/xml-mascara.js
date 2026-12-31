@@ -87,15 +87,22 @@ function parear(partes) {
 }
 
 const valorNoAtributo = (attrs) => { const m = [...attrs.matchAll(ATRIBUTO)].find((x) => VALORES.has(x[2].toLowerCase())); return m ? semAspas(m[3]).trim() : null; };
-/** Nome dito por uma tag de nome: <name>X</name>, <name value="X"/>, <field name="X"/> ou <field><name>X</name></field>. Par completo não conta. */
-function nomeDaTag(partes, i, par, valor, protegido) {
-    const p = partes[i]; const doAtributo = nomesNosAtributos(p.attrs);
-    if (doAtributo.length) return p.vazia && valor === null ? doAtributo.find(protegido) ?? doAtributo[0] : null;
-    if (p.vazia) return valor;
-    if (!par || valor !== null) return null;
-    if (p.fim === i + 2) return partes[i + 1].valor?.trim();
-    const dentro = partes.slice(i + 1, Math.min(p.fim, i + 12)).filter((x) => x.tag || x.valor.trim());
-    return dentro.length === 3 && NOMES.has(dentro[0].tag?.toLowerCase()) && dentro[1].valor && dentro[2].fecha ? dentro[1].valor.trim() : null;
+/**
+ * Nome dito por uma tag, pelo conteúdo e não pelo formato: o texto, um atributo de nome, ou a única tag dentro dela. Havendo
+ * um protegido, vale ele: <name>X</name>, <field key="false">X</field>, <field name="X"></field>, <field><name value="X"/></field>.
+ */
+function nomeDaTag(partes, i, protegido, fundo = 0) {
+    const p = partes[i]; const par = partes[p.fim]?.abre === i;
+    if (!p.vazia && (!par || p.fim > i + 12)) return null;
+    const dentro = p.vazia ? [] : partes.slice(i + 1, p.fim).filter((x) => x.tag || x.valor.trim());
+    const texto = dentro.length === 1 && !dentro[0].tag ? dentro[0].valor.trim() : null;
+    const atributos = p.attrs ? nomesNosAtributos(p.attrs) : []; const valor = p.attrs ? valorNoAtributo(p.attrs) : null;
+    const eNome = NOMES.has(p.tag.toLowerCase());
+    if (texto) return [texto, ...atributos].find(protegido) && !protegido(texto) ? null : texto; // <field name="X">v</field> é um par completo
+    if (!dentro.length) return valor !== null && (!eNome || atributos.some(protegido)) ? null : [valor, ...atributos].find((n) => n && protegido(n)) ?? (eNome ? valor : null) ?? atributos[0] ?? null;
+    const unica = dentro[0].tag && !dentro[0].fecha && (dentro.length === 1 ? dentro[0].vazia : partes[dentro[0].fim] === dentro.at(-1));
+    const filho = unica && fundo < 3 && valor === null && !VALORES.has(dentro[0].tag.toLowerCase()) ? nomeDaTag(partes, partes.indexOf(dentro[0], i), protegido, fundo + 1) : null;
+    return filho && !atributos.some(protegido) ? filho : null;
 }
 
 /**
@@ -128,9 +135,9 @@ function irmaos(partes, protegido) {
         const par = partes[p.fim]?.abre === i; const g = grupos.at(-1); const ehNome = NOMES.has(p.tag.toLowerCase()) || COLUNA.test(p.tag);
         const valor = p.attrs ? valorNoAtributo(p.attrs) : null;
         if (VALORES.has(p.tag.toLowerCase()) || (valor !== null && !ehNome && !nomesNosAtributos(p.attrs).length)) { g.itens.push({ p }); p.doPai = g.doPai; }
-        else if (ehNome) {
-            const nome = nomeDaTag(partes, i, par, valor, protegido);
-            if (nome && nome.length <= 128) { g.nomes.push(nome); g.itens.push({ nome }); }
+        else {
+            const nome = nomeDaTag(partes, i, protegido);
+            if (nome && nome.length <= 128 && (ehNome || protegido(nome))) { g.nomes.push(nome); g.itens.push({ nome }); }
         }
         if (par) grupos.push({ dono: i, doPai: p.attrs ? nomesNosAtributos(p.attrs) : [], nomes: [], itens: [], textos: [] });
     });
@@ -143,11 +150,12 @@ function nomeDaColuna(partes, i, protegido) {
     const p = partes[i]; const nomes = nomesNosAtributos(p.attrs); const filhos = [];
     const doAtributo = nomes.find(protegido) ?? (nomes.length > 1 ? semAspas([...p.attrs.matchAll(ATRIBUTO)].find((m) => /^name$/i.test(m[2]))?.[3] ?? nomes[0]).trim() : nomes[0]);
     if (p.vazia || protegido(doAtributo)) return doAtributo ?? '';
+    const geral = nomeDaTag(partes, i, protegido); if (protegido(geral)) return geral;
     let direto = '';
     for (let j = i + 1; j < Math.min(p.fim ?? 0, i + 40); j++) {
         const x = partes[j];
         if (!x.tag) { if (j === i + 1) direto = x.valor.trim(); continue; }
-        if (!x.fecha && NOMES.has(x.tag.toLowerCase())) { const v = partes[j + 1]?.valor?.trim(); if (v && v.length <= 128) filhos.push({ v, name: /^name$/i.test(x.tag) }); }
+        if (!x.fecha && NOMES.has(x.tag.toLowerCase())) { const v = nomeDaTag(partes, j, protegido) ?? partes[j + 1]?.valor?.trim(); if (v && v.length <= 128) filhos.push({ v, name: /^name$/i.test(x.tag) }); }
     }
     if (protegido(direto)) return direto;
     return filhos.find((f) => protegido(f.v))?.v ?? doAtributo ?? (filhos.find((f) => f.name) ?? filhos[0])?.v ?? (direto.length <= 128 ? direto : '');

@@ -21,6 +21,18 @@ const doc = (n, js, cols) => { // cols: [[nome, valor]]
   const posicoes = () => talvez(.4) ? linhas(() => `<e ${cols.map(([, v], i) => { const q = um(['"', "'"]); return `f${i}=${q}${v}${q}`; }).join(' ')}/>`).join('') : linhas(() => `<e>${cols.map(([, v], i) => `<f${i}>${txt(v)}</f${i}>`).join(ruidoX())}</e>`).join(''); const lista = nomes.map((k) => k ?? '').join(um([',', ', ', ';', ',\n        ', ' ,\t', '\r\n    , ']));
   return `<r>${um([() => `<fieldset list="${lista}"/>${posicoes()}`, () => `<${H}>${lista}</${H}>${posicoes()}`, () => cols.map(([k, v]) => `<${k}${talvez(.3) ? ' t="S"' : ''}>${txt(v)}</${k}>${ruidoX()}`).join(''), () => cols.map(([k, v]) => { const x = [`<${a}>${k}</${a}>`, `<${b}>${txt(v)}</${b}>`]; return (inv ? x.reverse() : x).join(ruidoX()); }).join(ruidoX()), () => cols.map(([k, v]) => `<c ${inv ? `${b}="${v}" ${a}="${k}"` : `${a}="${k}" ${b}='${v}'`}/>`).join(ruidoX()), () => nomes.map((k) => (k === null ? '<field/>' : `<field name="${k}"/>`)).join('') + ruidoX() + posicoes(), () => nomes.map((k) => (k === null ? '<field/>' : `<field name="${k}"/>`)).join('') + ruidoX() + linhas(() => `<e>${cols.map(([, v], i) => `<f${i}>${txt(v)}</f${i}>`).join(ruidoX())}</e>`).join(''), () => `<e ${cols.map(([k, v]) => `${k}="${v}"`).join(' ')}/>`, () => cols.map(([k, v]) => `<p ${a}="${k}">${txt(v)}</p>`).join(ruidoX())])()}</r>`; };
 const nus = (js, cols) => (js ? JSON.stringify(um([() => ({ result: cols.map(([, v]) => cel(v)) }), () => ({ rows: [cols.map(([, v]) => cel(v))] }), () => ({ fieldsMetadata: [], rows: [cols.map(([, v]) => cel(v))] }), () => cols.map(([, v]) => cel(v)), () => ({ e: Object.fromEntries(cols.map(([, v], i) => [`f${i}`, cel(v)])) })])()) : `<e>${cols.map(([, v], i) => `<f${i}>${txt(v)}</f${i}>`).join(ruidoX())}</e>`);
+// atributo que não é nome nem valor do par, ou um segundo nome que não é de campo
+const extra = () => um(['', '', ' key="false"', ' tipo="S"', ' chave="S" ordem="1"', ' field=""', '\n   column = "2"']);
+const fechar = (tag, at, dentro) => (dentro ? `<${tag}${at}>${dentro}</${tag}>` : um([`<${tag}${at}/>`, `<${tag}${at}></${tag}>`, `<${tag}${at} />`]));
+const T = (x) => um([x, x, ` ${x} `, `<![CDATA[${x}]]>`, `<!--c-->${x}`]);
+const nomeSolto = (c, f = um([1, 2, 3, 4, 5])) => { const tag = f === 5 ? 'name' : 'field'; const e = [extra(), ` name="${c}"`]; return f === 1 ? fechar('field', um([e[0] + e[1], e[1] + e[0]]), '') : f === 2 ? fechar('field', extra(), T(c)) : f === 3 ? fechar('field', extra(), fechar('name', extra(), T(c))) : f === 4 ? fechar('field', extra(), fechar('name', um([e[0], '']) + e[1].replace('name', 'value'), '')) : fechar(tag, extra(), T(c)); };
+const valorSolto = (v) => um([() => fechar('value', extra(), T(v)), () => fechar('conteudo', extra(), T(v)), () => fechar('x', extra().replace(/(key|chave|field|column)/g, 'z$1') + ` value="${v}"`, ''), () => fechar('value', `${extra()} v="${v}"`, ''), () => fechar('value', extra(), `<x>${T(v)}</x>`)])();
+const parSolto = (c, v) => { const tag = um(['p', 'param', 'field', 'campo']); const nAt = talvez(.3), vAt = talvez(.3); const at = [nAt ? ` ${um(['name', 'campo', 'NOME'])}="${c}"` : '', vAt ? ` ${um(['value', 'valor'])}="${v}"` : '', extra().replace(/value|name/g, 'z')].sort(() => R() - .5).join('');
+  const dentro = [nAt ? '' : nomeSolto(c), vAt ? '' : valorSolto(v), um(['', '<tipo>S</tipo>', '<q/>'])].filter(Boolean).sort(() => R() - .5).join(um(['', '\n  '])); return fechar(tag, at, dentro); };
+const misturar = (l) => Object.fromEntries(l.sort(() => R() - .5));
+const extraJ = () => um([[], [], [['key', false]], [['key', 'false']], [['tipo', 'S'], ['chave', 'S']], [['field', '']], [['column', 2]], [['ordem', { $: '1' }]]]);
+const nomeJ = (c) => um([c, c, ` ${c} `, { $: c }]);
+const colunaJ = (c) => um([() => misturar([[um(['name', 'campo', 'fieldName']), nomeJ(c)], ...extraJ()]), () => ({ name: c }), () => c])();
 const falhas = new Map(); const distintas = new Set(); let n = 0; const fim = Date.now() + segundos * 1000;
 while (n < 8000 || Date.now() < fim) { n++;
   const [k, args, s] = um(casos); const cols = Array.from({ length: 1 + Math.floor(R() * 5) }, (_, i) => [`COD${i}`, `7${i}`]); cols[Math.floor(R() * cols.length)] = [k, V]; if (talvez(.2)) cols.push([k, V]);
@@ -34,8 +46,15 @@ while (n < 8000 || Date.now() < fim) { n++;
   if (!nu && !js && talvez(.15) && !t.includes('CDATA')) t = `<m><![CDATA[${t}]]></m>`;
   // pares na mesma tag, com os elementos em qualquer ordem
   if (!nu && !js && talvez(.1)) { const o = ['n', 'v', ...um([[], ['k'], ['k', 'c']])].sort(() => R() - .5); t = `<r><p>${cols.map(([c, v]) => o.map((q) => ({ n: `<name>${c}</name>`, v: `<value>${v}</value>`, k: '<key>false</key>', c: '<column>1</column>' })[q]).join('')).join(talvez(.5) ? '' : '</p><p>')}</p></r>`; }
-  // par com o nome e o valor em lugares diferentes: na tag, em tag filha, no texto
-  if (!nu && !js && talvez(.1)) { const [nm, vl] = [um([0, 1, 2, 3]), um([0, 1, 2, 3])]; const vira = talvez(.5); t = `<r>${cols.map(([c, v]) => { const at = [nm === 0 ? `name="${c}"` : '', vl === 0 ? `value="${v}"` : ''].filter(Boolean); const el = [['', `<name>${c}</name>`, `<field name="${c}"/>`, `<name value="${c}"/>`][nm], ['', `<value>${v}</value>`, `<x value="${v}"/>`, `<value v="${v}"/>`][vl]].filter(Boolean); if (vira) { at.reverse(); el.reverse(); } return `<p ${at.join(' ')}>${el.join('')}</p>`; }).join('')}</r>`; }
+  // par ou cabeçalho montado ao acaso: atributo extra em qualquer tag, fechamento, ordem e lugar quaisquer
+  if (!nu && !js && talvez(.3)) t = talvez(.6) ? `<r>${cols.map(([c, v]) => parSolto(c, v)).join(um(['', '\n', '<q/>']))}</r>` : (() => { const f = um([1, 2, 3, 4]); return `<r><metadata><fields>${cols.map(([c]) => nomeSolto(c, f)).join(um(['', '\n  ']))}</fields></metadata>${linhas(() => `<e>${cols.map(([, v], q) => `<f${q}${extra()}>${v}</f${q}>`).join('')}</e>`).join('')}</r>`; })();
+  // o mesmo em JSON: propriedades extras, ordem, embrulho e lugar quaisquer
+  if (!nu && js && talvez(.3)) t = JSON.stringify(um([
+    () => um([(l) => l, (l) => ({ itens: l }), (l) => ({ result: { param: l } }), (l) => (l.length === 1 ? l[0] : l)])(cols.map(([c, v]) => misturar([[um(['name', 'nome', 'campo', 'fieldName']), nomeJ(c)], [VL(), cel(v)], ...extraJ()]))),
+    () => misturar([['metadata', { fields: { field: cols.length === 1 && talvez(.5) ? colunaJ(cols[0][0]) : cols.map(([c]) => colunaJ(c)) } }], [um(['entity', 'entities', 'rows']), linhas(() => misturar([...cols.map(([, v], q) => [`f${q}`, cel(v)]), ...extraJ()]))], ...extraJ()]),
+    () => misturar([['fieldsMetadata', cols.map(([c]) => colunaJ(c))], ['rows', linhas(() => cols.map(([, v]) => cel(v)))], ...extraJ()]),
+    () => ({ entidade: misturar([...cols.map(([c, v]) => [um([c, `Usuario.${c}`]), cel(v)]), ...extraJ()]) }),
+  ])());
   // coluna do cabeçalho com outros atributos antes ou depois do nome
   if (!nu && talvez(.2)) t = js ? t.replace(/\{"name":("[^"]*"|null)\}/g, um(['{"key":false,"name":$1}', '{"name":$1,"key":"N"}', '{"name":"Rotulo","campo":$1}'])) : t.replace(/<field name="([^"]*)"/g, um(['<field key="false" name="$1"', '<field name="$1" chave="S"', '<field name="Rotulo" campo="$1"']));
   // cada tabela com o cabeçalho antes ou depois das suas linhas
