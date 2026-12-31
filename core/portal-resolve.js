@@ -126,6 +126,9 @@ function buildAgentAccess(r, seed, clientId) {
     const env = {
         SANKHYA_TARGET: 'AGENT_ENV',
         SANKHYA_PROFILE: clientId,
+        // Nome e tipo do cadastro, para a prévia das ações em nota dizer onde vai gravar.
+        SANKHYA_CLIENT_NAME: r.name || '',
+        SANKHYA_CLIENT_ENVIRONMENT: r.environment || '',
         SANKHYA_DB_TYPE: dbType,
         SANKHYA_BASE_URL: baseUrl,
         SANKHYA_MGE_USER: s.erpUser || '',

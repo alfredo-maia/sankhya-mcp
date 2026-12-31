@@ -35,6 +35,8 @@ import botoesTools from "./tools/botoes.js";
 import acoesAgendadasTools from "./tools/acoes-agendadas.js";
 import preferenciasTools from "./tools/preferencias.js";
 import nfeDmexeTools from "./tools/nfe-dmexe.js";
+import notaMdeTools from "./tools/nota-mde.js";
+import notaExcluirTools from "./tools/nota-excluir.js";
 import genericTools from "./tools/generic.js";
 import construtorTelasTools from "./tools/construtor-telas.js";
 import construtorTelasCrudTools from "./tools/construtor-telas-crud.js";
@@ -72,6 +74,8 @@ const allTools = [
     ...acoesAgendadasTools,
     ...preferenciasTools,
     ...nfeDmexeTools,
+    ...notaMdeTools,
+    ...notaExcluirTools,
     ...gatewayTools
 ];
 

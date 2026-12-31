@@ -42,7 +42,7 @@ import {
     routingToolDefs,
     injectClienteArg,
     isRoutingTool,
-    ROUTING_TOOLS,
+    ROUTING_TOOLS, cadastroMudou,
 } from './core/client-router.js';
 import { READ_TOOLS } from './core/tool-policy.js';
 import { callOptionsFor } from './core/tool-timeouts.js';
@@ -788,7 +788,7 @@ async function buildMcpServerFor(ctx) {
             }
             const trocas = ctx.trocas ?? 0;
             if (!READ_TOOLS.has(name)) {
-                const chk = await router.assertWriteTarget(args.cliente);
+                const chk = await router.assertWriteTarget(args.cliente, name);
                 if (!chk.ok) return refuse(chk.text, chk.resumo);
             }
             let { cliente, ...fwd } = args; // remove o eco de roteamento antes de encaminhar
@@ -813,9 +813,9 @@ async function buildMcpServerFor(ctx) {
         }
 
         // ── single (cliente fixo: ?profile ou OAuth de 1 cliente) ──
-        const agentAccess = ctx.agentAccess;
-        const upstream = ctx._upstream;
-        if (loginBlocked) return refuse(loginBlocked);
+        const { agentAccess, _upstream: upstream } = ctx;
+        const parado = loginBlocked || await cadastroMudou(name, ctx.identity, agentAccess);
+        if (parado) return refuse(parado);
         if (name === 'mge_mobile_login' && Object.keys(args).length) {
             return refuse('Use somente as credenciais já configuradas no portal; não informe usuário ou senha nos argumentos.');
         }

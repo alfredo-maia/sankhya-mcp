@@ -70,3 +70,10 @@ Ler um guia não grava dados. O cliente decide quando ler recursos; informaçõe
 Para `CRUDServiceProvider.saveRecord`, o guia de runtime documenta `entity/fieldset`, chave de alteração e retorno das PKs. A grafia nativa `foreingKey` não é equivalente a `foreignKey`. Já `DatasetSP.save` tem outro formato de corpo/retorno.
 
 Consulte o guia e o dry-run em vez de adaptar um payload de outro serviço. Enviar base64 diretamente ao campo BLOB não substitui o upload especializado.
+
+## Ações em nota: MD-e e exclusão
+
+- `mge_mde_registrar_evento`: registra ciência, confirmação, desconhecimento ou operação não realizada, como o botão "MD-e" da Central de Notas. Aceita uma nota, uma lista ou a chave. Envia evento à SEFAZ do ambiente configurado em `TGFEMP.NFE`.
+- `mge_nota_excluir`: exclui a nota pela rotina da Central de Notas. Recusa NF-e autorizada e nota com livro fiscal.
+
+As duas mostram a prévia sem `confirm=true` e conferem o banco depois de executar. Detalhes: [SPEC 218](specs/218-mde-excluir-nota.md).

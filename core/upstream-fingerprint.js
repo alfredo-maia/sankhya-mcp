@@ -23,6 +23,8 @@ export const CONNECTION_KEYS = Object.freeze([
     'SANKHYA_RELAY_ACTION_ID',
     'SANKHYA_WRITE_STRATEGY',
     'SANKHYA_MODULE_ACTIVATION_INLINE',
+    'SANKHYA_CLIENT_NAME',
+    'SANKHYA_CLIENT_ENVIRONMENT',
 ]);
 
 // Hash (nunca o valor) — a senha não sai daqui nem vai para log.
