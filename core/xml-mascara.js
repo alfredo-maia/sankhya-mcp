@@ -49,6 +49,19 @@ function separar(s) {
     return partes;
 }
 
+/** Listas de colunas no XML: <fieldset list="CODUSU, SENHA"/> ou <fields>CODUSU, SENHA</fields>, com qualquer espaço ou quebra. */
+export function listasNoXml(s, ehCabecalho) {
+    const partes = separar(s); const out = [];
+    // <field>X</field> e <name>X</name> são uma coluna; só é lista se trouxer várias
+    const por = (nome, v) => { if (v && v.length < 20_000 && (/[,;]/.test(v) || !NOMES.has(nome.toLowerCase()))) out.push(v.trim()); };
+    partes.forEach((p, i) => {
+        if (!p.tag || p.fecha) return;
+        if (ehCabecalho.test(p.tag)) por(p.tag, partes[i + 1]?.valor);
+        for (const m of p.attrs.matchAll(ATRIBUTO)) if (/^list$/i.test(m[2]) || (ehCabecalho.test(m[2]) && !NOMES.has(m[2].toLowerCase()))) por(m[2], semAspas(m[3]));
+    });
+    return out;
+}
+
 /** Liga cada tag à que a fecha. Sem fechamento (texto cortado), ela vale até a próxima tag que não seja de valor. */
 function parear(partes) {
     const abertas = new Map();

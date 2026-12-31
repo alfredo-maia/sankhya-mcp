@@ -103,6 +103,11 @@ for (const [n, ent, s] of casos) {
     // loadView: o pedido traz a lista em fields.field.$
     assert.ok(!(await chama(RAW, { payload: { ...ent, query: { viewName: 'VW', fields: { field: { $: `COD, ${n}` } } } } }, JSON.stringify({ responseBody: { result: [['7', V]] } }), s)).includes(VAZOU));
 }
+// lista de colunas no XML com quebra de linha e recuo; nome com prefixo da entidade
+for (const [n, ent, s] of casos) {
+    for (const sep of [',\n        ', ' ,\t', '\r\n,', ' ; ']) for (const h of [`<fields>COD${sep}${n}</fields>`, `<fieldset list="COD${sep}${n}"/>`, `<fields><![CDATA[COD${sep}${n}]]></fields>`]) for (const e of [`<e f0="7" f1="${V}"/>`, `<e><f0>7</f0><f1>${V}</f1></e>`]) { const r = await chama('mge_crud_find', ent, `<r>${h}${e}</r>`, s); assert.ok(!r.includes(VAZOU) && r.includes('7'), h + r); }
+}
+for (const n of ['Usuario.INTERNO', 'Usuario_INTERNO', 'Usuario.SENHA', 'Usuario_SENHA']) for (const o of [`<r><field name="COD"/><field name="${n}"/><e><f0>7</f0><f1>${V}</f1></e></r>`, JSON.stringify({ metadata: { fields: { field: [{ name: 'COD' }, { name: n }] } }, entities: { entity: { f0: { $: '7' }, f1: { $: V } } } })]) assert.ok(!(await chama('mge_crud_find', {}, o)).includes(VAZOU), o);
 // a palavra INTERNO como valor de uma coluna comum não esconde a coluna
 for (const o of [{ columns: ['STATUS', 'TIPO'], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }, { fieldsMetadata: [{ name: 'STATUS' }, { name: 'TIPO' }], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }]) for (const [tool, args] of [['mge_crud_find', {}], [SQL, { sql: 'SELECT STATUS, TIPO FROM AD_LISTA' }]]) assert.equal(await chama(tool, args, JSON.stringify(o)), JSON.stringify(o));
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }

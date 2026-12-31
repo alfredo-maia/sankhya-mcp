@@ -12,7 +12,7 @@
 
 import { ehCidDaFolha, ehValorDeFolha } from './folha.js';
 import { ehTextoDeParametro, isSecretField, naoEhSegredo, parametroSecreto, temPista } from './segredos.js';
-import { NOME_DO_PAR, VALOR_DO_PAR, mascararXml, separarNomes } from './xml-mascara.js';
+import { NOME_DO_PAR, VALOR_DO_PAR, listasNoXml, mascararXml, separarNomes } from './xml-mascara.js';
 
 export const MASK = '[protegido]';
 export const BLOQUEADO = '[bloqueado]';
@@ -131,8 +131,6 @@ const PAR_INVERTIDO = new RegExp(String.raw`(\\?"(?:${VALORES})\\?"\s*:\s*)(${VA
 const nomeNaPosicao = (regra, i) => (regra.listas.length ? regra.listas.map((l) => l[i]).find((n) => n && regra.campo(n)) : null);
 
 const EH_CABECALHO = /^(?:fields?|fieldset|campos?|colunas?|columns?|headers?|cabecalho|names?|nomes?|fieldsMetadata)$/i;
-// XML: <fieldset list="CODUSU,SENHA"/> ou <fields>CODUSU,SENHA</fields>
-const CABECALHO_XML = /(?:\b(?:list|fields?|campos|colunas|columns|headers?)\s*=\s*["']|<(?:fields?|fieldset|campos|colunas|columns|headers?|cabecalho)>\s*(?:<!\[CDATA\[)?)([\w$.]{0,128}(?:\s{0,3}[,;]\s{0,3}[\w$.]{0,128}){0,499})(?=\s{0,9}(?:["'<]|\]\]>))/gi;
 const IDENTIFICADOR = /^[A-Za-z_][\w$.]{0,127}$/;
 
 /**
@@ -275,7 +273,7 @@ function mascararJsonNoTexto(s, regra) {
 
 function maskXml(xml, regra) {
     let s = mascararJsonNoTexto(xml, regra);
-    if (/[<\s]f\d+[\s=>]/i.test(s)) regra = comCabecalhos(null, regra, [...s.matchAll(CABECALHO_XML)].filter((m) => /[,;]/.test(m[1]) || !/^<?field\b(?!s)/i.test(m[0])).map((m) => m[1]));
+    if (/[<\s]f\d+[\s=>]/i.test(s)) regra = comCabecalhos(null, regra, listasNoXml(s, EH_CABECALHO));
     const troca = (nome, body) => {
         const marca = regra.campo(nome); const valor = marca && semCdata(body);
         return valor ? trocar(valor, marca, nome) === valor ? null : marca : null;
