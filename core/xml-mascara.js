@@ -125,7 +125,7 @@ function blocosDeNomes(partes) {
     const blocos = []; let novo = true;
     partes.forEach((p, i) => {
         if (!p.tag || p.fecha) return;
-        if (/^f\d+$/i.test(p.tag) || /\sf\d+\s{0,9}=/i.test(p.attrs)) { novo = true; return; }
+        if (/^f\d+$/i.test(p.tag) || /(?:^|[\s:])f\d+\s*=/i.test(p.attrs)) { novo = true; return; }
         if (p.tag.toLowerCase() !== 'field') return;
         if (novo) { blocos.push({ i, nomes: [] }); novo = false; }
         blocos.at(-1).nomes.push(nomeDaColuna(partes, i));

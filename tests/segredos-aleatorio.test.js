@@ -29,6 +29,8 @@ while (n < 8000 || Date.now() < fim) { n++;
   if (!nu && !js && talvez(.3)) t = t.replace(/<field name="([^"]*)"\/>/g, um(['<field><name>$1</name></field>', '<field>$1</field>', '<field><name><![CDATA[$1]]></name><type>S</type></field>']));
   if (!nu && js && talvez(.2)) t = t.replaceAll('"COD0"', '"Código"');
   if (!nu && !js && talvez(.2)) t = t.replaceAll('<field name="', um(['<field\n        name = "', '<field type="S"  name="', '<metadado:field name="']));
+  // prefixo de namespace em qualquer tag, e nas posições em atributo
+  if (!nu && !js && talvez(.25)) t = t.replace(/<(\/?)([A-Za-z]\w*)(?=[\s/>])/g, talvez(.5) ? '<$1s:$2' : (m, b, n) => (/^f\d/i.test(n) ? `<${b}s:${n}` : m)).replace(/ f(\d+)=/g, um([' f$1=', ' s:f$1=', '\n   f$1 = ']));
   // tabela sem linhas antes da que tem dados
   if (!nu && !js && talvez(.3) && t.startsWith('<r>')) { const vazia = cols.toSorted(() => R() - .5).map(([k]) => `<field name="${k}"/>`).join(''); t = um([() => `<r>${vazia}</r>${t}`, () => `<z><r>${vazia}<rows/></r>${t}</z>`, () => `<r>${vazia}<rows/>${t.slice(3)}`])(); }
   // duas ou três respostas juntas, cada uma na sua ordem

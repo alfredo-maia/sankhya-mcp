@@ -273,7 +273,7 @@ function mascararJsonNoTexto(s, regra) {
 
 function maskXml(xml, regra) {
     let s = mascararJsonNoTexto(xml, regra);
-    if (/[<\s]f\d+[\s=>]/i.test(s)) regra = comCabecalhos(null, regra, listasNoXml(s, EH_CABECALHO));
+    if (/f\d/i.test(s)) regra = comCabecalhos(null, regra, listasNoXml(s, EH_CABECALHO));
     const troca = (nome, body) => {
         const marca = regra.campo(nome); const valor = marca && semCdata(body);
         return valor ? trocar(valor, marca, nome) === valor ? null : marca : null;
