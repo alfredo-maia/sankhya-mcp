@@ -158,12 +158,16 @@ function cabecalhosDasTabelas(partes) {
         pai[i] = abertas.at(-1);
         if (p.tag && !p.fecha && !p.vazia && partes[p.fim]?.abre === i) abertas.push(i);
     });
+    const embrulho = (i) => EH_CABECALHO.test(partes[i].tag) || COLUNA.test(partes[i].tag) || /^metadata$/i.test(partes[i].tag);
+    // lista em atributo da tabela (<t fields="A,B">) vale só dentro dela
     const alcance = (i) => {
-        let c = EH_CABECALHO.test(partes[i].tag) || COLUNA.test(partes[i].tag) || !/\sf\d/i.test(partes[i].attrs) ? pai[i] : i;
-        while (c !== undefined && (EH_CABECALHO.test(partes[c].tag) || /^metadata$/i.test(partes[c].tag))) c = pai[c];
-        return c === undefined ? Infinity : partes[c].fim;
+        let c = i;
+        while (c !== undefined && embrulho(c)) c = pai[c];
+        return c === undefined ? Infinity : c === i && partes[i].vazia ? i + 1 : partes[c].fim;
     };
-    return [...gruposDeColunas(partes), ...listasDasPartes(partes).map(({ i, texto }) => ({ i, nomes: separarNomes(texto) }))]
+    // cabeçalho vazio também conta: encerra o anterior
+    const vazios = partes.flatMap((p, i) => (p.tag && !p.fecha && EH_CABECALHO.test(p.tag) && !NOMES.has(p.tag.toLowerCase()) && (p.vazia || p.fim === i + 1) ? [{ i, nomes: [] }] : []));
+    return [...vazios, ...gruposDeColunas(partes), ...listasDasPartes(partes).map(({ i, texto }) => ({ i, nomes: separarNomes(texto) }))]
         .sort((a, b) => a.i - b.i).map((c) => ({ ...c, ate: alcance(c.i) }));
 }
 

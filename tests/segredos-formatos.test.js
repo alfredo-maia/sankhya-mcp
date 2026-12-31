@@ -132,6 +132,11 @@ for (const e of [(a, b) => `<e f0="${a}" f1="${b}"/>`, (a, b) => `<e><f0>${a}</f
     ]) assert.ok(!(await chama(SQL, { sql }, x)).includes(VAZOU), x);
     for (const h of ['<fields>CODUSU,SENHA</fields>', '<fieldset list="CODUSU,SENHA"/>', campos('CODUSU', 'SENHA'), `<metadata><fields>${campos('CODUSU', 'SENHA')}</fields></metadata>`]) for (const x of [`<r>${h}${e('7', V)}</r>`, `<r>${h}<entities>${e('7', V)}</entities></r>`, `<a>${h}${e('7', V)}</a><a>${h}${e('7', V)}</a>`]) { const r = await chama(SQL, { sql: 'SELECT CODUSU, SENHA FROM AD_CONF' }, x); assert.ok(!r.includes(VAZOU) && r.includes('7'), x + r); }
 }
+// lista em atributo da tabela vale só dentro dela; cabeçalho vazio encerra o anterior
+for (const e of [(a, b) => `<e f0="${a}" f1="${b}"/>`, (a, b) => `<e><f0>${a}</f0><f1>${b}</f1></e>`]) {
+    for (const [sql, l, v] of [['SELECT CODUSU, INTERNO FROM TSIUSU', 'INTERNO,CODUSU', '7'], ['SELECT CHAVE, TEXTO FROM TSIPAR', 'TEXTO,CHAVE', 'FTPSENHA']]) for (const x of [`<r><t fields="${l}"/><t>${e(v, V)}</t></r>`, `<r><t fields="${l}"></t><t>${e(v, V)}</t></r>`, `<t columns="${l}"/>${e(v, V)}`, `<r><fields>${l}</fields><rows/><fields/>${e(v, V)}</r>`, `<r><fields>${l}</fields><fields></fields>${e(v, V)}</r>`]) assert.ok(!(await chama(SQL, { sql }, x)).includes(VAZOU), x);
+    const r = await chama(SQL, { sql: 'SELECT CODUSU, INTERNO FROM TSIUSU' }, `<r><t fields="CODUSU,INTERNO">${e('7', V)}</t></r>`); assert.ok(!r.includes(VAZOU) && r.includes('7'), r);
+}
 // a palavra INTERNO como valor de uma coluna comum não esconde a coluna
 for (const o of [{ columns: ['STATUS', 'TIPO'], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }, { fieldsMetadata: [{ name: 'STATUS' }, { name: 'TIPO' }], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }]) for (const [tool, args] of [['mge_crud_find', {}], [SQL, { sql: 'SELECT STATUS, TIPO FROM AD_LISTA' }]]) assert.equal(await chama(tool, args, JSON.stringify(o)), JSON.stringify(o));
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }
