@@ -149,6 +149,28 @@ for (const CHAVE of [null, {}, { $: null }]) assert.equal(JSON.parse(await chama
     assert.deepEqual(JSON.parse(await trocando([OFF, { mascararDados: true }], SQL, { sql: 'SELECT CODUSU, INTERNO, EMAIL FROM TSIUSU' }, linhas(['CODUSU', 'INTERNO', 'EMAIL'], [7, V, 'a@b.co']))).rows, [[7, MASK, MASK]]);
 }
 
+// ── falhas da quarta revisão: toda forma de pedir a lista e todo formato de nome e valor ──
+{
+    const RAW = 'mge_generic_raw_service'; const um = [[V]]; const dois = [['7', V]];
+    const pedidos = [[{ fields: 'INTERNO' }, um], [{ field: 'INTERNO' }, um], [{ fieldset: { list: 'INTERNO' } }, um], [{ fieldset: 'CODUSU,INTERNO' }, dois], [{ fields: { field: { $: 'INTERNO' } } }, um], [{ fields: { field: { name: 'INTERNO' } } }, um],
+        [{ fields: { $: 'CODUSU,INTERNO' } }, dois], [{ fields: 'Usuario.INTERNO' }, um], [{ fields: 'CODUSU;INTERNO' }, dois], [{ fields: 'CODUSU INTERNO' }, dois], [{ colunas: ['CODUSU', 'INTERNO'] }, dois], [{ fields: [{ field: 'INTERNO' }] }, um],
+        ['<r><fieldset list="CODUSU,INTERNO"/></r>', dois], ['<r><field>INTERNO</field></r>', um], [{ fields: 'CODUSU,NOMEUSU', colunas: ['CODUSU', 'INTERNO'] }, dois], [{ entityName: 'ParametroSistema', fields: 'TEXTO' }, um]];
+    for (const [p, result] of pedidos) for (const payload of typeof p === 'string' ? [p] : [p, JSON.stringify(p)]) for (const s of [{}, { mascararDados: true }])
+        assert.ok(!(await chama(RAW, { payload }, JSON.stringify({ result }), s)).includes(V), JSON.stringify(payload));
+    // posição sem os nomes na resposta
+    for (const t of [JSON.stringify({ entity: { f0: { $: '7' }, f1: { $: V } } }), `<entity><f0>7</f0><f1>${V}</f1></entity>`]) { const r = await chama(RAW, { payload: { fields: 'CODUSU,INTERNO' } }, t); assert.ok(!r.includes(V) && r.includes('7'), r); assert.ok(!(await chama(RAW, { payload: { colunas: 'CODUSU,INTERNO' } }, t)).includes(V)); }
+    // pedido sem segredo volta igual
+    for (const payload of [{ fields: 'NOMEUSU' }, { fields: 'CODUSU,NOMEUSU' }, { criteria: { field: 'CODUSU' } }]) assert.equal(await chama(RAW, { payload }, JSON.stringify({ result: [['7', 'ANA']] })), JSON.stringify({ result: [['7', 'ANA']] }));
+    const formatos = (n) => [`<campo nome="${n}">${V}</campo>`, `<field name="${n}" value="${V}"/>`, `<field value="${V}" name="${n}"/>`, `<field name='${n}' valor='${V}'/>`, `<campo nome="${n}" conteudo="${V}"/>`, `<p name="${n}"><value>${V}</value></p>`, `<p name="${n}"><conteudo>${V}</conteudo></p>`, `<p name="${n}"><![CDATA[${V}]]></p>`,
+        `<p><nome>${n}</nome><valor>${V}</valor></p>`, `<p><name><![CDATA[${n}]]></name><value><![CDATA[${V}]]></value></p>`, `<f fieldName="${n}">${V}</f>`, `{"campo":"${n}","valor":"${V}"}`, `{"name":{"$":"${n}"},"value":{"$":"${V}"}}`, JSON.stringify({ x: `<campo nome="${n}">${V}</campo>` }), `falha: {"name":"${n}","value":"${V}"} fim`, `falha: {\\"name\\":\\"${n}\\",\\"value\\":\\"${V}\\"} fim`];
+    for (const t of formatos('INTERNO')) assert.ok(!(await chama('mge_crud_find', {}, t)).includes(V), t);
+    for (const t of formatos('TEXTO')) assert.ok(!(await chama('mge_crud_find', { entityName: 'ParametroSistema' }, t)).includes(V), t);
+    for (const t of formatos('TELEFONE')) assert.ok(!(await chama('mge_crud_find', {}, t, { mascararDados: true })).includes(V), t);
+    for (const t of [...formatos('NOMEUSU'), ...formatos('TELEFONE')]) assert.equal(await chama('mge_crud_find', {}, t), t);
+    // sensível sai como bloqueado também nesses formatos
+    assert.match(await chama('mge_crud_find', {}, `<campo nome="CODCID10">${V}</campo>`, { bloquearSensiveis: true }), /\[bloqueado\]/);
+}
+
 // WhatsApp não filtra por senha
 assert.match(checkChannel('mge_crud_find', { criteriaExpression: "this.SENHA = 'x'" }, new Set(['mge_crud_find'])), /senha/);
 for (const a of [{ criterioFields: { SENHA: 'x' } }, { criteriaExpression: 'this.Interno LIKE ?' }]) assert.match(checkChannel('mge_crud_find', a, new Set(['mge_crud_find'])), /senha/);
@@ -157,6 +179,6 @@ for (const a of [{ criteriaExpression: "this.NOMEPARC LIKE '%CLIENTE INTERNO%'" 
 // custo proporcional ao texto: uma palavra enorme não pode travar o gateway, que atende todas as empresas
 for (const q of ['A', '_', 'CHAVE', 'AS', ' ', '(', '.', "'", 'A ', 'A.', 'A,'].flatMap((x) => { const g = x.repeat(Math.floor(200_000 / x.length)); return [`SELECT ${g} FROM TSIPAR`, `SELECT TEXTO FROM TSIPAR WHERE ${g}`, `WITH X AS (SELECT * FROM TSIUSU), ${g} SELECT 1 FROM DUAL`, `SELECT ${g.slice(0, 18_000)} FROM TSIPAR`, `WITH X AS (SELECT * FROM TSIUSU), ${g.slice(0, 90_000)} SELECT 1 FROM DUAL`, `SELECT * FROM TSIUSU ${g.slice(0, 90_000)}`]; }))
     for (const s of [{}, { mascararDados: true }]) { const i = cpu(); await chama('mge_dbexplorer_query', { sql: q }, '{}', s); assert.ok(cpu() - i < 1000, `${q.slice(0, 50)} (${q.length}) ${JSON.stringify(s)}: ${Math.round(cpu() - i)} ms`); }
-for (const t of ['SENHA'.repeat(200_000), 'a_'.repeat(400_000) + 'INTERNO', '<SENHA>'.repeat(100_000), '<SENHA><![CDATA['.repeat(60_000), `<SENHA>${' '.repeat(400_000)}`, `<a ${'nome="'.repeat(100_000)}>`, JSON.stringify({ x: 'KEY '.repeat(300_000) })]) { const i = cpu(); await chama('mge_crud_find', {}, t); assert.ok(cpu() - i < 1500, `${Math.round(cpu() - i)} ms`); }
+for (const t of ['SENHA'.repeat(200_000), 'a_'.repeat(400_000) + 'INTERNO', '<nome>'.repeat(100_000), '<nome>SENHA</nome>'.repeat(40_000), '"name":"SENHA",'.repeat(40_000), '<p name="SENHA"><value '.repeat(40_000), '<value '.repeat(80_000), '"name"'.repeat(80_000) + ' '.repeat(80_000), '<SENHA>'.repeat(100_000), '<SENHA><![CDATA['.repeat(60_000), `<SENHA>${' '.repeat(400_000)}`, `<a ${'nome="'.repeat(100_000)}>`, JSON.stringify({ x: 'KEY '.repeat(300_000) })]) { const i = cpu(); await chama('mge_crud_find', {}, t); assert.ok(cpu() - i < 1500, `${Math.round(cpu() - i)} ms`); }
 for (const q of [`SELECT ${'('.repeat(3000)}SENHA${')'.repeat(3000)} X FROM TSIUSU`, `SELECT ${'COUNT( '.repeat(12_000)} FROM TSIUSU PIVOT`, `SELECT ${'AD_'.repeat(30_000)} FROM TSIUSU`, `SELECT ${'AD_'.repeat(200_000)} FROM T`, `SELECT ${'CHAVE '.repeat(15_000)} FROM TSIPAR`, `SELECT TEXTO FROM TSIPAR WHERE CHAVE IN (${"'A',".repeat(15_000)}`]) { const i = cpu(); recusaDaProtecao('mge_dbexplorer_query', { sql: q }, {}); assert.ok(cpu() - i < 1500, `${q.slice(0, 20)} ${Math.round(cpu() - i)} ms`); }
 console.log('segredos: ok');

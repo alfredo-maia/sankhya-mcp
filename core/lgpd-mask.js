@@ -122,6 +122,16 @@ function linhaPosicional(row, regra) {
 
 const NOME_DO_PAR = ['name', 'nome', 'fieldName', 'campo', 'chave', 'key', 'parametro'];
 const VALOR_DO_PAR = new Set(['value', 'valor', '$', 'content', 'conteudo', 'text']);
+const NOMES = NOME_DO_PAR.join('|'); const VALORES = [...VALOR_DO_PAR].filter((v) => v !== '$').join('|');
+const CONTEUDO = String.raw`<!\[CDATA\[(?:(?!<!\[CDATA\[|\]\]>)[\s\S])*\]\]>|[^<]*`;
+const NOME_NO_ATRIBUTO = new RegExp(`(?:^|\\s)(?:${NOMES})\\s*=\\s*["']([^"']{1,128})["']`, 'i');
+const VALOR_NO_ATRIBUTO = new RegExp(`((?:^|\\s)(?:${VALORES})\\s*=\\s*)(?:"([^"]*)"|'([^']*)')`, 'gi');
+const COM_NOME = new RegExp(`<((?:\\w{1,64}:)?)([A-Za-z_][\\w$]{0,127})(\\s[^<>]*)?>(\\s*(?:<(?:${VALORES})(?:\\s[^<>]*)?>\\s*)?)(${CONTEUDO})`, 'gi');
+const IRMAOS = new RegExp(`(<(${NOMES})(?:\\s[^<>]*)?>(?:<!\\[CDATA\\[)?\\s*([\\w$.]{1,128})\\s*(?:\\]\\]>)?</\\2>\\s*<(?:${VALORES})(?:\\s[^<>]*)?>)(${CONTEUDO})`, 'gi');
+const PAR_NO_TEXTO = new RegExp(`(\\\\?"(?:${NOMES})\\\\?"\\s*:\\s*\\\\?"([\\w$.]{1,128})\\\\?"\\s*,\\s*\\\\?"(?:${VALORES})\\\\?"\\s*:\\s*)("(?:[^"\\\\]|\\\\.)*"|\\\\"[^"\\\\]*\\\\"|-?\\d[\\d.eE+-]*)`, 'gi');
+
+/** Resposta f0, f1... sem os nomes: vale a lista pedida; sem lista reconhecida, nada passa. */
+const nomeNaPosicao = (regra, i) => (regra.listas.length ? regra.listas.map((l) => l[i]).find((n) => n && regra.campo(n)) : null);
 
 // `nomes`: campos do JSON posicional do Sankhya (metadata.fields.field → f0, f1...)
 function maskJson(v, regra, nomes = null) {
@@ -135,11 +145,12 @@ function maskJson(v, regra, nomes = null) {
     const meta = v.metadata?.fields?.field;
     const pos = meta ? [meta].flat().map((f) => f?.name) : nomes;
     // {name: 'TELEFONE', value: '...'}
-    const par = NOME_DO_PAR.map((k) => v[k]).find((n) => typeof n === 'string' && regra.campo(n));
+    const par = NOME_DO_PAR.map((k) => v[k]?.$ ?? v[k]).find((n) => typeof n === 'string' && regra.campo(n));
     const out = {};
     for (const [k, x] of Object.entries(v)) {
-        const f = pos && /^f(\d+)$/.exec(k);
-        const nome = f ? pos[Number(f[1])] : par && VALOR_DO_PAR.has(k) ? par : k;
+        const f = (pos || regra.listas) && /^f(\d+)$/.exec(k);
+        if (f && !pos && !regra.listas.length) { out[k] = trocarTudo(x, regra.padrao, null, regra); continue; }
+        const nome = f ? (pos ? pos[Number(f[1])] : nomeNaPosicao(regra, Number(f[1]))) : par && VALOR_DO_PAR.has(k) ? par : k;
         const marca = regra.campo(nome);
         if (marca) out[k] = trocarTudo(x, marca, nome, regra);
         else if (k === 'rows' && colunas && Array.isArray(x)) {
@@ -176,13 +187,20 @@ function maskXml(xml, regra) {
         const marca = troca(tag, body);
         return marca ? `<${tag}${attrs}>${marca}</${tag}>` : m;
     });
-    // <campo nome="SENHA">v</campo>, <field name="SENHA" value="v"/>, <SENHA><value>v</value></SENHA>
-    s = s.replace(/<((?:\w{1,64}:)?)([A-Za-z_][\w$]{0,127})(\s[^<>]*)?>(\s*(?:<(?:value|valor)(?:\s[^<>]*)?>\s*)?)(<!\[CDATA\[(?:(?!<!\[CDATA\[|\]\]>)[\s\S])*\]\]>|[^<]*)/g, (m, ns, tag, attrs = '', meio, valor) => {
-        const nome = isSecretField(tag) ? tag : /(?:^|\s)(?:name|nome|campo|chave|fieldName)\s*=\s*["']([^"']{1,128})["']/i.exec(attrs)?.[1];
-        if (!nome || !isSecretField(nome)) return m;
-        const novos = attrs.replace(/((?:^|\s)(?:value|valor)\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi, (a, antes, d, x) => (troca(nome, d ?? x) ? `${antes}"${MASK}"` : a));
-        return `<${ns}${tag}${novos}>${meio}${troca(nome, valor) ? MASK : valor}`;
+    // sem metadata, <f0> só tem a posição do campo pedido
+    if (regra.listas && !names.length) s = s.replace(/<f(\d+)(\s[^<>]*)?>([^<]*)<\/f\1>/g, (m, n, attrs = '', body) => {
+        const nome = nomeNaPosicao(regra, Number(n)); const marca = nome ? troca(nome, body) : !regra.listas.length && body.trim() && regra.padrao;
+        return marca ? `<f${n}${attrs}>${marca}</f${n}>` : m;
     });
+    // <campo nome="SENHA">v</campo>, <field name="SENHA" value="v"/>, <SENHA><value>v</value></SENHA>
+    s = s.replace(COM_NOME, (m, ns, tag, attrs = '', meio, valor) => {
+        const nome = regra.campo(tag) ? tag : NOME_NO_ATRIBUTO.exec(attrs)?.[1];
+        if (!nome || !regra.campo(nome)) return m;
+        const novos = attrs.replace(VALOR_NO_ATRIBUTO, (a, antes, d, x) => { const marca = troca(nome, d ?? x); return marca ? `${antes}"${marca}"` : a; });
+        return `<${ns}${tag}${novos}>${meio}${troca(nome, valor) ?? valor}`;
+    });
+    // <nome>SENHA</nome><valor>v</valor>
+    s = s.replace(IRMAOS, (m, antes, tag, nome, valor) => { const marca = troca(nome, valor); return marca ? antes + marca : m; });
     // atributo com o nome do campo
     s = s.replace(/(?<![\w$])([A-Za-z_][\w$]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g, (m, attr, dupla, simples) => {
         const marca = troca(attr, dupla ?? simples);
@@ -192,6 +210,11 @@ function maskXml(xml, regra) {
     s = s.replace(/(\\?")([A-Za-z_][\w$.]{0,127})\1(\s*:\s*(?:\{\s*\\?"\$\\?"\s*:\s*)?)("(?:[^"\\]|\\.)*"|\\"[^"\\]*\\"|-?\d[\d.eE+-]*)/g, (m, asp, nome, meio, valor) => {
         const marca = troca(nome, valor.replace(/\\?"/g, ''));
         return marca ? `${asp}${nome}${asp}${meio}${asp}${marca}${asp}` : m;
+    });
+    // {"campo":"SENHA","valor":"v"} no meio do texto
+    s = s.replace(PAR_NO_TEXTO, (m, antes, nome, valor) => {
+        const marca = troca(nome, valor.replace(/\\?"/g, '')); const asp = valor.startsWith('\\"') ? '\\"' : '"';
+        return marca ? `${antes}${asp}${marca}${asp}` : m;
     });
     return regra.padroes ? maskPatterns(s) : s;
 }
@@ -234,11 +257,10 @@ export function maskResult(result, regra = PESSOAL) {
 export function maskSegredos(result, listas, parametros) {
     if (!Array.isArray(result?.content)) return result;
     const regraBase = regraDe({}, null, false, parametros);
-    const pedidas = listas?.some((l) => l.some((n) => regraBase.campo(n))) ? listas : null;
-    const regra = { ...regraBase, listas: pedidas }; const nada = { campo: () => null, padroes: false };
+    const regra = { ...regraBase, listas }; const nada = { campo: () => null, padroes: false };
     let mudou = false;
     const content = result.content.map((c) => {
-        if (c?.type !== 'text' || !(pedidas || parametros || temPista(c.text))) return c;
+        if (c?.type !== 'text' || !(listas || parametros || temPista(c.text))) return c;
         const text = maskText(c.text, regra);
         if (text === maskText(c.text, nada)) return c;
         mudou = true; return { ...c, text };

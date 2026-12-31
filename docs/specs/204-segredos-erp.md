@@ -1,7 +1,7 @@
 # Issue #204 — Senhas, tokens e chaves guardados no ERP
 
 ### AC-01: Senha, token e chave não chegam à IA, salvo na empresa que desligou
-Sem nenhuma opção gravada, os campos do dicionário saem `[protegido]` em JSON, XML e resposta por posição. O gateway real confirma em sete cadastros do ERP, com e sem as opções.
+Sem nenhuma opção gravada, os campos do dicionário saem `[protegido]` em JSON, XML, par de nome e valor e resposta por posição. Se o pedido cita um segredo fora de uma lista reconhecida, nenhuma linha sem nome passa. O gateway real confirma em sete cadastros do ERP, com e sem as opções.
 **Prova:** `node tests/segredos.test.js && node tests/lgpd-protecao-gateway.test.js`
 
 ### AC-02: Trocar o nome do campo é recusado
@@ -31,6 +31,6 @@ O Master vê a opção ligada, e ao desligar lê o risco antes de salvar. O Admi
 ## Limites aceitos
 - Quem já está conectado segue com a opção anterior até reconectar ou selecionar a empresa de novo, inclusive depois de religar.
 - Nome fora do padrão, texto livre, log, código-fonte, ação agendada e `mge_dmexe` não são cobertos.
-- XML escapado, erro cortado, SQL escrito de propósito para esconder o nome e união com `*` de tabela fora da lista não são cobertos.
+- Nome do campo só em `id` ou `codigo` (identificador de tela), XML escapado, erro cortado, SQL escrito de propósito para esconder o nome e união com `*` de tabela fora da lista não são cobertos.
 - Filtro no `WHERE` por uma senha é permitido fora do WhatsApp.
 - Coluna própria `INTERNO` com outro significado sai escondida.

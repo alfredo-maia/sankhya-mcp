@@ -275,18 +275,31 @@ function respostaDaFolha(name, args) {
     return (s.length > 100_000 || semTotaisDeFolha(s, (n) => isPersonalField(n, daFolha)) === null) && daFolha;
 }
 
-/** Listas de campos pedidas ao serviço genérico, para a resposta que só traz a posição. */
-function listasPedidas(payload) {
+/**
+ * Listas de campos pedidas ao serviço genérico, para a resposta que só traz a posição. Pedido que cita um segredo
+ * fora de uma lista reconhecida volta []: a posição dele é desconhecida, e nenhuma linha sem nome passa.
+ */
+function listasPedidas(payload, prot, parametros) {
+    const { campo } = regraDe(prot, null, false, parametros);
     const out = [];
     (function andar(v) {
         if (!v || typeof v !== 'object') return;
         for (const [k, x] of Object.entries(v)) {
-            if (/^(?:fields?|list)$/i.test(k) && typeof x === 'string' && x.includes(',')) out.push(x.split(',').map((f) => f.trim()));
+            const lista = /^(?:fields?|fieldset|list)$/i.test(k) && (typeof x === 'string' ? x : x?.$ ?? x?.name);
+            if (typeof lista === 'string') out.push(lista.split(/[\s,;]+/).filter(Boolean));
             if (/^fields?$/i.test(k) && Array.isArray(x)) out.push(x.map((f) => String(f?.name ?? f?.fieldName ?? f?.$ ?? f ?? '')));
             andar(x);
         }
     }(payload));
-    return out;
+    // um nome só pode ser o de um filtro: não vale como lista
+    const listas = out.filter((l) => l.length > 1);
+    if (prot.segredos) {
+        const segredo = regraDe({}, null, false, parametros).campo;
+        const nas = new Set(listas.flat().map((n) => n.split('.').pop().toUpperCase()));
+        const citados = new Set(textos(payload, true).flatMap((x) => x.match(PALAVRA) ?? []));
+        if ([...citados].some((n) => segredo(n) && !nas.has(n.split('.').pop().toUpperCase()))) return [];
+    }
+    return prot.mascarar || prot.bloquear || listas.some((l) => l.some((n) => campo(n))) ? listas : null;
 }
 
 // [protegido] aparece até no meio de um texto; [bloqueado] só substitui o valor inteiro
@@ -356,8 +369,8 @@ export async function comProtecao(ctx, request, chamar, recusar, recusas) {
     if ((!canal && SEM_CADASTRO.test(name))) return result;
     if (!(prot.mascarar || prot.bloquear || prot.segredos)) return result;
     const abertos = argumentos(name, args ?? {});
-    const listas = name === 'mge_generic_raw_service' ? listasPedidas(abertos.payload) : null;
     const parametros = prot.segredos ? leParametros(name, textos(abertos), limpar, abertos) : null;
+    const listas = name === 'mge_generic_raw_service' ? listasPedidas(abertos.payload, prot, parametros) : null;
     if (!(prot.mascarar || prot.bloquear)) return maskSegredos(result, listas, parametros);
     return maskResult(result, regraDe(prot, listas, respostaDaFolha(name, abertos), parametros));
 }

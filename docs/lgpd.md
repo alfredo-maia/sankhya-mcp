@@ -51,7 +51,7 @@ O Sankhya guarda senhas em campos comuns de tabela. O MCP as esconde **por padr�
 
 A regra fica em `core/segredos.js`. Coluna própria chamada `INTERNO` com outro significado também sai escondida, exceto quando o valor é `S` ou `N`. `CERTIFICADO` só é escondido com 200 caracteres ou mais. No XML de um gadget, trecho como `token = "x"` também é trocado: não regrave esse texto.
 
-**O que isto não cobre:** senha em campo com nome fora do padrão (como `HASH` do acesso remoto ou senha de portaria em `NUMPORT`), em texto livre, em log do servidor, em código-fonte de módulo ou em ação agendada; código executado no banco por `mge_dmexe`; XML escapado ou mensagem de erro cortada; SQL escrito de propósito para esconder o nome do campo; união com `*` de visão ou tabela própria fora da lista; e dedução por filtro no `WHERE`. Se uma senha já foi enviada antes, esta trava não a recolhe: troque-a.
+**O que isto não cobre:** senha em campo com nome fora do padrão (como `HASH` do acesso remoto ou senha de portaria em `NUMPORT`), em texto livre, em log do servidor, em código-fonte de módulo ou em ação agendada; código executado no banco por `mge_dmexe`; nome do campo só em `id` ou `codigo`; XML escapado ou mensagem de erro cortada; SQL escrito de propósito para esconder o nome do campo; união com `*` de visão ou tabela própria fora da lista; e dedução por filtro no `WHERE`. Se uma senha já foi enviada antes, esta trava não a recolhe: troque-a.
 
 ## Como proteger
 
