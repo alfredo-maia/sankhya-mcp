@@ -126,7 +126,7 @@ export class WaLoginService {
   }
 
   /** Estado do número da empresa (para a tela de Integrações). */
-  async numberStatus(clientId: string) {
+  async numberStatus(clientId: string, ve: (clientId: string) => boolean = () => true) {
     const all = await this.clients.list();
     const c = all.find((x) => x.id === clientId);
     if (!c) throw new NotFoundException('cliente não encontrado');
@@ -134,7 +134,7 @@ export class WaLoginService {
     const canon = canonPhone(c.whatsappNumber)!;
     const rec = (await this.store.readAll<WaNumberRecord>(WA_NUMBERS)).find((r) => r.phone === canon);
     const sharedWith = all
-      .filter((x) => x.id !== c.id && x.whatsappNumber && canonPhone(x.whatsappNumber) === canon)
+      .filter((x) => x.id !== c.id && ve(x.id) && x.whatsappNumber && canonPhone(x.whatsappNumber) === canon)
       .map((x) => `${x.name} (${x.environment})`);
     return {
       phone: c.whatsappNumber,

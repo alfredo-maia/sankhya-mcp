@@ -3,6 +3,7 @@ import type { FeaturesConfig } from './api';
 /** Horas do login do agente quando a empresa não escolhe; igual a DEFAULT_SESSION_HOURS do portal. */
 export const SESSAO_PADRAO_HORAS = 12;
 
+
 /** Segurança de acesso da empresa. */
 export interface SecurityFeature {
   /** Horas que um login de agente (OAuth) vale; null = SESSAO_PADRAO_HORAS. */
@@ -19,6 +20,8 @@ export interface SecurityFeature {
   mascararDados?: boolean;
   /** Não entrega dado sensível à IA; ausente = desligado. */
   bloquearSensiveis?: boolean;
+  /** false = senhas, tokens e chaves do ERP podem chegar à IA; ausente = protegidos. Só o Master muda. */
+  protegerSegredos?: boolean;
 }
 
 /** Campos de segurança no formulário da empresa (Integrações). */
@@ -32,6 +35,7 @@ export interface SegurancaForm {
   secDados: boolean;
   secMascarar: boolean;
   secBloquear: boolean;
+  secSegredos: boolean;
 }
 
 export const dadosLigados = (f: FeaturesConfig | null | undefined) => f?.security?.dadosPessoais === 'observar';
@@ -46,6 +50,7 @@ export function segurancaDoCadastro(f: FeaturesConfig | null | undefined): Segur
     secDados: dadosLigados(f),
     secMascarar: x?.mascararDados === true,
     secBloquear: x?.bloquearSensiveis === true,
+    secSegredos: x?.protegerSegredos !== false,
   };
 }
 
@@ -60,5 +65,6 @@ export function segurancaParaSalvar(form: SegurancaForm): SecurityFeature {
     dadosPessoais: form.secDados ? 'observar' : 'desligada',
     mascararDados: form.secMascarar,
     bloquearSensiveis: form.secBloquear,
+    protegerSegredos: form.secSegredos,
   };
 }

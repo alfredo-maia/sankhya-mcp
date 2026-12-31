@@ -1,11 +1,11 @@
 // Tools: mge_mobile_login, mge_session_status, mge_generic_raw_service
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor).
-import { BASE_URL, HTTP_TIMEOUT_MS, SANKHYA_PASS, SANKHYA_USER } from "../core/config.js";
+import { BASE_URL, SANKHYA_PASS, SANKHYA_USER } from "../core/config.js";
 import { getCachedSession, getSession, setCachedSession, writeSessionToCookiesFile, GATEWAY_SEM_SESSAO } from "../core/session.js";
 import { callJson, callXml, errorResult, jsonResult } from "../core/http.js";
-import axios from "axios";
 import { extractSaveRecordResult, isSaveRecord, saveRecordGuideUri } from "../core/save-record.js";
 import { recusaDdl } from "../core/ddl-guard.js";
+import { entrarNoSankhya } from "../core/login-sankhya.js";
 import { assertClientVpnActive } from "../core/vpn-guard.js";
 import { sqlUsuarioIntegracao } from "../core/gateway-identity.js";
 import { isGatewayTransport, gatewayApiBase, gatewayStatus } from "../core/gateway.js";
@@ -29,22 +29,11 @@ export default [
     if (args.nomusu || args.interno) {
         // Login explícito com credenciais informadas pelo chamador
         await assertClientVpnActive();
-        const url = `${BASE_URL}/mge/service.sbr?outputType=json&serviceName=MobileLoginSP.login`;
-        const payload = {
-            serviceName: "MobileLoginSP.login",
-            requestBody: {
-                NOMUSU: { "$": args.nomusu || SANKHYA_USER },
-                INTERNO: { "$": args.interno || SANKHYA_PASS },
-                KEEPCONNECTED: { "$": "S" }
-            }
-        };
-        const r = await axios.post(url, payload, { headers: { "Content-Type": "application/json", "Accept": "application/json" }, timeout: HTTP_TIMEOUT_MS });
-        const jsess = r.data?.responseBody?.jsessionid?.["$"];
-        if (jsess && String(r.data?.status) === "1") {
-            setCachedSession({ jsessionid: jsess, obtainedAt: Date.now() });
-            writeSessionToCookiesFile(jsess);
-        }
-        return jsonResult(r.data);
+        const data = await entrarNoSankhya({ baseUrl: BASE_URL, usuario: args.nomusu || SANKHYA_USER, senha: args.interno || SANKHYA_PASS });
+        const jsess = data.responseBody.jsessionid.$;
+        setCachedSession({ jsessionid: jsess, obtainedAt: Date.now() });
+        writeSessionToCookiesFile(jsess);
+        return jsonResult(data);
     }
     const jsess = await getSession(true);
     return jsonResult({ status: "1", jsessionid: jsess });

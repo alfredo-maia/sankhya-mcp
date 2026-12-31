@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { InternalGuard } from '../internal/internal.guard';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
+import { AlcanceService } from '../alcance/alcance.service';
 import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
@@ -49,24 +50,31 @@ export class WaLoginInternalController {
 /** Número da empresa (admin, em Integrações): estado e pareamento. */
 @Controller('clients/:id/whatsapp-number')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('admin')
+@Roles('admin', 'gerente')
 export class WaNumberAdminController {
-  constructor(private readonly wa: WaLoginService) {}
+  constructor(
+    private readonly wa: WaLoginService,
+    private readonly alcance: AlcanceService,
+  ) {}
 
   @Get()
-  status(@Param('id', ParseUUIDPipe) id: string) {
-    return this.wa.numberStatus(id);
+  async status(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    await this.alcance.exigirCliente(user, id);
+    const meus = await this.alcance.clientes(user);
+    return this.wa.numberStatus(id, (outro) => !meus || meus.has(outro));
   }
 
   @Post('pair')
   @HttpCode(200)
-  pair(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+  async pair(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    await this.alcance.exigirCliente(user, id);
     return this.wa.pairNumber(id, user.sub);
   }
 
   @Post('qr')
   @HttpCode(200)
-  qr(@Param('id', ParseUUIDPipe) id: string) {
+  async qr(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    await this.alcance.exigirCliente(user, id);
     return this.wa.numberQr(id);
   }
 }

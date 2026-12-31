@@ -20,6 +20,7 @@ import { ConfirmSankhya, SANKHYA_LATER_KEY } from './pages/ConfirmSankhya';
 import { Consultas } from './pages/Consultas';
 import { ConfirmDialog, Icon, roleLabel, ui, useDialog } from './ui';
 import { clearLeaveGuard, leaveGuardMessage } from './leave-guard';
+import { administra } from './perfil';
 import { DmMark } from './brand';
 
 // Abaixo deste ponto a sidebar vira drawer (off-canvas) e aparece o hambúrguer.
@@ -425,11 +426,11 @@ export function App() {
     );
   }
 
-  const isAdmin = user.role === 'admin';
+  const admin = administra(user.role);
   const adminViews: View[] = ['clients', 'integracoes', 'users', 'vpn', 'activator', 'security'];
-  const current: View = !isAdmin && adminViews.includes(view) ? 'connect' : view;
+  const current: View = !admin && adminViews.includes(view) ? 'connect' : view;
 
-  // "Meu acesso" (todo usuário) separado de "Administração" (só admin).
+  // "Meu acesso" (todo usuário) separado de "Administração" (administrador e gerente).
   const groups: { label: string; items: { id: View; label: string }[] }[] = [
     {
       label: 'Meu acesso',
@@ -440,7 +441,7 @@ export function App() {
         { id: 'trainings', label: 'Documentação' },
       ],
     },
-    ...(isAdmin
+    ...(admin
       ? [
           {
             label: 'Administração',
@@ -587,16 +588,16 @@ export function App() {
                 : s.mainProse,
           )}
         >
-          {current === 'connect' && <Connect isAdmin={isAdmin} />}
-          {current === 'trainings' && <Trainings isAdmin={isAdmin} />}
+          {current === 'connect' && <Connect isAdmin={admin} />}
+          {current === 'trainings' && <Trainings isAdmin={admin} />}
           {current === 'tokens' && <Tokens />}
           {current === 'consultas' && <Consultas />}
-          {current === 'clients' && isAdmin && <Clients />}
-          {current === 'integracoes' && isAdmin && <Integracoes />}
-          {current === 'users' && isAdmin && <Users meId={user.id} />}
-          {current === 'vpn' && isAdmin && <VpnNetworks />}
-          {current === 'activator' && isAdmin && <Activator />}
-          {current === 'security' && isAdmin && <Security />}
+          {current === 'clients' && admin && <Clients eu={user} />}
+          {current === 'integracoes' && admin && <Integracoes master={user.role === 'admin'} />}
+          {current === 'users' && admin && <Users eu={user} />}
+          {current === 'vpn' && admin && <VpnNetworks admin={user.role === 'admin'} />}
+          {current === 'activator' && admin && <Activator />}
+          {current === 'security' && admin && <Security chamadasApi={user.role === 'admin'} />}
         </main>
 
         <ConfirmDialog

@@ -56,6 +56,7 @@ Se a resposta tiver `gravadoNoBanco=true`, a gravação ocorreu. Não repita o u
 | Assistente no WhatsApp (Claude + fallback Antigravity) | [Assistente no WhatsApp](whatsapp/README.md) |
 | Estrutura do projeto | [Arquitetura](docs/architecture.md) |
 | Dados pessoais, LGPD e medição | [LGPD](docs/lgpd.md) |
+| Quem vê dado pessoal na conversa: decisão e plano | [Acesso a dados pessoais](docs/acesso-dados-pessoais.md) |
 | Como a proteção de dados funciona | [Passo a passo](docs/protecao-dados-passo-a-passo.md) |
 | Evidências e pendências | [Estado da entrega](docs/status.md), [testes](docs/testing.md) |
 | Alterar o projeto | [Contribuição](CONTRIBUTING.md) |

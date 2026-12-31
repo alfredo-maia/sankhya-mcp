@@ -90,14 +90,14 @@ const PESSOAL = { campo: (n) => (isSecretField(n) || isPersonalField(n) ? MASK :
 /**
  * Regra para as opções da empresa. Campo sensível tem prioridade sobre o pessoal.
  * `daFolha`: a consulta é à folha, e nomes comuns como VALOR contam (core/folha.js).
- * Senha, token e chave (core/segredos.js) valem sempre; `parametros`: a consulta é à TSIPAR.
+ * Senha, token e chave (core/segredos.js) valem, salvo `segredos: false`; `parametros`: a consulta é à TSIPAR.
  * `listas` (serviço genérico): campos pedidos, para a resposta que traz só a posição ([["1","1132654321"]]).
  */
-export function regraDe({ mascarar, bloquear }, listas = null, daFolha = false, parametros = null) {
-    const segredo = (n) => isSecretField(n) || (parametros?.seguro === false && ehTextoDeParametro(n));
+export function regraDe({ mascarar, bloquear, segredos = true }, listas = null, daFolha = false, parametros = null) {
+    const segredo = (n) => (segredos && isSecretField(n)) || (parametros?.seguro === false && ehTextoDeParametro(n));
     const campo = (n) => (segredo(n) ? MASK : bloquear && isSensitiveField(n, daFolha) ? BLOQUEADO : mascarar && isPersonalField(n, daFolha) ? MASK : null);
     // linha da TSIPAR com a CHAVE junto: ela diz se o TEXTO é senha
-    const daLinha = parametros?.linha ? (chave) => regraDe({ mascarar, bloquear }, listas, daFolha, { seguro: !parametroSecreto(chave) }) : null;
+    const daLinha = parametros?.linha ? (chave) => regraDe({ mascarar, bloquear, segredos }, listas, daFolha, { seguro: !parametroSecreto(chave) }) : null;
     return { campo, padroes: !!mascarar, listas, padrao: mascarar || !bloquear ? MASK : BLOQUEADO, daLinha };
 }
 

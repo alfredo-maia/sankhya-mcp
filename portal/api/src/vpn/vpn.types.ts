@@ -25,6 +25,14 @@ export interface VpnNetworkRecord {
   probeTarget?: string | null; // opcional: host:porta DENTRO da LAN p/ conferir alcance
   active: boolean; // cadastro habilitado (não confundir com a rede ATIVA no túnel)
   notes?: string | null;
+  /** Quem cadastrou. Ausente = administrador. */
+  createdBy?: string | null;
+  /** Cadastrada por quem era Administrador na hora: o perfil do autor pode mudar depois. Ausente = Master. */
+  deAdministrador?: boolean;
+  /** Cadastrada ou mudada por gerente e ainda não aprovada pelo administrador: não conecta. */
+  pendente?: boolean;
+  /** Versão da senha que vale para este cadastro. Se a gravada é outra, o salvamento parou no meio: não conecta. */
+  versaoDaSenha?: string;
   createdAt: string;
   updatedAt: string;
 }

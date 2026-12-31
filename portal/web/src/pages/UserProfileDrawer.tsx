@@ -72,12 +72,14 @@ export function UserProfileDrawer({
     setErr(null);
     setBusy(true);
     try {
+      // só o que mudou: o que a tela não mostra (superior de fora do alcance) não se perde
+      const mudou = <T,>(novo: T, era: T) => (novo === era ? undefined : novo);
       const saved = await api.setUserProfile(user.id, {
         name: name.trim(),
-        phone: phone.trim() || null,
-        whatsappAllowed: wa,
-        cargo: cargo || null,
-        reportsTo: boss || null,
+        phone: mudou(phone.trim() || null, user.phone ? formatPhone(user.phone) : null),
+        whatsappAllowed: mudou(wa, user.whatsappAllowed === true),
+        cargo: mudou(cargo || null, user.cargo ?? null),
+        reportsTo: mudou(boss || null, user.reportsTo ?? null),
       });
       onSaved(saved);
     } catch (e) {

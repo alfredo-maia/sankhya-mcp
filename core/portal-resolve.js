@@ -135,6 +135,8 @@ function buildAgentAccess(r, seed, clientId) {
         // Sessão separada por credencial: trocar usuário/senha/URL no cadastro
         // não reaproveita do disco o JSESSIONID do usuário anterior.
         SANKHYA_COOKIES_PATH: path.join(dir, `cookies-${credentialTag(baseUrl, s.erpUser, s.erpPassword)}.json`),
+        // Pausa depois de senha recusada: vale para todos os processos da mesma credencial.
+        SANKHYA_LOGIN_PARADA_DIR: path.dirname(dir),
         SANKHYA_LOG_PATH: path.join(dir, 'audit.log'),
         // Processo compartilhado por empresa: log sem SQL/argumentos (auditoria no portal).
         SANKHYA_LOG_REDACT: 'true',

@@ -34,7 +34,11 @@ export async function startFakePortal(state) {
             if (/^\/internal\/clients\/[^/]+\/activator-nodes$/.test(req.url)) return send(200, { expectedNodes: dto.nodes || [] });
             const grants = state.tokens[dto.agentToken];
             if (!grants) return send(401, { message: 'token de agente inválido ou expirado' });
-            if (req.url === '/internal/check') return send(200, { ok: true, stepUp: state.stepUp?.[dto.agentToken] ?? null });
+            if (req.url === '/internal/check') {
+                // a decisão é de agora; a resposta pode demorar no caminho
+                const r = { ok: true, stepUp: state.stepUp?.[dto.agentToken] ?? null };
+                return state.checkDelayMs ? void setTimeout(() => send(200, r), state.checkDelayMs) : send(200, r);
+            }
             if (req.url === '/internal/tool-call') return send(200, { ok: true });
             if (req.url === '/internal/my-clients') {
                 return send(200, {

@@ -7,6 +7,7 @@
 // e handlers de cada tool) vive em core/*.js e tools/*.js — ver
 // index.js.bak-pre-refactor para o arquivo monolítico original antes desta
 // reorganização estrutural (nenhum comportamento foi alterado).
+import { executarFerramenta } from './core/gravacao-sem-resposta.js';
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -107,7 +108,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     try {
-        return comDica(await tool.handler(args));
+        return await executarFerramenta(toolName, async () => comDica(await tool.handler(args)));
     } catch (e) {
         const detail = e.response ? JSON.stringify(e.response.data) : e.message;
         log({ level: "error", msg: "tool_call_failed", tool: toolName, error: detail });

@@ -277,7 +277,7 @@ function StatusChip({ status }: { status: number }) {
   return <Badge tone={tone}>{status}</Badge>;
 }
 
-export function Security() {
+export function Security({ chamadasApi }: { chamadasApi: boolean }) {
   const [tab, setTab] = useState<Tab>('audit');
   const [retention, setRetention] = useState<RetentionInfo | null>(null);
   const [clients, setClients] = useState<ClientPublic[]>([]);
@@ -488,9 +488,9 @@ export function Security() {
         lede={
           retention ? (
             <>
-              Chamadas e testes guardados por {plural(retention.days, 'dia', 'dias')}
+              {chamadasApi ? 'Chamadas e testes guardados' : 'Testes guardados'} por {plural(retention.days, 'dia', 'dias')}
               {retention.auditDays ? <>, eventos por {plural(retention.auditDays, 'dia', 'dias')}</> : null}:{' '}
-              {plural(retention.counts.apiLog, 'chamada', 'chamadas')},{' '}
+              {retention.counts.apiLog !== undefined && <>{plural(retention.counts.apiLog, 'chamada', 'chamadas')}, </>}
               {plural(retention.counts.audit, 'evento', 'eventos')} e{' '}
               {plural(retention.counts.tests, 'teste', 'testes')}.
             </>
@@ -508,7 +508,7 @@ export function Security() {
               items={[
                 { id: 'audit', label: 'Acessos dos agentes' },
                 { id: 'tests', label: 'Testes de conexão' },
-                { id: 'api', label: 'Chamadas da API' },
+                ...(chamadasApi ? [{ id: 'api' as Tab, label: 'Chamadas da API' }] : []),
               ]}
             />
           </div>

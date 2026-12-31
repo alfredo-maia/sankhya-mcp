@@ -36,7 +36,11 @@ Os agentes recebem a orientação de consultar só o necessário (`mge_guia tema
 
 ## Senhas, tokens e chaves
 
-O Sankhya guarda senhas em campos comuns de tabela. O MCP as esconde **em todas as empresas**, mesmo com a máscara desligada, com os limites abaixo. Não há opção para ligar ou desligar.
+O Sankhya guarda senhas em campos comuns de tabela. O MCP as esconde **por padrão em todas as empresas**, mesmo com a máscara desligada, com os limites abaixo.
+
+- **Opção "Proteger senhas e chaves":** na aba **Dados pessoais** da empresa. Vem ligada, inclusive em empresa nova. Só o Master liga e desliga, e cada mudança fica na auditoria (`cliente.senhas-protegidas`).
+- **Desligada:** senhas, tokens e chaves daquela empresa podem aparecer na conversa, ir ao fornecedor da IA e ficar no histórico. As outras empresas e o WhatsApp continuam protegidos. Desligue só pelo tempo necessário.
+- **A mudança vale na próxima conexão** ou seleção da empresa. Depois de religar, peça às pessoas para reconectarem.
 
 - **O que é escondido:** campos de senha, token, chave de API, segredo e certificado, como `SENHASMTP`, `TOKENNFSE`, `CLIENTSECRET` e `SENCLIPIX`. `INTERNO` também: é a senha do usuário (`TSIUSU`) e a do certificado digital (`TSICDI`).
 - **O que continua aparecendo:** datas e quantidades sobre a senha (`DTULTIMASENHA`), indicador `S`/`N`, `CLIENTID`, chave de acesso da nota e `ID_INTERNO`.
@@ -51,11 +55,12 @@ A regra fica em `core/segredos.js`. Coluna própria chamada `INTERNO` com outro 
 
 ## Como proteger
 
-No portal, como administrador: **Integrações / Recursos**, a empresa, aba **Dados pessoais**. As duas opções são independentes. **Quem já está conectado continua como antes até reconectar** ou selecionar a empresa de novo.
+No portal, como administrador: **Integrações / Recursos**, a empresa, aba **Dados pessoais**. As opções são independentes. **Quem já está conectado continua como antes até reconectar** ou selecionar a empresa de novo.
 
 | Opção | O que faz |
 |---|---|
 | Mascarar dados pessoais | CPF, CNPJ, RG, telefone, e-mail, endereço, nascimento, documentos, salário e valores da folha por funcionário chegam como `[protegido]` |
+| Proteger senhas e chaves | Vem ligada. Senhas, tokens e chaves guardados no ERP chegam como `[protegido]`. Só o Master muda |
 | Bloquear dados sensíveis | Saúde, vida sexual, identidade de gênero, sindicato, raça, religião, biometria e política chegam como `[bloqueado]`, e o pedido que cita um desses campos é recusado |
 
 A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.js`.
@@ -137,5 +142,7 @@ A medição conta **depois** da proteção: o que virou `[protegido]` ou `[bloqu
 - Arquivos, prints e textos colados na conversa não passam pelo MCP e não são medidos.
 
 ## Próximas etapas
+
+Permissão por pessoa para ver dado pessoal na conversa: [decisão e plano](acesso-dados-pessoais.md).
 
 Opção para nome e razão social e conferência dos campos próprios (`AD_`) de cada cliente. Histórico: issues [#187](https://github.com/alfredo-maia/sankhya-mcp/issues/187), [#191](https://github.com/alfredo-maia/sankhya-mcp/issues/191), [#194](https://github.com/alfredo-maia/sankhya-mcp/issues/194), [#196](https://github.com/alfredo-maia/sankhya-mcp/issues/196), [#202](https://github.com/alfredo-maia/sankhya-mcp/issues/202) e [#204](https://github.com/alfredo-maia/sankhya-mcp/issues/204).

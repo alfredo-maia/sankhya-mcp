@@ -17,6 +17,7 @@
 // SANKHYA_TARGET e validadas contra o BASE_URL. Se não houver entrada para o
 // perfil ativo, cai no fallback por variáveis de ambiente (deploy instância-única).
 import axios from 'axios';
+import { mesmoServidor } from './mesmo-servidor.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -144,6 +145,7 @@ async function authenticate(cfg) {
                 'Accept': 'application/json',
             },
             timeout: cfg.timeoutMs,
+            ...mesmoServidor(cfg.authUrl),
         });
         const token = r.data?.access_token;
         const expiresIn = Number(r.data?.expires_in || 300);
@@ -205,6 +207,9 @@ export function noteGate(data, service) {
     if (reason) lastGate = { reason, service: service || null, at: Date.now() };
     return reason;
 }
+
+/** Este Sankhya já pediu o token do Gateway? Então as próximas chamadas saem com ele. */
+export const pediuToken = () => lastGate !== null;
 
 // Snapshot para diagnóstico/tool: como "nos identificamos isso no futuro".
 export function gatewayStatus() {

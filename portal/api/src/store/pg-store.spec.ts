@@ -1,4 +1,5 @@
 import { PgStore } from './pg-store';
+import { matchesQuery } from './store-backend';
 
 /**
  * Backend Postgres de verdade (produção). Só roda com PORTAL_TEST_PG_URL apontando para
@@ -64,6 +65,25 @@ maybe('PgStore (Postgres real)', () => {
     expect(ids.filter((id) => !all.has(id))).toEqual([]);
   });
 
+  it('mutate com `junto`: as duas gravações entram, ou nenhuma', async () => {
+    const [a, b] = [`${col}_a`, `${col}_b`];
+    const ruim = { v: '\u0000' }; // o jsonb recusa: a gravação falha no meio da transação
+    const grava = (v: object, doc: object) => store.mutate<object, true>(a, () => ({ rows: [v], result: true, junto: { collection: b, doc } }));
+    const tudo = async () => [await store.readAll(a), await store.readAll(b)];
+    try {
+      await grava({ v: 1 }, { n: 1 });
+      expect(await tudo()).toEqual([[{ v: 1 }], [{ n: 1 }]]);
+      await expect(grava({ v: 2 }, ruim)).rejects.toThrow();
+      await expect(grava(ruim, { n: 2 })).rejects.toThrow();
+      expect(await tudo()).toEqual([[{ v: 1 }], [{ n: 1 }]]);
+      // gravações ao mesmo tempo nas duas coleções não travam uma à outra
+      await Promise.all(Array.from({ length: 20 }, (_, i) => (i % 2 ? store.append(b, { n: i }) : grava({ v: i }, { n: i }))));
+      expect((await store.readAll(b)).length).toBe(21);
+    } finally {
+      for (const c of [a, b]) await store.mutate(c, () => ({ rows: [], result: true }));
+    }
+  });
+
   it('deleteBefore poda só o que é mais antigo que o corte', async () => {
     const n = await store.deleteBefore(col, 'at', '2026-12-02T00:00:00Z');
     expect(n).toBe(1);
@@ -77,6 +97,19 @@ maybe('PgStore (Postgres real)', () => {
 });
 
 /** Unidade (sem banco): o append usa uma ida só e tenta de novo quando a conexão não saiu. */
+maybe('PgStore.query com campo vazio', () => {
+  it("'' no filtro acha o campo nulo ou ausente, igual ao armazenamento em arquivos", async () => {
+    const s = new PgStore(url!);
+    await s.init();
+    const docs = [{ id: '1', c: 'a' }, { id: '2', c: null }, { id: '3' }, { id: '4', c: 'b' }];
+    await s.mutate<any, true>('teste_vazio', () => ({ rows: docs, result: true }));
+    const ids = async (c: string[]) => (await s.query<any>('teste_vazio', { in: { c }, limit: 10 })).map((d) => d.id).sort();
+    expect([await ids(['a', '']), await ids(['a'])]).toEqual([['1', '2', '3'], ['1']]);
+    for (const c of [['a', ''], ['a']]) expect(docs.filter((d) => matchesQuery(d, { in: { c }, limit: 10 })).map((d) => d.id)).toEqual(await ids(c));
+    await s.close();
+  });
+});
+
 describe('PgStore.append sem banco', () => {
   function comPoolFalso(falhas: string[]) {
     const store = new PgStore('postgres://ninguem@127.0.0.1:1/x');

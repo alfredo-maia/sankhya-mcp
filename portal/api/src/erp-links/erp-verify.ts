@@ -9,6 +9,7 @@
  *
  * A senha só existe na memória desta chamada: não vai para log, auditoria, erro nem disco.
  */
+import { fetchNoMesmoServidor } from '../clients/mesmo-servidor';
 
 export type VerifyFailure = 'login-invalido' | 'credenciais' | 'inativo' | 'nao-encontrado' | 'inalcancavel' | 'erro';
 
@@ -37,7 +38,7 @@ export const defaultPost: ErpPost = async (url, body, headers = {}) => {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(url, {
+    const res = await fetchNoMesmoServidor(url, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json;charset=UTF-8', ...headers },
       body: JSON.stringify(body),

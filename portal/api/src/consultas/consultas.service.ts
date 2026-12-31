@@ -93,6 +93,8 @@ export class ConsultasService {
       companiesOf.get(g.userId)!.add(g.clientId);
     }
     const mine = companiesOf.get(requester.id) ?? new Set<string>();
+    // o Administrador vê a equipe toda, nas empresas do alcance dele
+    if (requester.role === 'gerente') return { requester, isAdmin: false, clientIds: mine, members: new Map(all.filter((u) => u.role !== 'admin').map((u) => [u.id, u])) };
     const children = new Map<string, UserRecord[]>();
     for (const u of all) {
       if (!u.reportsTo) continue;
@@ -160,9 +162,11 @@ export class ConsultasService {
       const [a, b] = await Promise.all([ask(own, f.empresa ? [f.empresa] : undefined), ask(others, allowed)]);
       found = [...a, ...b].sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
     }
+    // o que a pessoa consultou antes num cliente hoje especial também some
+    const especiais = sc.isAdmin ? new Set<string>() : new Set((await this.clients.list()).filter((c) => c.especial).map((c) => c.id));
     // defesa extra: nada fora do alcance passa, mesmo que a consulta ao banco erre
     return found.filter(
-      (r) => sc.members.has(r.userId) && (sc.isAdmin || r.userId === sc.requester.id || (r.clientId !== null && sc.clientIds!.has(r.clientId))),
+      (r) => !(r.clientId && especiais.has(r.clientId)) && sc.members.has(r.userId) && (sc.isAdmin || r.userId === sc.requester.id || (r.clientId !== null && sc.clientIds!.has(r.clientId))),
     );
   }
 

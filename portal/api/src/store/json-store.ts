@@ -1,6 +1,6 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
-import { StoreBackend, StoreQuery, assertCollection, assertField, matchesQuery } from './store-backend';
+import { Mudanca, StoreBackend, StoreQuery, assertCollection, assertField, assertOutra, matchesQuery } from './store-backend';
 
 /**
  * Persistência em arquivos JSON (um por coleção) com escrita atômica
@@ -54,15 +54,38 @@ export class JsonStore implements StoreBackend {
 
   async mutate<T, R>(
     collection: string,
-    fn: (rows: T[]) => { rows: T[]; result: R } | Promise<{ rows: T[]; result: R }>,
+    fn: (rows: T[]) => Mudanca<T, R> | Promise<Mudanca<T, R>>,
   ): Promise<R> {
-    const prev = this.chains.get(collection) ?? Promise.resolve();
-    const run = prev.then(async () => {
+    return this.naFila(collection, async () => {
       const rows = await this.readAll<T>(collection);
-      const { rows: next, result } = await fn(rows);
-      await this.writeAll(collection, next);
+      const { rows: next, result, junto } = await fn(rows);
+      if (!junto) await this.writeAll(collection, next);
+      else {
+        assertOutra(collection, junto);
+        await this.naFila(junto.collection, () => this.gravarJunto(collection, next, junto));
+      }
       return result;
     });
+  }
+
+  /**
+   * Dois arquivos, sem transação (só o Postgres tem): o documento vai antes e sai se a mudança falhar.
+   * Resta a queda do processo entre os dois, que deixa o documento sem a mudança, nunca o contrário.
+   */
+  private async gravarJunto<T>(collection: string, next: T[], junto: { collection: string; doc: unknown }): Promise<void> {
+    const outras = await this.readAll<unknown>(junto.collection);
+    await this.writeAll(junto.collection, [...outras, junto.doc]);
+    try {
+      await this.writeAll(collection, next);
+    } catch (e) {
+      await this.writeAll(junto.collection, outras);
+      throw e;
+    }
+  }
+
+  /** Uma gravação por vez em cada coleção, neste processo. */
+  private naFila<R>(collection: string, fn: () => Promise<R>): Promise<R> {
+    const run = (this.chains.get(collection) ?? Promise.resolve()).then(fn);
     this.chains.set(
       collection,
       run.then(

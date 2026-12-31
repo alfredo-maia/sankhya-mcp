@@ -1,5 +1,5 @@
-// Senha, token e chave guardados no ERP (docs/lgpd.md): nunca chegam ao agente, em nenhuma empresa, mesmo
-// com a máscara de dados pessoais desligada. Nomes conferidos no dicionário do Sankhya.
+// Senha, token e chave guardados no ERP (docs/lgpd.md): não chegam ao agente, mesmo com a máscara de dados
+// pessoais desligada. Só o Master desliga, por empresa (features.security.protegerSegredos = false). Nomes conferidos no dicionário do Sankhya.
 
 // DESENHA e RESENHA não são senha; SECRETARIA não é segredo.
 const NOME = /(?<!DE|RE)SENHA|(?:^|_)PASS(?:W|WD|WORD)?_?$|PASSWORD|PASSWD|(?:^|_)PWD(?:_|$)|SECRET(?!AR)|API_?KEY|CHAVE_?(?:API|PRIV)|(?:ACCESS|PRIVATE)_?KEY|(?:^|_)(?:SENCLIPIX|INFRECSEN|PWCERTIFICADO|CERTIFICADOPIX|DADOSCERTIFICADO|CERTIFICADO|PJBCRED)$/i;

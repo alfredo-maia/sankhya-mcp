@@ -1,6 +1,7 @@
-export type Role = 'admin' | 'operador' | 'leitor';
+/** Na tela: `admin` é Master e `gerente` é Administrador (docs/specs/215-perfil-master.md). */
+export type Role = 'admin' | 'gerente' | 'operador' | 'leitor';
 
-export const ROLES: Role[] = ['admin', 'operador', 'leitor'];
+export const ROLES: Role[] = ['admin', 'gerente', 'operador', 'leitor'];
 
 /** Posição na hierarquia da empresa (quem vê a auditoria de quem). */
 export type Cargo = 'diretor' | 'gerente' | 'supervisor' | 'usuario';
@@ -37,6 +38,10 @@ export interface UserRecord {
   cargo?: Cargo | null;
   /** Superior imediato (id de outro usuário da mesma empresa). */
   reportsTo?: string | null;
+  /** Quem cadastrou. Ausente = administrador. */
+  createdBy?: string | null;
+  /** Quem desativou: o gerente não reativa quem o administrador desativou. */
+  deactivatedBy?: string | null;
 }
 
 /** Visão pública de um usuário (sem segredo). */
@@ -57,6 +62,12 @@ export interface UserPublic {
   whatsappAllowed: boolean;
   cargo: Cargo | null;
   reportsTo: string | null;
+  createdBy: string | null;
+}
+
+/** O que a pessoa recebe de si mesma: quem a cadastrou e o superior podem ser um Master, que só outro Master vê. */
+export function toProprio(u: UserRecord): UserPublic {
+  return u.role === 'admin' ? toPublic(u) : { ...toPublic(u), createdBy: null, reportsTo: null };
 }
 
 export function toPublic(u: UserRecord): UserPublic {
@@ -67,6 +78,7 @@ export function toPublic(u: UserRecord): UserPublic {
     totpEnabledAt: _e,
     totpLastStep: _l,
     recoveryHashes: _r,
+    deactivatedBy: _d,
     ...pub
   } = u;
   return {
@@ -77,5 +89,6 @@ export function toPublic(u: UserRecord): UserPublic {
     whatsappAllowed: u.whatsappAllowed === true,
     cargo: u.cargo ?? null,
     reportsTo: u.reportsTo ?? null,
+    createdBy: u.createdBy ?? null,
   };
 }

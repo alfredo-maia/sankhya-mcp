@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
@@ -25,6 +27,7 @@ import {
   MemoryFeature,
   SECRET_FIELDS,
   GATEWAY_BASE_URL,
+  segredosProtegidos,
   toClientPublic,
   ClientBranding,
   slugify, opcoesDeDados,
@@ -38,6 +41,25 @@ import {
   TestResult,
   ToolReport,
 } from './connection-test';
+import { conferirDestino } from './destino';
+
+/** Limites ao cadastrar e editar um cliente; só `exigeVersao` vale também para o administrador. */
+export interface LimitesDaEdicao {
+  /**
+   * Mudar para onde a senha guardada é enviada (endereço, VPN ou nós do ativador) só com as
+   * credenciais informadas de novo. Sem isso, o gerente a receberia num servidor dele.
+   */
+  exigeCredencial?: boolean;
+  /** Recusa endereço do próprio servidor ou de rede que a VPN do cliente não alcança. */
+  confereDestino?: boolean;
+  /** Mexer na senha ou no servidor só com `versao`. Vale para toda edição que vem de fora do portal. */
+  exigeVersao?: boolean;
+  /** Não deixa ligar nem desligar a proteção de senhas e chaves. */
+  mantemSegredos?: boolean;
+}
+
+const SEM_VERSAO = 'Nada foi salvo. Atualize a página, abra o cliente de novo e refaça a mudança.';
+const MUDOU = 'Outra pessoa alterou este cliente enquanto você editava. Nada foi salvo: abra de novo e refaça a mudança.';
 
 const CLIENTS = 'clients';
 const SECRETS = 'client_secrets';
@@ -94,6 +116,31 @@ export class ClientsService {
       result: 'ok',
       detail: `termos=${depois?.length ?? 0} antes=${antes?.length ?? 0}`,
     });
+  }
+
+  /**
+   * A marca de especial e a proteção das senhas só mudam com registro: ele é gravado antes, e a falha da
+   * mudança também fica. `antes` nulo = cliente novo, comum e protegido.
+   */
+  private async comRegistro<T>(actorUserId: string | null, antes: ClientRecord | null, depois: ClientRecord, gravar: () => Promise<T>): Promise<T> {
+    const eventos = [
+      { action: 'cliente.especial', de: !!antes?.especial, para: !!depois.especial, sim: 'marcado', nao: 'desmarcado' },
+      { action: 'cliente.senhas-protegidas', de: segredosProtegidos(antes?.features), para: segredosProtegidos(depois.features), sim: 'ligada', nao: 'desligada' },
+    ].filter((e) => e.de !== e.para)
+      .map((e) => ({ actorUserId, tokenId: null, clientId: depois.id, action: e.action, detail: e.para ? e.sim : e.nao }));
+    for (const e of eventos) await this.audit?.exigir({ ...e, result: 'ok' });
+    try {
+      return await gravar();
+    } catch (erro) {
+      for (const e of eventos) await this.audit?.log({ ...e, result: 'error', detail: `${e.detail}: não gravado` });
+      throw erro;
+    }
+  }
+
+  /** Só o Master liga ou desliga a proteção das senhas. A recusa não diz quem pode. */
+  private conferirSegredos(antes: FeaturesConfig | null | undefined, depois: FeaturesConfig | null | undefined): void {
+    if (segredosProtegidos(antes) !== segredosProtegidos(depois))
+      throw new ForbiddenException('Nada foi salvo. Você não pode mudar a proteção de senhas e chaves. Atualize a página e refaça as outras mudanças.');
   }
 
   /** Normaliza o DTO do ativador para o metadado persistido (com defaults). */
@@ -293,7 +340,7 @@ export class ClientsService {
     return rec ? Object.keys(rec.fields) : [];
   }
 
-  async create(dto: CreateClientDto, actorId: string | null = null): Promise<ClientPublic> {
+  async create(dto: CreateClientDto, actorId: string | null = null, limites: LimitesDaEdicao = {}): Promise<ClientPublic> {
     const now = new Date().toISOString();
     const record: ClientRecord = {
       id: randomUUID(),
@@ -303,6 +350,7 @@ export class ClientsService {
       apiType: dto.apiType,
       databaseType: dto.databaseType ?? null,
       active: true,
+      ...(dto.especial ? { especial: true } : {}),
       vpnNetworkId: dto.apiType === 'gateway' ? null : dto.vpnNetworkId?.trim() || null,
       relayActionId: dto.relayActionId?.trim() || null,
       writeStrategy: dto.writeStrategy ?? null,
@@ -313,16 +361,20 @@ export class ClientsService {
       slug: null,
       whatsappNumber: null,
       glossario: normalizeGlossario(dto.glossario),
+      createdBy: actorId,
+      ...(limites.confereDestino ? { destinoDoGerente: true } : {}),
       createdAt: now,
       updatedAt: now,
     };
     const fields = this.pickSecrets(dto.apiType, dto as any, true);
+    if (limites.mantemSegredos) this.conferirSegredos(null, record.features);
+    if (limites.confereDestino) await this.conferirDestinoDe(record, true);
 
-    await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
+    await this.comRegistro(actorId, null, record, () => this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
       record.slug = this.uniqueSlug(rows, `${record.name} ${record.environment}`, record.id);
       record.whatsappNumber = this.checkWhatsapp(rows, record.id, dto.whatsappNumber);
       return { rows: [...rows, record], result: true };
-    });
+    }));
     const secretRec: ClientSecretRecord = {
       clientId: record.id,
       fields,
@@ -367,7 +419,7 @@ export class ClientsService {
     const clean = [
       ...new Set((nodes ?? []).map((n) => String(n).trim()).filter(Boolean)),
     ];
-    await this.store.mutate<ClientRecord, void>(CLIENTS, (rows) => {
+    await this.naVez(id, () => this.store.mutate<ClientRecord, void>(CLIENTS, (rows) => {
       const idx = rows.findIndex((r) => r.id === id);
       if (idx < 0) throw new NotFoundException('cliente não encontrado');
       const rec = rows[idx];
@@ -388,19 +440,47 @@ export class ClientsService {
         updatedAt: new Date().toISOString(),
       };
       return { rows: next, result: undefined };
-    });
+    }));
     return clean;
   }
 
-  async update(id: string, dto: UpdateClientDto, actorId: string | null = null): Promise<ClientPublic> {
+  /**
+   * `limites`: ver LimitesDaEdicao.
+   */
+  async update(id: string, dto: UpdateClientDto, actorId: string | null = null, limites: LimitesDaEdicao = {}): Promise<ClientPublic> {
+    return this.naVez(id, () => this.aplicar(id, dto, actorId, limites));
+  }
+
+  /**
+   * Uma mudança por vez em cada cliente. O cadastro e a credencial ficam em coleções separadas: sem a
+   * fila, duas edições juntas desfaziam uma à outra ou misturavam a senha de uma com o endereço da outra.
+   */
+  private readonly filas = new Map<string, Promise<unknown>>();
+  private naVez<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const minha = (this.filas.get(id) ?? Promise.resolve()).then(fn, fn);
+    const fim: Promise<void> = minha.then(() => undefined, () => undefined).then(() => {
+      if (this.filas.get(id) === fim) this.filas.delete(id);
+    });
+    this.filas.set(id, fim);
+    return minha;
+  }
+
+  private async aplicar(id: string, dto: UpdateClientDto, actorId: string | null, limites: LimitesDaEdicao): Promise<ClientPublic> {
     const existing = await this.findRecord(id);
     if (!existing) throw new NotFoundException('cliente não encontrado');
+    if (dto.versao !== undefined && dto.versao !== existing.updatedAt) throw new ConflictException(MUDOU);
     const apiType = dto.apiType ?? existing.apiType;
     // Valida tudo antes de gravar: se a troca de modo falhar nos segredos, o
     // cliente não pode ficar salvo pela metade (modo novo sem as chaves dele).
     const changedApiType = !!dto.apiType && dto.apiType !== existing.apiType;
-    const completeSecrets = changedApiType ? this.pickSecrets(apiType, dto as any, true) : null;
-    const rotated = changedApiType ? {} : this.pickSecrets(apiType, dto as any, false);
+    const novasCredenciais = changedApiType || (limites.exigeCredencial && this.mudaDestino(existing, dto));
+    const completeSecrets = novasCredenciais ? this.pickSecrets(apiType, dto as any, true) : null;
+    const rotated = novasCredenciais ? {} : this.pickSecrets(apiType, dto as any, false);
+
+    // a senha é digitada para o servidor que a pessoa viu: sem dizer qual versão abriu, ela poderia ir para outro
+    const outroDestino = changedApiType || this.mudaDestino(existing, dto);
+    const mexeNoAcesso = Object.keys(rotated).length > 0 || outroDestino;
+    if (limites.exigeVersao && mexeNoAcesso && dto.versao === undefined) throw new ConflictException(SEM_VERSAO);
 
     const updated: ClientRecord = {
       ...existing,
@@ -417,6 +497,7 @@ export class ClientsService {
           ? existing.databaseType ?? null
           : dto.databaseType,
       active: dto.active ?? existing.active,
+      especial: dto.especial ?? existing.especial,
       // no modo gateway não há rede do ERP: a VPN não se aplica
       vpnNetworkId: apiType === 'gateway' ? null :
         dto.vpnNetworkId === undefined
@@ -436,26 +517,51 @@ export class ClientsService {
       branding: dto.branding === undefined ? existing.branding ?? null : this.normalizeBranding(dto.branding, existing.branding ?? null),
       // glossário: ausente mantém; null ou [] limpa; recusa (400) com dado sensível
       glossario: dto.glossario === undefined ? existing.glossario ?? null : normalizeGlossario(dto.glossario),
-      updatedAt: new Date().toISOString(),
+      destinoDoGerente: existing.destinoDoGerente,
+      // sempre crescente: duas edições no mesmo milissegundo não podem ter a mesma versão
+      updatedAt: new Date(Math.max(Date.now(), Date.parse(existing.updatedAt) + 1 || 0)).toISOString(),
     };
 
-    await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
-      const idx = rows.findIndex((r) => r.id === id);
-      if (idx < 0) throw new NotFoundException('cliente não encontrado');
-      updated.slug = existing.slug || this.uniqueSlug(rows, `${updated.name} ${updated.environment}`, id);
-      updated.whatsappNumber = dto.whatsappNumber === undefined
-        ? existing.whatsappNumber ?? null
-        : this.checkWhatsapp(rows, id, dto.whatsappNumber);
-      const next = [...rows];
-      next[idx] = updated;
-      return { rows: next, result: true };
+    if (limites.confereDestino) updated.destinoDoGerente = outroDestino || existing.destinoDoGerente;
+    else if (existing.destinoDoGerente && updated.baseUrl !== existing.baseUrl) {
+      // O administrador só assume o endereço que ele mesmo escreveu: tirar a VPN, por exemplo, não aprova o do gerente.
+      updated.destinoDoGerente = false;
+      // os nós eram do servidor anterior; o registro do ativador descobre os novos
+      if (updated.activator && dto.activator?.expectedNodes === undefined) updated.activator = { ...updated.activator, expectedNodes: [] };
+    }
+    if (limites.mantemSegredos) this.conferirSegredos(existing.features, updated.features);
+    if (limites.confereDestino && outroDestino) await this.conferirDestinoDe(updated, dto.activator?.expectedNodes !== undefined);
+    // número inválido recusa antes de gravar qualquer coisa
+    if (dto.whatsappNumber !== undefined) this.checkWhatsapp([], id, dto.whatsappNumber);
+    // Destino novo: a credencial antiga sai antes, e a nova só entra depois do endereço. Numa queda no
+    // meio, o cliente fica sem credencial, nunca com a de um servidor e o endereço do outro.
+    let anteriores: Record<string, string> = {};
+    await this.comRegistro(actorId, existing, updated, async () => {
+      if (novasCredenciais || (Object.keys(rotated).length > 0 && this.mudaDestino(existing, dto))) {
+        await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
+          anteriores = rows.find((r) => r.clientId === id)?.fields ?? {};
+          return { rows: rows.filter((r) => r.clientId !== id), result: true };
+        });
+      }
+
+      await this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
+        const idx = rows.findIndex((r) => r.id === id);
+        if (idx < 0) throw new NotFoundException('cliente não encontrado');
+        updated.slug = existing.slug || this.uniqueSlug(rows, `${updated.name} ${updated.environment}`, id);
+        updated.whatsappNumber = dto.whatsappNumber === undefined
+          ? existing.whatsappNumber ?? null
+          : this.checkWhatsapp(rows, id, dto.whatsappNumber);
+        const next = [...rows];
+        next[idx] = updated;
+        return { rows: next, result: true };
+      });
     });
 
     // rotação parcial de segredos; ao trocar apiType, o conjunto novo completo (já validado acima)
-    if (changedApiType || Object.keys(rotated).length > 0) {
+    if (novasCredenciais || Object.keys(rotated).length > 0) {
       await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
         const idx = rows.findIndex((r) => r.clientId === id);
-        const prevFields = idx >= 0 ? rows[idx].fields : {};
+        const prevFields = idx >= 0 ? rows[idx].fields : anteriores;
         let fields: Record<string, string>;
         if (completeSecrets) {
           // começa do zero: só campos válidos para o novo apiType
@@ -479,7 +585,21 @@ export class ClientsService {
     return this.findPublic(id);
   }
 
-  async remove(id: string): Promise<void> {
+  /** A mudança leva as credenciais guardadas para outro servidor? */
+  private mudaDestino(atual: ClientRecord, dto: UpdateClientDto): boolean {
+    const nos = (v?: string[]) => [...new Set((v ?? []).map((n) => n.trim()).filter(Boolean))].sort().join();
+    return (
+      (dto.baseUrl !== undefined && atual.apiType !== 'gateway' && this.baseUrlFor(atual.apiType, dto.baseUrl) !== atual.baseUrl) ||
+      (dto.vpnNetworkId !== undefined && (dto.vpnNetworkId.trim() || null) !== (atual.vpnNetworkId ?? null)) ||
+      (dto.activator?.expectedNodes !== undefined && nos(dto.activator.expectedNodes) !== nos(atual.activator?.expectedNodes))
+    );
+  }
+
+  remove(id: string): Promise<void> {
+    return this.naVez(id, () => this.apagar(id));
+  }
+
+  private async apagar(id: string): Promise<void> {
     const removed = await this.store.mutate<ClientRecord, boolean>(
       CLIENTS,
       (rows) => {
@@ -503,7 +623,40 @@ export class ClientsService {
   }
 
   /**
-   * Resolve os segredos em claro de um cliente. Uso INTERNO apenas
+   * Cadastro e segredos em claro, para conectar no ERP. Uso INTERNO apenas. Lidos na vez do cliente:
+   * são do mesmo momento, nunca o endereço de antes e a senha de depois de uma edição.
+   */
+  acesso(id: string): Promise<{ rec: ClientRecord; secrets: Record<string, string> }> {
+    return this.naVez(id, async () => {
+      const rec = await this.findRecord(id);
+      if (!rec) throw new NotFoundException('cliente não encontrado');
+      return { rec: rec.destinoDoGerente ? await this.comDestinoConferido(rec) : rec, secrets: await this.resolveSecrets(id) };
+    });
+  }
+
+  /** `nos`: confere também os nós do ativador, que recebem a sessão do ERP. */
+  private async conferirDestinoDe(rec: ClientRecord, nos: boolean): Promise<void> {
+    if (rec.apiType === 'gateway') return; // endereço fixo da Sankhya
+    const vpn = rec.vpnNetworkId ? await this.vpn.rotasDe(rec.vpnNetworkId) : null;
+    await conferirDestino(rec.baseUrl, vpn);
+    if (nos) for (const no of rec.activator?.expectedNodes ?? []) await conferirDestino(`http://${no}`, vpn);
+  }
+
+  /** O nome pode ter mudado de endereço depois do cadastro, e os nós são gravados pela resposta do próprio ERP. */
+  private async comDestinoConferido(rec: ClientRecord): Promise<ClientRecord> {
+    await this.conferirDestinoDe(rec, false);
+    if (!rec.activator?.expectedNodes?.length) return rec;
+    try {
+      await this.conferirDestinoDe(rec, true);
+      return rec;
+    } catch {
+      // sem lista o MCP não chama nó nenhum; com parte dela, daria por concluída uma ativação incompleta
+      return { ...rec, activator: { ...rec.activator, expectedNodes: [] } };
+    }
+  }
+
+  /**
+   * Só os segredos em claro. Para conectar no ERP use `acesso`, que traz o endereço do mesmo momento. Uso INTERNO apenas
    * (API interna do incremento 4); nunca exposto em rota pública.
    */
   async resolveSecrets(id: string): Promise<Record<string, string>> {
@@ -527,7 +680,7 @@ export class ClientsService {
     erpUser?: string;
     erpPassword?: string;
     className: string;
-  }): Promise<LocateButtonResult> {
+  }, limites: LimitesDaEdicao = {}): Promise<LocateButtonResult> {
     if (!LOCATABLE_CLASSES[input.className]) {
       throw new BadRequestException(`classe não suportada: ${input.className}`);
     }
@@ -535,10 +688,8 @@ export class ClientsService {
     let user = input.erpUser?.trim();
     let pass = input.erpPassword;
     if (input.clientId) {
-      const rec = await this.findRecord(input.clientId);
-      if (!rec) throw new NotFoundException('cliente não encontrado');
+      const { rec, secrets } = await this.acesso(input.clientId);
       baseUrl = rec.baseUrl;
-      const secrets = await this.resolveSecrets(input.clientId);
       user = secrets.erpUser;
       pass = secrets.erpPassword;
     }
@@ -547,6 +698,8 @@ export class ClientsService {
         'informe URL base, usuário e senha do ERP (ou salve o cliente antes de localizar).',
       );
     }
+    // ainda sem cadastro não há VPN escolhida: rede interna só depois de salvar
+    if (limites.confereDestino && !input.clientId) await conferirDestino(baseUrl, null);
     return locateActionButton(baseUrl, user, pass, input.className);
   }
 
@@ -557,9 +710,7 @@ export class ClientsService {
    * Nunca retorna segredos em claro — só o resultado passo a passo.
    */
   async testConnection(id: string): Promise<TestResult> {
-    const rec = await this.findRecord(id);
-    if (!rec) throw new NotFoundException('cliente não encontrado');
-    const secrets = await this.resolveSecrets(id);
+    const { rec, secrets } = await this.acesso(id);
     const vpn = await this.vpnHintFor(rec);
     const result = await testClientConnection(rec, secrets, vpn);
     await this.persistTest(id, result);

@@ -44,6 +44,11 @@ export class UpdateVpnNetworkDto {
   @IsOptional() @IsString() @MaxLength(120) trustedCert?: string;
 }
 
+/** Aprovação da VPN de um gerente: vale para a versão (`updatedAt`) que o administrador viu. */
+export class AprovarVpnDto {
+  @IsString() @MinLength(1) @MaxLength(40) versao!: string;
+}
+
 /** Relato do vpn-agent (API interna). */
 export class VpnAgentReportDto {
   @IsString() @MinLength(1) @MaxLength(64) networkId!: string;

@@ -12,6 +12,7 @@ import {
 import { TokensService, CreatedToken } from './tokens.service';
 import { CreateTokenDto } from './dto';
 import { AgentTokenPublic } from './token.types';
+import { AlcanceService } from '../alcance/alcance.service';
 import { GrantsService } from '../grants/grants.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -24,11 +25,13 @@ export class TokensController {
   constructor(
     private readonly tokens: TokensService,
     private readonly grants: GrantsService,
+    private readonly alcance: AlcanceService,
   ) {}
 
   @Get()
-  list(@CurrentUser() user: AuthUser): Promise<AgentTokenPublic[]> {
-    return this.tokens.listByUser(user.sub);
+  async list(@CurrentUser() user: AuthUser): Promise<AgentTokenPublic[]> {
+    const [tokens, rotulo] = await Promise.all([this.tokens.listByUser(user.sub), this.alcance.rotuloDeToken(user)]);
+    return tokens.map(rotulo);
   }
 
   @Post()

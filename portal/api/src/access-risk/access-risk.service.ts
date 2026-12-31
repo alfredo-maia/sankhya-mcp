@@ -177,12 +177,12 @@ export class AccessRiskService {
     return rec;
   }
 
-  async view(id: string, userId: string, now = Date.now()): Promise<ChallengeView> {
+  async view(id: string, userId: string, now = Date.now(), rotulo: (t: AgentTokenRecord) => AgentTokenRecord = (t) => t): Promise<ChallengeView> {
     const rec = await this.findChallenge(id, userId);
     const token = await this.tokens.findById(rec.tokenId);
     const expired = rec.status === 'pending' && Date.parse(rec.expiresAt) <= now;
     return {
-      tokenName: token?.name ?? '(token removido)',
+      tokenName: token ? rotulo(token).name : '(token removido)',
       tokenActive: !!token?.active,
       network: rec.network,
       ip: rec.ip,

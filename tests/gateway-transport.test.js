@@ -94,6 +94,27 @@ function reset() { posts = []; auths = 0; tokenSeq = 0; expiresIn = 300; resetGa
     assert.equal(posts[1].headers.Authorization, 'Bearer jwt-2');
 }
 
+// 4b. gravação: só repete quando a recusa é do próprio Gateway ou do Sankhya
+for (const [resposta, vezes] of [
+    [{ http: 401 }, 1], [{ http: 401, data: '<html>proibido</html>' }, 1], [{ http: 401, data: { error: { codigo: 'GTW3403', descricao: 'Token expirado' } } }, 2],
+    [{ http: 401, data: { error: { descricao: 'Token expirado' } } }, 1], [{ http: 401, data: { error: { codigo: '401', descricao: 'Unauthorized' } } }, 1], [{ http: 401, data: '<erro><descricao>Token expirado</descricao></erro>' }, 1], [{ http: 401, data: '<erro><codigo>GTW3403</codigo></erro>' }, 2],
+    [{ data: { status: 3, statusMessage: 'desconhecida' } }, 1], [{ data: { status: '3' } }, 1], [{ data: '<html>login</html>' }, 1], [{ data: { status: '3', statusMessage: 'Não autorizado.' } }, 2],
+]) {
+    reset();
+    let n = 0;
+    onService = (url) => {
+        if (++n > 1) return { data: { status: '1', responseBody: {} } };
+        if (!resposta.http) return { data: resposta.data };
+        throw Object.assign(new Error(`HTTP ${resposta.http}`), { config: { url }, request: {}, response: { status: resposta.http, data: resposta.data } });
+    };
+    const r = await callJson('CACSP.incluirNota', {}).catch((e) => e);
+    assert.deepEqual([resposta, n, r.ok === true], [resposta, vezes, vezes === 2]);
+    // recusada ou não, a próxima chamada sai com token novo
+    await callJson('DbExplorerSP.executeQuery', { sql: 'x' });
+    assert.equal(posts.at(-1).headers.Authorization, 'Bearer jwt-2', JSON.stringify(resposta));
+    if (resposta.http || typeof resposta.data === 'string') assert.equal(/pode ter sido conclu/.test(r.message ?? ''), vezes === 1);
+}
+
 // 5. status 3 (recusado antes de rodar): token novo e repete uma vez
 {
     reset();

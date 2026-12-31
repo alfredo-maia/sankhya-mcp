@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Us
 import { InternalGuard } from '../internal/internal.guard';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
+import { AlcanceService } from '../alcance/alcance.service';
 import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthUser } from '../auth/jwt.types';
@@ -55,21 +56,26 @@ export class ReceitasInternalController {
 /** Aba "Relatórios salvos" da página da empresa: só leitura + apagar, para o admin do portal. */
 @Controller('clients/:clientId/receitas')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('admin')
+@Roles('admin', 'gerente')
 export class ReceitasAdminController {
-  constructor(private readonly receitas: ReceitasService) {}
+  constructor(
+    private readonly receitas: ReceitasService,
+    private readonly alcance: AlcanceService,
+  ) {}
 
   @Get()
-  listar(@Param('clientId', new ParseUUIDPipe()) clientId: string) {
-    return this.receitas.listarDaEmpresa(clientId);
+  async listar(@Param('clientId', new ParseUUIDPipe()) clientId: string, @CurrentUser() user: AuthUser) {
+    await this.alcance.exigirCliente(user, clientId);
+    return this.receitas.listarDaEmpresa(clientId, await this.alcance.pessoas(user));
   }
 
   @Delete(':id')
-  apagar(
+  async apagar(
     @Param('clientId', new ParseUUIDPipe()) clientId: string,
     @Param('id', new ParseUUIDPipe()) id: string,
     @CurrentUser() user: AuthUser,
   ) {
+    await this.alcance.exigirCliente(user, clientId);
     return this.receitas.apagarDaEmpresa(user.sub, clientId, id);
   }
 }

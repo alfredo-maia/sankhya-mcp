@@ -346,7 +346,7 @@ O que você consulta por aqui é enviado ao fornecedor da IA. Peça só o necess
 - Não copie dado pessoal para código, arquivo, issue, commit, log ou memória. Em exemplo, use dado fictício.
 
 ## Senhas, tokens e chaves
-- São escondidos em todas as empresas: saem [protegido]. Não peça, não dê apelido (INTERNO AS X é recusado) e não tente por outro caminho.
+- São escondidos, salvo na empresa que desligou a proteção: saem [protegido]. Não peça, não dê apelido (INTERNO AS X é recusado) e não tente por outro caminho.
 - Para saber se há senha: CASE WHEN SENHASMTP IS NULL THEN 'N' ELSE 'S' END TEM_SENHA.
 - Parâmetro (TSIPAR): traga CHAVE e TEXTO juntos, ou filtre por CHAVE = 'NOME' (LIKE e OR não servem). Sem isso, TEXTO sai [protegido].
 

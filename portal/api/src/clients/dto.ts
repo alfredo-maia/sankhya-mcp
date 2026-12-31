@@ -127,6 +127,7 @@ export class SecurityFeatureDto {
   @IsOptional() @IsIn(['desligada', 'observar']) dadosPessoais?: 'desligada' | 'observar';
   @IsOptional() @IsBoolean() mascararDados?: boolean;
   @IsOptional() @IsBoolean() bloquearSensiveis?: boolean;
+  @IsOptional() @IsBoolean() protegerSegredos?: boolean;
 }
 
 export class FeaturesDto {
@@ -151,6 +152,9 @@ export class GlossarioItemDto {
 const URL_OPTS = { require_tld: false, require_protocol: true } as const;
 
 export class CreateClientDto {
+  /** Só o administrador envia. */
+  @IsOptional() @IsBoolean() especial?: boolean;
+
   @IsString()
   @MinLength(1)
   @MaxLength(120)
@@ -214,12 +218,16 @@ export class CreateClientDto {
 }
 
 export class UpdateClientDto {
+  // `updatedAt` de quando a tela abriu: se o cliente mudou desde então, a edição é recusada (409)
+  @IsOptional() @IsString() @MaxLength(40) versao?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(120) name?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(60) environment?: string;
   @IsOptional() @IsUrl(URL_OPTS) @MaxLength(400) baseUrl?: string;
   @IsOptional() @IsIn(API_TYPES) apiType?: ApiType;
   // banco do ERP: ausente mantém, null limpa
   @IsOptional() @IsIn(DATABASE_TYPES) databaseType?: DatabaseType | null;
+  /** Só o administrador envia. */
+  @IsOptional() @IsBoolean() especial?: boolean;
   @IsOptional() @IsBoolean() active?: boolean;
   // rede VPN: string vazia desvincula; ausente mantém
   @IsOptional() @IsString() @MaxLength(64) vpnNetworkId?: string;

@@ -40,6 +40,7 @@ import { Aprendizados } from './Aprendizados';
 import { DadosPessoais } from './DadosPessoais';
 import { SegurancaEmpresa } from './SegurancaEmpresa';
 import { segurancaDoCadastro, segurancaParaSalvar, type SegurancaForm } from '../seguranca';
+import { podeEditar } from '../perfil';
 
 const s = stylex.create({
   grid: { display: 'grid', gap: space.lg, gridTemplateColumns: 'minmax(0, 1fr)' },
@@ -294,7 +295,7 @@ const setHash = (h: string) => {
   if (window.location.hash !== h) window.location.hash = h;
 };
 
-export function Integracoes() {
+export function Integracoes({ master = false }: { master?: boolean }) {
   const [clients, setClients] = useState<ClientPublic[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
@@ -335,7 +336,7 @@ export function Integracoes() {
     if (!loaded || opened.current) return;
     opened.current = true;
     const { id, tab: t } = companyFromHash();
-    const c = id ? clients.find((x) => x.id === id) : null;
+    const c = id ? clients.find((x) => x.id === id && podeEditar(x)) : null;
     if (c) {
       startEdit(c, false);
       setTab(t);
@@ -361,7 +362,7 @@ export function Integracoes() {
       const cur = state.current;
       if (!cur.formOpen) {
         // link de uma empresa com a lista aberta (colado, ou Avançar do navegador)
-        const c = id ? clientsRef.current.find((x) => x.id === id) : null;
+        const c = id ? clientsRef.current.find((x) => x.id === id && podeEditar(x)) : null;
         if (c) {
           startEdit(c, false);
           setTab(t);
@@ -458,6 +459,7 @@ export function Integracoes() {
       const b = company.branding;
       const hasBranding = !!(b.displayName || b.primaryColor || b.logoDataUrl || b.iconDataUrl);
       const saved = await api.updateClient(editing.id, {
+        versao: editing.updatedAt,
         features,
         website: company.website.trim() || null,
         whatsappNumber: company.whatsappNumber.trim() || null,
@@ -472,6 +474,8 @@ export function Integracoes() {
       await load();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Não foi possível salvar os recursos.');
+      // alguém mudou a empresa: ao reabrir, o formulário traz a versão atual
+      if (e instanceof ApiError && e.status === 409) await load();
     } finally {
       setBusy(false);
     }
@@ -808,7 +812,7 @@ export function Integracoes() {
                 </>
               )}
               {tab === 'dados-pessoais' && (
-                <DadosPessoais key={editing.id} clientId={editing.id} form={form} features={editing.features} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />
+                <DadosPessoais key={editing.id} clientId={editing.id} form={form} features={editing.features} mudaSegredos={master} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />
               )}
               {tab === 'seguranca' && <SegurancaEmpresa form={form} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />}
             </div>
@@ -885,6 +889,7 @@ export function Integracoes() {
                       <span {...stylex.props(s.nameCell)}>
                         <span {...stylex.props(s.rowName)}>{c.name}</span>
                         <EnvBadge environment={c.environment} />
+                        {!podeEditar(c) && <Badge>só leitura</Badge>}
                       </span>
                       <div {...stylex.props(s.facts)}>
                         <span {...stylex.props(s.cell)}>
@@ -916,13 +921,15 @@ export function Integracoes() {
                         </span>
                       </div>
                       <span {...stylex.props(s.actCell)}>
-                        <button
-                          type="button"
-                          onClick={() => startEdit(c)}
-                          {...stylex.props(ui.textAction, s.actionInk)}
-                        >
-                          {editing?.id === c.id ? 'Editando…' : 'Configurar'}
-                        </button>
+                        {podeEditar(c) && (
+                          <button
+                            type="button"
+                            onClick={() => startEdit(c)}
+                            {...stylex.props(ui.textAction, s.actionInk)}
+                          >
+                            {editing?.id === c.id ? 'Editando…' : 'Configurar'}
+                          </button>
+                        )}
                       </span>
                     </div>
                   </li>

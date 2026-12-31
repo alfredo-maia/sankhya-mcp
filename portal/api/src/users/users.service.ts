@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -8,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { StoreService } from '../store/store.service';
+import { eventoJunto } from '../audit/audit.service';
 import { hashPassword, verifyPassword } from './password';
 import { canonPhone, normalizePhone } from './phone';
 import {
@@ -120,7 +122,7 @@ export class UsersService implements OnModuleInit {
     return String(username ?? '').trim().toLowerCase();
   }
 
-  async create(input: CreateUserInput): Promise<UserPublic> {
+  async create(input: CreateUserInput, createdBy: string | null = null): Promise<UserPublic> {
     const username = this.normUsername(input.username);
     if (!/^[a-z0-9._-]{3,64}$/.test(username)) {
       throw new BadRequestException(
@@ -143,6 +145,7 @@ export class UsersService implements OnModuleInit {
       role,
       passwordHash,
       active: true,
+      createdBy,
       createdAt: now,
       updatedAt: now,
     };
@@ -195,15 +198,33 @@ export class UsersService implements OnModuleInit {
     return ok ? user : null;
   }
 
-  async setActive(id: string, active: boolean): Promise<UserPublic> {
+  /** Troca o perfil. Devolve também o anterior, para a auditoria. */
+  async setRole(id: string, role: Role, actorId: string, visto?: Role): Promise<UserPublic> {
+    return this.store.mutate<UserRecord, UserPublic>(COLLECTION, (rows) => {
+      // conferido na gravação: dois Masters tirando um ao outro juntos deixariam o portal sem nenhum
+      const ator = rows.find((r) => r.id === actorId && r.active)?.role;
+      if (ator !== 'admin' && ator !== 'gerente') throw new ForbiddenException('só quem administra o portal troca o perfil');
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx < 0) throw new NotFoundException('usuário não encontrado');
+      const de = rows[idx].role;
+      if (ator !== 'admin' && (de === 'admin' || role === 'admin')) throw new NotFoundException('usuário não encontrado');
+      if (visto && visto !== de) throw new ConflictException('o perfil desta pessoa mudou depois que você abriu a tela; confira e escolha de novo');
+      const updated: UserRecord = { ...rows[idx], role, updatedAt: new Date().toISOString() };
+      const next = [...rows];
+      next[idx] = updated;
+      return {
+        rows: next,
+        result: toPublic(updated),
+        junto: eventoJunto({ actorUserId: actorId, tokenId: null, clientId: null, action: 'user.role', result: 'ok', detail: `usuario=${updated.username} de=${de} para=${role}` }),
+      };
+    });
+  }
+
+  async setActive(id: string, active: boolean, actorId: string | null = null): Promise<UserPublic> {
     return this.store.mutate<UserRecord, UserPublic>(COLLECTION, (rows) => {
       const idx = rows.findIndex((r) => r.id === id);
       if (idx < 0) throw new NotFoundException('usuário não encontrado');
-      const updated: UserRecord = {
-        ...rows[idx],
-        active,
-        updatedAt: new Date().toISOString(),
-      };
+      const updated: UserRecord = { ...rows[idx], active, deactivatedBy: active ? null : actorId, updatedAt: new Date().toISOString() };
       const next = [...rows];
       next[idx] = updated;
       return { rows: next, result: toPublic(updated) };

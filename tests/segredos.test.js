@@ -1,4 +1,4 @@
-// Senha, token e chave do ERP escondidos em toda empresa (core/segredos.js). Só dados fictícios.
+// Senha, token e chave do ERP escondidos, salvo na empresa que desligou (core/segredos.js). Só dados fictícios.
 import assert from 'node:assert/strict';
 import { MASK } from '../core/lgpd-mask.js';
 import { comProtecao, recusaDaProtecao } from '../core/protecao-dados.js';
@@ -28,6 +28,20 @@ for (const [t, q] of [['<CODEMP>1</CODEMP><SENHANFSE>' + V + '</SENHANFSE>', 'mg
 assert.deepEqual(JSON.parse(await chama('mge_generic_raw_service', { payload: '{"fields":["CODUSU","INTERNO"]}' }, JSON.stringify({ result: [['7', V]] }))).result, [['7', MASK]]);
 { const r = await pede('mge_crud_find', {}, { ...texto(`{"SENHA":"${V}"}`), structuredContent: { SENHA: V } }); assert.ok(!JSON.stringify(r).includes(V)); }
 for (const s of [{ mascararDados: true }, { bloquearSensiveis: true }]) assert.ok(!(await chama('mge_crud_find', {}, `{"SENHA":"${V}"}`, s)).includes(V));
+
+// só `false` desliga; sem empresa, sem a opção ou com outro valor, protege. No WhatsApp não desliga
+for (const s of [{}, null, undefined, { protegerSegredos: true }, { protegerSegredos: null }, { protegerSegredos: 'false' }, { protegerSegredos: 0 }]) assert.ok(!(await chama('mge_crud_find', {}, `{"SENHA":"${V}"}`, s)).includes(V), JSON.stringify(s));
+{
+    const OFF = { protegerSegredos: false }; const r = texto(`{"SENHA":"${V}","EMAIL":"a@b.co"}`);
+    assert.equal(await pede('mge_crud_find', {}, r, OFF), r, 'desligada: a mesma resposta');
+    // a máscara de dados pessoais continua valendo sozinha
+    assert.deepEqual(JSON.parse(await chama('mge_crud_find', {}, r.content[0].text, { ...OFF, mascararDados: true })), { SENHA: V, EMAIL: MASK });
+    assert.deepEqual(JSON.parse(await chama('mge_dbexplorer_query', { sql: 'SELECT CHAVE, TEXTO FROM TSIPAR' }, linhas(['CHAVE', 'TEXTO'], ['FTPSENHA', V]), { ...OFF, mascararDados: true })).rows, [['FTPSENHA', V]]);
+    const zap = (sec) => comProtecao({ currentFeatures: () => ({ security: sec }), maskOn: () => true }, { params: { name: 'mge_crud_find', arguments: {} } }, async () => r, recusar, recusas);
+    assert.ok(!(await zap(OFF)).content[0].text.includes(V), 'WhatsApp');
+    // empresa trocada no meio da chamada: vale a mais forte
+    for (const ordem of [[OFF, {}], [{}, OFF]]) { let i = 0; const t = await comProtecao({ currentFeatures: () => ({ security: ordem[Math.min(i++, 1)] }), maskOn: () => false }, { params: { name: 'mge_crud_find', arguments: {} } }, async () => r, recusar, recusas); assert.ok(!t.content[0].text.includes(V)); }
+}
 
 // nada a esconder: a mesma resposta, sem mexer em formato, imagem ou número grande
 for (const t of ['{"a":1.0,"TELEFONE":"1132654321"}', '{"DTULTIMASENHA":"01/01/2026","n":12345678901234567890}', '<CHAVENFE>3526</CHAVENFE>', '{"TEM_SENHA":"S","CERTIFICADO":"ISO 9001","SENHANUNCAEXPIRA":"N"}', 'texto: troque a senha']) {

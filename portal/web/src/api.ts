@@ -3,7 +3,7 @@ import { friendlyError } from './errors';
 const BASE = (import.meta.env.VITE_API_BASE as string) || '/api';
 const TOKEN_KEY = 'smcp_jwt';
 
-export type Role = 'admin' | 'operador' | 'leitor';
+export type Role = 'admin' | 'gerente' | 'operador' | 'leitor';
 import type { SecurityFeature } from './seguranca';
 export type { SecurityFeature };
 export type ApiType = 'legacy' | 'legacy_token' | 'gateway';
@@ -268,6 +268,12 @@ export interface ClientPublic {
   /** Glossário da empresa: definições de negócio para o assistente e o MCP. null = sem glossário. */
   glossario?: GlossarioItem[] | null;
   secretFields: string[];
+  /** Cliente Especial: só o Master vê o cliente e a marca. */
+  especial?: boolean;
+  /** Quem cadastrou (só para o Master); null = o Master. */
+  createdBy?: string | null;
+  /** Só para o gerente: o acesso dele. */
+  access?: Access;
   createdAt: string;
   updatedAt: string;
 }
@@ -336,6 +342,14 @@ export interface VpnNetwork {
   notes?: string | null;
   /** Há usuário e senha salvos (a senha nunca volta da API). */
   hasCredential: boolean;
+  /** Só para o gerente: false quando a VPN atende também empresa de fora do alcance dele. */
+  podeDesconectar?: boolean;
+  /** Só para o gerente: false na que atende também empresa de fora do alcance dele. */
+  podeEditar?: boolean;
+  /** Cadastrada ou mudada por gerente: só conecta depois que o administrador aprovar. */
+  pendente?: boolean;
+  /** Quem cadastrou (só o administrador vê). */
+  createdBy?: string | null;
   /** Está entre as VPNs ativas (conectadas ou conectando). */
   isActive: boolean;
   status?: TunnelStatus;
@@ -467,7 +481,8 @@ export interface RetentionInfo {
   cutoff: string;
   /** Dias de retenção da auditoria (eventos), maior que a do log de API. */
   auditDays?: number;
-  counts: { apiLog: number; audit: number; tests: number };
+  /** Sem `apiLog` para o gerente. */
+  counts: { apiLog?: number; audit: number; tests: number };
 }
 
 export interface ApiLogFilter {
@@ -484,6 +499,8 @@ export interface GrantRecord {
   userId: string;
   clientId: string;
   access: Access;
+  /** Quem concedeu; ausente = administrador. */
+  grantedBy?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -685,6 +702,8 @@ export const api = {
     req<UserPublic>('PATCH', `/users/${id}/profile`, patch),
   setUserActive: (id: string, active: boolean) =>
     req<UserPublic>('PATCH', `/users/${id}/active`, { active }),
+  /** `de`: o perfil que a tela mostrava; se já mudou, o portal recusa (409). */
+  setUserRole: (id: string, role: Role, de: Role) => req<UserPublic>('PATCH', `/users/${id}/role`, { role, de }),
   setUserPassword: (id: string, password: string) =>
     req<void>('PATCH', `/users/${id}/password`, { password }),
   deleteUser: (id: string) => req<void>('DELETE', `/users/${id}`),
@@ -854,6 +873,8 @@ export const api = {
     req<VpnNetwork>('POST', '/vpn-networks', dto),
   updateVpn: (id: string, dto: Record<string, unknown>) =>
     req<VpnNetwork>('PATCH', `/vpn-networks/${id}`, dto),
+  /** `versao`: o updatedAt que a tela mostrava; se a rede já mudou, o portal recusa (409). */
+  aprovarVpn: (id: string, versao: string) => req<VpnNetwork>('POST', `/vpn-networks/${id}/aprovar`, { versao }),
   deleteVpn: (id: string) => req<void>('DELETE', `/vpn-networks/${id}`),
   testVpn: (id: string) => req<VpnTestResult>('POST', `/vpn-networks/${id}/test`),
   disconnectVpn: (id: string) => req<void>('POST', `/vpn-networks/${id}/disconnect`),

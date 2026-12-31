@@ -1,6 +1,7 @@
 // Proteção de dados por empresa (docs/lgpd.md): máscara de dado pessoal e bloqueio de dado sensível para
 // qualquer agente. O WhatsApp mascara sempre; nos demais, vale features.security.mascararDados e
-// features.security.bloquearSensiveis. Senha, token e chave (core/segredos.js) são escondidos sempre.
+// features.security.bloquearSensiveis. Senha, token e chave (core/segredos.js) são escondidos, salvo quando a
+// empresa desliga com features.security.protegerSegredos = false; no WhatsApp, sempre.
 //
 // A resposta é tratada pelo NOME do campo. Por isso o SQL que troca o nome (TELEFONE AS X) é recusado
 // antes de sair: o valor voltaria sem ser reconhecido.
@@ -22,7 +23,8 @@ const CHAVE_DE_CAMPO = /^(?!.*(?:SQL|EXPR|CRITER|FILTR|WHERE|QUERY|CAMPO|FIELD|L
 export function protecaoDe(ctx) {
     const s = ctx.currentFeatures?.()?.security;
     const canal = ctx.maskOn?.() === true;
-    return { canal, mascarar: canal || s?.mascararDados === true, bloquear: s?.bloquearSensiveis === true };
+    // só o `false` do portal desliga; sem empresa, sem a opção ou com outro valor, protege
+    return { canal, mascarar: canal || s?.mascararDados === true, bloquear: s?.bloquearSensiveis === true, segredos: canal || s?.protegerSegredos !== false };
 }
 
 const desescapar = (t) => t.replace(/&(?:lt|gt|quot|apos|#\d{1,7}|#x[\da-f]{1,6});/gi, (m) => {
@@ -290,9 +292,9 @@ function listasPedidas(payload) {
 // [protegido] aparece até no meio de um texto; [bloqueado] só substitui o valor inteiro
 const temMarca = (t) => t.includes(MASK) || t.trim() === BLOQUEADO || t.includes(`'${BLOQUEADO}'`) || t.includes(`"${BLOQUEADO}"`) || t.includes(`>${BLOQUEADO}<`) || /q'.\[bloqueado\].'/i.test(t);
 
-/** Senha, token e chave: vale em todas as empresas. */
+/** Senha, token e chave: vale em toda empresa que não desligou. */
 function recusaDeSegredo(name, args) {
-    const termina = 'Senha, token e chave são escondidos da IA em todas as empresas.';
+    const termina = 'Senha, token e chave são escondidos da IA nesta empresa.';
     if (name === 'mge_relatorio_gerar') { // o resumo do relatório traz o valor com outro nome
         const texto = leParametros(name, textos(args), limpar, args)?.seguro === false;
         const campo = [args?.agruparPor, args?.somar, args?.empilharPor, args?.evolucaoPor].flat().flatMap((c) => String(c ?? '').split(',')).find((c) => isSecretField(c) || (texto && ehTextoDeParametro(c.trim())));
@@ -315,7 +317,7 @@ export function recusaDaProtecao(name, brutos, prot) {
         return `RECUSADO: os argumentos têm ${MASK} ou ${BLOQUEADO}, que é o texto da máscara e não o dado. Nada foi enviado. Tire esse campo da gravação ou peça o valor verdadeiro à pessoa.`;
     }
     if (SEM_CADASTRO.test(name)) return null;
-    const segredo = recusaDeSegredo(name, args);
+    const segredo = prot.segredos !== false && recusaDeSegredo(name, args);
     if (segredo) return segredo;
     if (!(prot.mascarar || prot.bloquear)) return null;
     if (sqls(name, args).some((t) => SQL_EM_TEXTO.test(t))) {
@@ -344,11 +346,12 @@ export async function comProtecao(ctx, request, chamar, recusar, recusas) {
     const result = await chamar(request);
     const depois = protecaoDe(ctx); // a empresa pode ter sido trocada no meio: vale a proteção mais forte
     const canal = antes.canal || depois.canal;
-    const prot = { mascarar: antes.mascarar || depois.mascarar, bloquear: antes.bloquear || depois.bloquear };
+    const prot = { mascarar: antes.mascarar || depois.mascarar, bloquear: antes.bloquear || depois.bloquear, segredos: antes.segredos || depois.segredos };
     if (recusas.has(result) || (!canal && SEM_CADASTRO.test(name))) return result;
+    if (!(prot.mascarar || prot.bloquear || prot.segredos)) return result;
     const abertos = argumentos(name, args ?? {});
     const listas = name === 'mge_generic_raw_service' ? listasPedidas(abertos.payload) : null;
-    const parametros = leParametros(name, textos(abertos), limpar, abertos);
+    const parametros = prot.segredos ? leParametros(name, textos(abertos), limpar, abertos) : null;
     if (!(prot.mascarar || prot.bloquear)) return maskSegredos(result, listas, parametros);
     return maskResult(result, regraDe(prot, listas, respostaDaFolha(name, abertos), parametros));
 }

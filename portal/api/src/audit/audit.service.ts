@@ -17,6 +17,11 @@ export interface AuditEntry {
 
 export const AUDIT = 'audit';
 
+/** Para gravar o evento junto com a mudança que ele registra (`junto` do mutate). */
+export function eventoJunto(entry: Omit<AuditEntry, 'id' | 'at'>): { collection: string; doc: AuditEntry } {
+  return { collection: AUDIT, doc: { id: randomUUID(), at: new Date().toISOString(), ...entry } };
+}
+
 const HOUR_MS = 60 * 60 * 1000;
 /** De quanto em quanto tempo o timer confere se a hora virou (descarrega a hora anterior). */
 const FLUSH_CHECK_MS = 5 * 60 * 1000;
@@ -78,10 +83,13 @@ export class AuditService implements OnModuleDestroy {
   /**
    * Os N eventos mais recentes, do mais novo ao mais antigo. Lê só os N últimos do banco
    * (query com limite, sem ler a coleção inteira) e junta as contagens da hora em curso.
+   * `so`: só os feitos por essas pessoas, nesses clientes ou em nenhum. O limite vale depois do filtro.
    */
-  async recent(limit = 100): Promise<AuditEntry[]> {
-    const gravadas = await this.store.query<AuditEntry>(AUDIT, { limit });
-    const pendentes = [...this.baldes.values()].map((b) => this.linhaDe(b));
+  async recent(limit = 100, so?: { atores: string[]; clientes: string[] }): Promise<AuditEntry[]> {
+    const gravadas = await this.store.query<AuditEntry>(AUDIT, { limit, ...(so ? { in: { actorUserId: [...so.atores, ''], clientId: [...so.clientes, ''] } } : {}) });
+    const pendentes = [...this.baldes.values()]
+      .filter(({ row }) => !so || ((!row.actorUserId || so.atores.includes(row.actorUserId)) && (!row.clientId || so.clientes.includes(row.clientId))))
+      .map((b) => this.linhaDe(b));
     return [...pendentes, ...gravadas]
       .sort((a, b) => b.at.localeCompare(a.at))
       .slice(0, limit);
@@ -138,6 +146,11 @@ export class AuditService implements OnModuleDestroy {
   private pararTimer(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+
+  /** Para mudança que não pode acontecer sem registro: chame antes dela. Se não gravar, falha. */
+  async exigir(entry: Omit<AuditEntry, 'id' | 'at'>): Promise<void> {
+    await this.store.append<AuditEntry>(AUDIT, { id: randomUUID(), at: new Date().toISOString(), ...entry });
   }
 
   private async gravar(row: AuditEntry): Promise<void> {

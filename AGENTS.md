@@ -14,7 +14,8 @@ Leia docs/entrega/REGRAS.md antes de começar. Aqui ficam só as regras deste pr
 - Trocar o binário em `erp-activator/artifacts/`.
 
 ## Regras do produto
-- Segredo nunca chega ao agente nem ao log. O portal só grava; não devolve o valor.
+- Segredo do portal nunca chega ao agente nem ao log. O portal só grava; não devolve o valor.
+- Senha, token e chave guardados no ERP são escondidos do agente por padrão. Só o Master desliga, por empresa (`protegerSegredos`); no WhatsApp, nunca.
 - A trava de permissões falha fechada: o que ela não consegue conferir é recusado, com a exceção já prevista para o SUP.
 - Um cliente nunca enxerga dado, sessão ou permissão de outro. Mudança nessa área roda `node tests/e2e/tenant-isolation.e2e.js`.
 - Escrita começa em simulação (`dryRun`) e só grava com confirmação. Com `gravadoNoBanco=true`, não repita a operação.

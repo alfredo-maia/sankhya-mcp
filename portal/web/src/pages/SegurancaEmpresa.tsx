@@ -29,7 +29,7 @@ export function SegurancaEmpresa({
       title="Segurança de acesso"
       desc="Quanto tempo um agente conectado por login fica autorizado, se esta empresa ainda aceita tokens fixos e se as consultas seguem as permissões do Sankhya."
     >
-      <div {...stylex.props(s.formGrid)}>
+      <fieldset {...stylex.props(s.formGrid, ui.fieldsetLimpo)}>
         <Field
           label="Duração do login do agente (horas)"
           hint={`Depois desse prazo o agente pede login de novo, mesmo em uso. Vazio usa o padrão (${SESSAO_PADRAO_HORAS} h). De 1 a 24.`}
@@ -84,7 +84,7 @@ export function SegurancaEmpresa({
             <option value="aplicar">Aplicar</option>
           </select>
         </Field>
-      </div>
+      </fieldset>
     </Section>
   );
 }

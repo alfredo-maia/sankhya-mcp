@@ -13,6 +13,7 @@
 //   - serviço genérico: só o SUP (pode chamar qualquer serviço).
 // Ferramenta de leitura que não está mapeada aqui é recusada: nada passa sem checagem. Escritas
 // não são checadas aqui (seguem as regras de escrita: concessão, dry-run e confirm).
+import { LoginRecusado, textoLoginRecusado } from './login-block.js';
 import { decidirLeitura } from './sankhya-perm.js';
 import { READ_TOOLS } from './tool-policy.js';
 import { tabelasDoSql } from './sql-tables.js';
@@ -268,7 +269,8 @@ export async function checkPerm(name, args, { codUsu, fonte, canal = 'whatsapp',
             const r = await podeTabela(fonte, u, tab, tab, heranca);
             if (r) return r;
         }
-    } catch {
+    } catch (e) {
+        if (e instanceof LoginRecusado) return textoLoginRecusado(e);
         return 'RECUSADO: não foi possível confirmar agora o acesso desta pessoa no Sankhya. Diga para tentar de novo em instantes.';
     }
     return null;

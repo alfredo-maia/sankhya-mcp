@@ -98,11 +98,10 @@ export class ErpLinksService {
     this.perUser.check([kUser]);
     this.perCompany.check([kCompany]);
 
-    const rec = await this.clients.findRecord(input.clientId);
-    if (!rec || rec.apiType !== 'legacy') {
+    const { rec, secrets } = await this.clients.acesso(input.clientId);
+    if (rec.apiType !== 'legacy') {
       throw new BadRequestException('Esta empresa não permite conferir o usuário do Sankhya por login.');
     }
-    const secrets = await this.clients.resolveSecrets(input.clientId);
     const loginShown = String(input.login ?? '').trim().slice(0, 40);
     const r = await verifyErpUser(
       {

@@ -2,6 +2,7 @@ import net from 'node:net';
 import { ClientRecord } from './client.types';
 import { ProbeKey, ToolAccess, TOOL_GROUPS } from './tool-catalog';
 import { FORA_DO_GATEWAY, runGatewayProbes } from './gateway-probes';
+import { fetchNoMesmoServidor } from './mesmo-servidor';
 
 /** Dica de VPN resolvida pelo serviço: rótulo da rede + status do túnel. */
 export interface VpnHint {
@@ -249,7 +250,7 @@ async function postRaw(
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(url, {
+    const res = await fetchNoMesmoServidor(url, {
       method: 'POST',
       headers: { Accept: 'application/json', ...headers },
       body,
@@ -493,7 +494,7 @@ async function gatewayStep(secrets: Record<string, string>): Promise<TestStep> {
     let res: Response;
     let text: string;
     try {
-      res = await fetch(authUrl, {
+      res = await fetchNoMesmoServidor(authUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',

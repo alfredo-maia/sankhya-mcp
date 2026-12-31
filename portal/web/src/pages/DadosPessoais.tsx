@@ -37,18 +37,21 @@ export function DadosPessoais({
   clientId,
   form,
   features,
+  mudaSegredos,
   onChange,
 }: {
   clientId: string;
   form: SegurancaForm;
   /** Como está no cadastro, antes de salvar a mudança. */
   features: FeaturesConfig | null | undefined;
+  /** Só o Master liga e desliga a proteção de senhas. */
+  mudaSegredos: boolean;
   onChange: (p: Partial<SegurancaForm>) => void;
 }) {
   const cadastro = segurancaDoCadastro(features);
   const ligada = form.secDados;
   const salva = cadastro.secDados;
-  const mudouProtecao = form.secMascarar !== cadastro.secMascarar || form.secBloquear !== cadastro.secBloquear;
+  const mudouProtecao = form.secMascarar !== cadastro.secMascarar || form.secBloquear !== cadastro.secBloquear || form.secSegredos !== cadastro.secSegredos;
   const [periodo, setPeriodo] = useState<Periodo>('7');
   const [dados, setDados] = useState<RespostaDados | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
@@ -96,6 +99,17 @@ export function DadosPessoais({
           >
             <Switch checked={form.secBloquear} onChange={(v) => onChange({ secBloquear: v })} on="Ligado" off="Desligado" />
           </Field>
+          <Field
+            label="Proteger senhas e chaves"
+            hint={`Senhas, tokens e chaves guardados no Sankhya chegam como [protegido]. No WhatsApp é sempre assim.${mudaSegredos ? '' : ' Seu perfil não muda esta opção.'}`}
+          >
+            <Switch checked={form.secSegredos} onChange={(v) => onChange({ secSegredos: v })} disabled={!mudaSegredos} on="Ligada" off="Desligada" />
+          </Field>
+          {!form.secSegredos && (
+            <Alert kind="warn">
+              Com a proteção desligada, senhas, tokens e chaves desta empresa podem aparecer na conversa, passar pelo fornecedor da IA e ficar no histórico. Desligue só pelo tempo necessário.
+            </Alert>
+          )}
           {mudouProtecao ? (
             <Alert kind="warn">{avisoProtecao(true)}</Alert>
           ) : (

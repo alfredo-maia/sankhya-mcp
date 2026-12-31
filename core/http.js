@@ -2,11 +2,13 @@
 // Movido de index.js sem alteração de lógica (ver index.js.bak-pre-refactor
 // para o arquivo monolítico original).
 import axios from "axios";
+import { mesmoServidor } from "./mesmo-servidor.js";
+import { GravacaoSemResposta, conferirPagina, ehGravacao, erroDeEnvio, sessaoRecusada } from "./gravacao-sem-resposta.js";
 import FormData from "form-data";
 import { BASE_URL, HTTP_TIMEOUT_MS, MAX_RELOGIN_RETRIES, ALLOW_WRITE, log, xmlEscape } from "./config.js";
 import { getSession, looksLikeSessionExpired, isSuccessStatus, extractErrorMessage } from "./session.js";
 import { precisaPaginar, paginarLoadRecords } from "./gateway-paging.js";
-import { isGatewayConfigured, gatewayAttachMode, gatewayTokenHeader, looksLikeGatewayGate, noteGate, getGatewayToken, isGatewayTransport, gatewayApiBase } from "./gateway.js";
+import { isGatewayConfigured, gatewayAttachMode, gatewayTokenHeader, looksLikeGatewayGate, noteGate, pediuToken, getGatewayToken, isGatewayTransport, gatewayApiBase } from "./gateway.js";
 
 // resourceID (opcional) vai na URL, como os clientes Flex/HTML5 do produto fazem:
 // em versões com a camada de autorização, gravar entidades do dicionário
@@ -20,6 +22,9 @@ function sessionRejected(data, retrySession) {
     if (retrySession === 'status3') return String(data?.status) === '3';
     return !!retrySession && looksLikeSessionExpired(data);
 }
+
+// A resposta põe a sessão em dúvida? Numa gravação sem prova da recusa, renova para a próxima chamada e não reenvia.
+const sessaoDuvidosa = (data) => isStatus3(data) || (typeof data === "string" && looksLikeSessionExpired(data));
 
 const resParam = (resourceID) => resourceID ? `&resourceID=${encodeURIComponent(resourceID)}` : "";
 
@@ -57,7 +62,7 @@ function gatewayRejectionOf(e) {
 // de mgeSession/cookie. Repete UMA vez, com token novo, só quando a chamada não
 // chegou a rodar: HTTP 401 do Gateway (token recusado) ou status 3 do ERP. Nunca
 // repete depois de a ação responder (mesma regra do retrySession 'status3', #137).
-async function postViaGateway(serviceName, body, { module, resourceID, retrySession, timeoutMs, json, charset = "UTF-8" }) {
+async function postViaGateway(serviceName, body, { module, resourceID, retrySession, timeoutMs, prazo, json, charset = "UTF-8", leitura = false }) {
     let force = false;
     for (let attempt = 0; ; attempt++) {
         const token = await getGatewayToken({ force });
@@ -67,25 +72,43 @@ async function postViaGateway(serviceName, body, { module, resourceID, retrySess
             : { "Authorization": `Bearer ${token}`, "Content-Type": `text/xml;charset=${charset}` };
         const start = Date.now();
         try {
-            const r = await axios.post(url, json ? { serviceName, requestBody: body } : body, { headers, timeout: timeoutMs });
+            const r = await noPrazo(prazo, timeoutMs, (timeout) => axios.post(url, json ? { serviceName, requestBody: body } : body, { headers, timeout, ...mesmoServidor(url) }));
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: json ? r.data?.status : undefined, via: "gateway" });
-            if (attempt === 0 && retrySession && isStatus3(r.data)) { force = true; continue; }
+            if (attempt === 0 && retrySession && isStatus3(r.data) && (!ehGravacao(serviceName, { leitura }) || sessaoRecusada(r.data, serviceName))) { force = true; continue; }
+            if (attempt === 0 && retrySession && sessaoDuvidosa(r.data)) await getGatewayToken({ force: true }).catch(() => {});
+            conferirPagina(r.data, serviceName, { leitura });
             return r;
         } catch (e) {
             const status = e.response?.status;
             log({ level: "error", tool: serviceName, error: e.message, httpStatus: status, via: "gateway" });
-            if (attempt === 0 && status === 401) { force = true; continue; }
-            throw gatewayRejectionOf(e) || e;
+            const recusa = gatewayRejectionOf(e);
+            // 401 sem o código do Gateway (GTW...) não prova que a gravação foi barrada antes do ERP
+            const semProva = status === 401 && !/^GTW\d+$/.test(recusa?.codigo ?? '') && ehGravacao(serviceName, { leitura });
+            const erro = (!semProva && recusa) || erroDeEnvio(e, serviceName, { leitura });
+            if (attempt === 0 && status === 401) {
+                if (!(erro instanceof GravacaoSemResposta)) { force = true; continue; }
+                await getGatewayToken({ force: true }).catch(() => {}); // a próxima chamada já sai com token novo
+            }
+            throw erro;
         }
     }
 }
 
+// Envia dentro do prazo e desconta só o tempo do envio: login e token não gastam o prazo da consulta.
+async function noPrazo(prazo, timeoutMs, enviar) {
+    if (!prazo) return enviar(timeoutMs);
+    const inicio = Date.now();
+    try { return await enviar(Math.max(1, prazo.restaMs)); } finally { prazo.restaMs -= Date.now() - inicio; }
+}
+
+// prazo: { restaMs } dividido entre várias chamadas (core/relay.js); vale no lugar de timeoutMs.
+// leitura: true quando o serviço costuma gravar, mas esta chamada só lê (consulta pelo executeJava).
 // timeoutMs: limite desta chamada; o padrão é SANKHYA_HTTP_TIMEOUT_MS. Serviços que montam
 // arquivos no servidor (ex.: AdministracaoServidorSP.getLog) passam um limite maior.
-async function callJson(serviceName, requestBody, { module = "mge", resourceID = null, retrySession = true, timeoutMs = HTTP_TIMEOUT_MS } = {}) {
+async function callJson(serviceName, requestBody, { module = "mge", resourceID = null, retrySession = true, timeoutMs = HTTP_TIMEOUT_MS, prazo = null, leitura = false } = {}) {
     if (isGatewayTransport()) {
         try {
-            const r = await postViaGateway(serviceName, requestBody, { module, resourceID, retrySession, timeoutMs, json: true });
+            const r = await postViaGateway(serviceName, requestBody, { module, resourceID, retrySession, timeoutMs, prazo, json: true, leitura });
             return { ok: isSuccessStatus(r.data), data: r.data, error: extractErrorMessage(r.data) };
         } catch (e) {
             // recusa do Gateway vira resultado com erro, como o status 0 do ERP
@@ -95,7 +118,7 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
     }
     let session = await getSession();
     let lastResult = null;
-    let attachToken = gatewayAttachMode() === "always" && isGatewayConfigured();
+    let attachToken = (gatewayAttachMode() === "always" || pediuToken()) && isGatewayConfigured();
     let gwRetried = false;
     for (let attempt = 0; attempt <= MAX_RELOGIN_RETRIES; attempt++) {
         // mgeSession na URL é obrigatório para o módulo mgecom (o Cookie sozinho não
@@ -109,16 +132,18 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
         const payload = { serviceName, requestBody };
         const start = Date.now();
         try {
-            const r = await axios.post(url, payload, { headers, timeout: timeoutMs });
+            const r = await noPrazo(prazo, timeoutMs, (timeout) => axios.post(url, payload, { headers, timeout, ...mesmoServidor(url) }));
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start, status: r.data?.status });
             if (sessionRejected(r.data, retrySession) && attempt < MAX_RELOGIN_RETRIES) {
-                session = await getSession(true);
-                continue;
+                if (!ehGravacao(serviceName, { leitura }) || sessaoRecusada(r.data, serviceName)) { session = await getSession(true); continue; }
             }
+            if (retrySession && attempt < MAX_RELOGIN_RETRIES && ehGravacao(serviceName, { leitura }) && sessaoDuvidosa(r.data)) await getSession(true).catch(() => {});
+            conferirPagina(r.data, serviceName, { leitura });
             // Opção C: trava do Gateway detectada -> obtém o access_token e re-tenta uma vez com o header `token`.
+            // Gravação não é reenviada: o texto não prova que ela foi barrada. A próxima chamada já leva o token.
             if (!isSuccessStatus(r.data) && looksLikeGatewayGate(r.data)) {
                 noteGate(r.data, serviceName);
-                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES) {
+                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES && !ehGravacao(serviceName, { leitura })) {
                     gwRetried = true;
                     attachToken = true;
                     try { await getGatewayToken({ force: true }); continue; }
@@ -130,11 +155,12 @@ async function callJson(serviceName, requestBody, { module = "mge", resourceID =
         } catch (e) {
             const status = e.response?.status;
             log({ level: "error", tool: serviceName, error: e.message, httpStatus: status });
+            const erro = erroDeEnvio(e, serviceName, { leitura });
             if (retrySession && (status === 401 || status === 403) && attempt < MAX_RELOGIN_RETRIES) {
-                session = await getSession(true);
-                continue;
+                if (!(erro instanceof GravacaoSemResposta)) { session = await getSession(true); continue; }
+                await getSession(true).catch(() => {});
             }
-            throw e;
+            throw erro;
         }
     }
     return lastResult;
@@ -148,7 +174,7 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
         return { ok: true, data: await post(xmlBody) };
     }
     let session = await getSession();
-    let attachToken = gatewayAttachMode() === "always" && isGatewayConfigured();
+    let attachToken = (gatewayAttachMode() === "always" || pediuToken()) && isGatewayConfigured();
     let gwRetried = false;
     for (let attempt = 0; attempt <= MAX_RELOGIN_RETRIES; attempt++) {
         const url = `${BASE_URL}/${module}/service.sbr?serviceName=${serviceName}&mgeSession=${session}${resParam(resourceID)}`;
@@ -159,16 +185,17 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
         }
         const start = Date.now();
         try {
-            const r = await axios.post(url, xmlBody, { headers, timeout: HTTP_TIMEOUT_MS });
+            const r = await axios.post(url, xmlBody, { headers, timeout: HTTP_TIMEOUT_MS, ...mesmoServidor(url) });
             log({ level: "info", tool: serviceName, durationMs: Date.now() - start });
             if (sessionRejected(r.data, retrySession) && attempt < MAX_RELOGIN_RETRIES) {
-                session = await getSession(true);
-                continue;
+                if (!ehGravacao(serviceName) || sessaoRecusada(r.data, serviceName)) { session = await getSession(true); continue; }
             }
+            if (retrySession && attempt < MAX_RELOGIN_RETRIES && ehGravacao(serviceName) && sessaoDuvidosa(r.data)) await getSession(true).catch(() => {});
+            conferirPagina(r.data, serviceName);
             // Opção C: trava do Gateway detectada na resposta XML -> token + re-tenta uma vez.
             if (looksLikeGatewayGate(r.data)) {
                 noteGate(r.data, serviceName);
-                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES) {
+                if (isGatewayConfigured() && !gwRetried && attempt < MAX_RELOGIN_RETRIES && !ehGravacao(serviceName)) {
                     gwRetried = true;
                     attachToken = true;
                     try { await getGatewayToken({ force: true }); continue; }
@@ -179,11 +206,12 @@ async function callXml(serviceName, xmlBody, { module = "mge", charset = "UTF-8"
         } catch (e) {
             const status = e.response?.status;
             log({ level: "error", tool: serviceName, error: e.message, httpStatus: status });
+            const erro = erroDeEnvio(e, serviceName);
             if (retrySession && (status === 401 || status === 403) && attempt < MAX_RELOGIN_RETRIES) {
-                session = await getSession(true);
-                continue;
+                if (!(erro instanceof GravacaoSemResposta)) { session = await getSession(true); continue; }
+                await getSession(true).catch(() => {});
             }
-            throw e;
+            throw erro;
         }
     }
 }
@@ -271,9 +299,10 @@ async function saveJarInSession(fileBuffer, { fileName, codJar, codModulo }) {
         const response = await axios.post(url, { serviceName, requestBody }, {
             headers: { Cookie: `JSESSIONID=${session}`, 'Content-Type': 'application/json;charset=UTF-8', Accept: 'application/json' },
             timeout: HTTP_TIMEOUT_MS, maxRedirects: 0
-        });
+        }).catch((e) => { throw erroDeEnvio(e, serviceName); });
+        conferirPagina(response.data, serviceName);
         return { sessionKey, data: response.data, formato: jarExiste ? "substituicao (com pk)" : "novo JAR (sem pk, como a tela)" };
-    });
+    }, { grava: serviceName });
     if (String(r.data?.status) !== '1') {
         // Antes a resposta do ERP era descartada e só sobrava a frase genérica.
         const rawMsg = String(r.data?.statusMessage || r.data?.responseBody?.statusMessage || "");
@@ -326,9 +355,10 @@ async function callXmlInSession(serviceName, xmlBody, session, { module = "mge" 
     const start = Date.now();
     const r = await axios.post(url, xmlBody, {
         headers: { "Cookie": `JSESSIONID=${session}`, "Content-Type": "text/xml;charset=UTF-8" },
-        timeout: HTTP_TIMEOUT_MS
-    });
+        timeout: HTTP_TIMEOUT_MS, ...mesmoServidor(url)
+    }).catch((e) => { throw erroDeEnvio(e, serviceName); });
     log({ level: "info", tool: serviceName, durationMs: Date.now() - start, pinnedSession: true });
+    conferirPagina(r.data, serviceName);
     return { ok: true, data: r.data };
 }
 
@@ -336,14 +366,22 @@ async function callXmlInSession(serviceName, xmlBody, session, { module = "mge" 
 // serviço + download). Se a sessão em cache estiver expirada ("Não autorizado",
 // página de login, servlet sem confirmação), abre outra e refaz o fluxo inteiro
 // uma vez. Seguro: com sessão expirada o Sankhya não executou nada.
-async function comSessaoFixa(fluxo) {
+// grava: serviço de gravação chamado no fluxo; com ele, só refaz com prova de que a sessão foi recusada.
+async function comSessaoFixa(fluxo, { grava = null } = {}) {
     let session = await getSession();
     for (let tentativa = 0; ; tentativa++) {
         try {
             const r = await fluxo(session);
-            if (tentativa === 0 && looksLikeSessionExpired(r?.data ?? r)) { session = await getSession(true); continue; }
+            const data = r?.data ?? r;
+            if (tentativa === 0 && (grava ? sessaoRecusada(data, grava) : looksLikeSessionExpired(data))) { session = await getSession(true); continue; }
+            if (tentativa === 0 && grava && sessaoDuvidosa(data)) await getSession(true).catch(() => {});
             return r;
         } catch (e) {
+            if (e instanceof GravacaoSemResposta) {
+                const { response, data } = e.cause ?? {};
+                if ([401, 403].includes(response?.status) || sessaoDuvidosa(data)) await getSession(true).catch(() => {});
+                throw e;
+            }
             const expirou = /não confirmou o upload|sess(ã|a)o/i.test(e.message) || e.response?.status === 401 || e.response?.status === 403;
             if (tentativa === 0 && expirou) { session = await getSession(true); continue; }
             throw e;

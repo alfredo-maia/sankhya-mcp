@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
-import { api, ApiError, type ClientPublic, type VpnNetwork, type VpnTestResult, type VpnType } from '../api';
+import { api, ApiError, type ClientPublic, type UserPublic, type VpnNetwork, type VpnTestResult, type VpnType } from '../api';
 import {
   Button,
   Input,
@@ -60,6 +60,7 @@ const FAIL_LABEL: Record<string, string> = {
   error: 'Falha ao conectar',
 };
 function netState(n: VpnNetwork): { tone: 'ok' | 'warn' | 'err' | 'off'; label: string } {
+  if (n.pendente) return { tone: 'warn', label: 'Aguardando aprovação' };
   if (!n.active) return { tone: 'off', label: 'Desligada' };
   if (!n.isActive) return { tone: 'off', label: 'Desconectada' };
   if (n.status === 'up') return { tone: 'ok', label: 'Conectada' };
@@ -96,9 +97,11 @@ const EMPTY = {
   notes: '',
 };
 
-export function VpnNetworks() {
+/** `admin`: (Master) muda qualquer rede e aprova; o Administrador muda as que o servidor deixar (`podeEditar`). */
+export function VpnNetworks({ admin }: { admin: boolean }) {
   const [nets, setNets] = useState<VpnNetwork[]>([]);
   const [clients, setClients] = useState<ClientPublic[]>([]);
+  const [users, setUsers] = useState<UserPublic[]>([]);
   const [, setTick] = useState(0);
   const [loaded, setLoaded] = useState(false);
   // falha ao carregar a lista: nunca vira "nenhuma rede cadastrada"
@@ -117,10 +120,12 @@ export function VpnNetworks() {
   async function load() {
     setLoadErr(null);
     try {
-      const [v, c] = await Promise.all([
+      const [v, c, u] = await Promise.all([
         api.listVpn(),
         api.listClients().catch(() => null),
+        admin ? api.listUsers().catch(() => []) : [],
       ]);
+      setUsers(u);
       setNets(v);
       setClients(c ?? []);
       setClientsOk(c !== null);
@@ -206,7 +211,8 @@ export function VpnNetworks() {
       if (form.password) dto.password = form.password;
       if (form.trustedCert.trim()) dto.trustedCert = form.trustedCert.trim();
       if (editing) {
-        dto.notes = form.notes.trim(); // vazio limpa o campo na API (vira null)
+        // vazio limpa o campo; sem mudança não vai, porque pode haver anotação que a pessoa não vê
+        if (form.notes.trim() !== (editing.notes ?? '')) dto.notes = form.notes.trim();
         await api.updateVpn(editing.id, dto);
       } else {
         if (form.notes.trim()) dto.notes = form.notes.trim();
@@ -237,7 +243,8 @@ export function VpnNetworks() {
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
 
   function askTest(n: VpnNetwork) {
-    if (n.isActive && n.status === 'up') setConfirmTest(n);
+    // em uso por empresa de fora do alcance: o servidor só informa o estado, sem reconectar
+    if (n.isActive && n.status === 'up' && n.podeDesconectar !== false) setConfirmTest(n);
     else void runTest(n);
   }
 
@@ -266,6 +273,26 @@ export function VpnNetworks() {
       setErr(e instanceof ApiError ? e.message : 'Falha ao desconectar a VPN');
     } finally {
       setDisconnecting(null);
+      await load();
+    }
+  }
+
+  // guarda a rede como estava na tela: a aprovação vale só para ela
+  const [aprovando, setAprovando] = useState<VpnNetwork | null>(null);
+  const [aprovarBusy, setAprovarBusy] = useState(false);
+  const autorDe = (n: VpnNetwork) => users.find((u) => u.id === n.createdBy && (n.pendente || u.role !== 'admin'));
+
+  async function aprovar() {
+    if (!aprovando) return;
+    setErr(null);
+    setAprovarBusy(true);
+    try {
+      await api.aprovarVpn(aprovando.id, aprovando.updatedAt);
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Não foi possível aprovar a VPN.');
+    } finally {
+      setAprovando(null);
+      setAprovarBusy(false);
       await load();
     }
   }
@@ -336,7 +363,7 @@ export function VpnNetworks() {
           <ul {...stylex.props(s.list)} aria-label="Redes VPN cadastradas">
             {nets.map((n) => {
               const st = netState(n);
-              const users = clients.filter((c) => c.vpnNetworkId === n.id);
+              const usam = clients.filter((c) => c.vpnNetworkId === n.id);
               return (
                 <li key={n.id} {...stylex.props(s.item)}>
                   <div {...stylex.props(s.head)}>
@@ -351,7 +378,17 @@ export function VpnNetworks() {
                       )}
                     </div>
                     <span {...stylex.props(s.actions)}>
-                      {n.active && (
+                      {admin && n.pendente && (
+                        <button
+                          type="button"
+                          onClick={() => setAprovando(n)}
+                          aria-label={`Aprovar a VPN ${n.label}`}
+                          {...stylex.props(ui.textAction, s.textAction)}
+                        >
+                          Aprovar
+                        </button>
+                      )}
+                      {n.active && !n.pendente && (
                         <button
                           type="button"
                           onClick={() => askTest(n)}
@@ -363,7 +400,7 @@ export function VpnNetworks() {
                           {testing === n.id ? 'Testando…' : 'Testar'}
                         </button>
                       )}
-                      {n.isActive && (
+                      {n.isActive && n.podeDesconectar !== false && (
                         <button
                           type="button"
                           onClick={() => void disconnect(n)}
@@ -375,21 +412,25 @@ export function VpnNetworks() {
                           {disconnecting === n.id ? 'Desconectando…' : 'Desconectar'}
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => openEdit(n)}
-                        {...stylex.props(ui.textAction, s.textAction)}
-                      >
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRemoving(n)}
-                        aria-label={`Excluir a rede ${n.label}`}
-                        {...stylex.props(ui.textAction, ui.textActionDanger)}
-                      >
-                        Excluir
-                      </button>
+                      {(admin || n.podeEditar) && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(n)}
+                            {...stylex.props(ui.textAction, s.textAction)}
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRemoving(n)}
+                            aria-label={`Excluir a rede ${n.label}`}
+                            {...stylex.props(ui.textAction, ui.textActionDanger)}
+                          >
+                            Excluir
+                          </button>
+                        </>
+                      )}
                     </span>
                   </div>
                   <div {...stylex.props(s.details)}>
@@ -401,23 +442,28 @@ export function VpnNetworks() {
                         Rotas recebidas <span {...stylex.props(ui.mono, s.detailVal)}>{n.routes!.join(', ')}</span>
                       </span>
                     )}
+                    {autorDe(n) && (
+                      <span>
+                        Cadastrada por <span {...stylex.props(s.detailVal)}>{autorDe(n)!.name}</span>
+                      </span>
+                    )}
                     {!n.hasCredential && <span>Sem usuário e senha</span>}
-                    {clientsOk && users.length === 0 && <span>Nenhum cliente</span>}
+                    {clientsOk && usam.length === 0 && <span>Nenhum cliente</span>}
                   </div>
                   {n.isActive && n.lastError && (
                     <span {...stylex.props(s.netErr)} role="status">
                       {n.lastError}
                     </span>
                   )}
-                  {users.length > 0 && (
+                  {usam.length > 0 && (
                     <div {...stylex.props(s.usedBy)}>
                       <span>Usada por:</span>
-                      {users.map((c, i) => (
+                      {usam.map((c, i) => (
                         <span key={c.id} {...stylex.props(s.usedByItem)}>
                           {c.name}
                           <span>
                             <EnvBadge environment={c.environment} />
-                            {i < users.length - 1 && <span aria-hidden="true">,</span>}
+                            {i < usam.length - 1 && <span aria-hidden="true">,</span>}
                           </span>
                         </span>
                       ))}
@@ -456,6 +502,13 @@ export function VpnNetworks() {
           </>
         }
       >
+        {!admin && (
+          <span {...stylex.props(s.hint)}>
+            {editing && !editing.pendente
+              ? 'Mudar o gateway, o tipo, o usuário, a senha ou o certificado desconecta esta VPN até ela ser aprovada de novo.'
+              : 'A VPN só conecta depois de aprovada.'}
+          </span>
+        )}
         <Field label="Rótulo">
           <Input
             value={form.label}
@@ -541,6 +594,20 @@ export function VpnNetworks() {
           A VPN {confirmTest?.label} já está conectada. Testar de novo derruba e sobe o túnel
           dela, e os clientes que dependem dela ficam sem acesso por alguns segundos. As outras
           VPNs não são afetadas.
+        </span>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={aprovando !== null}
+        title={aprovando ? `Aprovar a VPN ${aprovando.label}?` : 'Aprovar VPN?'}
+        confirmLabel="Aprovar"
+        busy={aprovarBusy}
+        onConfirm={() => void aprovar()}
+        onCancel={() => setAprovando(null)}
+      >
+        <span>
+          Ela passa a poder conectar em {aprovando?.gateway}. As rotas que esse gateway enviar valem para o servidor
+          inteiro: aprove só se você reconhece a empresa e o endereço.
         </span>
       </ConfirmDialog>
 
