@@ -127,6 +127,8 @@ const PAR_NO_TEXTO = new RegExp(`(\\\\?"(?:${NOMES})\\\\?"\\s*:\\s*\\\\?"([\\w$.
 /** Resposta f0, f1... sem os nomes: vale a lista pedida; sem lista reconhecida, nada passa. */
 const nomeNaPosicao = (regra, i) => (regra.listas.length ? regra.listas.map((l) => l[i]).find((n) => n && regra.campo(n)) : null);
 
+const nomeDoCampo = (f) => { const n = f?.name ?? f?.fieldName ?? f?.nome ?? f; const t = n?.$ ?? n; return typeof t === 'string' ? t.trim() : ''; };
+
 // `nomes`: campos do JSON posicional do Sankhya (metadata.fields.field → f0, f1...)
 function maskJson(v, regra, nomes = null) {
     if (typeof v === 'string') return maskTexto(v, regra);
@@ -135,15 +137,15 @@ function maskJson(v, regra, nomes = null) {
     if (!v || typeof v !== 'object') return v;
     if (regra.daLinha && v.CHAVE !== undefined && v.TEXTO !== undefined) regra = regra.daLinha(v.CHAVE);
     // DbExplorer: fieldsMetadata + rows (posicional)
-    const colunas = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => f?.name) : null;
+    const colunas = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map(nomeDoCampo) : null;
     const meta = v.metadata?.fields?.field;
-    const pos = meta ? [meta].flat().map((f) => f?.name) : nomes;
+    const pos = meta ? [meta].flat().map(nomeDoCampo) : nomes;
     // {name: 'TELEFONE', value: '...'}
     const par = NOME_DO_PAR.map((k) => v[k]?.$ ?? v[k]).find((n) => typeof n === 'string' && regra.campo(n));
     const out = {};
     for (const [k, x] of Object.entries(v)) {
         const f = (pos || regra.listas) && /^f(\d+)$/.exec(k);
-        if (f && !pos && !regra.listas.length) { out[k] = trocarTudo(x, regra.padrao, null, regra); continue; }
+        if (f && !pos?.[Number(f[1])] && regra.listas && !regra.listas.length) { out[k] = trocarTudo(x, regra.padrao, null, regra); continue; }
         const nome = f ? pos?.[Number(f[1])] || (regra.listas ? nomeNaPosicao(regra, Number(f[1])) : k) : par && EH_VALOR.has(k) ? par : k;
         const marca = regra.campo(nome);
         if (marca) out[k] = trocarTudo(x, marca, nome, regra);
@@ -152,7 +154,9 @@ function maskJson(v, regra, nomes = null) {
             out[k] = x.map((row) => {
                 if (!Array.isArray(row)) return maskJson(row, regra);
                 const r = iChave < 0 ? regra : regra.daLinha(row[iChave]);
-                return row.map((c, i) => (r.campo(colunas[i]) ? trocarTudo(c, r.campo(colunas[i]), colunas[i], r) : maskJson(c, r)));
+                // coluna sem nome no cabeçalho: vale a posição pedida
+                const semNome = r.listas && row.some((c, i) => !colunas[i]) ? linhaPosicional(row, r) : null;
+                return row.map((c, i) => (semNome && !colunas[i] ? semNome[i] : r.campo(colunas[i]) ? trocarTudo(c, r.campo(colunas[i]), colunas[i], r) : maskJson(c, r)));
             });
         } else out[k] = maskJson(x, regra, pos);
     }
@@ -326,7 +330,7 @@ export function medirTexto(text, relatorio = {}) {
         if (Array.isArray(v)) { v.forEach((x) => json(x, nomes)); return; }
         if (!v || typeof v !== 'object') return;
         const meta = v.metadata?.fields?.field;
-        const pos = meta ? [meta].flat().map((f) => f?.name) : nomes;
+        const pos = meta ? [meta].flat().map(nomeDoCampo) : nomes;
         const cats = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => categoria(f?.name)) : null;
         for (const [k, x] of Object.entries(v)) {
             if (k === 'metadata' && meta) continue;

@@ -1,8 +1,8 @@
 # Issue #204 — Senhas, tokens e chaves guardados no ERP
 
 ### AC-01: Senha, token e chave não chegam à IA, salvo na empresa que desligou
-Sem nenhuma opção gravada, os campos do dicionário saem `[protegido]` em JSON, XML, par de nome e valor e resposta por posição. Se o pedido cita um segredo fora de uma lista reconhecida, nenhuma linha sem nome passa. O gateway real confirma em sete cadastros do ERP, com e sem as opções.
-**Prova:** `node tests/segredos.test.js && node tests/lgpd-protecao-gateway.test.js`
+Sem nenhuma opção gravada, os campos do dicionário saem `[protegido]` em JSON, XML, par de nome e valor e resposta por posição. Se o pedido cita um segredo fora de uma lista reconhecida, nenhum valor sem nome passa. O gateway real confirma em sete cadastros do ERP, com e sem as opções.
+**Prova:** `node tests/segredos.test.js && node tests/segredos-formatos.test.js && node tests/lgpd-protecao-gateway.test.js`
 
 ### AC-02: Trocar o nome do campo é recusado
 Apelido, expressão, subconsulta, união com `*` de tabela com senha, SQL em texto montado em partes e relatório agrupado pelo campo são recusados antes de chegar ao ERP, com o nome em qualquer caixa.
@@ -10,11 +10,11 @@ Apelido, expressão, subconsulta, união com `*` de tabela com senha, SQL em tex
 
 ### AC-03: Parâmetro de senha sai escondido, e o comum aparece
 Em `TSIPAR`, `TEXTO` é escondido quando a `CHAVE` é de senha, vem vazia ou não é conhecida, inclusive em linha de total, com `OR`, junção, `LIKE` e relatório.
-**Prova:** `node tests/segredos.test.js`
+**Prova:** `node tests/segredos.test.js && node tests/segredos-formatos.test.js`
 
 ### AC-04: O que não é segredo continua igual
 Com as opções desligadas, resposta sem senha volta idêntica. Data da senha, indicador, chave da nota e `ID_INTERNO` aparecem. `PIVOT` e `WITH` de vendas funcionam. Máscara, folha, WhatsApp e relatório seguem passando.
-**Prova:** `node tests/segredos.test.js && node tests/lgpd-protecao.test.js && node tests/lgpd-folha.test.js && node tests/lgpd-channel.test.js && node tests/relatorio.test.js`
+**Prova:** `node tests/segredos.test.js && node tests/segredos-formatos.test.js && node tests/lgpd-protecao.test.js && node tests/lgpd-folha.test.js && node tests/lgpd-channel.test.js && node tests/relatorio.test.js`
 
 ### AC-05: A opção por empresa desliga só naquela empresa
 `protegerSegredos: false` devolve a senha e aceita o apelido só ali, sem desligar a máscara de dados pessoais. Sem empresa, sem a opção ou com outro valor, protege. No WhatsApp nunca desliga. Se a empresa muda no meio da chamada, vale a mais forte, inclusive para o apelido já aceito.

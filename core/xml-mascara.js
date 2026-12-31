@@ -7,9 +7,15 @@ export const VALOR_DO_PAR = ['value', 'valor', 'content', 'conteudo', 'text'];
 
 const NOMES = new Set(NOME_DO_PAR.map((n) => n.toLowerCase()));
 const VALORES = new Set(VALOR_DO_PAR);
-const NOME_NO_ATRIBUTO = new RegExp(`(?:^|\\s)(?:${NOME_DO_PAR.join('|')})\\s*=\\s*(?:"([^"]{0,128})"|'([^']{0,128})')`, 'i');
-const ATRIBUTO = /((?:^|\s)([A-Za-z_][\w$]{0,127})\s*=\s*)("[^"]*"|'[^']*')/g;
-const TAG = /<(\/?)(?:\w{1,64}:)?([A-Za-z_][\w$]{0,127})(\s[^<>]*|\/)?>/y;
+const ATRIBUTO = /((?:^|\s)(?:\w{1,64}:)?([A-Za-z_][\w$]{0,127})\s*=\s*)("[^"]*"|'[^']*'|[^\s"'<>=]+)/g;
+// `>` dentro de aspas não fecha a tag; se as aspas não fecham (texto cortado), vale o primeiro `>`
+const TAG = /<(\/?)(?:\w{1,64}:)?([A-Za-z_][\w$]{0,127})(\s(?:[^<>"']|"[^"]*"|'[^']*')*|\/)?>/y;
+const TAG_CORTADA = /<(\/?)(?:\w{1,64}:)?([A-Za-z_][\w$]{0,127})(\s[^<>]*)>/y;
+const ESTRUTURA = /^(?:type|tipo|xmlns|nil)$/i;
+
+const semAspas = (v) => (/^["']/.test(v) ? v.slice(1, -1) : v);
+/** Nomes de campo citados nos atributos da tag. */
+const nomesNosAtributos = (attrs) => [...attrs.matchAll(ATRIBUTO)].filter((m) => NOMES.has(m[2].toLowerCase())).map((m) => semAspas(m[3]).trim()).filter((n) => n.length <= 128);
 
 /** Separa o XML em tags e trechos de valor. CDATA e comentário fazem parte do trecho. */
 function separar(s) {
@@ -28,12 +34,13 @@ function separar(s) {
         if (p < 0) break;
         valor += s.slice(i, p); i = p;
         if (especial('<![CDATA[', ']]>', true) || especial('<!--', '-->', false)) continue;
-        TAG.lastIndex = i; const m = TAG.exec(s);
+        TAG.lastIndex = TAG_CORTADA.lastIndex = i; const m = TAG.exec(s) ?? TAG_CORTADA.exec(s);
         if (!m) { valor += '<'; i += 1; continue; }
         fecharTrecho(i);
         const attrs = m[3] ?? '';
-        partes.push({ de: i, ate: TAG.lastIndex, tag: m[2], fecha: m[1] === '/', attrs, vazia: attrs.endsWith('/') });
-        i = inicio = TAG.lastIndex;
+        const fim = i + m[0].length;
+        partes.push({ de: i, ate: fim, tag: m[2], fecha: m[1] === '/', attrs, vazia: attrs.endsWith('/') });
+        i = inicio = fim;
     }
     valor += s.slice(i); fecharTrecho(s.length);
     return partes;
@@ -80,7 +87,7 @@ function blocosDeNomes(partes) {
         if (/^f\d+$/i.test(p.tag)) { novo = true; return; }
         if (p.tag.toLowerCase() !== 'field') return;
         if (novo) { blocos.push({ i, nomes: [] }); novo = false; }
-        const n = NOME_NO_ATRIBUTO.exec(p.attrs); blocos.at(-1).nomes.push(n?.[1] ?? n?.[2] ?? '');
+        blocos.at(-1).nomes.push(nomesNosAtributos(p.attrs)[0] ?? '');
     });
     return blocos.filter((b) => b.nomes.some(Boolean));
 }
@@ -117,18 +124,20 @@ export function mascararXml(s, regra, troca, nomeNaPosicao) {
         }
         if (p.fecha) return;
         while (blocos[bloco + 1]?.i <= i) bloco += 1;
-        const a = NOME_NO_ATRIBUTO.exec(p.attrs);
-        const nome = [p.tag, p.irmao, a?.[1] ?? a?.[2]].find(protegido);
+        const citados = p.attrs ? nomesNosAtributos(p.attrs) : [];
+        const nome = [p.tag, p.irmao, ...citados].find(protegido);
         const dono = nome ? { nome } : daPosicao(p.tag);
         const attrs = p.attrs.replace(ATRIBUTO, (m, antes, attr, valor) => {
-            const quem = VALORES.has(attr.toLowerCase()) ? dono : daPosicao(attr);
-            const marca = quem && marcaDe(quem, valor.slice(1, -1));
+            const a = attr.toLowerCase();
+            // dentro de um campo protegido, o valor pode estar em qualquer atributo da tag filha
+            const quem = (VALORES.has(a) ? dono : daPosicao(attr)) ?? (NOMES.has(a) || ESTRUTURA.test(a) ? null : donos.at(-1));
+            const marca = quem && marcaDe(quem, semAspas(valor));
             return marca ? `${antes}"${marca}"` : m;
         });
         if (attrs !== p.attrs) por(p, s.slice(p.de, p.ate - 1 - p.attrs.length) + attrs + '>');
         if (!dono || p.vazia) return;
         // <column name="TELEFONE"><description>Telefone</description>: rótulo não é valor. Em segredo, nada passa.
-        const fim = dono.nome && !protegido(p.tag) && dono.nome === (a?.[1] ?? a?.[2]) && !regra.segredo?.(dono.nome) ? Math.min(p.fim, p.filha) : p.fim;
+        const fim = dono.nome && !protegido(p.tag) && citados.includes(dono.nome) && !regra.segredo?.(dono.nome) ? Math.min(p.fim, p.filha) : p.fim;
         donos.push({ ...dono, fim: Math.min(fim, donos.at(-1)?.fim ?? Infinity) });
     });
     return ate ? out.join('') + s.slice(ate) : s;

@@ -275,6 +275,9 @@ function respostaDaFolha(name, args) {
     return (s.length > 100_000 || semTotaisDeFolha(s, (n) => isPersonalField(n, daFolha)) === null) && daFolha;
 }
 
+/** SELECT * em tabela com senha: a senha vem sem ser citada. */
+const sqlTrazTudo = (payload) => textos(payload).some((t) => /\bselect\b/i.test(t) && t.includes('*') && TABELA_COM_SEGREDO.test(t) && /(?:\bselect\s*|[,.]\s*)\*/i.test(limpar(t)));
+
 /**
  * Listas de campos pedidas ao serviço genérico, para a resposta que só traz a posição. Pedido que cita um segredo
  * fora de uma lista reconhecida volta []: a posição dele é desconhecida, e nenhuma linha sem nome passa.
@@ -297,7 +300,7 @@ function listasPedidas(payload, prot, parametros) {
         const segredo = regraDe({}, null, false, parametros).campo;
         const nas = new Set(listas.flat().map((n) => n.split('.').pop().toUpperCase()));
         const citados = new Set(textos(payload, true).flatMap((x) => x.match(PALAVRA) ?? []));
-        if ([...citados].some((n) => segredo(n) && !nas.has(n.split('.').pop().toUpperCase()))) return [];
+        if (sqlTrazTudo(payload) || [...citados].some((n) => segredo(n) && !nas.has(n.split('.').pop().toUpperCase()))) return [];
     }
     return prot.mascarar || prot.bloquear || listas.some((l) => l.some((n) => campo(n))) ? listas : null;
 }
@@ -370,7 +373,8 @@ export async function comProtecao(ctx, request, chamar, recusar, recusas) {
     if (!(prot.mascarar || prot.bloquear || prot.segredos)) return result;
     const abertos = argumentos(name, args ?? {});
     const parametros = prot.segredos ? leParametros(name, textos(abertos), limpar, abertos) : null;
-    const listas = name === 'mge_generic_raw_service' ? listasPedidas(abertos.payload, prot, parametros) : null;
+    // nas outras ferramentas, só o pedido que cita um segredo exige o nome de cada valor
+    const listas = name === 'mge_generic_raw_service' ? listasPedidas(abertos.payload, prot, parametros) : listasPedidas(abertos, { segredos: prot.segredos }, parametros);
     if (!(prot.mascarar || prot.bloquear)) return maskSegredos(result, listas, parametros);
     return maskResult(result, regraDe(prot, listas, respostaDaFolha(name, abertos), parametros));
 }
