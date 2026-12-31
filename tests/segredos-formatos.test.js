@@ -199,6 +199,17 @@ for (const [n, ent, s] of casos) for (const [tool, args] of [['mge_crud_find', e
 }
 for (const x of ['<p><name>STATUS</name><key>false</key><value>A</value></p>', '<m>x &amp; <![CDATA[<r><STATUS>A</STATUS></r>]]> y</m>']) assert.equal(await chama('mge_crud_find', {}, x), x);
 { const r = await chama('mge_crud_find', {}, `<p><name>COD</name><key>1</key><value>visto</value><name>INTERNO</name><key>2</key><value>${V}</value><name>TIPO</name><value>livre</value></p>`); assert.ok(r.includes('visto') && r.includes('livre') && !r.includes(VAZOU), r); }
+// par de nome e valor em todas as ordens, com até duas informações extras, em um ou dois pares
+{
+    const ordens = (l) => (l.length < 2 ? [l] : l.flatMap((x, i) => ordens([...l.slice(0, i), ...l.slice(i + 1)]).map((r) => [x, ...r])));
+    for (const [n, ent, s] of casos) for (const [tool, args] of [['mge_crud_find', ent], [RAW, { payload: { ...ent, x: n } }]]) for (const [a, b] of [['name', 'value'], ['campo', 'conteudo']])
+        for (const extras of [[], [['key', 'false']], [['chave', 'S'], ['column', '1']], [['key', 'false'], ['tipo', 'S']]]) for (const ordem of ordens([[a, '@N'], [b, '@V'], ...extras])) {
+            const de = (f, sep = '') => (nome, valor) => ordem.map(([k, v]) => f(k, v.replace('@N', nome).replace('@V', valor))).join(sep);
+            const tags = de((k, v) => `<${k}>${v}</${k}>`); const attrs = de((k, v) => `${k}="${v}"`, ' '); const obj = (nome, valor) => Object.fromEntries(ordem.map(([k, v]) => [k, v.replace('@N', nome).replace('@V', valor)]));
+            for (const x of [`<p>${tags(n, V)}</p>`, `<p>${tags('COD', '7')}${tags(n, V)}</p>`, `<p>${tags(n, V)}${tags('COD', '7')}</p>`, `<p>${tags('COD', '7')}${tags(n, V)}${tags('TIPO', '8')}</p>`, `<r><p>${tags('COD', '7')}</p><p>${tags(n, V)}</p></r>`, `<p ${attrs(n, V)}/>`, `<r><p ${attrs('COD', '7')}/><p ${attrs(n, V)}/></r>`,
+                ...[obj(n, V), [obj('COD', '7'), obj(n, V)], { itens: [obj(n, V), obj('COD', '7')] }].map((o) => JSON.stringify(o))]) { const r = await chama(tool, args, x, s); assert.ok(!r.includes(VAZOU), x); if (/^<r>|^\[/.test(x)) assert.ok(r.includes('7'), `escondeu o comum: ${x}\n${r}`); }
+        }
+}
 // a palavra INTERNO como valor de uma coluna comum não esconde a coluna
 for (const o of [{ columns: ['STATUS', 'TIPO'], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }, { fieldsMetadata: [{ name: 'STATUS' }, { name: 'TIPO' }], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }]) for (const [tool, args] of [['mge_crud_find', {}], [SQL, { sql: 'SELECT STATUS, TIPO FROM AD_LISTA' }]]) assert.equal(await chama(tool, args, JSON.stringify(o)), JSON.stringify(o));
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }

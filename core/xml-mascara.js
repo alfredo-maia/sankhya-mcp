@@ -88,7 +88,7 @@ function parear(partes) {
 
 /**
  * <nome>SENHA</nome><tipo>S</tipo><valor>v</valor>: entre tags irmãs, o valor é do nome anterior. Se o grupo começa
- * pelo valor, a ordem é a inversa: ele é do nome seguinte e, na dúvida, também do anterior.
+ * pelo valor ou termina por um nome, a ordem pode ser a inversa: ele é do nome seguinte e, na dúvida, também do anterior.
  */
 function irmaos(partes, protegido) {
     const grupos = [{ nomes: [], itens: [] }];
@@ -103,7 +103,7 @@ function irmaos(partes, protegido) {
                 depoisDeValor = false;
             }
         };
-        const inverso = !itens[0].nome;
+        const inverso = !itens[0].nome || !!itens.at(-1).nome; // há nome depois do último valor: não se sabe de que lado é o par
         for (const x of itens) if (x.p) x.p.irmaos = [];
         ligar(itens); if (inverso) ligar(itens.reverse());
     };
