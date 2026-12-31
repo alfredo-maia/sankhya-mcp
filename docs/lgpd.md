@@ -124,4 +124,6 @@ A medição conta **depois** da proteção: o que virou `[protegido]` ou `[bloqu
 
 ## Próximas etapas
 
+Permissão por pessoa para ver dado pessoal na conversa: [decisão e plano](acesso-dados-pessoais.md).
+
 Opção para nome e razão social, senhas em campos do ERP e conferência dos campos próprios (`AD_`) de cada cliente. Histórico: issues [#187](https://github.com/alfredo-maia/sankhya-mcp/issues/187), [#191](https://github.com/alfredo-maia/sankhya-mcp/issues/191), [#194](https://github.com/alfredo-maia/sankhya-mcp/issues/194), [#196](https://github.com/alfredo-maia/sankhya-mcp/issues/196) e [#202](https://github.com/alfredo-maia/sankhya-mcp/issues/202).
