@@ -74,6 +74,10 @@ for (const [n, ent, s] of casos) for (const total of [1, 2, 3, 4]) for (const ch
 }
 // a resposta traz o próprio cabeçalho, em ordem diferente da pedida, em qualquer ferramenta
 for (const [n, ent, s] of casos) for (const H of ['fields', 'columns', 'COLUNAS']) for (const cab of [['COD', n], `COD,${n}`, [{ name: 'COD' }, { name: n }]]) for (const [tool, args] of [[RAW, { payload: { ...ent, fields: `${n},COD` } }], [RAW, { payload: { ...ent, x: 1 } }], ['mge_crud_find', ent]]) for (const o of [{ [H]: cab, values: ['7', V] }, { [H]: cab, rows: [['7', V], ['8', V], ['9', V]] }, { rows: [['7', V]], [H]: cab }]) { const r = await chama(tool, args, JSON.stringify(o), s); assert.ok(!r.includes(VAZOU), `${JSON.stringify(o)}\n${r}`); if (tool === 'mge_crud_find') assert.match(r, /"7"/); }
+for (const [n, ent, s] of casos) for (const h of ['COD,', '']) for (const x of [`<fieldset list="${h}${n}"/>`, `<fields>${h}${n}</fields>`]) for (const e of h ? [`<e f0="7" f1="${V}"/>`, `<e><f0>7</f0><f1>${V}</f1></e>`] : [`<e f0='${V}'/>`, `<e><f0>${V}</f0></e>`]) assert.ok(!(await chama('mge_crud_find', ent, `<r>${x}${e}</r>`, s)).includes(VAZOU), x + e);
+for (const [n, ent, s] of casos) for (const o of [{ columns: [n], rows: [[V], [V]] }, { columns: n, values: [V] }]) assert.ok(!(await chama('mge_crud_find', ent, JSON.stringify(o), s)).includes(VAZOU), JSON.stringify(o));
+// a palavra INTERNO como valor de uma coluna comum não esconde a coluna
+for (const o of [{ columns: ['STATUS', 'TIPO'], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }, { fieldsMetadata: [{ name: 'STATUS' }, { name: 'TIPO' }], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }]) for (const [tool, args] of [['mge_crud_find', {}], [SQL, { sql: 'SELECT STATUS, TIPO FROM AD_LISTA' }]]) assert.equal(await chama(tool, args, JSON.stringify(o)), JSON.stringify(o));
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }
 
 // ── texto feito para travar: custo proporcional ao tamanho ──

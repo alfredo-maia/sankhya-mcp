@@ -130,26 +130,30 @@ const PAR_INVERTIDO = new RegExp(String.raw`(\\?"(?:${VALORES})\\?"\s*:\s*)(${VA
 /** Resposta f0, f1... sem os nomes: vale a lista pedida; sem lista reconhecida, nada passa. */
 const nomeNaPosicao = (regra, i) => (regra.listas.length ? regra.listas.map((l) => l[i]).find((n) => n && regra.campo(n)) : null);
 
-const EH_CABECALHO = /^(?:fields?|fieldset|campos?|colunas?|columns?|headers?|cabecalho|names?|nomes?)$/i;
+const EH_CABECALHO = /^(?:fields?|fieldset|campos?|colunas?|columns?|headers?|cabecalho|names?|nomes?|fieldsMetadata)$/i;
 // XML: <fieldset list="CODUSU,SENHA"/> ou <fields>CODUSU,SENHA</fields>
-const CABECALHO_XML = /(?:\b(?:list|fields?|campos|colunas|columns|headers?)\s*=\s*["']|<(?:fields?|fieldset|campos|colunas|columns|headers?|cabecalho)>\s*(?:<!\[CDATA\[)?)([\w$.]{1,128}(?:\s{0,3}[,;]\s{0,3}[\w$.]{1,128}){1,499})/gi;
+const CABECALHO_XML = /(?:\b(?:list|fields?|campos|colunas|columns|headers?)\s*=\s*["']|<(?:fields?|fieldset|campos|colunas|columns|headers?|cabecalho)>\s*(?:<!\[CDATA\[)?)([\w$.]{1,128}(?:\s{0,3}[,;]\s{0,3}[\w$.]{1,128}){0,499})(?=\s{0,9}(?:["'<]|\]\]>))/gi;
 const IDENTIFICADOR = /^[A-Za-z_][\w$.]{0,127}$/;
 
 /**
  * Cabeçalhos que vêm na própria resposta ({columns: ['CODUSU', 'SENHA'], rows: [[7, 'v']]}), em qualquer ordem e lugar.
- * Somam-se às listas pedidas: a posição protegida em qualquer uma delas é escondida.
+ * Somam-se às listas pedidas: a posição protegida em qualquer uma delas é escondida. Sem cabeçalho declarado, a primeira
+ * linha só de nomes faz esse papel; com ele, é dado (uma coluna TIPO pode valer 'INTERNO').
  */
 function comCabecalhos(v, regra, listasEmTexto = []) {
-    const achados = new Map();
+    const achados = new Map(); const primeiras = []; let declarado = false;
+    const ehLista = (nomes) => nomes.length > 0 && nomes.length <= 500 && nomes.every((n) => IDENTIFICADOR.test(n));
     const guardar = (nomes) => { if (nomes.length <= 500 && nomes.every((n) => IDENTIFICADOR.test(n)) && nomes.some((n) => regra.campo(n))) achados.set(nomes.join(','), nomes); };
     (function andar(x, chave) {
-        if (typeof x === 'string') { if (EH_CABECALHO.test(chave) && x.length < 20_000) guardar(x.split(/[\s,;]+/).filter(Boolean)); return; }
+        if (typeof x === 'string') { if (EH_CABECALHO.test(chave) && x.length < 20_000) { const l = x.split(/[\s,;]+/).filter(Boolean); if (ehLista(l)) { declarado = true; guardar(l); } } return; }
         if (!x || typeof x !== 'object') return;
         if (Array.isArray(x)) {
-            if (x.length && x.length <= 500) guardar(x.map(nomeDoCampo));
+            if (x.length <= 500 && (EH_CABECALHO.test(chave) || (x[0] && typeof x[0] === 'object' && !Array.isArray(x[0])))) { const l = x.map(nomeDoCampo); if (ehLista(l)) { declarado ||= EH_CABECALHO.test(chave); guardar(l); } }
+            if (Array.isArray(x[0]) && x[0].length <= 500) primeiras.push(x[0]);
             for (const y of x) if (y && typeof y === 'object') andar(y, chave);
         } else for (const [k, y] of Object.entries(x)) andar(y, k);
     }(v, ''));
+    if (!declarado) for (const x of primeiras) guardar(x.map(nomeDoCampo));
     for (const x of listasEmTexto) guardar(x.split(/[\s,;]+/).filter(Boolean));
     if (!achados.size) return regra;
     const listas = Object.assign([...(regra.listas ?? []), ...achados.values()], { segredo: regra.listas?.segredo });
@@ -253,7 +257,7 @@ function mascararJsonNoTexto(s, regra) {
 
 function maskXml(xml, regra) {
     let s = mascararJsonNoTexto(xml, regra);
-    if (/<f\d/i.test(s)) regra = comCabecalhos(null, regra, [...s.matchAll(CABECALHO_XML)].map((m) => m[1]));
+    if (/[<\s]f\d+[\s=>]/i.test(s)) regra = comCabecalhos(null, regra, [...s.matchAll(CABECALHO_XML)].map((m) => m[1]));
     const troca = (nome, body) => {
         const marca = regra.campo(nome); const valor = marca && semCdata(body);
         return valor ? trocar(valor, marca, nome) === valor ? null : marca : null;

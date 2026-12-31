@@ -294,8 +294,8 @@ function listasPedidas(payload, prot, parametros) {
             andar(x);
         }
     }(payload));
-    // um nome só pode ser o de um filtro: não vale como lista
-    const listas = out.filter((l) => l.length > 1);
+    // um nome só pode ser o de um filtro: conta apenas se for protegido
+    const listas = out.filter((l) => l.length > 1 || l.some((n) => campo(n)));
     if (prot.segredos) {
         const segredo = regraDe({}, null, false, parametros).campo;
         const nas = new Set(listas.flat().map((n) => n.split('.').pop().toUpperCase()));
