@@ -65,26 +65,30 @@ function parear(partes) {
     }
 }
 
-/** <nome>SENHA</nome><tipo>S</tipo><valor>v</valor>: o nome vale para os valores ao lado, até o próximo nome. */
+/**
+ * <nome>SENHA</nome><tipo>S</tipo><valor>v</valor>: entre tags irmãs, o valor é do nome anterior. Se o grupo começa
+ * pelo valor, a ordem é a inversa: ele é do nome seguinte e, na dúvida, também do anterior.
+ */
 function irmaos(partes) {
-    const ehValor = (p) => VALORES.has(p.tag.toLowerCase());
-    const ehNome = (p) => NOMES.has(p.tag.toLowerCase());
+    const grupos = [{ nomes: [], itens: [] }];
+    const fechar = ({ nomes, itens }) => {
+        if (!nomes.length) return;
+        const inverso = !itens[0].nome; let anterior = null; let seguinte = null;
+        for (const x of itens) if (x.nome) anterior = x.nome; else x.p.irmaos = anterior ? [anterior] : [];
+        if (inverso) for (const x of itens.reverse()) if (x.nome) seguinte = x.nome; else if (seguinte) x.p.irmaos.push(seguinte);
+    };
     partes.forEach((p, i) => {
-        if (!p.tag || p.fecha || p.vazia || !ehNome(p) || partes[p.fim]?.abre !== i || p.fim > i + 2) return;
-        const nome = partes[i + 1].valor?.trim(); if (!nome || nome.length > 128) return;
-        for (let k = p.fim + 1; k < partes.length; k += 1) {
-            const q = partes[k]; if (!q.tag) continue;
-            if (q.fecha || ehNome(q)) break;
-            if (ehValor(q)) q.irmao = nome;
-            if (partes[q.fim]?.abre === k) k = q.fim;
+        if (!p.tag) return;
+        if (p.fecha) { if (p.abre !== undefined && grupos.length > 1 && grupos.at(-1).dono === p.abre) fechar(grupos.pop()); return; }
+        const par = partes[p.fim]?.abre === i; const g = grupos.at(-1);
+        if (VALORES.has(p.tag.toLowerCase())) g.itens.push({ p });
+        else if (NOMES.has(p.tag.toLowerCase()) && par && p.fim === i + 2) {
+            const nome = partes[i + 1].valor.trim();
+            if (nome && nome.length <= 128) { g.nomes.push(nome); g.itens.push({ nome }); }
         }
-        for (let k = i - 1; k >= 0; k -= 1) {
-            let q = partes[k]; if (!q.tag) continue;
-            if (q.fecha) { if (q.abre === undefined) break; k = q.abre; q = partes[k]; } else if (!q.vazia) break;
-            if (ehNome(q)) break;
-            if (ehValor(q)) q.irmao ??= nome;
-        }
+        if (par) grupos.push({ dono: i, nomes: [], itens: [] });
     });
+    while (grupos.length) fechar(grupos.pop());
 }
 
 /** Nomes de cada bloco de metadata: <field name="X"/> na ordem de f0, f1... */
@@ -133,7 +137,7 @@ export function mascararXml(s, regra, troca, nomeNaPosicao) {
         if (p.fecha) return;
         while (blocos[bloco + 1]?.i <= i) bloco += 1;
         const citados = p.attrs ? nomesNosAtributos(p.attrs) : [];
-        const nome = [p.tag, p.irmao, ...citados].find(protegido);
+        const nome = [p.tag, ...(p.irmaos ?? []), ...citados].find(protegido);
         const dono = nome ? { nome } : daPosicao(p.tag);
         const attrs = p.attrs.replace(ATRIBUTO, (m, antes, attr, valor) => {
             const a = attr.toLowerCase();

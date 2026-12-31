@@ -300,7 +300,7 @@ function listasPedidas(payload, prot, parametros) {
         const segredo = regraDe({}, null, false, parametros).campo;
         const nas = new Set(listas.flat().map((n) => n.split('.').pop().toUpperCase()));
         const citados = new Set(textos(payload, true).flatMap((x) => x.match(PALAVRA) ?? []));
-        if (sqlTrazTudo(payload) || [...citados].some((n) => segredo(n) && !nas.has(n.split('.').pop().toUpperCase()))) return [];
+        if (sqlTrazTudo(payload) || [...citados].some((n) => segredo(n) && !nas.has(n.split('.').pop().toUpperCase()))) return Object.assign([], { segredo: true });
     }
     return prot.mascarar || prot.bloquear || listas.some((l) => l.some((n) => campo(n))) ? listas : null;
 }

@@ -48,6 +48,22 @@ for (const [n, args, s] of casos) for (const [a, b] of [['nome', 'valor'], ['NOM
     for (const t of xml.map((x) => x.replaceAll(n, 'NOMEUSU'))) assert.equal(await chama('mge_crud_find', {}, t), t);
 }
 
+// ── vários pares no mesmo grupo, nas duas ordens, com o segredo em cada posição ──
+for (const [n, args, s] of casos) for (const total of [2, 3, 4]) for (let onde = 0; onde < total; onde += 1) for (const inverso of [false, true]) for (const [a, b] of [['nome', 'valor'], ['name', 'value'], ['CAMPO', 'CONTEUDO']]) for (const meio of ['', '<tipo>S</tipo>', '<q/>']) for (const pai of [(x) => x, (x) => `<r><p>${x}</p><p><${a}>COD</${a}><${b}>7</${b}></p></r>`]) {
+    const par = (nome, v) => { const x = [`<${a}>${nome}</${a}>`, `<${b}>${v}</${b}>`]; return (inverso ? x.reverse() : x).join(meio); };
+    const t = pai(Array.from({ length: total }, (_, i) => (i === onde ? par(n, V) : par(`COD${i}`, `7${i}`))).join('')); const r = await chama('mge_crud_find', args, t, s);
+    assert.ok(!r.includes(VAZOU), `${t}\n${r}`);
+    if (!inverso) assert.equal(r, t.replace(V, '[protegido]')); // na ordem comum, os vizinhos continuam
+    assert.equal(await chama('mge_crud_find', {}, t.replaceAll(n, 'NOMEUSU')), t.replaceAll(n, 'NOMEUSU'));
+}
+{ const t = `<p><valor>FTPSENHA</valor><nome>CHAVE</nome></p><p><valor>${V}</valor><nome>TEXTO</nome></p>`; for (const x of [t, t.replaceAll('</p><p>', '')]) assert.ok(!(await chama('mge_crud_find', { entityName: 'ParametroSistema' }, x)).includes(VAZOU), x); }
+
+// ── linha solta em JSON ──
+for (const args of [{ fields: 'COD,INTERNO' }, { x: 'COD,INTERNO' }]) for (const o of [{ result: ['7', V] }, { fields: ['COD', 'INTERNO'], values: ['7', V] }, ['7', V], { r: [{ v: ['7', V] }] }]) assert.ok(!(await chama(RAW, { payload: args }, JSON.stringify(o))).includes(VAZOU), JSON.stringify(o));
+for (const s of [{}, { mascararDados: true }]) { const o = { avisos: ['um', 'dois', 'tres'], ids: [1, 2] }; assert.deepEqual(JSON.parse(await chama(RAW, { payload: { x: 1 } }, JSON.stringify(o), s)), o); }
+assert.ok(!(await chama(RAW, { payload: { fields: 'COD,TELEFONE' } }, JSON.stringify({ result: ['7', V] }), { mascararDados: true })).includes(VAZOU));
+{ const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }
+
 // ── texto feito para travar: custo proporcional ao tamanho ──
 const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
 for (const t of ['<a "'.repeat(150_000), `<a "'`.repeat(150_000), '<a b="'.repeat(100_000), `<a ${'x'.repeat(600_000)}`, `<a ${'"" '.repeat(200_000)}`, '<p name="INTERNO" '.repeat(40_000), `<p ${'name="INTERNO" '.repeat(40_000)}>`, '<nome>INTERNO</nome>'.repeat(40_000), `<nome>INTERNO</nome>${'<x/>'.repeat(80_000)}`, '<x/><nome>INTERNO</nome>'.repeat(40_000), '"value":"1",'.repeat(60_000), '"name":"INTERNO",'.repeat(60_000),  `<INTERNO>${'<x y="1"/>'.repeat(50_000)}</INTERNO>`]) {

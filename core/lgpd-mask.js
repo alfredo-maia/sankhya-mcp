@@ -136,6 +136,8 @@ const nomeDoCampo = (f) => { const n = f?.name ?? f?.fieldName ?? f?.nome ?? f; 
 function maskJson(v, regra, nomes = null) {
     if (typeof v === 'string') return maskTexto(v, regra);
     if (typeof v === 'number') return regra.padroes && Number.isInteger(v) && maskPatterns(v) === MASK ? MASK : v;
+    // linha solta, sem nome: ["7", "v"]. Lista comum (avisos, códigos) só some se o pedido cita um segredo
+    if (Array.isArray(v) && (regra.listas?.segredo || regra.listas?.some((l) => l.length === v.length)) && v.length && v.every((x) => x === null || typeof x !== 'object')) return linhaPosicional(v, regra);
     if (Array.isArray(v)) return v.map((x) => (regra.listas && Array.isArray(x) ? linhaPosicional(x, regra) : maskJson(x, regra, nomes)));
     if (!v || typeof v !== 'object') return v;
     if (regra.daLinha && v.CHAVE !== undefined && v.TEXTO !== undefined) regra = regra.daLinha(v.CHAVE);

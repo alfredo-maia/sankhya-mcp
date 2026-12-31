@@ -31,6 +31,6 @@ O Master vê a opção ligada, e ao desligar lê o risco antes de salvar. O Admi
 ## Limites aceitos
 - Quem já está conectado segue com a opção anterior até reconectar ou selecionar a empresa de novo, inclusive depois de religar.
 - Nome fora do padrão, texto livre, log, código-fonte, ação agendada e `mge_dmexe` não são cobertos.
-- Nome do campo só em `id` ou `codigo` (identificador de tela), XML escapado, erro cortado, SQL escrito de propósito para esconder o nome e união com `*` de tabela fora da lista não são cobertos.
+- Valor em XML sem nome nem posição (`<c>v</c>`), nome do campo só em `id` ou `codigo` (identificador de tela), XML escapado, erro cortado, SQL escrito de propósito para esconder o nome e união com `*` de tabela fora da lista não são cobertos.
 - Filtro no `WHERE` por uma senha é permitido fora do WhatsApp.
 - Coluna própria `INTERNO` com outro significado sai escondida.
