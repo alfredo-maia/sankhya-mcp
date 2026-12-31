@@ -25,6 +25,9 @@ const falhas = new Map(); const distintas = new Set(); let n = 0; const fim = Da
 while (n < 8000 || Date.now() < fim) { n++;
   const [k, args, s] = um(casos); const cols = Array.from({ length: 1 + Math.floor(R() * 5) }, (_, i) => [`COD${i}`, `7${i}`]); cols[Math.floor(R() * cols.length)] = [k, V]; if (talvez(.2)) cols.push([k, V]);
   const js = talvez(.5), nu = talvez(.4); let t = nu ? nus(js, cols) : doc(k, js, cols);
+  if (!nu && talvez(.2)) t = js ? t.replace(/"f(\d+)":/g, '"F$1":') : t.replace(/<(\/?)f(\d+)>/g, '<$1F$2>');
+  if (!nu && !js && talvez(.3)) t = t.replace(/<field name="([^"]*)"\/>/g, um(['<field><name>$1</name></field>', '<field>$1</field>', '<field><name><![CDATA[$1]]></name><type>S</type></field>']));
+  if (!nu && js && talvez(.2)) t = t.replaceAll('"COD0"', '"Código"');
   // tabela sem linhas antes da que tem dados
   if (!nu && !js && talvez(.3) && t.startsWith('<r>')) { const vazia = cols.toSorted(() => R() - .5).map(([k]) => `<field name="${k}"/>`).join(''); t = um([() => `<r>${vazia}</r>${t}`, () => `<z><r>${vazia}<rows/></r>${t}</z>`, () => `<r>${vazia}<rows/>${t.slice(3)}`])(); }
   // duas ou três respostas juntas, cada uma na sua ordem

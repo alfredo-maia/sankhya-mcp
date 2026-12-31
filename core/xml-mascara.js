@@ -94,6 +94,19 @@ function irmaos(partes) {
     while (grupos.length) fechar(grupos.pop());
 }
 
+/** Nome da coluna em <field name="X"/>, <field><name>X</name></field> ou <field>X</field>. */
+function nomeDaColuna(partes, i) {
+    const p = partes[i]; const [doAtributo] = nomesNosAtributos(p.attrs);
+    if (doAtributo || p.vazia) return doAtributo ?? '';
+    let direto = '';
+    for (let j = i + 1; j < Math.min(p.fim ?? 0, i + 40); j++) {
+        const x = partes[j];
+        if (!x.tag) { if (j === i + 1) direto = x.valor.trim(); continue; }
+        if (!x.fecha && NOMES.has(x.tag.toLowerCase())) { const v = partes[j + 1]?.valor?.trim(); if (v) return v.length <= 128 ? v : ''; }
+    }
+    return direto.length <= 128 ? direto : '';
+}
+
 /** Nomes de cada bloco de metadata: <field name="X"/> na ordem de f0, f1... */
 function blocosDeNomes(partes) {
     const blocos = []; let novo = true;
@@ -102,7 +115,7 @@ function blocosDeNomes(partes) {
         if (/^f\d+$/i.test(p.tag) || /\sf\d+\s{0,9}=/i.test(p.attrs)) { novo = true; return; }
         if (p.tag.toLowerCase() !== 'field') return;
         if (novo) { blocos.push({ i, nomes: [] }); novo = false; }
-        blocos.at(-1).nomes.push(nomesNosAtributos(p.attrs)[0] ?? '');
+        blocos.at(-1).nomes.push(nomeDaColuna(partes, i));
     });
     return blocos.filter((b) => b.nomes.some(Boolean));
 }
@@ -117,7 +130,7 @@ function posicoesNaDuvida(partes, blocos, regra, protegido) {
         if (!p.tag || i < fim) return;
         if (p.fecha || p.tag.toLowerCase() !== 'field') { ultimo = false; return; }
         if (!ultimo) finos.push([]);
-        ultimo = true; finos.at(-1).push(nomesNosAtributos(p.attrs)[0] ?? ''); fim = p.vazia ? i : (p.fim ?? i) + 1;
+        ultimo = true; finos.at(-1).push(nomeDaColuna(partes, i)); fim = p.vazia ? i : (p.fim ?? i) + 1;
     });
     const out = new Map(); const por = (n, i) => { if (protegido(n) && !out.has(i)) out.set(i, n); };
     if (finos.filter((l) => l.some(Boolean)).length > blocos.length) for (const l of finos) l.forEach(por);
