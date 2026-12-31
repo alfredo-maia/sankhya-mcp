@@ -29,6 +29,8 @@ while (n < 8000 || Date.now() < fim) { n++;
   if (!nu && !js && talvez(.3)) t = t.replace(/<field name="([^"]*)"\/>/g, um(['<field><name>$1</name></field>', '<field>$1</field>', '<field><name><![CDATA[$1]]></name><type>S</type></field>']));
   if (!nu && js && talvez(.2)) t = t.replaceAll('"COD0"', '"Código"');
   if (!nu && !js && talvez(.2)) t = t.replaceAll('<field name="', um(['<field\n        name = "', '<field type="S"  name="', '<metadado:field name="']));
+  // coluna do cabeçalho com outros atributos antes ou depois do nome
+  if (!nu && talvez(.2)) t = js ? t.replace(/\{"name":("[^"]*"|null)\}/g, um(['{"key":false,"name":$1}', '{"name":$1,"key":"N"}', '{"name":"Rotulo","campo":$1}'])) : t.replace(/<field name="([^"]*)"/g, um(['<field key="false" name="$1"', '<field name="$1" chave="S"', '<field name="Rotulo" campo="$1"']));
   // cada tabela com o cabeçalho antes ou depois das suas linhas
   if (!nu && !js && talvez(.25)) { const qual = Math.floor(R() * 3); t = `<r>${[0, 1, 2].map((q) => {
     const cs = q === qual ? cols : cols.map(([, ], i) => [`COMUM${q}${i}`, `4${i}`]); const cab = `<metadata><fields>${cs.map(([c]) => `<field name="${c}"/>`).join('')}</fields></metadata>`;
@@ -44,7 +46,7 @@ while (n < 8000 || Date.now() < fim) { n++;
   if (!nu && !js && talvez(.3) && t.startsWith('<r>')) { const vazia = cols.toSorted(() => R() - .5).map(([k]) => `<field name="${k}"/>`).join(''); t = um([() => `<r>${vazia}</r>${t}`, () => `<z><r>${vazia}<rows/></r>${t}</z>`, () => `<r>${vazia}<rows/>${t.slice(3)}`])(); }
   // duas ou três respostas juntas, cada uma na sua ordem
   if (!nu && talvez(.3)) { const mais = Array.from({ length: um([1, 2]) }, () => doc(k, js, cols.toSorted(() => R() - .5))); t = js ? JSON.stringify([t, ...mais].map((x) => JSON.parse(x))) : um([(x) => x.join(''), (x) => `<z>${x.join('<w/>')}</z>`])([t, ...mais]); }
-  if (talvez(.25)) t = JSON.stringify({ responseBody: t }); if (!nu && talvez(.1)) t = `erro: ${t} fim`;
+  if (talvez(.25)) t = JSON.stringify({ responseBody: t }); if (!nu && talvez(.1)) t = `erro: ${js && talvez(.4) ? JSON.stringify(talvez(.5) ? JSON.stringify(t) : t) : t} fim`;
   const pedidoFora = !nu && talvez(.5) ? cols.map(([x]) => x).sort(() => R() - .5) : null;
   const [tool, a] = nu || pedidoFora ? ['mge_generic_raw_service', { payload: { ...args, [um(k === 'TELEFONE' ? ['fields', 'colunas'] : ['fields', 'colunas', 'x'])]: um([(x) => x.join(','), (x) => x])(pedidoFora ?? cols.map(([x]) => x)) } }] : ['mge_crud_find', args];
   // valor comum igual ao nome de um campo protegido não pode passar por cabeçalho

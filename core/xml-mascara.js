@@ -113,45 +113,49 @@ function irmaos(partes) {
 }
 
 /** Nome da coluna em <field name="X"/>, <field><name>X</name></field> ou <field>X</field>. */
-function nomeDaColuna(partes, i) {
-    const p = partes[i]; const [doAtributo] = nomesNosAtributos(p.attrs);
-    if (doAtributo || p.vazia) return doAtributo ?? '';
+function nomeDaColuna(partes, i, protegido) {
+    // com mais de um possível nome (key="false" name="SENHA"), basta um ser protegido; senão, vale `name`
+    const p = partes[i]; const nomes = nomesNosAtributos(p.attrs); const filhos = [];
+    const doAtributo = nomes.find(protegido) ?? (nomes.length > 1 ? semAspas([...p.attrs.matchAll(ATRIBUTO)].find((m) => /^name$/i.test(m[2]))?.[3] ?? nomes[0]).trim() : nomes[0]);
+    if (p.vazia || protegido(doAtributo)) return doAtributo ?? '';
     let direto = '';
     for (let j = i + 1; j < Math.min(p.fim ?? 0, i + 40); j++) {
         const x = partes[j];
         if (!x.tag) { if (j === i + 1) direto = x.valor.trim(); continue; }
-        if (!x.fecha && NOMES.has(x.tag.toLowerCase())) { const v = partes[j + 1]?.valor?.trim(); if (v) return v.length <= 128 ? v : ''; }
+        if (!x.fecha && NOMES.has(x.tag.toLowerCase())) { const v = partes[j + 1]?.valor?.trim(); if (v && v.length <= 128) filhos.push({ v, name: /^name$/i.test(x.tag) }); }
     }
-    return direto.length <= 128 ? direto : '';
+    if (protegido(direto)) return direto;
+    return filhos.find((f) => protegido(f.v))?.v ?? doAtributo ?? (filhos.find((f) => f.name) ?? filhos[0])?.v ?? (direto.length <= 128 ? direto : '');
 }
 
 /** Nomes de cada bloco de metadata: <field name="X"/> na ordem de f0, f1... */
-function blocosDeNomes(partes) {
-    const blocos = []; let novo = true;
+function blocosDeNomes(partes, protegido) {
+    const blocos = []; let novo = true; let fim = -1;
     partes.forEach((p, i) => {
-        if (!p.tag || p.fecha) return;
+        if (!p.tag || p.fecha || i < fim) return;
         if (/^f\d+$/i.test(p.tag) || /(?:^|[\s:])f\d+\s*=/i.test(p.attrs)) { novo = true; return; }
         if (!COLUNA.test(p.tag)) return;
         if (novo) { blocos.push({ i, nomes: [] }); novo = false; }
-        blocos.at(-1).nomes.push(nomeDaColuna(partes, i));
+        const nome = nomeDaColuna(partes, i, protegido); blocos.at(-1).nomes.push(nome);
+        if (nome && !p.vazia) fim = p.fim ?? i; // <field><name>X</name><campo>Y</campo></field> é uma coluna só
     });
     return blocos.filter((b) => b.nomes.some(Boolean));
 }
 
 /** Colunas seguidas, sem outra tag no meio. */
-function gruposDeColunas(partes) {
+function gruposDeColunas(partes, protegido) {
     const grupos = []; let fim = -1; let ultimo = false;
     partes.forEach((p, i) => {
         if (!p.tag || i < fim) return;
         if (p.fecha || !COLUNA.test(p.tag)) { ultimo = false; return; }
         if (!ultimo) grupos.push({ i, nomes: [] });
-        ultimo = true; grupos.at(-1).nomes.push(nomeDaColuna(partes, i)); fim = p.vazia ? i : (p.fim ?? i) + 1;
+        ultimo = true; grupos.at(-1).nomes.push(nomeDaColuna(partes, i, protegido)); fim = p.vazia ? i : (p.fim ?? i) + 1;
     });
     return grupos;
 }
 
 /** Cabeçalhos com o alcance de cada um: o elemento da tabela, e não a tabela ao lado. `<metadata>` e `<fields>` só embrulham. */
-function cabecalhosDasTabelas(partes) {
+function cabecalhosDasTabelas(partes, protegido) {
     const pai = []; const abertas = [];
     partes.forEach((p, i) => {
         while (abertas.length && partes[abertas.at(-1)].fim <= i) abertas.pop();
@@ -177,7 +181,7 @@ function cabecalhosDasTabelas(partes) {
     };
     // embrulho sem colunas também conta: encerra o cabeçalho anterior
     const vazios = partes.flatMap((p, i) => (p.tag && !p.fecha && embrulho(i) && !COLUNA.test(p.tag) ? [{ i, nomes: [] }] : []));
-    const cabecalhos = [...vazios, ...gruposDeColunas(partes), ...listasDasPartes(partes).map(({ i, texto }) => ({ i, nomes: separarNomes(texto) }))]
+    const cabecalhos = [...vazios, ...gruposDeColunas(partes, protegido), ...listasDasPartes(partes).map(({ i, texto }) => ({ i, nomes: separarNomes(texto) }))]
         .sort((a, b) => a.i - b.i).map(comAlcance);
     /** A linha é da tabela deste cabeçalho: filha direta do dono, ou dentro da primeira tabela depois dele. */
     const alcanca = (c, i, noAtributo) => {
@@ -201,7 +205,7 @@ function cabecalhosDasTabelas(partes) {
  * (<field/><field/><rows/><field/>), o cabeçalho pode vir depois das linhas (`depois`), e sem cabeçalho algum os nomes podem vir na primeira linha (<f0>COD</f0><f1>SENHA</f1>).
  */
 function posicoesNaDuvida(partes, blocos, regra, protegido, depois) {
-    const finos = gruposDeColunas(partes).map((g) => g.nomes);
+    const finos = gruposDeColunas(partes, protegido).map((g) => g.nomes);
     const out = new Map(); const por = (n, i) => { if (protegido(n) && !out.has(i)) out.set(i, n); };
     if (depois || finos.filter((l) => l.some(Boolean)).length > blocos.length) for (const l of finos) l.forEach(por);
     if (!blocos.length && !regra.daResposta?.length) partes.forEach((p, i) => {
@@ -221,10 +225,10 @@ function posicoesNaDuvida(partes, blocos, regra, protegido, depois) {
 export function mascararXml(s, partes, regra, troca, nomeNaPosicao) {
     if (!partes.length) return s;
     parear(partes); irmaos(partes);
-    const blocos = blocosDeNomes(partes); let bloco = -1;
     const vistos = new Map();
     const protegido = (n) => { if (!n) return false; if (!vistos.has(n)) vistos.set(n, !!regra.campo(n)); return vistos.get(n); };
-    const { cabecalhos, alcanca, depois } = /f\d/i.test(s) ? cabecalhosDasTabelas(partes) : { cabecalhos: [] }; let atual = -1; const emVigor = [];
+    const blocos = blocosDeNomes(partes, protegido); let bloco = -1;
+    const { cabecalhos, alcanca, depois } = /f\d/i.test(s) ? cabecalhosDasTabelas(partes, protegido) : { cabecalhos: [] }; let atual = -1; const emVigor = [];
     const naDuvida = posicoesNaDuvida(partes, blocos, regra, protegido, depois);
     // null: não é posição, ou é de campo comum | {nome} | {tudo: true}: posição desconhecida, nada passa
     const daPosicao = (tag, i, noAtributo = false) => {

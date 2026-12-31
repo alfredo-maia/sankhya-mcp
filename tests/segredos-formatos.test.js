@@ -173,13 +173,26 @@ for (const e of [(a, b) => `<e f0="${a}" f1="${b}"/>`, (a, b) => `<e><f0>${a}</f
     // sem segredo na resposta, nada muda em nenhuma ordem
     for (const lin of linhas) for (const x of [`<r><e>${lin('7', 'A')}${cabs[0](['COD', 'STATUS'])}</e><e>${cabs[0](['COD', 'TIPO'])}${lin('8', 'B')}</e></r>`]) assert.equal(await chama('mge_crud_find', {}, x), x);
 }
+// coluna com outros atributos além do nome, e mais de um possível nome
+for (const [n, ent, s] of casos) for (const [tool, args] of [['mge_crud_find', ent], [RAW, { payload: { ...ent, x: n } }], [RAW, { payload: { ...ent, fields: ['COD', n] } }]]) {
+    const xml = (f) => [`<e><f0>7</f0><f1>${V}</f1></e>`, `<e f0="7" f1="${V}"/>`].map((l) => `<r><metadata><fields>${f('COD')}${f(n)}</fields></metadata>${l}</r>`);
+    const js = (f) => [{ metadata: { fields: { field: [f('COD'), f(n)] } }, entities: { entity: { f0: { $: '7' }, f1: { $: V } } } }, { fieldsMetadata: [f('COD'), f(n)], rows: [['7', V]] }, { columns: [f('COD'), f(n)], rows: [['7', V]] }];
+    for (const x of [
+        ...['key="false" name="@"', 'name="@" key="false"', 'chave="S" name="@"', 'column="1" key="true" name="@"', 'campo="@" name="Rotulo"', 'name="Rotulo" fieldName="@"'].flatMap((a) => xml((c) => `<field ${a.replace('@', c)}/>`)),
+        ...xml((c) => `<field><key>false</key><name>${c}</name></field>`), ...xml((c) => `<field><name>Rotulo</name><campo>${c}</campo></field>`), ...xml((c) => `<field key="false"><name>${c}</name></field>`),
+        ...[(name) => ({ key: false, name }), (name) => ({ key: 'false', name }), (campo) => ({ key: 'S', campo }), (campo) => ({ name: 'Rotulo', campo }), (fieldName) => ({ name: 'Rotulo', fieldName })].flatMap(js).map((o) => JSON.stringify(o)),
+    ]) assert.ok(!(await chama(tool, args, x, s)).includes(VAZOU), x);
+    // JSON convertido em texto uma, duas ou três vezes no meio da mensagem, com e sem as aspas de fora
+    for (const o of [...js((name) => ({ name })), { [n]: V }, { result: [{ [n]: V }] }, [[null, n], [7, V]], [1, { [n]: V }]]) { let x = JSON.stringify(o); for (let i = 0; i < 3; i++) { x = JSON.stringify(x); for (const m of [`erro: ${x} fim`, `erro: ${x.slice(1, -1)} fim`, JSON.stringify({ statusMessage: `falha ${x}` })]) assert.ok(!(await chama(tool, args, m, s)).includes(VAZOU), m); } }
+}
+for (const x of ['<r><field key="false" name="STATUS"/><e f0="A"/></r>', `erro: ${JSON.stringify(JSON.stringify({ fieldsMetadata: [{ key: false, name: 'STATUS' }], rows: [['A']] }))} fim`]) assert.equal(await chama('mge_crud_find', {}, x), x);
 // a palavra INTERNO como valor de uma coluna comum não esconde a coluna
 for (const o of [{ columns: ['STATUS', 'TIPO'], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }, { fieldsMetadata: [{ name: 'STATUS' }, { name: 'TIPO' }], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }]) for (const [tool, args] of [['mge_crud_find', {}], [SQL, { sql: 'SELECT STATUS, TIPO FROM AD_LISTA' }]]) assert.equal(await chama(tool, args, JSON.stringify(o)), JSON.stringify(o));
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }
 
 // ── texto feito para travar: custo proporcional ao tamanho ──
 const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
-for (const t of [JSON.stringify({ columns: ['A', 'SENHA'], rows: Array.from({ length: 40_000 }, (_, i) => [i, 'x']) }), '<f0><fields>'.repeat(60_000), `<f0/><fields>${'A,'.repeat(200_000)}`, `<f0/>${'list="A,B '.repeat(60_000)}`, '{'.repeat(300_000), '[{"a":'.repeat(80_000), '{"a":1} '.repeat(50_000), '<a "'.repeat(150_000), `<a "'`.repeat(150_000), '<a b="'.repeat(100_000), `<a ${'x'.repeat(600_000)}`, `<a ${'"" '.repeat(200_000)}`, '<p name="INTERNO" '.repeat(40_000), `<p ${'name="INTERNO" '.repeat(40_000)}>`, '<nome>INTERNO</nome>'.repeat(40_000), `<nome>INTERNO</nome>${'<x/>'.repeat(80_000)}`, '<x/><nome>INTERNO</nome>'.repeat(40_000), '"value":"1",'.repeat(60_000), '"name":"INTERNO",'.repeat(60_000),  `<INTERNO>${'<x y="1"/>'.repeat(50_000)}</INTERNO>`]) {
+for (const t of [JSON.stringify({ columns: ['A', 'SENHA'], rows: Array.from({ length: 40_000 }, (_, i) => [i, 'x']) }), '<f0><fields>'.repeat(60_000), '{\\"'.repeat(150_000), `"${'[\\"a\\",'.repeat(60_000)}"`, '[1,'.repeat(150_000), `<f0/><fields>${'A,'.repeat(200_000)}`, `<f0/>${'list="A,B '.repeat(60_000)}`, '{'.repeat(300_000), '[{"a":'.repeat(80_000), '{"a":1} '.repeat(50_000), '<a "'.repeat(150_000), `<a "'`.repeat(150_000), '<a b="'.repeat(100_000), `<a ${'x'.repeat(600_000)}`, `<a ${'"" '.repeat(200_000)}`, '<p name="INTERNO" '.repeat(40_000), `<p ${'name="INTERNO" '.repeat(40_000)}>`, '<nome>INTERNO</nome>'.repeat(40_000), `<nome>INTERNO</nome>${'<x/>'.repeat(80_000)}`, '<x/><nome>INTERNO</nome>'.repeat(40_000), '"value":"1",'.repeat(60_000), '"name":"INTERNO",'.repeat(60_000),  `<INTERNO>${'<x y="1"/>'.repeat(50_000)}</INTERNO>`]) {
     const i = cpu(); await chama('mge_crud_find', {}, `${t}INTERNO`); assert.ok(cpu() - i < 1500, `${t.slice(0, 30)}: ${Math.round(cpu() - i)} ms`);
 }
 console.log('segredos-formatos: ok');

@@ -12,7 +12,8 @@
 
 import { ehCidDaFolha, ehValorDeFolha } from './folha.js';
 import { ehTextoDeParametro, isSecretField, naoEhSegredo, parametroSecreto, temPista } from './segredos.js';
-import { EH_NOME, cabecalhosDoObjeto, nomeDoCampo } from './cabecalhos.js';
+import { EH_NOME, cabecalhosDoObjeto, leitorDeNome, nomeDoCampo } from './cabecalhos.js';
+import { mascararJsonNoTexto } from './json-no-texto.js';
 import { EH_CABECALHO, NOME_DO_PAR, VALOR_DO_PAR, listasNoXml, mascararXml, separar, separarNomes } from './xml-mascara.js';
 
 export const MASK = '[protegido]';
@@ -141,9 +142,10 @@ const IDENTIFICADOR = /^[A-Za-z_][\w$.]{0,127}$/;
  * é cabeçalho, salvo se o objeto dela já declara um do mesmo tamanho: aí é dado (uma coluna TIPO pode valer 'INTERNO').
  */
 function comCabecalhos(v, regra, listasEmTexto = []) {
+    const nomeDe = leitorDeNome(regra.campo);
     // pedido com segredo e sem lista reconhecida: em JSON, só o cabeçalho da própria tabela libera (cabecalhoLocal)
     const soEsconde = regra.nadaPassa && v !== null;
-    const achados = new Map(); const palpites = new Map(); const nomesDe = (x) => (typeof x === 'string' ? (x.length < 20_000 ? separarNomes(x) : []) : Array.isArray(x) && x.length <= 500 ? x.map(nomeDoCampo) : []);
+    const achados = new Map(); const palpites = new Map(); const nomesDe = (x) => (typeof x === 'string' ? (x.length < 20_000 ? separarNomes(x) : []) : Array.isArray(x) && x.length <= 500 ? x.map(nomeDe) : []);
     const soNomes = (nomes) => nomes.length > 0 && nomes.length <= 500 && nomes.every((n) => IDENTIFICADOR.test(n));
     const guardar = (nomes, onde = soEsconde ? palpites : achados) => { if (nomes.length <= 500 && nomes.some((n) => regra.campo(n))) onde.set(nomes.join(','), nomes); };
     // cabeçalho declarado pode ter coluna sem nome ({columns: [null, 'SENHA']}): a posição das outras continua valendo
@@ -154,7 +156,7 @@ function comCabecalhos(v, regra, listasEmTexto = []) {
         if (!x || typeof x !== 'object') return;
         if (Array.isArray(x)) {
             if (x.length <= 500) {
-                const nomes = x.map(nomeDoCampo);
+                const nomes = x.map(nomeDe);
                 if (EH_CABECALHO.test(chave)) declarar(nomes);
                 else if (x[0] && typeof x[0] === 'object' && !Array.isArray(x[0]) && soNomes(nomes)) guardar(nomes);
             }
@@ -162,7 +164,7 @@ function comCabecalhos(v, regra, listasEmTexto = []) {
             for (const y of x.slice(0, 3)) {
                 const linha = Array.isArray(y) ? y : y && typeof y === 'object' ? Object.keys(y).filter((k) => /^f\d{1,3}$/i.test(k)).reduce((l, k) => { l[Number(k.slice(1))] = y[k]; return l; }, []) : [];
                 if (!linha.length || linha.length > 500 || tamanhos.includes(linha.length)) continue;
-                const nomes = Array.from(linha, nomeDoCampo);
+                const nomes = Array.from(linha, nomeDe);
                 // basta citar um campo protegido: os outros nomes podem ter acento, espaço ou faltar
                 guardar(nomes);
             }
@@ -183,7 +185,7 @@ const comExtra = (regra, extra) => ({ ...regra, ...extra, daLinha: regra.daLinha
 
 /** Cabeçalho declarado no próprio objeto: vale para o que está dentro dele, e não para a tabela ao lado. */
 function cabecalhoLocal(v, regra) {
-    const listas = cabecalhosDoObjeto(v);
+    const listas = cabecalhosDoObjeto(v, leitorDeNome(regra.campo));
     return listas.length ? comExtra(regra, { listas: Object.assign(listas, { segredo: true }) }) : regra;
 }
 
@@ -229,9 +231,9 @@ function maskJson(v, regra, nomes = null) {
     if (regra.nadaPassa) regra = cabecalhoLocal(v, regra);
     if (regra.daLinha && v.CHAVE !== undefined && v.TEXTO !== undefined) regra = regra.daLinha(v.CHAVE);
     // DbExplorer: fieldsMetadata + rows (posicional)
-    const colunas = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map(nomeDoCampo) : null;
+    const colunas = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map(leitorDeNome(regra.campo)) : null;
     const meta = v.metadata?.fields?.field;
-    const pos = meta ? [meta].flat().map(nomeDoCampo) : cabecalhosDoObjeto(v).length ? null : nomes; // detalhe com cabeçalho próprio não usa o de fora
+    const pos = meta ? [meta].flat().map(leitorDeNome(regra.campo)) : cabecalhosDoObjeto(v, leitorDeNome(regra.campo)).length ? null : nomes; // detalhe com cabeçalho próprio não usa o de fora
     // {name: 'TELEFONE', value: '...'}
     const par = Object.keys(v).filter((k) => EH_NOME.has(k.toLowerCase())).map((k) => v[k]?.$ ?? v[k]).find((n) => typeof n === 'string' && regra.campo(n));
     const out = {};
@@ -259,30 +261,8 @@ const semCdata = (body) => { const t = body.trim(); return t.startsWith('<![CDAT
 
 const maskDocumento = (v, regra) => maskJson(v, comCabecalhos(v, regra));
 
-/** JSON inteiro no meio de um texto (mensagem de erro, log): lê como JSON. O cortado fica para as expressões. */
-function mascararJsonNoTexto(s, regra) {
-    const out = []; let ate = 0; let tentativas = 0;
-    for (let i = s.search(/[{[]/); i >= 0 && i < s.length && tentativas < 50; i += 1) {
-        if (s[i] !== '{' && s[i] !== '[') continue;
-        let nivel = 0; let texto = false; let f = i;
-        for (; f < s.length; f += 1) {
-            const c = s[f];
-            if (texto) { if (c === '\\') f += 1; else if (c === '"') texto = false; } else if (c === '"') texto = true;
-            else if (c === '{' || c === '[') nivel += 1;
-            else if ((c === '}' || c === ']') && --nivel === 0) break;
-        }
-        tentativas += f < s.length ? 1 : 10; // sem fechamento, leu até o fim: poucas chances
-        try {
-            const v = JSON.parse(s.slice(i, f + 1)); const m = JSON.stringify(maskDocumento(v, regra));
-            if (m !== JSON.stringify(v)) { out.push(s.slice(ate, i), m); ate = f + 1; }
-            i = f;
-        } catch { /* não é JSON: tenta no próximo colchete */ }
-    }
-    return ate ? out.join('') + s.slice(ate) : s;
-}
-
 function maskXml(xml, regra) {
-    let s = mascararJsonNoTexto(xml, regra);
+    let s = mascararJsonNoTexto(xml, (v) => maskDocumento(v, regra));
     const partes = s.includes('<') ? separar(s) : []; // lido uma vez só
     if (/f\d/i.test(s)) regra = comCabecalhos(null, regra, listasNoXml(partes));
     const troca = (nome, body) => {
