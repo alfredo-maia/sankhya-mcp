@@ -235,7 +235,7 @@ function maskJson(v, regra, nomes = null) {
     const meta = v.metadata?.fields?.field;
     const pos = meta ? [meta].flat().map(leitorDeNome(regra.campo)) : cabecalhosDoObjeto(v, leitorDeNome(regra.campo)).length ? null : nomes; // detalhe com cabeçalho próprio não usa o de fora
     // {name: 'TELEFONE', value: '...'}
-    const par = Object.keys(v).filter((k) => EH_NOME.has(k.toLowerCase())).map((k) => v[k]?.$ ?? v[k]).find((n) => typeof n === 'string' && regra.campo(n));
+    const par = Object.keys(v).filter((k) => EH_NOME.has(k.toLowerCase())).map((k) => leitorDeNome(regra.campo)(v[k])).find((n) => n && regra.campo(n));
     const out = {};
     for (const [k, x] of Object.entries(v)) {
         const f = (pos || regra.listas) && /^f(\d+)$/i.exec(k);

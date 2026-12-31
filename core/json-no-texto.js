@@ -8,6 +8,7 @@ export function mascararJsonNoTexto(s, mascarar, fundo = 0) {
     const out = []; let ate = 0; let tentativas = 0;
     for (let i = s.search(/[{[]/); i >= 0 && i < s.length && tentativas < 50; i += 1) {
         if (s[i] !== '{' && s[i] !== '[') continue;
+        if (s.startsWith('<![CDATA[', i - 2)) { i += 6; continue; } // <![CDATA[7]]> não é a lista [7]
         // JSON convertido em texto: abre e lê de novo, quantas vezes tiver sido convertido
         ESCAPADO.lastIndex = i; const corpo = fundo < 5 ? ESCAPADO.exec(s)[0] : '';
         if (corpo.includes('\\"')) {

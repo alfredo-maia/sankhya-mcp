@@ -34,6 +34,8 @@ while (n < 8000 || Date.now() < fim) { n++;
   if (!nu && !js && talvez(.15) && !t.includes('CDATA')) t = `<m><![CDATA[${t}]]></m>`;
   // pares na mesma tag, com os elementos em qualquer ordem
   if (!nu && !js && talvez(.1)) { const o = ['n', 'v', ...um([[], ['k'], ['k', 'c']])].sort(() => R() - .5); t = `<r><p>${cols.map(([c, v]) => o.map((q) => ({ n: `<name>${c}</name>`, v: `<value>${v}</value>`, k: '<key>false</key>', c: '<column>1</column>' })[q]).join('')).join(talvez(.5) ? '' : '</p><p>')}</p></r>`; }
+  // par com o nome e o valor em lugares diferentes: na tag, em tag filha, no texto
+  if (!nu && !js && talvez(.1)) { const [nm, vl] = [um([0, 1, 2, 3]), um([0, 1, 2, 3])]; const vira = talvez(.5); t = `<r>${cols.map(([c, v]) => { const at = [nm === 0 ? `name="${c}"` : '', vl === 0 ? `value="${v}"` : ''].filter(Boolean); const el = [['', `<name>${c}</name>`, `<field name="${c}"/>`, `<name value="${c}"/>`][nm], ['', `<value>${v}</value>`, `<x value="${v}"/>`, `<value v="${v}"/>`][vl]].filter(Boolean); if (vira) { at.reverse(); el.reverse(); } return `<p ${at.join(' ')}>${el.join('')}</p>`; }).join('')}</r>`; }
   // coluna do cabeçalho com outros atributos antes ou depois do nome
   if (!nu && talvez(.2)) t = js ? t.replace(/\{"name":("[^"]*"|null)\}/g, um(['{"key":false,"name":$1}', '{"name":$1,"key":"N"}', '{"name":"Rotulo","campo":$1}'])) : t.replace(/<field name="([^"]*)"/g, um(['<field key="false" name="$1"', '<field name="$1" chave="S"', '<field name="Rotulo" campo="$1"']));
   // cada tabela com o cabeçalho antes ou depois das suas linhas

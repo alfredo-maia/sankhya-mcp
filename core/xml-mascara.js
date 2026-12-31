@@ -81,9 +81,21 @@ function parear(partes) {
         const p = partes[i];
         if (!p.tag) continue;
         if (!p.fecha && !p.vazia) { p.fim ??= proxima; p.filha = aberta; }
-        if (VALORES.has(p.tag.toLowerCase())) { if (p.fecha) proxima = i; continue; }
+        if (VALORES.has(p.tag.toLowerCase()) || (p.attrs && valorNoAtributo(p.attrs) !== null)) { if (p.fecha) proxima = i; continue; } // valor não é rótulo
         proxima = i; if (!p.fecha) aberta = i;
     }
+}
+
+const valorNoAtributo = (attrs) => { const m = [...attrs.matchAll(ATRIBUTO)].find((x) => VALORES.has(x[2].toLowerCase())); return m ? semAspas(m[3]).trim() : null; };
+/** Nome dito por uma tag de nome: <name>X</name>, <name value="X"/>, <field name="X"/> ou <field><name>X</name></field>. Par completo não conta. */
+function nomeDaTag(partes, i, par, valor, protegido) {
+    const p = partes[i]; const doAtributo = nomesNosAtributos(p.attrs);
+    if (doAtributo.length) return p.vazia && valor === null ? doAtributo.find(protegido) ?? doAtributo[0] : null;
+    if (p.vazia) return valor;
+    if (!par || valor !== null) return null;
+    if (p.fim === i + 2) return partes[i + 1].valor?.trim();
+    const dentro = partes.slice(i + 1, Math.min(p.fim, i + 12)).filter((x) => x.tag || x.valor.trim());
+    return dentro.length === 3 && NOMES.has(dentro[0].tag?.toLowerCase()) && dentro[1].valor && dentro[2].fecha ? dentro[1].valor.trim() : null;
 }
 
 /**
@@ -91,9 +103,12 @@ function parear(partes) {
  * pelo valor ou termina por um nome, a ordem pode ser a inversa: ele é do nome seguinte e, na dúvida, também do anterior.
  */
 function irmaos(partes, protegido) {
-    const grupos = [{ nomes: [], itens: [] }];
-    const fechar = ({ nomes, itens }) => {
+    const grupos = [{ nomes: [], itens: [], textos: [] }];
+    const fechar = ({ nomes, itens, textos, dono }) => {
         if (!nomes.length) return;
+        // <field value="v"><name>SENHA</name></field>: o nome na tag filha vale para o valor da tag de fora, no atributo ou solto
+        const filho = dono === undefined ? null : nomes.find(protegido);
+        if (filho) { partes[dono].nomeFilho = filho; if (!itens.some((x) => x.p)) for (const x of textos) x.nomeFilho = filho; }
         // nomes seguidos são do mesmo par (<name>SENHA</name><key>false</key>): basta um ser protegido; senão, o mais próximo
         const ligar = (lista) => {
             let nome = null; let depoisDeValor = true;
@@ -108,15 +123,16 @@ function irmaos(partes, protegido) {
         ligar(itens); if (inverso) ligar(itens.reverse());
     };
     partes.forEach((p, i) => {
-        if (!p.tag) return;
+        if (!p.tag) { grupos.at(-1).textos.push(p); return; }
         if (p.fecha) { if (p.abre !== undefined && grupos.length > 1 && grupos.at(-1).dono === p.abre) fechar(grupos.pop()); return; }
-        const par = partes[p.fim]?.abre === i; const g = grupos.at(-1);
-        if (VALORES.has(p.tag.toLowerCase())) g.itens.push({ p });
-        else if (NOMES.has(p.tag.toLowerCase()) && par && p.fim === i + 2) {
-            const nome = partes[i + 1].valor?.trim();
+        const par = partes[p.fim]?.abre === i; const g = grupos.at(-1); const ehNome = NOMES.has(p.tag.toLowerCase()) || COLUNA.test(p.tag);
+        const valor = p.attrs ? valorNoAtributo(p.attrs) : null;
+        if (VALORES.has(p.tag.toLowerCase()) || (valor !== null && !ehNome && !nomesNosAtributos(p.attrs).length)) { g.itens.push({ p }); p.doPai = g.doPai; }
+        else if (ehNome) {
+            const nome = nomeDaTag(partes, i, par, valor, protegido);
             if (nome && nome.length <= 128) { g.nomes.push(nome); g.itens.push({ nome }); }
         }
-        if (par) grupos.push({ dono: i, nomes: [], itens: [] });
+        if (par) grupos.push({ dono: i, doPai: p.attrs ? nomesNosAtributos(p.attrs) : [], nomes: [], itens: [], textos: [] });
     });
     while (grupos.length) fechar(grupos.pop());
 }
@@ -266,7 +282,7 @@ export function mascararXml(s, partes, regra, troca, nomeNaPosicao, documento) {
         while (donos.length && donos.at(-1).fim <= i) donos.pop();
         if (!p.tag) {
             // o dono de fora e o mais próximo bastam
-            const marca = donos.length ? marcaDe(donos.at(-1), p.valor) ?? marcaDe(donos[0], p.valor) : null;
+            const marca = (donos.length ? marcaDe(donos.at(-1), p.valor) ?? marcaDe(donos[0], p.valor) : null) ?? (p.nomeFilho ? marcaDe({ nome: p.nomeFilho }, p.valor) : null);
             if (marca) { por(p, marca); return; }
             if (p.valor.length >= p.ate - p.de || !p.valor.includes('<') || !s.slice(p.de, p.ate).includes('<![CDATA[')) return;
             const m = documento(p.valor); // outro documento dentro do CDATA
@@ -278,12 +294,13 @@ export function mascararXml(s, partes, regra, troca, nomeNaPosicao, documento) {
         while (emVigor.length && emVigor.at(-1).ate <= i) emVigor.pop();
         while (cabecalhos[atual + 1]?.i <= i) { atual += 1; if (cabecalhos[atual].ate > i) emVigor.push(cabecalhos[atual]); }
         const citados = p.attrs ? nomesNosAtributos(p.attrs) : [];
-        const nome = [p.tag, ...(p.irmaos ?? []), ...citados].find(protegido);
+        const nome = [p.tag, ...(p.irmaos ?? []), ...(p.doPai ?? []), ...citados].find(protegido);
         const dono = nome ? { nome } : daPosicao(p.tag, i);
+        const ehValor = VALORES.has(p.tag.toLowerCase()); // <value v="..."/>: o valor pode estar em qualquer atributo
         const attrs = p.attrs.replace(ATRIBUTO, (m, antes, attr, valor) => {
             const a = attr.toLowerCase();
             // dentro de um campo protegido, o valor pode estar em qualquer atributo da tag filha
-            const quem = (VALORES.has(a) ? dono : daPosicao(attr, i, true)) ?? (NOMES.has(a) || ESTRUTURA.test(a) ? null : donos.at(-1));
+            const quem = (VALORES.has(a) || (ehValor && !NOMES.has(a) && !ESTRUTURA.test(a)) ? dono ?? (p.nomeFilho ? { nome: p.nomeFilho } : null) : daPosicao(attr, i, true)) ?? (NOMES.has(a) || ESTRUTURA.test(a) ? null : donos.at(-1));
             const marca = quem && marcaDe(quem, semAspas(valor));
             return marca ? `${antes}"${marca}"` : m;
         });
@@ -291,6 +308,8 @@ export function mascararXml(s, partes, regra, troca, nomeNaPosicao, documento) {
         if (!dono || p.vazia) return;
         // <column name="TELEFONE"><description>Telefone</description>: rótulo não é valor. Em segredo, nada passa.
         const fim = dono.nome && !protegido(p.tag) && citados.includes(dono.nome) && !regra.segredo?.(dono.nome) ? Math.min(p.fim, p.filha) : p.fim;
+        // <field name="TELEFONE"><value><x>v</x></value>: o valor vale inteiro, mesmo com tags dentro
+        if (p.doPai?.includes(dono.nome)) for (const d of [donos[0], donos.at(-1)]) if (d) d.fim = Math.max(d.fim, p.fim);
         donos.push({ ...dono, fim: Math.min(fim, donos.at(-1)?.fim ?? Infinity) });
     });
     return ate ? out.join('') + s.slice(ate) : s;
