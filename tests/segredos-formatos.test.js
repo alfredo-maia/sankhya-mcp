@@ -116,6 +116,13 @@ for (const [n, ent, s] of casos) for (const c of ['column', 'coluna', 'campo', '
 // linhas sem cabeçalho: valor comum igual ao nome de um campo protegido não libera as outras colunas
 for (const [sql, rows] of [['SELECT TIPO, SENHA FROM AD_CONF', [['INTERNO', V], ['EXTERNO', V]]], ['SELECT TIPO, SENHA FROM AD_CONF', [['EXTERNO', V], ['INTERNO', V]]], ['SELECT CHAVE, TEXTO FROM TSIPAR', [['FTPSENHA', V], ['SINTAUX', V]]]])
     for (const o of [{ rows }, { result: rows }, rows, { fieldsMetadata: [], rows }, { rows: rows.map(([a, b]) => ({ f0: a, f1: b })) }, [{ columns: ['SENHA', 'COD', 'X'], rows: [] }, { rows }]]) assert.ok(!(await chama(SQL, { sql }, JSON.stringify(o))).includes(VAZOU), JSON.stringify(o));
+// pedido com segredo: valor só passa se o cabeçalho da própria tabela disser o nome dele
+for (const [sql, o] of [
+    ['SELECT SENHA, TOKEN FROM AD_CONF', { fieldsMetadata: [{ name: 'SENHA' }, {}], rows: [[V, V]] }], ['SELECT SENHA, TOKEN FROM AD_CONF', { columns: ['SENHA', null], rows: [[V, V]] }],
+    ['SELECT SENHA, TOKEN FROM AD_CONF', { metadata: { fields: { field: [{ name: 'SENHA' }, {}] } }, entities: { entity: { f0: { $: V }, f1: { $: V } } } }],
+    ...['FTPSENHA', null].flatMap((ch) => [{ columns: ['TEXTO', 'CHAVE'], rows: [] }, { fieldsMetadata: [{ name: 'TEXTO' }, { name: 'CHAVE' }], rows: [] }].map((vazia) => ['SELECT CHAVE, TEXTO FROM TSIPAR', [vazia, { rows: [[ch, V]] }]])),
+]) assert.ok(!(await chama(SQL, { sql }, JSON.stringify(o))).includes(VAZOU), JSON.stringify(o));
+for (const o of [{ fieldsMetadata: [{ name: 'CODUSU' }, { name: 'SENHA' }], rows: [['7', V]] }, { columns: ['CODUSU', 'SENHA'], rows: [['7', V]] }]) { const r = await chama(SQL, { sql: 'SELECT CODUSU, SENHA FROM AD_CONF' }, JSON.stringify(o)); assert.ok(!r.includes(VAZOU) && r.includes('"7"'), r); }
 // a palavra INTERNO como valor de uma coluna comum não esconde a coluna
 for (const o of [{ columns: ['STATUS', 'TIPO'], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }, { fieldsMetadata: [{ name: 'STATUS' }, { name: 'TIPO' }], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }]) for (const [tool, args] of [['mge_crud_find', {}], [SQL, { sql: 'SELECT STATUS, TIPO FROM AD_LISTA' }]]) assert.equal(await chama(tool, args, JSON.stringify(o)), JSON.stringify(o));
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }
