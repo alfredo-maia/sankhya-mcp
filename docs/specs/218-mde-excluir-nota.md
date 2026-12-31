@@ -23,7 +23,7 @@ Os quatro eventos vão com o código e o corpo da tela. O retorno traz `cStat`, 
 **Prova:** `node tests/nota-acoes.test.js registra`
 
 ### AC-03: evento recusado antes do envio
-Não envia: evento já registrado para a chave, nota inexistente, chave inválida, chave repetida em mais de uma nota (pedida pela chave ou pela NUNOTA), nota emitida pela própria empresa, modelo diferente de 55, empresa sem ambiente de NF-e, desconhecimento ou não realizada sem `permitir_evento_irreversivel`, e não realizada sem justificativa de 15 a 255 caracteres.
+Não envia: evento já registrado para a chave, nota inexistente, chave inválida, chave repetida em mais de uma nota recebida (pedida pela chave ou pela NUNOTA; a saída da filial que emitiu tem a mesma chave da entrada e não conta como repetição), nota emitida pela própria empresa, modelo diferente de 55, empresa sem ambiente de NF-e, desconhecimento ou não realizada sem `permitir_evento_irreversivel`, e não realizada sem justificativa de 15 a 255 caracteres.
 
 **Prova:** `node tests/nota-acoes.test.js recusa`
 

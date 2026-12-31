@@ -38,7 +38,7 @@ function responderSql(sql) {
     if (/FROM TGFFIN/.test(sql)) return b.fin.filter((l) => l.NUNOTA === num(/NUNOTA = (\d+)/)).map(({ NUNOTA, ...l }) => l);
     if (/FROM TGFITE/.test(sql)) return b.itens[num(/NUNOTA = (\d+)/)] ?? [];
     if (/FROM TGFCAB C/.test(sql)) {
-        if (/CHAVENFE IN \(/.test(sql)) return b.cab.filter((l) => l.CHAVENFE && sql.includes(`'${l.CHAVENFE}'`)).map(({ NUNOTA, CHAVENFE }) => ({ NUNOTA, CHAVENFE }));
+        if (/CHAVENFE IN \(/.test(sql)) return b.cab.filter((l) => l.CHAVENFE && sql.includes(`'${l.CHAVENFE}'`)).map(({ NUNOTA, CHAVENFE, CGC }) => ({ NUNOTA, CHAVENFE, CGC }));
         const porChave = /CHAVENFE = '(\d{44})'/.exec(sql)?.[1];
         const quais = porChave ? null : (/NUNOTA IN \(([\d, ]+)\)/.exec(sql)?.[1] ?? String(num(/C\.NUNOTA = (\d+)/))).split(',').map(Number);
         return b.cab.filter((l) => (porChave ? l.CHAVENFE === porChave : quais.includes(l.NUNOTA)));
@@ -205,7 +205,7 @@ const grupos = {
             [{ nunota: 1 }, /já está registrado/, { log: [evento(1, 210200)] }], [{ nunota: 1 }, /já está registrado/, { log: [evento(1, 210200, 573)] }],
             [{ nunota: 9 }, /não encontrada: NUNOTA 9/], [{ nunota: [1, 1] }, /repetida/], [{ nunota: [] }, /vazia|Invalid|obrig/i], [{ nunota: 1.5 }, /inteiro/], [{ nunota: '1 OR 1=1' }, /inteiro/],
             [{ chave: '123' }, /44 dígitos/], [{ chave: chave(1), nunota: 1 }, /um dos dois/], [{}, /um dos dois/], [{ chave: chave(99) }, /Nenhuma nota/], [{ nunota: 1, evento: 'OUTRO' }, /evento deve ser/],
-            ...[{ chave: chave(1) }, { nunota: 1 }, { nunota: 2 }, { nunota: [1, 2] }].map((a) => [a, /mais de uma nota/, { cab: [nota(1), nota(2, { CHAVENFE: chave(1) })] }]),
+            ...[{ chave: chave(1) }, { nunota: 1 }, { nunota: 2 }, { nunota: [1, 2] }].map((a) => [a, /mais de uma nota recebida/, { cab: [nota(1), nota(2, { CHAVENFE: chave(1) })] }]),
             [{ nunota: 1, evento: 'DESCONHECIMENTO' }, /não pode ser desfeito/], [{ nunota: 1, evento: 'NAO_REALIZADA', justificativa: 'Mercadoria devolvida' }, /não pode ser desfeito/],
             [{ nunota: 1, evento: 'NAO_REALIZADA', permitir_evento_irreversivel: true }, /15 a 255/], [{ nunota: 1, evento: 'NAO_REALIZADA', permitir_evento_irreversivel: true, justificativa: 'curta' }, /15 a 255/],
             [{ nunota: 1, justificativa: 'Mercadoria devolvida' }, /só vale para/],
@@ -215,6 +215,15 @@ const grupos = {
         for (const [args, re, o] of casos) { b = banco(o); const r = await mde({ ...args, confirm: true }); assert.ok(r.erro, JSON.stringify(args)); assert.match(r.t, re); assert.equal(b.pedidos.length, 0, JSON.stringify(args)); }
         // rejeição por nota cancelada fica no log como "M", mas não é evento registrado
         b = banco({ log: [evento(1, 210200, 650)] }); assert.equal((await mde({ nunota: 1 })).j.notas[0].podeEnviar, true);
+        // transferência entre filiais: a saída (própria) e a entrada têm a mesma chave; só a entrada manifesta
+        const saida = nota(1, { TIPMOV: 'V', CHAVENFE: chave(1, PROPRIA) }); const entrada = nota(2, { CODEMP: 8, CGC: '22333444000155', CHAVENFE: chave(1, PROPRIA) });
+        for (const args of [{ nunota: 2 }, { chave: chave(1, PROPRIA) }]) {
+            b = banco({ cab: [saida, entrada] }); const r = await mde({ ...args, confirm: true }); assert.ok(!r.erro, r.t);
+            assert.deepEqual(b.pedidos.map((p) => [p.corpo.params.nuNota, p.corpo.params.codEmp]), [['2', '8']]);
+        }
+        for (const [args, cab, re] of [[{ nunota: 1 }, [saida, entrada], /própria empresa/], [{ chave: chave(1, PROPRIA) }, [saida], /própria empresa/], [{ nunota: 2 }, [saida, entrada, { ...entrada, NUNOTA: 3 }], /também na NUNOTA 3\)/], [{ chave: chave(1, PROPRIA) }, [saida, entrada, { ...entrada, NUNOTA: 3 }], /NUNOTA 2, 3/]]) {
+            b = banco({ cab }); const r = await mde({ ...args, confirm: true }); assert.ok(r.erro); assert.match(r.t, re); assert.equal(b.pedidos.length, 0);
+        }
         // segunda vez na mesma nota
         b = banco(); assert.ok(!(await mde({ nunota: 1, confirm: true })).erro); assert.match((await mde({ nunota: 1, confirm: true })).t, /já está registrado/); assert.equal(b.pedidos.length, 1);
     },
