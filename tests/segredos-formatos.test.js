@@ -157,6 +157,22 @@ for (const e of [(a, b) => `<e f0="${a}" f1="${b}"/>`, (a, b) => `<e><f0>${a}</f
         for (const e of [(a, b, d = '') => `<e f0="${a}" f1="${b}">${d}</e>`, (a, b, d = '') => `<e><f0>${a}</f0><f1>${b}</f1>${d}</e>`]) for (const x of [`<r>${campos('COD', 'STATUS')}${e('1', 'A', `<det>${campos('COD', n)}${e('7', V)}</det>`)}${e('2', 'B')}</r>`, `<r>${campos('COD', n)}${e('7', V, `<det>${campos('COD', 'STATUS')}${e('1', 'A')}</det>`)}${e('8', V)}</r>`]) assert.ok(!(await chama(tool, args, x, s)).includes(VAZOU), x);
     }
 }
+// várias tabelas XML completas, cada cabeçalho antes ou depois das suas linhas, com o segredo em qualquer uma
+{
+    const nomes = (l) => l.map((n) => `<field name="${n}"/>`).join('');
+    const cabs = [(l) => `<metadata><fields>${nomes(l)}</fields></metadata>`, (l) => `<fields>${nomes(l)}</fields>`, (l) => `<metadata>${l.map((n) => `<field><name>${n}</name></field>`).join('')}</metadata>`, (l) => `<fields>${l}</fields>`];
+    const linhas = [(a, b) => `<e><f0>${a}</f0><f1>${b}</f1></e>`, (a, b) => `<e f0="${a}" f1="${b}"/>`];
+    for (const [n, ent, s] of casos) for (const [tool, args] of [['mge_crud_find', ent], [RAW, { payload: { ...ent, x: n } }], [RAW, { payload: { ...ent, fields: ['COD', n] } }]]) for (const cab of cabs) for (const lin of linhas)
+        for (const total of [2, 3]) for (let onde = 0; onde < total; onde++) for (let ordem = 0; ordem < 2 ** total; ordem++) {
+            const ts = Array.from({ length: total }, (_, i) => {
+                const h = cab(['COD', i === onde ? n : `COMUM${i}`]); const r = lin('7', i === onde ? V : `livre${i}`) + lin('8', i === onde ? V : `livre${i}`);
+                return `<entities>${ordem >> i & 1 ? r + h : h + r}</entities>`;
+            }).join('');
+            for (const x of [`<r>${ts}</r>`, ts, `Erro ao consultar: <r>${ts}</r> fim`]) assert.ok(!(await chama(tool, args, x, s)).includes(VAZOU), x);
+        }
+    // sem segredo na resposta, nada muda em nenhuma ordem
+    for (const lin of linhas) for (const x of [`<r><e>${lin('7', 'A')}${cabs[0](['COD', 'STATUS'])}</e><e>${cabs[0](['COD', 'TIPO'])}${lin('8', 'B')}</e></r>`]) assert.equal(await chama('mge_crud_find', {}, x), x);
+}
 // a palavra INTERNO como valor de uma coluna comum não esconde a coluna
 for (const o of [{ columns: ['STATUS', 'TIPO'], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }, { fieldsMetadata: [{ name: 'STATUS' }, { name: 'TIPO' }], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }]) for (const [tool, args] of [['mge_crud_find', {}], [SQL, { sql: 'SELECT STATUS, TIPO FROM AD_LISTA' }]]) assert.equal(await chama(tool, args, JSON.stringify(o)), JSON.stringify(o));
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }

@@ -186,17 +186,24 @@ function cabecalhosDasTabelas(partes) {
         for (let n = 0; b !== undefined && pai[b] !== c.dono; n += 1) b = n < 50 ? pai[b] : undefined; // fundo demais: não libera
         return b !== undefined && (b === linha || b === c.tabela);
     };
-    return { cabecalhos, alcanca };
+    // alguma tabela traz linhas antes do próprio cabeçalho: não dá para saber de quem é cada linha
+    const linhasAte = [0]; const comNome = new Set();
+    partes.forEach((p, i) => { linhasAte[i + 1] = linhasAte[i] + (p.tag && !p.fecha && (/^f\d+$/i.test(p.tag) || /(?:^|[\s:])f\d+\s*=/i.test(p.attrs)) ? 1 : 0); });
+    const depois = cabecalhos.some((c) => {
+        if (!c.nomes.some(Boolean) || comNome.has(c.dono)) return false;
+        comNome.add(c.dono); return linhasAte[c.i] > linhasAte[c.dono ?? 0];
+    });
+    return { cabecalhos, alcanca, depois };
 }
 
 /**
  * Posições protegidas em qualquer leitura possível do cabeçalho: a tabela vazia não tem linhas que a separem da seguinte
- * (<field/><field/><rows/><field/>), e sem cabeçalho algum os nomes podem vir na primeira linha (<f0>COD</f0><f1>SENHA</f1>).
+ * (<field/><field/><rows/><field/>), o cabeçalho pode vir depois das linhas (`depois`), e sem cabeçalho algum os nomes podem vir na primeira linha (<f0>COD</f0><f1>SENHA</f1>).
  */
-function posicoesNaDuvida(partes, blocos, regra, protegido) {
+function posicoesNaDuvida(partes, blocos, regra, protegido, depois) {
     const finos = gruposDeColunas(partes).map((g) => g.nomes);
     const out = new Map(); const por = (n, i) => { if (protegido(n) && !out.has(i)) out.set(i, n); };
-    if (finos.filter((l) => l.some(Boolean)).length > blocos.length) for (const l of finos) l.forEach(por);
+    if (depois || finos.filter((l) => l.some(Boolean)).length > blocos.length) for (const l of finos) l.forEach(por);
     if (!blocos.length && !regra.daResposta?.length) partes.forEach((p, i) => {
         if (!p.tag || p.fecha) return;
         const f = /^f(\d{1,6})$/i.exec(p.tag); const v = partes[i + 1]?.valor?.trim();
@@ -217,8 +224,8 @@ export function mascararXml(s, partes, regra, troca, nomeNaPosicao) {
     const blocos = blocosDeNomes(partes); let bloco = -1;
     const vistos = new Map();
     const protegido = (n) => { if (!n) return false; if (!vistos.has(n)) vistos.set(n, !!regra.campo(n)); return vistos.get(n); };
-    const naDuvida = posicoesNaDuvida(partes, blocos, regra, protegido);
-    const { cabecalhos, alcanca } = /f\d/i.test(s) ? cabecalhosDasTabelas(partes) : { cabecalhos: [] }; let atual = -1; const emVigor = [];
+    const { cabecalhos, alcanca, depois } = /f\d/i.test(s) ? cabecalhosDasTabelas(partes) : { cabecalhos: [] }; let atual = -1; const emVigor = [];
+    const naDuvida = posicoesNaDuvida(partes, blocos, regra, protegido, depois);
     // null: não é posição, ou é de campo comum | {nome} | {tudo: true}: posição desconhecida, nada passa
     const daPosicao = (tag, i, noAtributo = false) => {
         const n = /^f(\d{1,6})$/i.exec(tag); if (!n) return null;

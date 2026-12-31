@@ -29,6 +29,10 @@ while (n < 8000 || Date.now() < fim) { n++;
   if (!nu && !js && talvez(.3)) t = t.replace(/<field name="([^"]*)"\/>/g, um(['<field><name>$1</name></field>', '<field>$1</field>', '<field><name><![CDATA[$1]]></name><type>S</type></field>']));
   if (!nu && js && talvez(.2)) t = t.replaceAll('"COD0"', '"Código"');
   if (!nu && !js && talvez(.2)) t = t.replaceAll('<field name="', um(['<field\n        name = "', '<field type="S"  name="', '<metadado:field name="']));
+  // cada tabela com o cabeçalho antes ou depois das suas linhas
+  if (!nu && !js && talvez(.25)) { const qual = Math.floor(R() * 3); t = `<r>${[0, 1, 2].map((q) => {
+    const cs = q === qual ? cols : cols.map(([, ], i) => [`COMUM${q}${i}`, `4${i}`]); const cab = `<metadata><fields>${cs.map(([c]) => `<field name="${c}"/>`).join('')}</fields></metadata>`;
+    const ls = Array.from({ length: um([1, 2]) }, () => `<e>${cs.map(([, v], i) => `<f${i}>${txt(v)}</f${i}>`).join('')}</e>`).join(''); return `<entities>${talvez(.5) ? ls + cab : cab + ls}</entities>`; }).join('')}</r>`; }
   // tag com o caminho da entidade (<Usuario.SENHA>), e outra palavra para a coluna do cabeçalho
   if (!nu && !js && talvez(.2)) t = t.replace(new RegExp(`(</?)(${k}|COD\\d)(?=[\\s/>])`, 'g'), `$1${um(['Usuario.', 'Usuario_', 'Usuario-x.', 'Usuário.'])}$2`);
   if (!nu && !js && talvez(.25)) t = t.replace(/<(\/?)field(?=[\s/>])/g, `<$1${um(['column', 'coluna', 'campo', 'col', 'COLUMN'])}`);
