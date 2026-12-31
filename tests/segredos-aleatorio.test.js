@@ -41,12 +41,14 @@ while (n < 8000 || Date.now() < fim) { n++;
   if (talvez(.25)) t = JSON.stringify({ responseBody: t }); if (!nu && talvez(.1)) t = `erro: ${t} fim`;
   const pedidoFora = !nu && talvez(.5) ? cols.map(([x]) => x).sort(() => R() - .5) : null;
   const [tool, a] = nu || pedidoFora ? ['mge_generic_raw_service', { payload: { ...args, [um(k === 'TELEFONE' ? ['fields', 'colunas'] : ['fields', 'colunas', 'x'])]: um([(x) => x.join(','), (x) => x])(pedidoFora ?? cols.map(([x]) => x)) } }] : ['mge_crud_find', args];
+  // valor comum igual ao nome de um campo protegido não pode passar por cabeçalho
+  const isca = nu && js && talvez(.3); if (isca) t = t.replaceAll('"70"', um(['"INTERNO"', '"FTPSENHA"', '"SENHA"'])).replaceAll('"71"', um(['"ATIVO"', '"71"', '"INTERNO"']));
   if (distintas.size < 20_000) distintas.add(t);
   let r; try { r = await c(tool, a, t, s); } catch (e) { r = `ERRO ${e.message} ficticio`; }
   if (r.includes('ficticio')) { const ch = `${k} ${nu ? 'nu' : 'nome'} ${js ? 'json' : 'xml'}`; const v = falhas.get(ch) ?? [0, '']; if (!v[1] || t.length < v[1].length) v[1] = `${t}\n     pedido ${JSON.stringify(a)}\n     -> ${r}`; v[0]++; falhas.set(ch, v); }
   // a mesma resposta sem segredo volta idêntica
   const limpo = (x) => x.replaceAll(k, 'NOMEUSU'); const semSegredo = await c(tool, JSON.parse(limpo(JSON.stringify({ ...a, entityName: undefined, ...(a.payload ? { payload: { ...a.payload, entityName: undefined } } : {}) }))), limpo(t), {});
-  if (semSegredo !== limpo(t)) falhas.set(`MUDOU ${nu ? 'nu' : 'nome'} ${js ? 'json' : 'xml'}`, [1, `${limpo(t)}\n     -> ${semSegredo}`]);
+  if (!isca && semSegredo !== limpo(t)) falhas.set(`MUDOU ${nu ? 'nu' : 'nome'} ${js ? 'json' : 'xml'}`, [1, `${limpo(t)}\n     -> ${semSegredo}`]);
   // quebrado de propósito: não pode dar erro
   const p = Math.floor(R() * t.length); for (const q of [t.slice(0, p), t.slice(p), t.slice(0, p) + um(['<', '>', '"', '</', '<nome><valor/></nome>', '{', ']]>']) + t.slice(p)]) try { await c(tool, a, q, s); } catch (e) { falhas.set(`ERRO ${e.message}`, [1, q]); }
 }
