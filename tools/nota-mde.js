@@ -48,7 +48,10 @@ function pedido(args) {
     return { evento, codigo: EVENTOS[evento], justificativa, chave, notas };
 }
 
-const REPETIDA = 'Há mais de uma nota com essa chave de acesso; corrija no Sankhya antes de manifestar';
+/** Transferência entre filiais: a saída e a entrada têm a mesma chave, e só quem recebeu manifesta. */
+const emitiu = (nota, chave) => chave.slice(6, 20) === String(nota.CGC ?? '').replace(/\D/g, '').padStart(14, '0');
+
+const REPETIDA = 'Há mais de uma nota recebida com essa chave de acesso; corrija no Sankhya antes de manifestar';
 
 async function lerNotas({ chave, notas }) {
     const filtro = chave ? `C.CHAVENFE = '${chave}'` : `C.NUNOTA IN (${notas.join(', ')})`;
@@ -56,17 +59,18 @@ async function lerNotas({ chave, notas }) {
         + `FROM TGFCAB C LEFT JOIN TGFEMP E ON E.CODEMP = C.CODEMP LEFT JOIN TSIEMP S ON S.CODEMP = C.CODEMP WHERE ${filtro}`);
     if (chave) {
         if (!linhas.length) throw new Error('Nenhuma nota com essa chave na Central de Notas.');
-        if (linhas.length > 1) throw new Error(`${REPETIDA} (NUNOTA ${linhas.map((l) => l.NUNOTA).join(', ')}).`);
-        return linhas;
+        const recebidas = linhas.filter((l) => !emitiu(l, chave));
+        if (recebidas.length > 1) throw new Error(`${REPETIDA} (NUNOTA ${recebidas.map((l) => l.NUNOTA).join(', ')}).`);
+        return [recebidas[0] ?? linhas[0]];
     }
     const porNumero = new Map(linhas.map((l) => [Number(l.NUNOTA), l]));
     const faltam = notas.filter((n) => !porNumero.has(n));
     if (faltam.length) throw new Error(`Nota não encontrada: NUNOTA ${faltam.join(', ')}.`);
     const chaves = [...new Set(linhas.map((l) => String(l.CHAVENFE ?? '').trim()).filter((c) => /^\d{44}$/.test(c)))];
-    const donas = chaves.length ? await consultar(`SELECT C.NUNOTA, C.CHAVENFE FROM TGFCAB C WHERE C.CHAVENFE IN (${chaves.map((c) => `'${c}'`).join(', ')})`) : [];
+    const donas = chaves.length ? await consultar(`SELECT C.NUNOTA, C.CHAVENFE, S.CGC FROM TGFCAB C LEFT JOIN TSIEMP S ON S.CODEMP = C.CODEMP WHERE C.CHAVENFE IN (${chaves.map((c) => `'${c}'`).join(', ')})`) : [];
     return notas.map((n) => {
         const l = porNumero.get(n);
-        return { ...l, repetidaEm: donas.filter((d) => Number(d.NUNOTA) !== n && d.CHAVENFE === l.CHAVENFE).map((d) => d.NUNOTA) };
+        return { ...l, repetidaEm: donas.filter((d) => Number(d.NUNOTA) !== n && d.CHAVENFE === l.CHAVENFE && !emitiu(d, d.CHAVENFE)).map((d) => d.NUNOTA) };
     });
 }
 
@@ -98,9 +102,9 @@ const jaTem = (eventos, codigo) => eventos.some((e) => e.TPEVENTO === codigo && 
 /** Por que esta nota não pode receber o evento; null = pode. */
 function recusa(nota, chave, eventos, p) {
     if (!/^\d{44}$/.test(chave)) return 'A nota não tem chave de acesso de 44 dígitos.';
-    if (nota.repetidaEm?.length) return `${REPETIDA} (também na NUNOTA ${nota.repetidaEm.join(', ')}).`;
     if (chave.slice(20, 22) !== '55') return 'A chave não é de NF-e (modelo 55).';
-    if (chave.slice(6, 20) === String(nota.CGC ?? '').replace(/\D/g, '').padStart(14, '0')) return 'A nota foi emitida pela própria empresa; só o destinatário manifesta.';
+    if (emitiu(nota, chave)) return 'A nota foi emitida pela própria empresa; só o destinatário manifesta.';
+    if (nota.repetidaEm?.length) return `${REPETIDA} (também na NUNOTA ${nota.repetidaEm.join(', ')}).`;
     if (jaTem(eventos, p.codigo)) return `O evento ${p.evento} já está registrado para esta chave.`;
     if (!['1', '2'].includes(String(nota.NFE ?? '').trim())) return 'A empresa não tem o ambiente de NF-e configurado (TGFEMP.NFE).';
     return null;
