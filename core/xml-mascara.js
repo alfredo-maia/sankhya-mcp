@@ -1,0 +1,135 @@
+// Máscara em XML do Sankhya. Descobre de que campo é cada valor e esconde o protegido, em qualquer embrulho
+// (CDATA, comentário, <value>). O campo pode estar na tag, em um atributo, na tag ao lado ou só na posição (f0, f1...).
+// Lê o texto uma vez: o custo é proporcional ao tamanho.
+
+export const NOME_DO_PAR = ['name', 'nome', 'fieldName', 'campo', 'chave', 'key', 'parametro'];
+export const VALOR_DO_PAR = ['value', 'valor', 'content', 'conteudo', 'text'];
+
+const NOMES = new Set(NOME_DO_PAR.map((n) => n.toLowerCase()));
+const VALORES = new Set(VALOR_DO_PAR);
+const NOME_NO_ATRIBUTO = new RegExp(`(?:^|\\s)(?:${NOME_DO_PAR.join('|')})\\s*=\\s*(?:"([^"]{0,128})"|'([^']{0,128})')`, 'i');
+const ATRIBUTO = /((?:^|\s)([A-Za-z_][\w$]{0,127})\s*=\s*)("[^"]*"|'[^']*')/g;
+const TAG = /<(\/?)(?:\w{1,64}:)?([A-Za-z_][\w$]{0,127})(\s[^<>]*|\/)?>/y;
+
+/** Separa o XML em tags e trechos de valor. CDATA e comentário fazem parte do trecho. */
+function separar(s) {
+    const partes = []; let i = 0; let inicio = 0; let valor = '';
+    const fecharTrecho = (fim) => { if (fim > inicio) partes.push({ de: inicio, ate: fim, valor }); valor = ''; };
+    const semFim = {}; // já se sabe que não há outro fechamento: não procura de novo
+    const especial = (abre, fecha, guarda) => {
+        if (semFim[fecha] || !s.startsWith(abre, i)) return false;
+        const f = s.indexOf(fecha, i + abre.length);
+        if (f < 0) { semFim[fecha] = true; return false; }
+        if (guarda) valor += s.slice(i + abre.length, f);
+        i = f + fecha.length; return true;
+    };
+    while (i < s.length) {
+        const p = s.indexOf('<', i);
+        if (p < 0) break;
+        valor += s.slice(i, p); i = p;
+        if (especial('<![CDATA[', ']]>', true) || especial('<!--', '-->', false)) continue;
+        TAG.lastIndex = i; const m = TAG.exec(s);
+        if (!m) { valor += '<'; i += 1; continue; }
+        fecharTrecho(i);
+        const attrs = m[3] ?? '';
+        partes.push({ de: i, ate: TAG.lastIndex, tag: m[2], fecha: m[1] === '/', attrs, vazia: attrs.endsWith('/') });
+        i = inicio = TAG.lastIndex;
+    }
+    valor += s.slice(i); fecharTrecho(s.length);
+    return partes;
+}
+
+/** Liga cada tag à que a fecha. Sem fechamento (texto cortado), ela vale até a próxima tag que não seja de valor. */
+function parear(partes) {
+    const abertas = new Map();
+    partes.forEach((p, i) => {
+        if (!p.tag || p.vazia) return;
+        const pilha = abertas.get(p.tag) ?? abertas.set(p.tag, []).get(p.tag);
+        if (!p.fecha) pilha.push(i);
+        else if (pilha.length) { const a = pilha.pop(); partes[a].fim = i; p.abre = a; }
+    });
+    let proxima = partes.length; let aberta = partes.length;
+    for (let i = partes.length - 1; i >= 0; i--) {
+        const p = partes[i];
+        if (!p.tag) continue;
+        if (!p.fecha && !p.vazia) { p.fim ??= proxima; p.filha = aberta; }
+        if (VALORES.has(p.tag.toLowerCase())) { if (p.fecha) proxima = i; continue; }
+        proxima = i; if (!p.fecha) aberta = i;
+    }
+}
+
+/** <nome>SENHA</nome><valor>v</valor>, nas duas ordens. */
+function irmaos(partes) {
+    const tags = partes.map((p, i) => i).filter((i) => partes[i].tag);
+    const ehValor = (p) => p && VALORES.has(p.tag.toLowerCase());
+    tags.forEach((i, t) => {
+        const p = partes[i]; const fecho = partes[tags[t + 1]];
+        if (p.fecha || !NOMES.has(p.tag.toLowerCase()) || fecho?.abre !== i) return;
+        const nome = partes[i + 1]?.valor?.trim(); if (!nome || nome.length > 128) return;
+        const depois = partes[tags[t + 2]]; const antes = partes[tags[t - 1]];
+        if (ehValor(depois) && !depois.fecha) { depois.irmao = nome; return; }
+        if (ehValor(antes) && antes.fecha && antes.abre !== undefined) partes[antes.abre].irmao ??= nome;
+    });
+}
+
+/** Nomes de cada bloco de metadata: <field name="X"/> na ordem de f0, f1... */
+function blocosDeNomes(partes) {
+    const blocos = []; let novo = true;
+    partes.forEach((p, i) => {
+        if (!p.tag || p.fecha) return;
+        if (/^f\d+$/i.test(p.tag)) { novo = true; return; }
+        if (p.tag.toLowerCase() !== 'field') return;
+        if (novo) { blocos.push({ i, nomes: [] }); novo = false; }
+        const n = NOME_NO_ATRIBUTO.exec(p.attrs); blocos.at(-1).nomes.push(n?.[1] ?? n?.[2] ?? '');
+    });
+    return blocos.filter((b) => b.nomes.some(Boolean));
+}
+
+/**
+ * @param regra {campo, listas, padrao} de core/lgpd-mask.js
+ * @param troca (nome, valor) => marca | null
+ */
+export function mascararXml(s, regra, troca, nomeNaPosicao) {
+    if (!s.includes('<')) return s;
+    const partes = separar(s); parear(partes); irmaos(partes);
+    const blocos = blocosDeNomes(partes); let bloco = -1;
+    const vistos = new Map();
+    const protegido = (n) => { if (!n) return false; if (!vistos.has(n)) vistos.set(n, !!regra.campo(n)); return vistos.get(n); };
+    // null: não é posição, ou é de campo comum | {nome} | {tudo: true}: posição desconhecida, nada passa
+    const daPosicao = (tag) => {
+        const n = /^f(\d{1,6})$/i.exec(tag); if (!n) return null;
+        const nome = (blocos[bloco] ?? blocos[0])?.nomes[Number(n[1])];
+        if (nome) return protegido(nome) ? { nome } : null;
+        if (!regra.listas) return null;
+        if (!regra.listas.length) return { tudo: true };
+        const pedido = nomeNaPosicao(regra, Number(n[1])); return pedido ? { nome: pedido } : null;
+    };
+    const marcaDe = (dono, valor) => (dono.tudo ? (valor.trim() ? regra.padrao : null) : troca(dono.nome, valor));
+    const donos = []; const out = []; let ate = 0;
+    const por = (p, texto) => { out.push(s.slice(ate, p.de), texto); ate = p.ate; };
+    partes.forEach((p, i) => {
+        while (donos.length && donos.at(-1).fim <= i) donos.pop();
+        if (!p.tag) {
+            // o dono de fora e o mais próximo bastam
+            const marca = donos.length ? marcaDe(donos.at(-1), p.valor) ?? marcaDe(donos[0], p.valor) : null;
+            if (marca) por(p, marca);
+            return;
+        }
+        if (p.fecha) return;
+        while (blocos[bloco + 1]?.i <= i) bloco += 1;
+        const a = NOME_NO_ATRIBUTO.exec(p.attrs);
+        const nome = [p.tag, p.irmao, a?.[1] ?? a?.[2]].find(protegido);
+        const dono = nome ? { nome } : daPosicao(p.tag);
+        const attrs = p.attrs.replace(ATRIBUTO, (m, antes, attr, valor) => {
+            const quem = VALORES.has(attr.toLowerCase()) ? dono : daPosicao(attr);
+            const marca = quem && marcaDe(quem, valor.slice(1, -1));
+            return marca ? `${antes}"${marca}"` : m;
+        });
+        if (attrs !== p.attrs) por(p, s.slice(p.de, p.ate - 1 - p.attrs.length) + attrs + '>');
+        if (!dono || p.vazia) return;
+        // <column name="TELEFONE"><description>Telefone</description>: rótulo não é valor. Em segredo, nada passa.
+        const fim = dono.nome && !protegido(p.tag) && dono.nome === (a?.[1] ?? a?.[2]) && !regra.segredo?.(dono.nome) ? Math.min(p.fim, p.filha) : p.fim;
+        donos.push({ ...dono, fim: Math.min(fim, donos.at(-1)?.fim ?? Infinity) });
+    });
+    return ate ? out.join('') + s.slice(ate) : s;
+}

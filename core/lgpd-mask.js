@@ -12,6 +12,7 @@
 
 import { ehCidDaFolha, ehValorDeFolha } from './folha.js';
 import { ehTextoDeParametro, isSecretField, naoEhSegredo, parametroSecreto, temPista } from './segredos.js';
+import { NOME_DO_PAR, VALOR_DO_PAR, mascararXml } from './xml-mascara.js';
 
 export const MASK = '[protegido]';
 export const BLOQUEADO = '[bloqueado]';
@@ -98,7 +99,7 @@ export function regraDe({ mascarar, bloquear, segredos = true }, listas = null, 
     const campo = (n) => (segredo(n) ? MASK : bloquear && isSensitiveField(n, daFolha) ? BLOQUEADO : mascarar && isPersonalField(n, daFolha) ? MASK : null);
     // linha da TSIPAR com a CHAVE junto: ela diz se o TEXTO é senha
     const daLinha = parametros?.linha ? (chave) => regraDe({ mascarar, bloquear, segredos }, listas, daFolha, { seguro: !parametroSecreto(chave) }) : null;
-    return { campo, padroes: !!mascarar, listas, padrao: mascarar || !bloquear ? MASK : BLOQUEADO, daLinha };
+    return { campo, segredo, padroes: !!mascarar, listas, padrao: mascarar || !bloquear ? MASK : BLOQUEADO, daLinha };
 }
 
 const trocar = (v, marca, nome) => (v === null || v === undefined || v === '' || (marca === MASK && (ehImposto(nome, v) || (isSecretField(nome) && naoEhSegredo(nome, v)))) ? v : marca);
@@ -120,14 +121,7 @@ function linhaPosicional(row, regra) {
     });
 }
 
-const NOME_DO_PAR = ['name', 'nome', 'fieldName', 'campo', 'chave', 'key', 'parametro'];
-const VALOR_DO_PAR = new Set(['value', 'valor', '$', 'content', 'conteudo', 'text']);
-const NOMES = NOME_DO_PAR.join('|'); const VALORES = [...VALOR_DO_PAR].filter((v) => v !== '$').join('|');
-const CONTEUDO = String.raw`<!\[CDATA\[(?:(?!<!\[CDATA\[|\]\]>)[\s\S])*\]\]>|[^<]*`;
-const NOME_NO_ATRIBUTO = new RegExp(`(?:^|\\s)(?:${NOMES})\\s*=\\s*["']([^"']{1,128})["']`, 'i');
-const VALOR_NO_ATRIBUTO = new RegExp(`((?:^|\\s)(?:${VALORES})\\s*=\\s*)(?:"([^"]*)"|'([^']*)')`, 'gi');
-const COM_NOME = new RegExp(`<((?:\\w{1,64}:)?)([A-Za-z_][\\w$]{0,127})(\\s[^<>]*)?>(\\s*(?:<(?:${VALORES})(?:\\s[^<>]*)?>\\s*)?)(${CONTEUDO})`, 'gi');
-const IRMAOS = new RegExp(`(<(${NOMES})(?:\\s[^<>]*)?>(?:<!\\[CDATA\\[)?\\s*([\\w$.]{1,128})\\s*(?:\\]\\]>)?</\\2>\\s*<(?:${VALORES})(?:\\s[^<>]*)?>)(${CONTEUDO})`, 'gi');
+const NOMES = NOME_DO_PAR.join('|'); const VALORES = VALOR_DO_PAR.join('|'); const EH_VALOR = new Set([...VALOR_DO_PAR, '$']);
 const PAR_NO_TEXTO = new RegExp(`(\\\\?"(?:${NOMES})\\\\?"\\s*:\\s*\\\\?"([\\w$.]{1,128})\\\\?"\\s*,\\s*\\\\?"(?:${VALORES})\\\\?"\\s*:\\s*)("(?:[^"\\\\]|\\\\.)*"|\\\\"[^"\\\\]*\\\\"|-?\\d[\\d.eE+-]*)`, 'gi');
 
 /** Resposta f0, f1... sem os nomes: vale a lista pedida; sem lista reconhecida, nada passa. */
@@ -150,7 +144,7 @@ function maskJson(v, regra, nomes = null) {
     for (const [k, x] of Object.entries(v)) {
         const f = (pos || regra.listas) && /^f(\d+)$/.exec(k);
         if (f && !pos && !regra.listas.length) { out[k] = trocarTudo(x, regra.padrao, null, regra); continue; }
-        const nome = f ? (pos ? pos[Number(f[1])] : nomeNaPosicao(regra, Number(f[1]))) : par && VALOR_DO_PAR.has(k) ? par : k;
+        const nome = f ? pos?.[Number(f[1])] || (regra.listas ? nomeNaPosicao(regra, Number(f[1])) : k) : par && EH_VALOR.has(k) ? par : k;
         const marca = regra.campo(nome);
         if (marca) out[k] = trocarTudo(x, marca, nome, regra);
         else if (k === 'rows' && colunas && Array.isArray(x)) {
@@ -173,34 +167,7 @@ function maskXml(xml, regra) {
         const marca = regra.campo(nome); const valor = marca && semCdata(body);
         return valor ? trocar(valor, marca, nome) === valor ? null : marca : null;
     };
-    // metadata posicional: <field name="X"/> na ordem → <f0>, <f1>...
-    const names = [...s.matchAll(/<field\b[^<>]*?\bname\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => m[1] ?? m[2]);
-    names.forEach((n, i) => {
-        if (!regra.campo(n)) return;
-        s = s.replace(new RegExp(`<f${i}(\\s[^<>]*)?>((?:(?!<f${i}[\\s>])[\\s\\S])*?)</f${i}>`, 'g'), (m, attrs = '', body) => {
-            const marca = troca(n, body);
-            return marca ? `<f${i}${attrs}>${marca}</f${i}>` : m;
-        });
-    });
-    // elemento com o nome do campo (inclusive de ligação: Parceiro_CGC_CPF)
-    s = s.replace(/<([A-Za-z_][\w$]*)(\s[^<>]*)?>((?:(?!<[A-Za-z_/])[\s\S])*?|<!\[CDATA\[(?:(?!<!\[CDATA\[)[\s\S])*?\]\]>)<\/\1>/g, (m, tag, attrs = '', body) => {
-        const marca = troca(tag, body);
-        return marca ? `<${tag}${attrs}>${marca}</${tag}>` : m;
-    });
-    // sem metadata, <f0> só tem a posição do campo pedido
-    if (regra.listas && !names.length) s = s.replace(/<f(\d+)(\s[^<>]*)?>([^<]*)<\/f\1>/g, (m, n, attrs = '', body) => {
-        const nome = nomeNaPosicao(regra, Number(n)); const marca = nome ? troca(nome, body) : !regra.listas.length && body.trim() && regra.padrao;
-        return marca ? `<f${n}${attrs}>${marca}</f${n}>` : m;
-    });
-    // <campo nome="SENHA">v</campo>, <field name="SENHA" value="v"/>, <SENHA><value>v</value></SENHA>
-    s = s.replace(COM_NOME, (m, ns, tag, attrs = '', meio, valor) => {
-        const nome = regra.campo(tag) ? tag : NOME_NO_ATRIBUTO.exec(attrs)?.[1];
-        if (!nome || !regra.campo(nome)) return m;
-        const novos = attrs.replace(VALOR_NO_ATRIBUTO, (a, antes, d, x) => { const marca = troca(nome, d ?? x); return marca ? `${antes}"${marca}"` : a; });
-        return `<${ns}${tag}${novos}>${meio}${troca(nome, valor) ?? valor}`;
-    });
-    // <nome>SENHA</nome><valor>v</valor>
-    s = s.replace(IRMAOS, (m, antes, tag, nome, valor) => { const marca = troca(nome, valor); return marca ? antes + marca : m; });
+    s = mascararXml(s, regra, troca, nomeNaPosicao);
     // atributo com o nome do campo
     s = s.replace(/(?<![\w$])([A-Za-z_][\w$]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g, (m, attr, dupla, simples) => {
         const marca = troca(attr, dupla ?? simples);

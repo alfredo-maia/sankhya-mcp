@@ -171,6 +171,24 @@ for (const CHAVE of [null, {}, { $: null }]) assert.equal(JSON.parse(await chama
     assert.match(await chama('mge_crud_find', {}, `<campo nome="CODCID10">${V}</campo>`, { bloquearSensiveis: true }), /\[bloqueado\]/);
 }
 
+// ── quinta revisão: cada formato de XML com cada embrulho do valor ──
+{
+    const embrulhos = [V, `<![CDATA[${V}]]>`, `\n  <![CDATA[ ${V} ]]>\n`, `<![CDATA[x]]><![CDATA[${V}]]>`, `x<![CDATA[${V}]]>`, `<!-- c -->${V}`, `<value>${V}</value>`, `<value><![CDATA[${V}]]></value>`, `<value xsi:type="s">${V}</value>`, `linha\n${V}`, `<![CDATA[a<b ${V}]]>`, `<![CDATA[]]>${V}`];
+    const formatos = (n) => [(e) => `<${n}>${e}</${n}>`, (e) => `<${n} type="S">${e}</${n}>`, (e) => `<a:${n}>${e}</a:${n}>`, (e) => `<campo nome="${n}">${e}</campo>`, (e) => `<nome>${n}</nome><valor>${e}</valor>`, (e) => `<valor>${e}</valor><nome>${n}</nome>`, (e) => `<Usuario_${n}>${e}</Usuario_${n}>`,
+        (e) => `<field name="CODUSU"/><field name="${n}"/><f0>7</f0><f1>${e}</f1>`, (e) => `<field/><field name='${n}'/><f0>7</f0><f1 t="1">${e}</f1>`, (e) => `<field name="A"/><f0>7</f0><field name="B"/><field name="${n}"/><f0>7</f0><f1>${e}</f1>`, (e) => `<${n}>${e}`];
+    for (const [n, args, s] of [['INTERNO', {}, {}], ['TEXTO', { entityName: 'ParametroSistema' }, {}], ['TELEFONE', {}, { mascararDados: true }]]) for (const e of embrulhos) {
+        for (const f of formatos(n)) for (const t of [`<r>${f(e)}</r>`, JSON.stringify({ responseBody: `<r>${f(e)}</r>` })]) { const r = await chama('mge_crud_find', args, t, s); assert.ok(!r.includes(V), t); assert.equal(/>7</.test(r), />7</.test(t), r); }
+        for (const p of [{ fields: `CODUSU,${n}` }, { colunas: `CODUSU,${n}` }]) assert.ok(!(await chama('mge_generic_raw_service', { payload: { ...args, ...p } }, `<e><f0>7</f0><f1>${e}</f1></e>`, s)).includes(V), `${JSON.stringify(p)} ${e}`);
+    }
+    // sem segredo, volta igual em todo embrulho
+    for (const e of embrulhos) for (const f of formatos('NOMEUSU')) assert.equal(await chama('mge_crud_find', {}, `<r>${f(e)}</r>`), `<r>${f(e)}</r>`);
+    // esconde só o campo: vizinhos, atributos e rótulos continuam
+    const x = `<r a="1"><CODUSU>7</CODUSU><INTERNO><![CDATA[${V}]]></INTERNO><NOMEUSU>ANA</NOMEUSU><p name="SENHA" valor='${V}'/><!-- c --><Q/></r>`;
+    assert.equal(await chama('mge_crud_find', {}, x), `<r a="1"><CODUSU>7</CODUSU><INTERNO>${MASK}</INTERNO><NOMEUSU>ANA</NOMEUSU><p name="SENHA" valor="${MASK}"/><!-- c --><Q/></r>`);
+    const rotulo = '<column name="TELEFONE"><description>Telefone</description></column>'; assert.equal(await chama('mge_crud_find', {}, rotulo, { mascararDados: true }), rotulo);
+    assert.ok(!(await chama('mge_crud_find', {}, `<p name="INTERNO"><x>${V}</x></p>`)).includes(V));
+}
+
 // WhatsApp não filtra por senha
 assert.match(checkChannel('mge_crud_find', { criteriaExpression: "this.SENHA = 'x'" }, new Set(['mge_crud_find'])), /senha/);
 for (const a of [{ criterioFields: { SENHA: 'x' } }, { criteriaExpression: 'this.Interno LIKE ?' }]) assert.match(checkChannel('mge_crud_find', a, new Set(['mge_crud_find'])), /senha/);
@@ -179,6 +197,6 @@ for (const a of [{ criteriaExpression: "this.NOMEPARC LIKE '%CLIENTE INTERNO%'" 
 // custo proporcional ao texto: uma palavra enorme não pode travar o gateway, que atende todas as empresas
 for (const q of ['A', '_', 'CHAVE', 'AS', ' ', '(', '.', "'", 'A ', 'A.', 'A,'].flatMap((x) => { const g = x.repeat(Math.floor(200_000 / x.length)); return [`SELECT ${g} FROM TSIPAR`, `SELECT TEXTO FROM TSIPAR WHERE ${g}`, `WITH X AS (SELECT * FROM TSIUSU), ${g} SELECT 1 FROM DUAL`, `SELECT ${g.slice(0, 18_000)} FROM TSIPAR`, `WITH X AS (SELECT * FROM TSIUSU), ${g.slice(0, 90_000)} SELECT 1 FROM DUAL`, `SELECT * FROM TSIUSU ${g.slice(0, 90_000)}`]; }))
     for (const s of [{}, { mascararDados: true }]) { const i = cpu(); await chama('mge_dbexplorer_query', { sql: q }, '{}', s); assert.ok(cpu() - i < 1000, `${q.slice(0, 50)} (${q.length}) ${JSON.stringify(s)}: ${Math.round(cpu() - i)} ms`); }
-for (const t of ['SENHA'.repeat(200_000), 'a_'.repeat(400_000) + 'INTERNO', '<nome>'.repeat(100_000), '<nome>SENHA</nome>'.repeat(40_000), '"name":"SENHA",'.repeat(40_000), '<p name="SENHA"><value '.repeat(40_000), '<value '.repeat(80_000), '"name"'.repeat(80_000) + ' '.repeat(80_000), '<SENHA>'.repeat(100_000), '<SENHA><![CDATA['.repeat(60_000), `<SENHA>${' '.repeat(400_000)}`, `<a ${'nome="'.repeat(100_000)}>`, JSON.stringify({ x: 'KEY '.repeat(300_000) })]) { const i = cpu(); await chama('mge_crud_find', {}, t); assert.ok(cpu() - i < 1500, `${Math.round(cpu() - i)} ms`); }
+for (const t of ['SENHA'.repeat(200_000), 'a_'.repeat(400_000) + 'INTERNO', '<![CDATA['.repeat(100_000) + 'INTERNO', '<!--'.repeat(200_000) + 'INTERNO', '<INTERNO>'.repeat(60_000) + '</INTERNO>'.repeat(60_000), Array.from({ length: 60_000 }, (_, k) => `<f${k}>`).join('') + 'INTERNO', '<INTERNO/>'.repeat(60_000), '</INTERNO>'.repeat(60_000), '<nome>'.repeat(100_000), '<nome>SENHA</nome>'.repeat(40_000), '"name":"SENHA",'.repeat(40_000), '<p name="SENHA"><value '.repeat(40_000), '<value '.repeat(80_000), '"name"'.repeat(80_000) + ' '.repeat(80_000), '<SENHA>'.repeat(100_000), '<SENHA><![CDATA['.repeat(60_000), `<SENHA>${' '.repeat(400_000)}`, `<a ${'nome="'.repeat(100_000)}>`, JSON.stringify({ x: 'KEY '.repeat(300_000) })]) { const i = cpu(); await chama('mge_crud_find', {}, t); assert.ok(cpu() - i < 1500, `${Math.round(cpu() - i)} ms`); }
 for (const q of [`SELECT ${'('.repeat(3000)}SENHA${')'.repeat(3000)} X FROM TSIUSU`, `SELECT ${'COUNT( '.repeat(12_000)} FROM TSIUSU PIVOT`, `SELECT ${'AD_'.repeat(30_000)} FROM TSIUSU`, `SELECT ${'AD_'.repeat(200_000)} FROM T`, `SELECT ${'CHAVE '.repeat(15_000)} FROM TSIPAR`, `SELECT TEXTO FROM TSIPAR WHERE CHAVE IN (${"'A',".repeat(15_000)}`]) { const i = cpu(); recusaDaProtecao('mge_dbexplorer_query', { sql: q }, {}); assert.ok(cpu() - i < 1500, `${q.slice(0, 20)} ${Math.round(cpu() - i)} ms`); }
 console.log('segredos: ok');
