@@ -19,6 +19,9 @@ const TAG = new RegExp(String.raw`<(\/?)${NOME}(\s(?:[^<>"']|"[^"]*"|'[^']*')*|\
 const TAG_CORTADA = new RegExp(String.raw`<(\/?)${NOME}(\s[^<>]*)>`, 'uy');
 const COLUNA = /^(?:field|column|coluna|campo|col)$/i;
 const ESTRUTURA = /^(?:type|tipo|xmlns|nil)$/i;
+/** Tag que diz um nome, e não um valor: <nomeCampo>SENHA</nomeCampo>, mas não <TIPO>INTERNO</TIPO>. */
+const DIZ_NOME = /nome|name|campo|field|colun|column|chave|key|param|^col$/i;
+const POSICAO = /^f\d+$/i;
 
 const semAspas = (v) => (/^["']/.test(v) ? v.slice(1, -1) : v);
 /** Nomes de campo citados nos atributos da tag. */
@@ -98,6 +101,7 @@ function nomeDaTag(partes, i, protegido, fundo = 0) {
     const texto = dentro.length === 1 && !dentro[0].tag ? dentro[0].valor.trim() : null;
     const atributos = p.attrs ? nomesNosAtributos(p.attrs) : []; const valor = p.attrs ? valorNoAtributo(p.attrs) : null;
     const eNome = NOMES.has(p.tag.toLowerCase());
+    if (texto && !DIZ_NOME.test(p.tag)) return null;
     if (texto) return [texto, ...atributos].find(protegido) && !protegido(texto) ? null : texto; // <field name="X">v</field> é um par completo
     if (!dentro.length) return valor !== null && (!eNome || atributos.some(protegido)) ? null : [valor, ...atributos].find((n) => n && protegido(n)) ?? (eNome ? valor : null) ?? atributos[0] ?? null;
     const unica = dentro[0].tag && !dentro[0].fecha && (dentro.length === 1 ? dentro[0].vazia : partes[dentro[0].fim] === dentro.at(-1));
@@ -110,8 +114,11 @@ function nomeDaTag(partes, i, protegido, fundo = 0) {
  * pelo valor ou termina por um nome, a ordem pode ser a inversa: ele é do nome seguinte e, na dúvida, também do anterior.
  */
 function irmaos(partes, protegido) {
-    const grupos = [{ nomes: [], itens: [], textos: [] }];
-    const fechar = ({ nomes, itens, textos, dono }) => {
+    const grupos = [{ nomes: [], itens: [], textos: [], nivel: 0 }];
+    const fechar = ({ nomes, itens, textos, dono, doPai }) => {
+        // valor uma tag mais fundo só interessa se não há outro mais perto
+        if (itens.some((x) => x.p && !x.longe)) itens = itens.filter((x) => !x.longe);
+        if (doPai?.length) for (const x of itens) if (x.longe) x.p.doPai = doPai;
         if (!nomes.length) return;
         // <field value="v"><name>SENHA</name></field>: o nome na tag filha vale para o valor da tag de fora, no atributo ou solto
         const filho = dono === undefined ? null : nomes.find(protegido);
@@ -126,12 +133,19 @@ function irmaos(partes, protegido) {
             }
         };
         const inverso = !itens[0].nome || !!itens.at(-1).nome; // há nome depois do último valor: não se sabe de que lado é o par
-        for (const x of itens) if (x.p) x.p.irmaos = [];
+        for (const x of itens) if (x.p) x.p.irmaos ??= [];
         ligar(itens); if (inverso) ligar(itens.reverse());
     };
     partes.forEach((p, i) => {
         if (!p.tag) { grupos.at(-1).textos.push(p); return; }
-        if (p.fecha) { if (p.abre !== undefined && grupos.length > 1 && grupos.at(-1).dono === p.abre) fechar(grupos.pop()); return; }
+        if (p.fecha) { if (p.abre !== undefined && grupos.length > 1 && grupos.at(-1).dono === p.abre) {
+            const g = grupos.pop(); const fora = grupos.at(-1); fechar(g); if (g.nivel > 3) return;
+            const temValor = g.itens.some((x) => x.p && !x.longe); const solto = g.textos.some((x) => x.valor.trim());
+            // nome sem valor na própria tag é do valor que está na tag de fora: <field><name>SENHA</name><type>S</type></field><value>v</value>
+            const nome = !temValor && !g.temValor && (g.nomes.find(protegido) ?? (solto ? null : g.doPai.find(protegido)));
+            if (nome) { fora.nomes.push(nome); fora.itens.push({ nome }); fora.nivel = Math.max(fora.nivel, g.nivel + 1); }
+            else if (temValor && !g.nomes.length && !g.doPai.length && !POSICAO.test(partes[g.dono].tag)) for (const x of g.itens) if (x.p && !x.longe) fora.itens.push({ p: x.p, longe: true });
+        } return; }
         const par = partes[p.fim]?.abre === i; const g = grupos.at(-1); const ehNome = NOMES.has(p.tag.toLowerCase()) || COLUNA.test(p.tag);
         const valor = p.attrs ? valorNoAtributo(p.attrs) : null;
         if (VALORES.has(p.tag.toLowerCase()) || (valor !== null && !ehNome && !nomesNosAtributos(p.attrs).length)) { g.itens.push({ p }); p.doPai = g.doPai; }
@@ -139,7 +153,7 @@ function irmaos(partes, protegido) {
             const nome = nomeDaTag(partes, i, protegido);
             if (nome && nome.length <= 128 && (ehNome || protegido(nome))) { g.nomes.push(nome); g.itens.push({ nome }); }
         }
-        if (par) grupos.push({ dono: i, doPai: p.attrs ? nomesNosAtributos(p.attrs) : [], nomes: [], itens: [], textos: [] });
+        if (par) grupos.push({ dono: i, doPai: p.attrs ? nomesNosAtributos(p.attrs) : [], nomes: [], itens: [], textos: [], nivel: 0, temValor: valor !== null && !ehNome });
     });
     while (grupos.length) fechar(grupos.pop());
 }
