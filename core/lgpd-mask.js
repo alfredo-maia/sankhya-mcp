@@ -12,7 +12,8 @@
 
 import { ehCidDaFolha, ehValorDeFolha } from './folha.js';
 import { ehTextoDeParametro, isSecretField, naoEhSegredo, parametroSecreto, temPista } from './segredos.js';
-import { EH_CABECALHO, NOME_DO_PAR, VALOR_DO_PAR, listasNoXml, mascararXml, separarNomes } from './xml-mascara.js';
+import { EH_NOME, cabecalhosDoObjeto, nomeDoCampo } from './cabecalhos.js';
+import { EH_CABECALHO, NOME_DO_PAR, VALOR_DO_PAR, listasNoXml, mascararXml, separar, separarNomes } from './xml-mascara.js';
 
 export const MASK = '[protegido]';
 export const BLOQUEADO = '[bloqueado]';
@@ -123,7 +124,7 @@ function linhaPosicional(row, regra) {
     });
 }
 
-const NOMES = NOME_DO_PAR.join('|'); const VALORES = VALOR_DO_PAR.join('|'); const EH_VALOR = new Set([...VALOR_DO_PAR, '$']); const EH_NOME = new Set(NOME_DO_PAR.map((n) => n.toLowerCase()));
+const NOMES = NOME_DO_PAR.join('|'); const VALORES = VALOR_DO_PAR.join('|'); const EH_VALOR = new Set([...VALOR_DO_PAR, '$']);
 // em texto cortado, até 200 caracteres do mesmo objeto podem separar o nome do valor
 const VALOR_JSON = String.raw`"(?:[^"\\]|\\.)*"|\\"[^"\\]*\\"|-?\d[\d.eE+-]*`;
 const PAR_NO_TEXTO = new RegExp(String.raw`(\\?"(?:${NOMES})\\?"\s*:\s*\\?"([\w$.]{1,128})\\?"\s*,[^{}]{0,200}?\\?"(?:${VALORES})\\?"\s*:\s*)(${VALOR_JSON})`, 'gi');
@@ -169,7 +170,8 @@ function comCabecalhos(v, regra, listasEmTexto = []) {
             return;
         }
         const daqui = [...Object.entries(x).filter(([k]) => EH_CABECALHO.test(k)).map(([, y]) => y), x.metadata?.fields?.field].filter((y) => y !== undefined).map((y) => nomesDe(y).length);
-        for (const [k, y] of Object.entries(x)) andar(y, k, daqui.length ? [...tamanhos, ...daqui] : tamanhos);
+        const herdados = Object.keys(x).some((k) => /^f\d+$/i.test(k)) ? [] : tamanhos; // dentro de uma linha é outra tabela
+        for (const [k, y] of Object.entries(x)) andar(y, k, [...herdados, ...daqui]);
     }(v, '', []));
     for (const x of listasEmTexto) guardar(separarNomes(x));
     if (!achados.size && !palpites.size) return regra;
@@ -181,10 +183,12 @@ const comExtra = (regra, extra) => ({ ...regra, ...extra, daLinha: regra.daLinha
 
 /** Cabeçalho declarado no próprio objeto: vale para o que está dentro dele, e não para a tabela ao lado. */
 function cabecalhoLocal(v, regra) {
-    const listas = [...Object.entries(v).filter(([k, y]) => EH_CABECALHO.test(k) && (Array.isArray(y) || (typeof y === 'string' && (/[,;]/.test(y) || !EH_NOME.has(k.toLowerCase()))))).map(([, y]) => y), v.metadata?.fields?.field]
-        .filter(Boolean).map((y) => (typeof y === 'string' ? separarNomes(y) : [y].flat().map(nomeDoCampo)));
+    const listas = cabecalhosDoObjeto(v);
     return listas.length ? comExtra(regra, { listas: Object.assign(listas, { segredo: true }) }) : regra;
 }
+
+/** Nome dado pelo cabeçalho; se não é protegido, basta outro cabeçalho da resposta proteger a posição. */
+const daPosicao = (regra, nome, i) => (nome && !regra.campo(nome) && [...(regra.daResposta ?? []), ...(regra.palpites ?? [])].map((l) => l[i]).find((n) => n && regra.campo(n))) || nome;
 
 /** Objeto que diz de que campo é o valor: {CODUSU: 7}, {f0: 7} ou {nome, valor}. */
 const ehLinha = (x, listas) => !!x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).some((k) => /^f\d+$/i.test(k) || EH_NOME.has(k.toLowerCase())
@@ -211,11 +215,6 @@ function ehLinhaSolta(v, listas) {
     if (!listas.segredo && !cabe) return false;
     return v.some((x) => ehCelula(x, listas)) || (cabe && !v.some((x) => ehLinha(x, listas)));
 }
-const nomeDoCampo = (f) => {
-    const chave = f && typeof f === 'object' && !Array.isArray(f) && (f.name !== undefined ? 'name' : Object.keys(f).find((k) => EH_NOME.has(k.toLowerCase())));
-    const n = chave ? f[chave] : f; const t = n?.$ ?? n;
-    return typeof t === 'string' ? t.trim() : '';
-};
 
 // `nomes`: campos do JSON posicional do Sankhya (metadata.fields.field → f0, f1...)
 function maskJson(v, regra, nomes = null) {
@@ -232,14 +231,14 @@ function maskJson(v, regra, nomes = null) {
     // DbExplorer: fieldsMetadata + rows (posicional)
     const colunas = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map(nomeDoCampo) : null;
     const meta = v.metadata?.fields?.field;
-    const pos = meta ? [meta].flat().map(nomeDoCampo) : nomes;
+    const pos = meta ? [meta].flat().map(nomeDoCampo) : cabecalhosDoObjeto(v).length ? null : nomes; // detalhe com cabeçalho próprio não usa o de fora
     // {name: 'TELEFONE', value: '...'}
     const par = Object.keys(v).filter((k) => EH_NOME.has(k.toLowerCase())).map((k) => v[k]?.$ ?? v[k]).find((n) => typeof n === 'string' && regra.campo(n));
     const out = {};
     for (const [k, x] of Object.entries(v)) {
         const f = (pos || regra.listas) && /^f(\d+)$/i.exec(k);
         if (f && !pos?.[Number(f[1])] && regra.listas && (regra.nadaPassa ? !regra.listas.some((l) => l[Number(f[1])]) : !regra.listas.length)) { out[k] = trocarTudo(x, regra.padrao, null, regra); continue; }
-        const nome = f ? pos?.[Number(f[1])] || (regra.listas ? nomeNaPosicao(regra, Number(f[1])) : k) : par && EH_VALOR.has(k.toLowerCase()) ? par : k;
+        const nome = f ? daPosicao(regra, pos?.[Number(f[1])], Number(f[1])) || (regra.listas ? nomeNaPosicao(regra, Number(f[1])) : k) : par && EH_VALOR.has(k.toLowerCase()) ? par : k;
         const marca = regra.campo(nome);
         if (marca) out[k] = trocarTudo(x, marca, nome, regra);
         else if (k === 'rows' && colunas && Array.isArray(x)) {
@@ -284,12 +283,13 @@ function mascararJsonNoTexto(s, regra) {
 
 function maskXml(xml, regra) {
     let s = mascararJsonNoTexto(xml, regra);
-    if (/f\d/i.test(s)) regra = comCabecalhos(null, regra, listasNoXml(s));
+    const partes = s.includes('<') ? separar(s) : []; // lido uma vez só
+    if (/f\d/i.test(s)) regra = comCabecalhos(null, regra, listasNoXml(partes));
     const troca = (nome, body) => {
         const marca = regra.campo(nome); const valor = marca && semCdata(body);
         return valor ? trocar(valor, marca, nome) === valor ? null : marca : null;
     };
-    s = mascararXml(s, regra, troca, nomeNaPosicao);
+    s = mascararXml(s, partes, regra, troca, nomeNaPosicao);
     // atributo com o nome do campo
     s = s.replace(/(?<![\w$])([A-Za-z_][\w$]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g, (m, attr, dupla, simples) => {
         const marca = troca(attr, dupla ?? simples);

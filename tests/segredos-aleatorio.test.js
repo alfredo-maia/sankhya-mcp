@@ -34,6 +34,8 @@ while (n < 8000 || Date.now() < fim) { n++;
   if (!nu && !js && talvez(.25)) t = t.replace(/<(\/?)field(?=[\s/>])/g, `<$1${um(['column', 'coluna', 'campo', 'col', 'COLUMN'])}`);
   // prefixo de namespace em qualquer tag, e nas posições em atributo
   if (!nu && !js && talvez(.25)) t = t.replace(/<(\/?)([A-Za-z]\w*)(?=[\s/>])/g, talvez(.5) ? '<$1s:$2' : (m, b, n) => (/^f\d/i.test(n) ? `<${b}s:${n}` : m)).replace(/ f(\d+)=/g, um([' f$1=', ' s:f$1=', '\n   f$1 = ']));
+  // a resposta inteira dentro de uma linha de outra tabela, com cabeçalho próprio
+  if (!nu && js && talvez(.2)) t = JSON.stringify({ metadata: { fields: { field: [{ name: 'COD5' }, { name: 'COD6' }, { name: 'COD7' }] } }, entities: { entity: [{ f0: '1', f1: '2', detalhe: JSON.parse(t) }, { f0: '3', f1: '4', f2: '5' }] } });
   // tabela sem linhas antes da que tem dados
   if (!nu && !js && talvez(.3) && t.startsWith('<r>')) { const vazia = cols.toSorted(() => R() - .5).map(([k]) => `<field name="${k}"/>`).join(''); t = um([() => `<r>${vazia}</r>${t}`, () => `<z><r>${vazia}<rows/></r>${t}</z>`, () => `<r>${vazia}<rows/>${t.slice(3)}`])(); }
   // duas ou três respostas juntas, cada uma na sua ordem

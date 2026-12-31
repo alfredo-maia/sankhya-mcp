@@ -146,6 +146,17 @@ for (const e of [(a, b) => `<e f0="${a}" f1="${b}"/>`, (a, b) => `<e><f0>${a}</f
     const x = `<responseBody><entities total="2"><metadata><fields><field name="CODUSU"/><field name="INTERNO"/></fields></metadata>${e('7', V)}${e('8', V)}</entities></responseBody>`;
     const r = await chama(SQL, { sql: 'SELECT CODUSU, INTERNO FROM TSIUSU' }, x); assert.ok(!r.includes(VAZOU) && r.includes('7') && r.includes('8'), r);
 }
+// tabela dentro de tabela, cada uma com o seu cabeçalho: antes, dentro e depois do detalhe
+{
+    const meta = (...l) => ({ metadata: { fields: { field: l.map((name) => ({ name })) } } }); const linha = (a, b) => ({ f0: { $: a }, f1: { $: b } });
+    const campos = (...l) => l.map((n) => `<field name="${n}"/>`).join('');
+    for (const [n, ent, s] of casos) for (const [tool, args] of [['mge_crud_find', ent], [RAW, { payload: { ...ent, x: n } }]]) {
+        for (const det of [{ ...meta('COD', n), entities: { entity: linha('7', V) } }, { fields: ['COD', n], e: [linha('7', V)] }, { columns: `COD,${n}`, rows: [['7', V]] }, { fieldsMetadata: [{ name: 'COD' }, { name: n }], rows: [['7', V]] }])
+            for (const o of [{ ...meta('COD', 'STATUS'), entities: { entity: [{ ...linha('1', 'A'), detalhe: det }, linha('2', 'B')] } }, { columns: ['COD', 'STATUS'], rows: [['1', 'A']], detalhe: det }]) assert.ok(!(await chama(tool, args, JSON.stringify(o), s)).includes(VAZOU), JSON.stringify(o));
+        const fora = JSON.stringify({ ...meta('COD', n), entities: { entity: [{ ...linha('7', V), detalhe: { ...meta('COD', 'STATUS'), entities: { entity: linha('1', 'A') } } }, linha('8', V)] } }); assert.ok(!(await chama(tool, args, fora, s)).includes(VAZOU), fora);
+        for (const e of [(a, b, d = '') => `<e f0="${a}" f1="${b}">${d}</e>`, (a, b, d = '') => `<e><f0>${a}</f0><f1>${b}</f1>${d}</e>`]) for (const x of [`<r>${campos('COD', 'STATUS')}${e('1', 'A', `<det>${campos('COD', n)}${e('7', V)}</det>`)}${e('2', 'B')}</r>`, `<r>${campos('COD', n)}${e('7', V, `<det>${campos('COD', 'STATUS')}${e('1', 'A')}</det>`)}${e('8', V)}</r>`]) assert.ok(!(await chama(tool, args, x, s)).includes(VAZOU), x);
+    }
+}
 // a palavra INTERNO como valor de uma coluna comum não esconde a coluna
 for (const o of [{ columns: ['STATUS', 'TIPO'], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }, { fieldsMetadata: [{ name: 'STATUS' }, { name: 'TIPO' }], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }]) for (const [tool, args] of [['mge_crud_find', {}], [SQL, { sql: 'SELECT STATUS, TIPO FROM AD_LISTA' }]]) assert.equal(await chama(tool, args, JSON.stringify(o)), JSON.stringify(o));
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }

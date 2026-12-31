@@ -25,7 +25,7 @@ const semAspas = (v) => (/^["']/.test(v) ? v.slice(1, -1) : v);
 const nomesNosAtributos = (attrs) => [...attrs.matchAll(ATRIBUTO)].filter((m) => NOMES.has(m[2].toLowerCase())).map((m) => semAspas(m[3]).trim()).filter((n) => n.length <= 128);
 
 /** Separa o XML em tags e trechos de valor. CDATA e comentário fazem parte do trecho. */
-function separar(s) {
+export function separar(s) {
     const partes = []; let i = 0; let inicio = 0; let valor = '';
     const fecharTrecho = (fim) => { if (fim > inicio) partes.push({ de: inicio, ate: fim, valor }); valor = ''; };
     const semFim = {}; // já se sabe que não há outro fechamento: não procura de novo
@@ -54,7 +54,7 @@ function separar(s) {
 }
 
 /** Listas de colunas no XML: <fieldset list="CODUSU, SENHA"/> ou <fields>CODUSU, SENHA</fields>, com qualquer espaço ou quebra. */
-export const listasNoXml = (s) => listasDasPartes(separar(s)).map((l) => l.texto);
+export const listasNoXml = (partes) => listasDasPartes(partes).map((l) => l.texto);
 function listasDasPartes(partes) {
     const out = [];
     // <field>X</field> e <name>X</name> são uma coluna; só é lista se trouxer várias
@@ -158,13 +158,22 @@ function cabecalhosDasTabelas(partes) {
         pai[i] = abertas.at(-1);
         if (p.tag && !p.fecha && !p.vazia && partes[p.fim]?.abre === i) abertas.push(i);
     });
-    const embrulho = (i) => EH_CABECALHO.test(partes[i].tag) || COLUNA.test(partes[i].tag) || /^metadata$/i.test(partes[i].tag);
-    // lista em atributo da tabela (<t fields="A,B">) vale só dentro dela
+    const tipos = new Map();
+    const embrulho = (i) => {
+        const { tag } = partes[i]; let r = tipos.get(tag);
+        if (r === undefined) tipos.set(tag, r = EH_CABECALHO.test(tag) || COLUNA.test(tag) || /^metadata$/i.test(tag));
+        return r;
+    };
+    // lista em atributo da tabela (<t fields="A,B">) vale só dentro dela. Uma passada para cada dado: custo proporcional
+    const donoDe = []; const tabelaDe = []; const proxima = new Map();
+    partes.forEach((p, i) => { donoDe[i] = p.tag && embrulho(i) ? (pai[i] === undefined ? undefined : donoDe[pai[i]]) : i; });
+    for (let i = partes.length - 1; i >= 0; i--) {
+        tabelaDe[i] = proxima.get(donoDe[i]);
+        if (partes[i].tag && !partes[i].fecha && !embrulho(i)) proxima.set(pai[i], i);
+    }
     const comAlcance = (cab) => {
-        let dono = cab.i; while (dono !== undefined && embrulho(dono)) dono = pai[dono];
-        const ate = dono === undefined ? partes.length : partes[dono].vazia ? dono + 1 : partes[dono].fim;
-        let tabela = cab.i + 1; while (tabela < ate && !(partes[tabela].tag && !partes[tabela].fecha && pai[tabela] === dono && !embrulho(tabela))) tabela += 1;
-        return { ...cab, dono, ate, tabela };
+        const dono = donoDe[cab.i];
+        return { ...cab, dono, ate: dono === undefined ? partes.length : partes[dono].vazia ? dono + 1 : partes[dono].fim, tabela: tabelaDe[cab.i] };
     };
     // embrulho sem colunas também conta: encerra o cabeçalho anterior
     const vazios = partes.flatMap((p, i) => (p.tag && !p.fecha && embrulho(i) && !COLUNA.test(p.tag) ? [{ i, nomes: [] }] : []));
@@ -174,7 +183,7 @@ function cabecalhosDasTabelas(partes) {
     const alcanca = (c, i, noAtributo) => {
         const linha = noAtributo ? i : pai[i]; let b = linha;
         if (linha === c.dono) return true;
-        while (b !== undefined && pai[b] !== c.dono) b = pai[b];
+        for (let n = 0; b !== undefined && pai[b] !== c.dono; n += 1) b = n < 50 ? pai[b] : undefined; // fundo demais: não libera
         return b !== undefined && (b === linha || b === c.tabela);
     };
     return { cabecalhos, alcanca };
@@ -198,22 +207,26 @@ function posicoesNaDuvida(partes, blocos, regra, protegido) {
 }
 
 /**
+ * @param partes de separar(s)
  * @param regra {campo, listas, padrao} de core/lgpd-mask.js
  * @param troca (nome, valor) => marca | null
  */
-export function mascararXml(s, regra, troca, nomeNaPosicao) {
-    if (!s.includes('<')) return s;
-    const partes = separar(s); parear(partes); irmaos(partes);
+export function mascararXml(s, partes, regra, troca, nomeNaPosicao) {
+    if (!partes.length) return s;
+    parear(partes); irmaos(partes);
     const blocos = blocosDeNomes(partes); let bloco = -1;
     const vistos = new Map();
     const protegido = (n) => { if (!n) return false; if (!vistos.has(n)) vistos.set(n, !!regra.campo(n)); return vistos.get(n); };
     const naDuvida = posicoesNaDuvida(partes, blocos, regra, protegido);
-    const { cabecalhos, alcanca } = regra.nadaPassa ? cabecalhosDasTabelas(partes) : { cabecalhos: [] }; let atual = -1; const emVigor = [];
+    const { cabecalhos, alcanca } = /f\d/i.test(s) ? cabecalhosDasTabelas(partes) : { cabecalhos: [] }; let atual = -1; const emVigor = [];
     // null: não é posição, ou é de campo comum | {nome} | {tudo: true}: posição desconhecida, nada passa
     const daPosicao = (tag, i, noAtributo = false) => {
         const n = /^f(\d{1,6})$/i.exec(tag); if (!n) return null;
         const nome = (blocos[bloco] ?? blocos[0])?.nomes[Number(n[1])];
         if (protegido(nome)) return { nome };
+        // depois de um detalhe, volta a valer o cabeçalho da tabela de fora
+        const proprio = emVigor.at(-1)?.nomes[Number(n[1])];
+        if (protegido(proprio)) return { nome: proprio };
         // várias tabelas na mesma resposta: na dúvida de qual cabeçalho vale, basta um deles proteger a posição
         const outro = naDuvida.get(Number(n[1])) ?? regra.daResposta?.map((l) => l[Number(n[1])]).find(protegido);
         if (outro) return { nome: outro };
