@@ -12,7 +12,7 @@
 
 import { ehCidDaFolha, ehValorDeFolha } from './folha.js';
 import { ehTextoDeParametro, isSecretField, naoEhSegredo, parametroSecreto, temPista } from './segredos.js';
-import { NOME_DO_PAR, VALOR_DO_PAR, mascararXml } from './xml-mascara.js';
+import { NOME_DO_PAR, VALOR_DO_PAR, mascararXml, separarNomes } from './xml-mascara.js';
 
 export const MASK = '[protegido]';
 export const BLOQUEADO = '[bloqueado]';
@@ -132,32 +132,42 @@ const nomeNaPosicao = (regra, i) => (regra.listas.length ? regra.listas.map((l) 
 
 const EH_CABECALHO = /^(?:fields?|fieldset|campos?|colunas?|columns?|headers?|cabecalho|names?|nomes?|fieldsMetadata)$/i;
 // XML: <fieldset list="CODUSU,SENHA"/> ou <fields>CODUSU,SENHA</fields>
-const CABECALHO_XML = /(?:\b(?:list|fields?|campos|colunas|columns|headers?)\s*=\s*["']|<(?:fields?|fieldset|campos|colunas|columns|headers?|cabecalho)>\s*(?:<!\[CDATA\[)?)([\w$.]{1,128}(?:\s{0,3}[,;]\s{0,3}[\w$.]{1,128}){0,499})(?=\s{0,9}(?:["'<]|\]\]>))/gi;
+const CABECALHO_XML = /(?:\b(?:list|fields?|campos|colunas|columns|headers?)\s*=\s*["']|<(?:fields?|fieldset|campos|colunas|columns|headers?|cabecalho)>\s*(?:<!\[CDATA\[)?)([\w$.]{0,128}(?:\s{0,3}[,;]\s{0,3}[\w$.]{0,128}){0,499})(?=\s{0,9}(?:["'<]|\]\]>))/gi;
 const IDENTIFICADOR = /^[A-Za-z_][\w$.]{0,127}$/;
 
 /**
  * Cabeçalhos que vêm na própria resposta ({columns: ['CODUSU', 'SENHA'], rows: [[7, 'v']]}), em qualquer ordem e lugar.
- * Somam-se às listas pedidas: a posição protegida em qualquer uma delas é escondida. Sem cabeçalho declarado, a primeira
- * linha só de nomes faz esse papel; com ele, é dado (uma coluna TIPO pode valer 'INTERNO').
+ * Somam-se às listas pedidas: a posição protegida em qualquer uma delas é escondida. A primeira linha só de nomes também
+ * é cabeçalho, salvo se o objeto dela já declara um do mesmo tamanho: aí é dado (uma coluna TIPO pode valer 'INTERNO').
  */
 function comCabecalhos(v, regra, listasEmTexto = []) {
-    const achados = new Map(); const primeiras = []; let declarado = false;
-    const ehLista = (nomes) => nomes.length > 0 && nomes.length <= 500 && nomes.every((n) => IDENTIFICADOR.test(n));
-    const guardar = (nomes) => { if (nomes.length <= 500 && nomes.every((n) => IDENTIFICADOR.test(n)) && nomes.some((n) => regra.campo(n))) achados.set(nomes.join(','), nomes); };
-    (function andar(x, chave) {
-        if (typeof x === 'string') { if (EH_CABECALHO.test(chave) && x.length < 20_000) { const l = x.split(/[\s,;]+/).filter(Boolean); if (ehLista(l)) { declarado = true; guardar(l); } } return; }
+    const achados = new Map(); const nomesDe = (x) => (typeof x === 'string' ? (x.length < 20_000 ? separarNomes(x) : []) : Array.isArray(x) && x.length <= 500 ? x.map(nomeDoCampo) : []);
+    const soNomes = (nomes) => nomes.length > 0 && nomes.length <= 500 && nomes.every((n) => IDENTIFICADOR.test(n));
+    const guardar = (nomes) => { if (nomes.length <= 500 && nomes.some((n) => regra.campo(n))) achados.set(nomes.join(','), nomes); };
+    // cabeçalho declarado pode ter coluna sem nome ({columns: [null, 'SENHA']}): a posição das outras continua valendo
+    const declarar = (nomes) => { if (nomes.some((n) => IDENTIFICADOR.test(n))) guardar(nomes); };
+    // `tamanhos`: dos cabeçalhos declarados nos objetos que contêm x
+    (function andar(x, chave, tamanhos) {
+        if (typeof x === 'string') { if (EH_CABECALHO.test(chave)) declarar(nomesDe(x)); return; }
         if (!x || typeof x !== 'object') return;
         if (Array.isArray(x)) {
-            if (x.length <= 500 && (EH_CABECALHO.test(chave) || (x[0] && typeof x[0] === 'object' && !Array.isArray(x[0])))) { const l = x.map(nomeDoCampo); if (ehLista(l)) { declarado ||= EH_CABECALHO.test(chave); guardar(l); } }
-            if (Array.isArray(x[0]) && x[0].length <= 500) primeiras.push(x[0]);
-            for (const y of x) if (y && typeof y === 'object') andar(y, chave);
-        } else for (const [k, y] of Object.entries(x)) andar(y, k);
-    }(v, ''));
-    if (!declarado) for (const x of primeiras) guardar(x.map(nomeDoCampo));
-    for (const x of listasEmTexto) guardar(x.split(/[\s,;]+/).filter(Boolean));
+            if (x.length <= 500) {
+                const nomes = x.map(nomeDoCampo);
+                if (EH_CABECALHO.test(chave)) declarar(nomes);
+                else if (x[0] && typeof x[0] === 'object' && !Array.isArray(x[0]) && soNomes(nomes)) guardar(nomes);
+            }
+            if (Array.isArray(x[0]) && !tamanhos.includes(x[0].length)) { const nomes = nomesDe(x[0]); if (soNomes(nomes)) guardar(nomes); }
+            for (const y of x) if (y && typeof y === 'object') andar(y, chave, tamanhos);
+            return;
+        }
+        const daqui = Object.entries(x).filter(([k]) => EH_CABECALHO.test(k)).map(([, y]) => nomesDe(y).length).filter(Boolean);
+        for (const [k, y] of Object.entries(x)) andar(y, k, daqui.length ? [...tamanhos, ...daqui] : tamanhos);
+    }(v, '', []));
+    for (const x of listasEmTexto) guardar(separarNomes(x));
     if (!achados.size) return regra;
     const listas = Object.assign([...(regra.listas ?? []), ...achados.values()], { segredo: regra.listas?.segredo });
-    return { ...regra, listas, daLinha: regra.daLinha && ((chave) => ({ ...regra.daLinha(chave), listas })) };
+    const daResposta = [...(regra.daResposta ?? []), ...achados.values()];
+    return { ...regra, listas, daResposta, daLinha: regra.daLinha && ((chave) => ({ ...regra.daLinha(chave), listas, daResposta })) };
 }
 
 /** Objeto que diz de que campo é o valor: {CODUSU: 7}, {f0: 7} ou {nome, valor}. */

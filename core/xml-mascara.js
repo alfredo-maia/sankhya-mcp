@@ -3,6 +3,9 @@
 // Lê o texto uma vez: o custo é proporcional ao tamanho.
 
 export const NOME_DO_PAR = ['name', 'nome', 'fieldName', 'campo', 'chave', 'key', 'parametro', 'field', 'coluna', 'column'];
+/** 'CODUSU, ,SENHA' → ['CODUSU', '', 'SENHA']: o nome em branco guarda a posição. */
+export const separarNomes = (x) => (/[,;]/.test(x) ? x.split(/[,;]/).map((n) => n.trim()) : x.split(/\s+/).filter(Boolean));
+
 export const VALOR_DO_PAR = ['value', 'valor', 'content', 'conteudo', 'text', 'val', 'dado'];
 
 const NOMES = new Set(NOME_DO_PAR.map((n) => n.toLowerCase()));
@@ -96,7 +99,7 @@ function blocosDeNomes(partes) {
     const blocos = []; let novo = true;
     partes.forEach((p, i) => {
         if (!p.tag || p.fecha) return;
-        if (/^f\d+$/i.test(p.tag)) { novo = true; return; }
+        if (/^f\d+$/i.test(p.tag) || /\sf\d+\s{0,9}=/i.test(p.attrs)) { novo = true; return; }
         if (p.tag.toLowerCase() !== 'field') return;
         if (novo) { blocos.push({ i, nomes: [] }); novo = false; }
         blocos.at(-1).nomes.push(nomesNosAtributos(p.attrs)[0] ?? '');
@@ -118,7 +121,11 @@ export function mascararXml(s, regra, troca, nomeNaPosicao) {
     const daPosicao = (tag) => {
         const n = /^f(\d{1,6})$/i.exec(tag); if (!n) return null;
         const nome = (blocos[bloco] ?? blocos[0])?.nomes[Number(n[1])];
-        if (nome) return protegido(nome) ? { nome } : null;
+        if (protegido(nome)) return { nome };
+        // várias tabelas na mesma resposta: na dúvida de qual cabeçalho vale, basta um deles proteger a posição
+        const outro = regra.daResposta?.map((l) => l[Number(n[1])]).find(protegido);
+        if (outro) return { nome: outro };
+        if (nome) return null;
         if (!regra.listas) return null;
         if (!regra.listas.length) return { tudo: true };
         const pedido = nomeNaPosicao(regra, Number(n[1])); return pedido ? { nome: pedido } : null;

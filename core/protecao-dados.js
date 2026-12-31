@@ -6,6 +6,7 @@
 // A resposta é tratada pelo NOME do campo. Por isso o SQL que troca o nome (TELEFONE AS X) é recusado
 // antes de sair: o valor voltaria sem ser reconhecido.
 
+import { separarNomes } from './xml-mascara.js';
 import { BLOQUEADO, MASK, isPersonalField, isSensitiveField, maskResult, maskSegredos, regraDe } from './lgpd-mask.js';
 import { MINIMO_PESSOAS, citaFolha, semTotaisDeFolha } from './folha.js';
 import { TABELA_COM_SEGREDO, apelidoEsconde, ehTextoDeParametro, isSecretField, leParametros } from './segredos.js';
@@ -289,7 +290,7 @@ function listasPedidas(payload, prot, parametros) {
         if (!v || typeof v !== 'object') return;
         for (const [k, x] of Object.entries(v)) {
             const lista = /^(?:fields?|fieldset|list|campos?|colunas?|columns?)$/i.test(k) && (typeof x === 'string' ? x : x?.$ ?? x?.name);
-            if (typeof lista === 'string') out.push(lista.split(/[\s,;]+/).filter(Boolean));
+            if (typeof lista === 'string') out.push(separarNomes(lista));
             if (/^(?:fields?|campos?|colunas?|columns?)$/i.test(k) && Array.isArray(x)) out.push(x.map((f) => String(f?.name ?? f?.fieldName ?? f?.$ ?? f ?? '')));
             andar(x);
         }
