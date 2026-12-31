@@ -29,6 +29,9 @@ while (n < 8000 || Date.now() < fim) { n++;
   if (!nu && !js && talvez(.3)) t = t.replace(/<field name="([^"]*)"\/>/g, um(['<field><name>$1</name></field>', '<field>$1</field>', '<field><name><![CDATA[$1]]></name><type>S</type></field>']));
   if (!nu && js && talvez(.2)) t = t.replaceAll('"COD0"', '"Código"');
   if (!nu && !js && talvez(.2)) t = t.replaceAll('<field name="', um(['<field\n        name = "', '<field type="S"  name="', '<metadado:field name="']));
+  // tag com o caminho da entidade (<Usuario.SENHA>), e outra palavra para a coluna do cabeçalho
+  if (!nu && !js && talvez(.2)) t = t.replace(new RegExp(`(</?)(${k}|COD\\d)(?=[\\s/>])`, 'g'), `$1${um(['Usuario.', 'Usuario_', 'Usuario-x.', 'Usuário.'])}$2`);
+  if (!nu && !js && talvez(.25)) t = t.replace(/<(\/?)field(?=[\s/>])/g, `<$1${um(['column', 'coluna', 'campo', 'col', 'COLUMN'])}`);
   // prefixo de namespace em qualquer tag, e nas posições em atributo
   if (!nu && !js && talvez(.25)) t = t.replace(/<(\/?)([A-Za-z]\w*)(?=[\s/>])/g, talvez(.5) ? '<$1s:$2' : (m, b, n) => (/^f\d/i.test(n) ? `<${b}s:${n}` : m)).replace(/ f(\d+)=/g, um([' f$1=', ' s:f$1=', '\n   f$1 = ']));
   // tabela sem linhas antes da que tem dados

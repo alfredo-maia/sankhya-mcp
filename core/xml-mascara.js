@@ -10,10 +10,13 @@ export const VALOR_DO_PAR = ['value', 'valor', 'content', 'conteudo', 'text', 'v
 
 const NOMES = new Set(NOME_DO_PAR.map((n) => n.toLowerCase()));
 const VALORES = new Set(VALOR_DO_PAR);
-const ATRIBUTO = /((?:^|\s)(?:\w{1,64}:)?([A-Za-z_][\w$]{0,127})\s*=\s*)("[^"]*"|'[^']*'|[^\s"'<>=]+)/g;
+// nome de tag ou atributo: aceita acento, ponto e hífen (<Usuario.SENHA>)
+const NOME = String.raw`(?:[\w-]{1,64}:)?([\p{L}_][\p{L}\p{N}_$.\-]{0,127})`;
+const ATRIBUTO = new RegExp(String.raw`((?:^|\s)${NOME}\s*=\s*)("[^"]*"|'[^']*'|[^\s"'<>=]+)`, 'gu');
 // `>` dentro de aspas não fecha a tag; se as aspas não fecham (texto cortado), vale o primeiro `>`
-const TAG = /<(\/?)(?:\w{1,64}:)?([A-Za-z_][\w$]{0,127})(\s(?:[^<>"']|"[^"]*"|'[^']*')*|\/)?>/y;
-const TAG_CORTADA = /<(\/?)(?:\w{1,64}:)?([A-Za-z_][\w$]{0,127})(\s[^<>]*)>/y;
+const TAG = new RegExp(String.raw`<(\/?)${NOME}(\s(?:[^<>"']|"[^"]*"|'[^']*')*|\/)?>`, 'uy');
+const TAG_CORTADA = new RegExp(String.raw`<(\/?)${NOME}(\s[^<>]*)>`, 'uy');
+const COLUNA = /^(?:field|column|coluna|campo|col)$/i;
 const ESTRUTURA = /^(?:type|tipo|xmlns|nil)$/i;
 
 const semAspas = (v) => (/^["']/.test(v) ? v.slice(1, -1) : v);
@@ -126,7 +129,7 @@ function blocosDeNomes(partes) {
     partes.forEach((p, i) => {
         if (!p.tag || p.fecha) return;
         if (/^f\d+$/i.test(p.tag) || /(?:^|[\s:])f\d+\s*=/i.test(p.attrs)) { novo = true; return; }
-        if (p.tag.toLowerCase() !== 'field') return;
+        if (!COLUNA.test(p.tag)) return;
         if (novo) { blocos.push({ i, nomes: [] }); novo = false; }
         blocos.at(-1).nomes.push(nomeDaColuna(partes, i));
     });
@@ -141,7 +144,7 @@ function posicoesNaDuvida(partes, blocos, regra, protegido) {
     const finos = []; let fim = -1; let ultimo = false;
     partes.forEach((p, i) => {
         if (!p.tag || i < fim) return;
-        if (p.fecha || p.tag.toLowerCase() !== 'field') { ultimo = false; return; }
+        if (p.fecha || !COLUNA.test(p.tag)) { ultimo = false; return; }
         if (!ultimo) finos.push([]);
         ultimo = true; finos.at(-1).push(nomeDaColuna(partes, i)); fim = p.vazia ? i : (p.fim ?? i) + 1;
     });
