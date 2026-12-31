@@ -70,12 +70,14 @@ function excluir(p) {
     return { status: '1', responseBody: {} };
 }
 
+const logins = []; const consultas = [];
 const erp = createServer(async (req, res) => {
     let corpo = ''; for await (const c of req) corpo += c;
     const url = new URL(req.url, 'http://x'); const servico = url.searchParams.get('serviceName'); const p = corpo ? JSON.parse(corpo).requestBody : null;
     const dizer = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ serviceName: servico, ...o })); };
-    if (servico === 'MobileLoginSP.login') return dizer({ status: '1', responseBody: { jsessionid: { $: 'SESSAOSECRETA' } } });
+    if (servico === 'MobileLoginSP.login') { logins.push([req.socket.localPort, p?.NOMUSU?.$]); return dizer({ status: '1', responseBody: { jsessionid: { $: 'SESSAOSECRETA' } } }); }
     if (servico === SQL) {
+        consultas.push(req.socket.localPort);
         if (b.semContagem?.(p.sql)) return dizer({ status: '1', responseBody: { fieldsMetadata: [{ name: 'N' }], rows: [] } });
         if (b.sqlQuebra?.(p.sql)) return dizer({ status: '0', statusMessage: 'banco fora' });
         const linhas = responderSql(p.sql); const colunas = [...new Set(linhas.flatMap((l) => Object.keys(l)))];
@@ -89,7 +91,7 @@ const erp = createServer(async (req, res) => {
 });
 erp.listen(0, '127.0.0.1'); await new Promise((r) => erp.once('listening', r));
 const raiz = mkdtempSync(path.join(tmpdir(), 'nota-acoes-'));
-let client; let logs = 0; const ERP = () => `http://127.0.0.1:${erp.address().port}`;
+let client; let logs = 0; const ERP = (s = erp) => `http://127.0.0.1:${s.address().port}`;
 async function abrir(extra = {}) {
     client = new Client({ name: 'nota', version: '1' });
     const id = ++logs;
@@ -141,7 +143,7 @@ const grupos = {
         const livre = createServer().listen(0, '127.0.0.1'); await once(livre, 'listening'); const porta = livre.address().port; await new Promise((r) => livre.close(r));
         const gw = spawn(process.execPath, ['http-server.js'], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ...portal.env, HOME: raiz, INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '', SANKHYA_HTTP_HOST: '127.0.0.1', SANKHYA_HTTP_PORT: String(porta) } });
         let err = ''; gw.stderr.on('data', (c) => { err += c; });
-        const abertos = [];
+        const abertos = []; const erp2 = createServer((q, s) => erp.emit('request', q, s)).listen(0, '127.0.0.1'); await once(erp2, 'listening');
         const conectar = async (perfil) => {
             const c = new Client({ name: 'cadastro', version: '1' }); abertos.push(c); const url = new URL(`http://127.0.0.1:${porta}/mcp`); if (perfil) url.searchParams.set('profile', perfil);
             await c.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${T}` } } })); return c;
@@ -150,14 +152,16 @@ const grupos = {
         const acoes = [['mge_mde_registrar_evento', { nunota: 1, evento: 'CIENCIA' }, (j) => j.notas[0].ambiente], ['mge_nota_excluir', { nunota: 1 }, (j) => j.ambiente]];
         try {
             for (let i = 0; !err.includes('gateway rodando'); i++) { assert.ok(i < 200, err); await new Promise((r) => setTimeout(r, 50)); }
-            b = banco();
+            b = banco(); logins.length = 0;
             const multi = await conectar(); let fixo;
-            const ver = async (cliente, ambiente) => {
+            const ver = async (cliente, ambiente, onde2 = erp) => {
+                consultas.length = 0;
                 fixo = await conectar('social'); assert.ok(!(await usar(multi, 'sankhya_selecionar_cliente', { cliente: 'social' })).erro);
                 for (const [nome, args, onde] of acoes) for (const [c, extra] of [[fixo, {}], [multi, { cliente: 'social' }]]) {
                     const r = await usar(c, nome, { ...args, ...extra }); assert.ok(!r.erro, r.t);
-                    assert.deepEqual(onde(r.j), { cliente, ambiente, url: ERP(), nfeDaEmpresa: '2 = homologação SEFAZ' });
+                    assert.deepEqual(onde(r.j), { cliente, ambiente, url: ERP(onde2), nfeDaEmpresa: '2 = homologação SEFAZ' });
                 }
+                assert.deepEqual([...new Set(consultas)], [onde2.address().port], 'as leituras foram só ao endereço do cadastro');
             };
             const recusadas = async () => {
                 for (const [nome, args] of acoes) for (const [c, extra] of [[fixo, {}], [multi, { cliente: 'social' }]]) for (const confirm of [false, true]) {
@@ -168,12 +172,15 @@ const grupos = {
             await ver('Empresa Teste', 'homologação');
             social.name = 'Nome Novo'; await recusadas(); await ver('Nome Novo', 'homologação');
             social.environment = 'producao'; await recusadas(); await ver('Nome Novo', 'PRODUÇÃO');
-            social.baseUrl = 'http://127.0.0.1:9'; await recusadas(); social.baseUrl = `${ERP()}/mge`; await ver('Nome Novo', 'PRODUÇÃO');
+            social.baseUrl = `${ERP(erp2)}/mge`; await recusadas(); await ver('Nome Novo', 'PRODUÇÃO', erp2);
+            assert.deepEqual([...new Set(logins.map(String))], [`${erp.address().port},mcp`, `${erp2.address().port},mcp`]); logins.length = 0;
+            social.secrets = { erpUser: 'outro', erpPassword: 'senha-ficticia' }; await recusadas(); await ver('Nome Novo', 'PRODUÇÃO', erp2);
+            assert.deepEqual([...new Set(logins.map(String))], [`${erp2.address().port},outro`], 'depois de selecionar, entra com o usuário novo');
             const c = fixo;
             // portal fora do ar: não dá para conferir, então não envia
             await portal.close(); const fora = await usar(c, 'mge_nota_excluir', { nunota: 1, confirm: true }).catch((e) => ({ erro: true, t: e.message })); assert.ok(fora.erro, fora.t); assert.equal(b.pedidos.length, 0);
         } finally {
-            await Promise.all(abertos.map((x) => x.close().catch(() => {}))); if (gw.exitCode === null) { const fim = once(gw, 'exit'); gw.kill('SIGTERM'); await fim; } await portal.close().catch(() => {});
+            await Promise.all(abertos.map((x) => x.close().catch(() => {}))); if (gw.exitCode === null) { const fim = once(gw, 'exit'); gw.kill('SIGTERM'); await fim; } await portal.close().catch(() => {}); erp2.closeAllConnections(); erp2.close();
         }
     },
     // AC-02

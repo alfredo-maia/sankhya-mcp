@@ -17,7 +17,6 @@ import "dotenv/config";
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { upstreamFingerprint } from "./core/upstream-fingerprint.js";
-import { cadastroMudou } from "./core/cadastro-atual.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -43,7 +42,7 @@ import {
     routingToolDefs,
     injectClienteArg,
     isRoutingTool,
-    ROUTING_TOOLS,
+    ROUTING_TOOLS, cadastroMudou,
 } from './core/client-router.js';
 import { READ_TOOLS } from './core/tool-policy.js';
 import { callOptionsFor } from './core/tool-timeouts.js';
@@ -789,11 +788,9 @@ async function buildMcpServerFor(ctx) {
             }
             const trocas = ctx.trocas ?? 0;
             if (!READ_TOOLS.has(name)) {
-                const chk = await router.assertWriteTarget(args.cliente);
+                const chk = await router.assertWriteTarget(args.cliente, name);
                 if (!chk.ok) return refuse(chk.text, chk.resumo);
             }
-            const mudouMulti = await cadastroMudou(name, ctx.identity, router.activeAgentAccess());
-            if (mudouMulti) return refuse(mudouMulti);
             let { cliente, ...fwd } = args; // remove o eco de roteamento antes de encaminhar
             const refusedMulti = await ctx.guardTables(name, fwd, router.activeUpstream());
             if (refusedMulti) return refuse(refusedMulti);
@@ -816,14 +813,12 @@ async function buildMcpServerFor(ctx) {
         }
 
         // ── single (cliente fixo: ?profile ou OAuth de 1 cliente) ──
-        const agentAccess = ctx.agentAccess;
-        const upstream = ctx._upstream;
-        if (loginBlocked) return refuse(loginBlocked);
+        const { agentAccess, _upstream: upstream } = ctx;
+        const parado = loginBlocked || await cadastroMudou(name, ctx.identity, agentAccess);
+        if (parado) return refuse(parado);
         if (name === 'mge_mobile_login' && Object.keys(args).length) {
             return refuse('Use somente as credenciais já configuradas no portal; não informe usuário ou senha nos argumentos.');
         }
-        const mudou = await cadastroMudou(name, ctx.identity, agentAccess);
-        if (mudou) return refuse(mudou);
         const refused = await ctx.guardTables(name, args, upstream);
         if (refused) return refuse(refused);
         const denied = await ctx.guardPerm(name, args, upstream);

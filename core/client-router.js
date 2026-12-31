@@ -10,6 +10,7 @@
 // vigente (ACL re-lida a cada escrita). A confirmação por nome é só o eco
 // explícito; a segurança está nesta checagem, não na obediência do modelo.
 
+import { cadastroMudou } from './cadastro-atual.js';
 import {
     myClientsVia,
     resolveViaPortalClient,
@@ -81,6 +82,8 @@ export function injectClienteArg(def) {
 const blocked = (text, resumo) => ({ ok: false, text: `RESULTADO=BLOQUEADO; ${text}`, ...(resumo ? { resumo } : {}) });
 const SEM_CLIENTE = 'nenhum cliente selecionado nesta sessão.';
 const MAX_OPCOES = 40;
+
+export { cadastroMudou };
 
 /**
  * Cria o roteador da sessão.
@@ -299,7 +302,7 @@ export function createClientRouter({ identity, who, ensureChild, identify = asyn
 
         // Valida o alvo de uma ESCRITA: precisa existir, bater com o ativo e ter
         // concessão de escrita VIGENTE (ACL re-lida agora).
-        async assertWriteTarget(clienteArg) {
+        async assertWriteTarget(clienteArg, ferramenta) {
             if (!active) {
                 return blocked(
                     'escrita sem cliente selecionado. Use sankhya_selecionar_cliente antes de gravar.',
@@ -326,6 +329,8 @@ export function createClientRouter({ identity, who, ensureChild, identify = asyn
                         : `acesso a ${active.item.name} é "${cur.access}", não permite escrita.`,
                 );
             }
+            const mudou = await cadastroMudou(ferramenta, identity.oauthToken ? { kind: 'oauth', token: identity.oauthToken } : { kind: 'agent', token: identity.agentToken }, active.agentAccess);
+            if (mudou) return { ok: false, text: mudou, resumo: mudou };
             return { ok: true };
         },
     };

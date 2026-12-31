@@ -40,7 +40,7 @@ Uma nota por vez, na ordem pedida, parando na primeira que não for registrada. 
 ### AC-06: nota excluída
 Só conta como excluída a nota que saiu de `TGFCAB`; contagem que não veio não prova nada. A confirmada (`STATUSNOTA = 'L'`) e o cupom também precisam ganhar registro novo em `TGFCAB_EXC`. A pendente não ganha: o gatilho `TRG_DLT_TGFCAB` do Sankhya só copia as outras, o que foi visto na homologação. Nesse caso o retorno avisa e traz os dados da nota antes da exclusão.
 
-**Prova:** `node tests/nota-acoes.test.js exclui`
+**Prova:** `node tests/nota-acoes.test.js exclui naoexclui`
 
 ### AC-07: nota não excluída
 NF-e autorizada, nota com livro fiscal e perfil só de leitura não enviam nada. Se o ERP recusar, perguntar algo ou responder vazio, volta erro com a mensagem original e o estado da nota. `removeRecord` não é usado.
