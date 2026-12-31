@@ -23,7 +23,8 @@ export function naoEhSegredo(nome, v) {
     return CERTIFICADO.test(String(nome)) && String(v).length < 200;
 }
 /** Apelido que mantém o valor escondido. CERTIFICADO não serve: valor curto nele aparece. */
-export const apelidoEsconde = (nome) => isSecretField(nome) && !CERTIFICADO.test(nome);
+// O Oracle devolve o apelido em maiúsculas: usuario_interno volta USUARIO_INTERNO, que não é reconhecido.
+export const apelidoEsconde = (nome) => isSecretField(nome) && isSecretField(String(nome).toUpperCase()) && !CERTIFICADO.test(nome);
 
 /** Tabelas com senha: SELECT * delas em união ou com as colunas renomeadas não dá para conferir. */
 export const TABELA_COM_SEGREDO = /\b(?:TSI(?:USU\w*|CDI|SMTP|CTA|ATH|TAO|ACR|SMS|PSQ|SRH|CSB|CTGT|PAR)|TGF(?:EMP|CERT|PAR|VEN|CTT|CITB|PAF)|TFP(?:FUN|CERT|EQP|INTEGRACAOMS)|TFX(?:PDV|PFE|ECE)|TPPCFG|UDKAUT|UDKMKT|TWUSU|TCSSAG|TGWUTOK|TAFCFG|TGPUSU|TCAEMP|GMCFGCORREIOS|AD_\w*(?:CONF|CFG)\w*)\b/i;
@@ -34,7 +35,8 @@ export const temPista = (t) => PISTA.test(t);
 
 // ── Parâmetros do sistema (TSIPAR): o nome está em CHAVE e o valor, em TEXTO ──
 const PARAMETRO = /SENHA|PASS(?!INAT)|PWD|SECRET|TOKEN|(?:API|ACCESS|PRIVATE)_?KEY|CHAVE_?(?:API|PRIV)|CERTIFICADO|SINTAUX/i;
-export const parametroSecreto = (chave) => PARAMETRO.test(String(chave?.$ ?? chave ?? ''));
+/** Sem o nome (linha de total do ROLLUP, por exemplo), o valor pode ser o de uma senha. */
+export const parametroSecreto = (chave) => { const nome = chave && typeof chave === 'object' ? chave.$ : chave; return typeof nome !== 'string' || !nome.trim() || PARAMETRO.test(nome); };
 export const ehTextoDeParametro = (nome) => /(?:^|[._])TEXTO(?::\w+)?$/i.test(String(nome ?? ''));
 
 const NEGA = /\|\||\b(?:OR|NOT|CONCAT|CASE|SELECT)\b/i;

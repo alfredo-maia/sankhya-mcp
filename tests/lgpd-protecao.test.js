@@ -1,5 +1,6 @@
 // Máscara e bloqueio por empresa (core/protecao-dados.js). Só dados fictícios.
 import assert from 'node:assert/strict';
+const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; }; // ms de processador: máquina ocupada não conta
 import { BLOQUEADO, MASK, maskText, medirTexto, regraDe } from '../core/lgpd-mask.js';
 import { comProtecao, recusaDaProtecao, sqlRenomeiaPessoal } from '../core/protecao-dados.js';
 
@@ -98,9 +99,9 @@ for (const t of ['001234-2026', 'SOJA 10 2025-2026']) assert.equal(maskText(t, t
 assert.equal(JSON.parse(maskText('{"a":"[1.0, 2]"}', tudo)).a, '[1.0, 2]', 'sem nada a esconder, volta igual');
 // texto longo não trava o gateway
 for (const [n, t] of Object.entries({ hex: 'A1'.repeat(300_000), arrobas: 'a@'.repeat(200_000), tags: '<a '.repeat(150_000), cdata: '<a><![CDATA['.repeat(50_000), campos: '<field '.repeat(80_000), espacos: `<TELEFONE>${' '.repeat(400_000)}x</TELEFONE>`, nome: `<${'CPF_'.repeat(120_000)}$>1</x>`, pares: '"a":"'.repeat(80_000), escapado: '\\"a\\":'.repeat(60_000), f0: `<field name="TELEFONE"/>${'<f0>'.repeat(60_000)}` })) {
-    for (const x of [t, JSON.stringify({ x: t })]) { const i = Date.now(); maskText(x, tudo); assert.ok(Date.now() - i < 1500, `${n}: ${Date.now() - i} ms`); }
+    for (const x of [t, JSON.stringify({ x: t })]) { const i = cpu(); maskText(x, tudo); assert.ok(cpu() - i < 1500, `${n}: ${Math.round(cpu() - i)} ms`); }
 }
-{ const i = Date.now(); sqlRenomeiaPessoal(`SELECT ${'('.repeat(3000)}TELEFONE${')'.repeat(3000)} X FROM T`); sqlRenomeiaPessoal(`SELECT ${'A '.repeat(40_000)}`); sqlRenomeiaPessoal(`${'(SELECT '.repeat(8000)}`); sqlRenomeiaPessoal(`SELECT ${'CPF_'.repeat(120_000)}$ FROM T`); sqlRenomeiaPessoal(`SELECT ${'CPF_'.repeat(24_000)}$ FROM T`); sqlRenomeiaPessoal(`SELECT ${'A B '.repeat(24_000)} FROM ${'A '.repeat(5)}`); sqlRenomeiaPessoal(`SELECT ${'"'.repeat(90_000)}`); recusaDaProtecao('mge_generic_raw_service', { payload: '<a '.repeat(100_000) }, bloq); recusaDaProtecao('mge_generic_raw_service', { payload: '<![CDATA['.repeat(30_000) }, bloq); assert.ok(Date.now() - i < 1500, `SQL: ${Date.now() - i} ms`); }
+{ const i = cpu(); sqlRenomeiaPessoal(`SELECT ${'('.repeat(3000)}TELEFONE${')'.repeat(3000)} X FROM T`); sqlRenomeiaPessoal(`SELECT ${'A '.repeat(40_000)}`); sqlRenomeiaPessoal(`${'(SELECT '.repeat(8000)}`); sqlRenomeiaPessoal(`SELECT ${'CPF_'.repeat(120_000)}$ FROM T`); sqlRenomeiaPessoal(`SELECT ${'CPF_'.repeat(24_000)}$ FROM T`); sqlRenomeiaPessoal(`SELECT ${'A B '.repeat(24_000)} FROM ${'A '.repeat(5)}`); sqlRenomeiaPessoal(`SELECT ${'"'.repeat(90_000)}`); recusaDaProtecao('mge_generic_raw_service', { payload: '<a '.repeat(100_000) }, bloq); recusaDaProtecao('mge_generic_raw_service', { payload: '<![CDATA['.repeat(30_000) }, bloq); assert.ok(cpu() - i < 1500, `SQL: ${Math.round(cpu() - i)} ms`); }
 
 // nomes reais da folha, dos parceiros e das empresas (dicionário padrão do Sankhya)
 import { isPersonalField, isSensitiveField } from '../core/lgpd-mask.js';

@@ -39,7 +39,7 @@ flowchart TD
 1. **O portal guarda a opção** em `features.security`: `mascararDados` e `bloquearSensiveis`, desligadas quando não há valor, e `protegerSegredos`, que só `false` desliga.
 2. **O gateway lê a opção** quando o agente conecta ou seleciona a empresa. Por isso, quem já estava conectado precisa reconectar.
 3. **`comProtecao`** (`core/protecao-dados.js`) envolve toda chamada. Confere o pedido, chama a ferramenta e trata a resposta.
-4. **Se a empresa for trocada no meio da chamada**, vale a proteção mais forte das duas.
+4. **Se a empresa for trocada no meio da chamada**, vale a proteção mais forte das duas. O pedido é conferido de novo; se a nova o recusaria, a resposta é descartada.
 5. **O WhatsApp mascara sempre**, mesmo com as opções desligadas. O bloqueio de sensíveis, nele, segue a opção da empresa.
 
 ## 4. Como o pedido é conferido

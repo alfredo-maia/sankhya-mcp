@@ -163,7 +163,7 @@ function maskXml(xml, regra) {
         return valor ? trocar(valor, marca, nome) === valor ? null : marca : null;
     };
     // metadata posicional: <field name="X"/> na ordem → <f0>, <f1>...
-    const names = [...s.matchAll(/<field\b[^<>]*?\bname\s*=\s*"([^"]*)"/gi)].map((m) => m[1]);
+    const names = [...s.matchAll(/<field\b[^<>]*?\bname\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => m[1] ?? m[2]);
     names.forEach((n, i) => {
         if (!regra.campo(n)) return;
         s = s.replace(new RegExp(`<f${i}(\\s[^<>]*)?>((?:(?!<f${i}[\\s>])[\\s\\S])*?)</f${i}>`, 'g'), (m, attrs = '', body) => {

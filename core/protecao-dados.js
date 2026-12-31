@@ -337,6 +337,8 @@ export function recusaDaProtecao(name, brutos, prot) {
     return null;
 }
 
+const TROCOU = 'RECUSADO: a empresa foi trocada durante esta chamada, e a proteção de dados da nova não deixa mostrar a resposta. O pedido já foi executado na empresa anterior: se era uma gravação, confira antes de repetir. Se era uma consulta, selecione a empresa e refaça sem apelido nos campos protegidos.';
+
 /** Envolve a chamada: recusa antes, trata a resposta depois. `recusas` são textos do próprio gateway. */
 export async function comProtecao(ctx, request, chamar, recusar, recusas) {
     const { name, arguments: args } = request.params;
@@ -347,7 +349,11 @@ export async function comProtecao(ctx, request, chamar, recusar, recusas) {
     const depois = protecaoDe(ctx); // a empresa pode ter sido trocada no meio: vale a proteção mais forte
     const canal = antes.canal || depois.canal;
     const prot = { mascarar: antes.mascarar || depois.mascarar, bloquear: antes.bloquear || depois.bloquear, segredos: antes.segredos || depois.segredos };
-    if (recusas.has(result) || (!canal && SEM_CADASTRO.test(name))) return result;
+    if (recusas.has(result)) return result;
+    // o pedido foi conferido pela regra da empresa anterior: um apelido aceito lá esconderia o campo daqui
+    const mais = Object.keys(prot).some((k) => prot[k] && !antes[k]);
+    if (mais && recusaDaProtecao(name, args ?? {}, prot)) return recusar(TROCOU);
+    if ((!canal && SEM_CADASTRO.test(name))) return result;
     if (!(prot.mascarar || prot.bloquear || prot.segredos)) return result;
     const abertos = argumentos(name, args ?? {});
     const listas = name === 'mge_generic_raw_service' ? listasPedidas(abertos.payload) : null;

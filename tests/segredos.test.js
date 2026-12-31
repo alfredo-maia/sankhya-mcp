@@ -4,6 +4,7 @@ import { MASK } from '../core/lgpd-mask.js';
 import { comProtecao, recusaDaProtecao } from '../core/protecao-dados.js';
 import { isSecretField } from '../core/segredos.js';
 import { checkChannel } from '../core/channel-guard.js';
+const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; }; // ms de processador: máquina ocupada não conta
 
 const V = 'valor-ficticio-9';
 const recusas = new WeakSet();
@@ -127,6 +128,27 @@ for (const q of ['WITH P AS (SELECT * FROM TGFPAR), V AS (SELECT CODPARC C FROM 
     assert.equal(recusaDaProtecao('mge_dbexplorer_query', { sql: q }, {}), null, q.slice(0, 90));
 assert.match(checkChannel('mge_crud_find', { criteriaExpression: 'REGEXP_LIKE(this.INTERNO, ?)' }, new Set(['mge_crud_find'])), /senha/);
 
+// ── falhas da terceira revisão ──
+// metadado XML com aspas simples
+for (const a of ['"', "'"]) { const r = await chama('mge_crud_find', {}, `<e><metadata><fields><field name=${a}NOMEUSU${a}/><field name=${a}INTERNO${a}/></fields></metadata><entity><f0>TESTE</f0><f1>${V}</f1></entity></e>`); assert.ok(!r.includes(V) && r.includes('TESTE'), a); }
+// o Oracle devolve o apelido em maiúsculas
+for (const q of ['SELECT INTERNO usuario_interno FROM TSIUSU', 'SELECT INTERNO AS Usuario_INTERNO FROM TSIUSU', 'SELECT * FROM (SELECT INTERNO x_interno FROM TSIUSU)']) assert.match(await sql(q, ['USUARIO_INTERNO'], [V]), /^RECUSADO/, q);
+assert.deepEqual(await sql('SELECT INTERNO AS SENHA FROM TSIUSU', ['SENHA'], [V]), [[MASK]]);
+// linha de total: sem a CHAVE não dá para saber de quem é o TEXTO
+for (const nada of [null, '', ' ']) assert.deepEqual(await sql('SELECT CHAVE, MAX(TEXTO) AS TEXTO FROM TSIPAR GROUP BY ROLLUP(CHAVE)', P, ['ESTNEG', 'S1'], [nada, V]), [['ESTNEG', 'S1'], [nada, MASK]]);
+for (const CHAVE of [null, {}, { $: null }]) assert.equal(JSON.parse(await chama('mge_crud_find', { entityName: 'ParametroSistema' }, JSON.stringify({ CHAVE, TEXTO: V }))).TEXTO, MASK, JSON.stringify(CHAVE));
+// empresa trocada no meio: o pedido é conferido de novo pela regra da nova
+{
+    const trocando = async (ordem, name, args, t) => { let i = 0; const r = await comProtecao({ currentFeatures: () => ({ security: ordem[Math.min(i++, 1)] }), maskOn: () => false }, { params: { name, arguments: args } }, async () => texto(t), recusar, recusas); return r.content[0].text; };
+    const OFF = { protegerSegredos: false }; const X = linhas(['X'], [V]); const SQL = 'mge_dbexplorer_query';
+    assert.match(await trocando([OFF, {}], SQL, { sql: 'SELECT INTERNO AS X FROM TSIUSU' }, X), /^RECUSADO: a empresa foi trocada/);
+    assert.match(await trocando([{}, { mascararDados: true }], SQL, { sql: 'SELECT EMAIL AS X FROM TGFPAR' }, X), /^RECUSADO: a empresa foi trocada/);
+    assert.match(await trocando([{}, { bloquearSensiveis: true }], SQL, { sql: 'SELECT CODCID10 AS X FROM TFPFUN' }, X), /^RECUSADO: a empresa foi trocada/);
+    assert.match(await trocando([{}, OFF], SQL, { sql: 'SELECT INTERNO AS X FROM TSIUSU' }, X), /^RECUSADO: este SQL/);
+    // consulta comum não é descartada, e a nova proteção esconde o que vier
+    assert.deepEqual(JSON.parse(await trocando([OFF, { mascararDados: true }], SQL, { sql: 'SELECT CODUSU, INTERNO, EMAIL FROM TSIUSU' }, linhas(['CODUSU', 'INTERNO', 'EMAIL'], [7, V, 'a@b.co']))).rows, [[7, MASK, MASK]]);
+}
+
 // WhatsApp não filtra por senha
 assert.match(checkChannel('mge_crud_find', { criteriaExpression: "this.SENHA = 'x'" }, new Set(['mge_crud_find'])), /senha/);
 for (const a of [{ criterioFields: { SENHA: 'x' } }, { criteriaExpression: 'this.Interno LIKE ?' }]) assert.match(checkChannel('mge_crud_find', a, new Set(['mge_crud_find'])), /senha/);
@@ -134,7 +156,7 @@ for (const a of [{ criteriaExpression: "this.NOMEPARC LIKE '%CLIENTE INTERNO%'" 
 
 // custo proporcional ao texto: uma palavra enorme não pode travar o gateway, que atende todas as empresas
 for (const q of ['A', '_', 'CHAVE', 'AS', ' ', '(', '.', "'", 'A ', 'A.', 'A,'].flatMap((x) => { const g = x.repeat(Math.floor(200_000 / x.length)); return [`SELECT ${g} FROM TSIPAR`, `SELECT TEXTO FROM TSIPAR WHERE ${g}`, `WITH X AS (SELECT * FROM TSIUSU), ${g} SELECT 1 FROM DUAL`, `SELECT ${g.slice(0, 18_000)} FROM TSIPAR`, `WITH X AS (SELECT * FROM TSIUSU), ${g.slice(0, 90_000)} SELECT 1 FROM DUAL`, `SELECT * FROM TSIUSU ${g.slice(0, 90_000)}`]; }))
-    for (const s of [{}, { mascararDados: true }]) { const i = Date.now(); await chama('mge_dbexplorer_query', { sql: q }, '{}', s); assert.ok(Date.now() - i < 1000, `${q.slice(0, 50)} (${q.length}) ${JSON.stringify(s)}: ${Date.now() - i} ms`); }
-for (const t of ['SENHA'.repeat(200_000), 'a_'.repeat(400_000) + 'INTERNO', '<SENHA>'.repeat(100_000), '<SENHA><![CDATA['.repeat(60_000), `<SENHA>${' '.repeat(400_000)}`, `<a ${'nome="'.repeat(100_000)}>`, JSON.stringify({ x: 'KEY '.repeat(300_000) })]) { const i = Date.now(); await chama('mge_crud_find', {}, t); assert.ok(Date.now() - i < 1500, `${Date.now() - i} ms`); }
-for (const q of [`SELECT ${'('.repeat(3000)}SENHA${')'.repeat(3000)} X FROM TSIUSU`, `SELECT ${'COUNT( '.repeat(12_000)} FROM TSIUSU PIVOT`, `SELECT ${'AD_'.repeat(30_000)} FROM TSIUSU`, `SELECT ${'AD_'.repeat(200_000)} FROM T`, `SELECT ${'CHAVE '.repeat(15_000)} FROM TSIPAR`, `SELECT TEXTO FROM TSIPAR WHERE CHAVE IN (${"'A',".repeat(15_000)}`]) { const i = Date.now(); recusaDaProtecao('mge_dbexplorer_query', { sql: q }, {}); assert.ok(Date.now() - i < 1500, `${q.slice(0, 20)} ${Date.now() - i} ms`); }
+    for (const s of [{}, { mascararDados: true }]) { const i = cpu(); await chama('mge_dbexplorer_query', { sql: q }, '{}', s); assert.ok(cpu() - i < 1000, `${q.slice(0, 50)} (${q.length}) ${JSON.stringify(s)}: ${Math.round(cpu() - i)} ms`); }
+for (const t of ['SENHA'.repeat(200_000), 'a_'.repeat(400_000) + 'INTERNO', '<SENHA>'.repeat(100_000), '<SENHA><![CDATA['.repeat(60_000), `<SENHA>${' '.repeat(400_000)}`, `<a ${'nome="'.repeat(100_000)}>`, JSON.stringify({ x: 'KEY '.repeat(300_000) })]) { const i = cpu(); await chama('mge_crud_find', {}, t); assert.ok(cpu() - i < 1500, `${Math.round(cpu() - i)} ms`); }
+for (const q of [`SELECT ${'('.repeat(3000)}SENHA${')'.repeat(3000)} X FROM TSIUSU`, `SELECT ${'COUNT( '.repeat(12_000)} FROM TSIUSU PIVOT`, `SELECT ${'AD_'.repeat(30_000)} FROM TSIUSU`, `SELECT ${'AD_'.repeat(200_000)} FROM T`, `SELECT ${'CHAVE '.repeat(15_000)} FROM TSIPAR`, `SELECT TEXTO FROM TSIPAR WHERE CHAVE IN (${"'A',".repeat(15_000)}`]) { const i = cpu(); recusaDaProtecao('mge_dbexplorer_query', { sql: q }, {}); assert.ok(cpu() - i < 1500, `${q.slice(0, 20)} ${Math.round(cpu() - i)} ms`); }
 console.log('segredos: ok');

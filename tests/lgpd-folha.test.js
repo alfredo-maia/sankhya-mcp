@@ -63,6 +63,7 @@ assert.equal(JSON.parse(await chama('mge_crud_resumir', { rootEntity: 'Movimento
 for (const q of ['SELECT CODFUNC, TOTAL FROM TFPNEWMED', 'SELECT CODFUNC, MEDIA TOTAL FROM TFPNEWMED']) assert.deepEqual(await sql(q, ['CODFUNC', 'TOTAL'], [7, 5000]), [[7, MASK]], 'médias da folha');
 // relatório de verdade: somar valor da folha esconde o total e tudo o que permite calculá-lo; contar pessoas, não
 import { montarRelatorio, validarRelatorio } from '../core/relatorio.js';
+const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; }; // ms de processador: máquina ocupada não conta
 const xmlDe = (cs, rows) => `<?xml version="1.0"?><serviceResponse status="1"><responseBody><entities total="${rows.length}" totalPages="1" hasMoreResult="false"><metadata><fields>${cs.map((c) => `<field name="${c}"/>`).join('')}</fields></metadata>${rows.map((r) => `<entity>${r.map((v, i) => `<f${i}>${v}</f${i}>`).join('')}</entity>`).join('')}</entities></responseBody></serviceResponse>`;
 const io = { chave: async () => ({ campos: ['CODFUNC'], numerica: true }), loadRecords: async (x) => { const cs = (/fieldset list="([^"]+)"/.exec(x)?.[1] ?? '').split(',').map((c) => c.trim()); return xmlDe(cs, [7, 8].map((i) => cs.map((c) => ({ CODFUNC: i, CODDEP: i, VLRMOV: 5000.5, VLRNOTA: 5000.5, REFERENCIA: '01/11/2026' })[c] ?? '1'))); } };
 const relatorio = async (args) => { const v = validarRelatorio({ titulo: 'R', criteriaExpression: 'this.CODEMP = 1', ...args }); assert.ok(!v.erro, v.erro); const { resumo } = await montarRelatorio(v, io, {}); return [resumo, JSON.parse(await chama('mge_relatorio_gerar', args, JSON.stringify(resumo)))]; };
@@ -95,7 +96,7 @@ for (const v of ['1650.00', '1.234.567,00', '1234567.89', '0.0']) assert.ok(!mas
 // desligada: nada muda. Texto grande não trava o gateway.
 assert.equal(recusaDaProtecao('mge_dbexplorer_query', { sql: 'SELECT VLREVENTO X FROM TFPFOL' }, { mascarar: false, bloquear: false }), null);
 for (const t of [`SELECT ${'SUM('.repeat(20_000)} FROM TFPFOL`, `SELECT SUM(${'A '.repeat(40_000)}) FROM TFPFOL ${G}`, `SELECT ${'SUM(VLREVENTO) T, '.repeat(5000)} 1 FROM TFPFOL ${G}`, `SELECT SUM(VLREVENTO) ${' '.repeat(90_000)}T FROM TFPFOL ${G}`, `SELECT 1 FROM TFPFOL WHERE ${'A.'.repeat(45_000)}`, `SELECT SUM(VLREVENTO) T FROM TFPFOL WHERE ${'A.'.repeat(45_000)}X=1 ${G}`, `SELECT SUM(VLREVENTO) T FROM TFPFOL WHERE 1 = ${'A . '.repeat(22_000)}X ${G}`, `SELECT SUM(VLREVENTO) T FROM TFPFOL WHERE 1 =${' '.repeat(90_000)}X ${G}`, `SELECT SUM(VLREVENTO) T FROM TFPFOL WHERE ${'='.repeat(90_000)}X ${G}`]) {
-    const i = Date.now(); recusa(t); assert.ok(Date.now() - i < 1500, `${t.slice(0, 40)}: ${Date.now() - i} ms`);
+    const i = cpu(); recusa(t); assert.ok(cpu() - i < 1500, `${t.slice(0, 40)}: ${Math.round(cpu() - i)} ms`);
 }
 assert.ok(BLOQUEADO);
 console.log('lgpd-folha: ok');
