@@ -22,6 +22,14 @@ export async function consultar(sql) {
     return corpo.rows.map((l) => Object.fromEntries(colunas.map((c, i) => [c, l[i]])));
 }
 
+/** SELECT COUNT(*) N: resposta sem número é erro, nunca zero. */
+export async function contar(sql) {
+    const v = (await consultar(sql))[0]?.N;
+    const n = v === null || v === '' ? NaN : Number(v);
+    if (!Number.isSafeInteger(n) || n < 0) throw new Error('O Sankhya não devolveu a contagem da consulta de conferência.');
+    return n;
+}
+
 /** Onde a ação vai acontecer. Nome e tipo vêm do cadastro no portal. */
 export function ambiente(nota) {
     const tipo = process.env.SANKHYA_CLIENT_ENVIRONMENT || '';

@@ -2,12 +2,12 @@
 // CRUDServiceProvider.removeRecord em CabecalhoNota volta status 0 sem mensagem e não exclui: não usar.
 import { ALLOW_WRITE, log } from '../core/config.js';
 import { callJson, errorResult, jsonResult } from '../core/http.js';
-import { ambiente, consultar, inteiro, mensagemDoErp, texto } from '../core/nota-consulta.js';
+import { ambiente, consultar, contar, inteiro, mensagemDoErp, texto } from '../core/nota-consulta.js';
 
 const SERVICO = 'CACSP.excluirNotas';
 
 const excluida = (nunota) => consultar(`SELECT NUNOTA, STATUSNOTA, DHEXCLUSAO FROM TGFCAB_EXC WHERE NUNOTA = ${nunota} ORDER BY DHEXCLUSAO DESC`);
-const existe = async (nunota) => Number((await consultar(`SELECT COUNT(*) N FROM TGFCAB WHERE NUNOTA = ${nunota}`))[0]?.N) > 0;
+const existe = async (nunota) => (await contar(`SELECT COUNT(*) N FROM TGFCAB WHERE NUNOTA = ${nunota}`)) > 0;
 
 async function ler(nunota) {
     const [cab, origem, destino, titulos, livro, itens] = await Promise.all([
@@ -15,10 +15,10 @@ async function ler(nunota) {
         consultar(`SELECT DISTINCT NUNOTA FROM TGFVAR WHERE NUNOTAORIG = ${nunota} AND NUNOTA <> ${nunota}`),
         consultar(`SELECT DISTINCT NUNOTAORIG FROM TGFVAR WHERE NUNOTA = ${nunota} AND NUNOTAORIG <> ${nunota}`),
         consultar(`SELECT NUFIN, RECDESP, PROVISAO, VLRDESDOB, DTVENC, DHBAIXA FROM TGFFIN WHERE NUNOTA = ${nunota} ORDER BY NUFIN`),
-        consultar(`SELECT COUNT(*) N FROM TGFLIV WHERE NUNOTA = ${nunota}`),
+        contar(`SELECT COUNT(*) N FROM TGFLIV WHERE NUNOTA = ${nunota}`),
         consultar(`SELECT SEQUENCIA, CODPROD, QTDNEG, CODLOCALORIG, ATUALESTOQUE, RESERVA FROM TGFITE WHERE NUNOTA = ${nunota} ORDER BY SEQUENCIA`),
     ]);
-    return { nota: cab[0], origem, destino, titulos, livro: Number(livro[0]?.N), itens };
+    return { nota: cab[0], origem, destino, titulos, livro, itens };
 }
 
 function recusa({ nota, livro }) {

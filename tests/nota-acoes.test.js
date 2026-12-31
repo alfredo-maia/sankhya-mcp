@@ -2,11 +2,15 @@
 // Uso: node tests/nota-acoes.test.js [previa|registra|recusa|falha|lote|exclui|naoexclui]
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { startFakePortal } from './fake-portal.js';
 import { upstreamFingerprint } from '../core/upstream-fingerprint.js';
 
 const MDE = 'ImportacaoXMLNotasSP.registrarManifestacao'; const EXCLUIR = 'CACSP.excluirNotas'; const SQL = 'DbExplorerSP.executeQuery';
@@ -34,6 +38,7 @@ function responderSql(sql) {
     if (/FROM TGFFIN/.test(sql)) return b.fin.filter((l) => l.NUNOTA === num(/NUNOTA = (\d+)/)).map(({ NUNOTA, ...l }) => l);
     if (/FROM TGFITE/.test(sql)) return b.itens[num(/NUNOTA = (\d+)/)] ?? [];
     if (/FROM TGFCAB C/.test(sql)) {
+        if (/CHAVENFE IN \(/.test(sql)) return b.cab.filter((l) => l.CHAVENFE && sql.includes(`'${l.CHAVENFE}'`)).map(({ NUNOTA, CHAVENFE }) => ({ NUNOTA, CHAVENFE }));
         const porChave = /CHAVENFE = '(\d{44})'/.exec(sql)?.[1];
         const quais = porChave ? null : (/NUNOTA IN \(([\d, ]+)\)/.exec(sql)?.[1] ?? String(num(/C\.NUNOTA = (\d+)/))).split(',').map(Number);
         return b.cab.filter((l) => (porChave ? l.CHAVENFE === porChave : quais.includes(l.NUNOTA)));
@@ -71,6 +76,7 @@ const erp = createServer(async (req, res) => {
     const dizer = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ serviceName: servico, ...o })); };
     if (servico === 'MobileLoginSP.login') return dizer({ status: '1', responseBody: { jsessionid: { $: 'SESSAOSECRETA' } } });
     if (servico === SQL) {
+        if (b.semContagem?.(p.sql)) return dizer({ status: '1', responseBody: { fieldsMetadata: [{ name: 'N' }], rows: [] } });
         if (b.sqlQuebra?.(p.sql)) return dizer({ status: '0', statusMessage: 'banco fora' });
         const linhas = responderSql(p.sql); const colunas = [...new Set(linhas.flatMap((l) => Object.keys(l)))];
         return dizer({ status: '1', responseBody: { fieldsMetadata: colunas.map((name) => ({ name })), rows: linhas.map((l) => colunas.map((c) => l[c] ?? null)) } });
@@ -83,7 +89,7 @@ const erp = createServer(async (req, res) => {
 });
 erp.listen(0, '127.0.0.1'); await new Promise((r) => erp.once('listening', r));
 const raiz = mkdtempSync(path.join(tmpdir(), 'nota-acoes-'));
-let client; let logs = 0;
+let client; let logs = 0; const ERP = () => `http://127.0.0.1:${erp.address().port}`;
 async function abrir(extra = {}) {
     client = new Client({ name: 'nota', version: '1' });
     const id = ++logs;
@@ -114,7 +120,7 @@ const grupos = {
         assert.deepEqual(um.eventosExistentes.map((e) => [e.evento, e.cStat, e.protocolo]), [['CIENCIA', 135, '891']]);
         assert.deepEqual([um.eventoJaRegistrado, um.podeEnviar, um.aviso], [false, true, undefined]);
         assert.match(dois.aviso, /CIENCIA/);
-        assert.deepEqual({ ...um.ambiente, url: '' }, { cliente: 'Empresa Teste', ambiente: 'homologação', url: '', nfeDaEmpresa: '2 = homologação SEFAZ' });
+        assert.deepEqual(um.ambiente, { cliente: 'Empresa Teste', ambiente: 'homologação', url: ERP(), nfeDaEmpresa: '2 = homologação SEFAZ' });
         assert.equal((await mde({ nunota: 1, evento: 'CIENCIA' })).j.notas[0].eventoJaRegistrado, true);
         b.cab[0].NFE = '1'; assert.match((await mde({ chave: chave(1) })).j.notas[0].ambiente.nfeDaEmpresa, /PRODUÇÃO SEFAZ/);
         b = banco({ vars: [[1, 7], [8, 1]], fin: [{ NUNOTA: 1, NUFIN: 50, DHBAIXA: '2026-12-01' }], liv: { 1: 2 }, itens: { 1: [{ SEQUENCIA: 1, ATUALESTOQUE: 1 }, { SEQUENCIA: 2, ATUALESTOQUE: 0 }, { SEQUENCIA: 3, ATUALESTOQUE: -1 }] } });
@@ -126,6 +132,49 @@ const grupos = {
         // trocar nome ou tipo do cliente no portal renova o processo que mostra o ambiente
         const f = (e) => upstreamFingerprint({ SANKHYA_CLIENT_NAME: 'A', SANKHYA_CLIENT_ENVIRONMENT: 'homologacao', ...e });
         assert.notEqual(f(), f({ SANKHYA_CLIENT_NAME: 'B' })); assert.notEqual(f(), f({ SANKHYA_CLIENT_ENVIRONMENT: 'producao' }));
+    },
+    // AC-01, pelo gateway: o cadastro trocado no portal não deixa a sessão aberta agir com o destino antigo
+    async cadastro() {
+        const T = 'smcp_nota-acoes-test-only'; const social = { name: 'Empresa Teste', environment: 'homologacao', baseUrl: `${ERP()}/mge`, databaseType: 'oracle' };
+        const outra = { ...social, name: 'Outra' };
+        const portal = await startFakePortal({ clients: { social, outra }, tokens: { [T]: { social: 'write', outra: 'write' } } });
+        const livre = createServer().listen(0, '127.0.0.1'); await once(livre, 'listening'); const porta = livre.address().port; await new Promise((r) => livre.close(r));
+        const gw = spawn(process.execPath, ['http-server.js'], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ...portal.env, HOME: raiz, INFISICAL_CLIENT_ID: '', INFISICAL_CLIENT_SECRET: '', SANKHYA_HTTP_HOST: '127.0.0.1', SANKHYA_HTTP_PORT: String(porta) } });
+        let err = ''; gw.stderr.on('data', (c) => { err += c; });
+        const abertos = [];
+        const conectar = async (perfil) => {
+            const c = new Client({ name: 'cadastro', version: '1' }); abertos.push(c); const url = new URL(`http://127.0.0.1:${porta}/mcp`); if (perfil) url.searchParams.set('profile', perfil);
+            await c.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${T}` } } })); return c;
+        };
+        const usar = async (c, name, args) => { const r = await c.callTool({ name, arguments: args }); const t = r.content.map((x) => x.text).join('\n'); let j = null; try { j = JSON.parse(r.content[0].text); } catch { /* recusa */ } return { erro: r.isError === true, t, j }; };
+        const acoes = [['mge_mde_registrar_evento', { nunota: 1, evento: 'CIENCIA' }, (j) => j.notas[0].ambiente], ['mge_nota_excluir', { nunota: 1 }, (j) => j.ambiente]];
+        try {
+            for (let i = 0; !err.includes('gateway rodando'); i++) { assert.ok(i < 200, err); await new Promise((r) => setTimeout(r, 50)); }
+            b = banco();
+            const multi = await conectar(); let fixo;
+            const ver = async (cliente, ambiente) => {
+                fixo = await conectar('social'); assert.ok(!(await usar(multi, 'sankhya_selecionar_cliente', { cliente: 'social' })).erro);
+                for (const [nome, args, onde] of acoes) for (const [c, extra] of [[fixo, {}], [multi, { cliente: 'social' }]]) {
+                    const r = await usar(c, nome, { ...args, ...extra }); assert.ok(!r.erro, r.t);
+                    assert.deepEqual(onde(r.j), { cliente, ambiente, url: ERP(), nfeDaEmpresa: '2 = homologação SEFAZ' });
+                }
+            };
+            const recusadas = async () => {
+                for (const [nome, args] of acoes) for (const [c, extra] of [[fixo, {}], [multi, { cliente: 'social' }]]) for (const confirm of [false, true]) {
+                    const r = await usar(c, nome, { ...args, ...extra, confirm }); assert.ok(r.erro); assert.match(r.t, /RECUSADO: o cadastro deste cliente mudou/);
+                }
+                assert.equal(b.pedidos.length, 0, 'nada foi enviado');
+            };
+            await ver('Empresa Teste', 'homologação');
+            social.name = 'Nome Novo'; await recusadas(); await ver('Nome Novo', 'homologação');
+            social.environment = 'producao'; await recusadas(); await ver('Nome Novo', 'PRODUÇÃO');
+            social.baseUrl = 'http://127.0.0.1:9'; await recusadas(); social.baseUrl = `${ERP()}/mge`; await ver('Nome Novo', 'PRODUÇÃO');
+            const c = fixo;
+            // portal fora do ar: não dá para conferir, então não envia
+            await portal.close(); const fora = await usar(c, 'mge_nota_excluir', { nunota: 1, confirm: true }).catch((e) => ({ erro: true, t: e.message })); assert.ok(fora.erro, fora.t); assert.equal(b.pedidos.length, 0);
+        } finally {
+            await Promise.all(abertos.map((x) => x.close().catch(() => {}))); if (gw.exitCode === null) { const fim = once(gw, 'exit'); gw.kill('SIGTERM'); await fim; } await portal.close().catch(() => {});
+        }
     },
     // AC-02
     async registra() {
@@ -149,7 +198,7 @@ const grupos = {
             [{ nunota: 1 }, /já está registrado/, { log: [evento(1, 210200)] }], [{ nunota: 1 }, /já está registrado/, { log: [evento(1, 210200, 573)] }],
             [{ nunota: 9 }, /não encontrada: NUNOTA 9/], [{ nunota: [1, 1] }, /repetida/], [{ nunota: [] }, /vazia|Invalid|obrig/i], [{ nunota: 1.5 }, /inteiro/], [{ nunota: '1 OR 1=1' }, /inteiro/],
             [{ chave: '123' }, /44 dígitos/], [{ chave: chave(1), nunota: 1 }, /um dos dois/], [{}, /um dos dois/], [{ chave: chave(99) }, /Nenhuma nota/], [{ nunota: 1, evento: 'OUTRO' }, /evento deve ser/],
-            [{ chave: chave(1) }, /mais de uma nota/, { cab: [nota(1), nota(2, { CHAVENFE: chave(1) })] }],
+            ...[{ chave: chave(1) }, { nunota: 1 }, { nunota: 2 }, { nunota: [1, 2] }].map((a) => [a, /mais de uma nota/, { cab: [nota(1), nota(2, { CHAVENFE: chave(1) })] }]),
             [{ nunota: 1, evento: 'DESCONHECIMENTO' }, /não pode ser desfeito/], [{ nunota: 1, evento: 'NAO_REALIZADA', justificativa: 'Mercadoria devolvida' }, /não pode ser desfeito/],
             [{ nunota: 1, evento: 'NAO_REALIZADA', permitir_evento_irreversivel: true }, /15 a 255/], [{ nunota: 1, evento: 'NAO_REALIZADA', permitir_evento_irreversivel: true, justificativa: 'curta' }, /15 a 255/],
             [{ nunota: 1, justificativa: 'Mercadoria devolvida' }, /só vale para/],
@@ -218,6 +267,9 @@ const grupos = {
         }
         b = banco({ excluir: 'mudo', cai: 1 }); assert.equal((await apagar({ nunota: 1, confirm: true })).j.situacao, 'SEM_RESPOSTA');
         b = banco({ sqlQuebra: (s) => b.pedidos.length > 0 && /TGFCAB/.test(s) }); assert.equal((await apagar({ nunota: 1, confirm: true })).j.situacao, 'NAO_CONFERIDA');
+        // contagem que não veio não vale como "a nota saiu" nem como "sem livro fiscal"
+        b = banco({ cab: [nota(1, { STATUSNOTA: 'A' })], semContagem: (s) => b.pedidos.length > 0 && /FROM TGFCAB /.test(s) }); assert.equal((await apagar({ nunota: 1, confirm: true })).j.situacao, 'NAO_CONFERIDA');
+        b = banco({ semContagem: (s) => /TGFLIV/.test(s) }); assert.ok((await apagar({ nunota: 1, confirm: true })).erro); assert.equal(b.pedidos.length, 0);
         await client.close(); await abrir({ SANKHYA_ALLOW_WRITE: 'false' }); b = banco();
         for (const r of [await apagar({ nunota: 1, confirm: true }), await mde({ nunota: 1, confirm: true })]) { assert.ok(r.erro); assert.match(r.t, /somente leitura/); }
         assert.equal(b.pedidos.length, 0);
@@ -230,5 +282,5 @@ try {
         await abrir();
         try { await grupos[g](); console.log(`ok ${g}`); } finally { await client.close().catch(() => {}); }
     }
-    for (let i = 1; i <= logs; i++) assert.doesNotMatch(readFileSync(path.join(raiz, `${i}.log`), 'utf8'), /senha-ficticia|SESSAOSECRETA/);
+    for (let i = 1; i <= logs; i++) if (existsSync(path.join(raiz, `${i}.log`))) assert.doesNotMatch(readFileSync(path.join(raiz, `${i}.log`), 'utf8'), /senha-ficticia|SESSAOSECRETA/);
 } finally { erp.closeAllConnections(); erp.close(); rmSync(raiz, { recursive: true, force: true }); }

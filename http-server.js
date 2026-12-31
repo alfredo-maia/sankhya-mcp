@@ -17,6 +17,7 @@ import "dotenv/config";
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { upstreamFingerprint } from "./core/upstream-fingerprint.js";
+import { cadastroMudou } from "./core/cadastro-atual.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -791,6 +792,8 @@ async function buildMcpServerFor(ctx) {
                 const chk = await router.assertWriteTarget(args.cliente);
                 if (!chk.ok) return refuse(chk.text, chk.resumo);
             }
+            const mudouMulti = await cadastroMudou(name, ctx.identity, router.activeAgentAccess());
+            if (mudouMulti) return refuse(mudouMulti);
             let { cliente, ...fwd } = args; // remove o eco de roteamento antes de encaminhar
             const refusedMulti = await ctx.guardTables(name, fwd, router.activeUpstream());
             if (refusedMulti) return refuse(refusedMulti);
@@ -819,6 +822,8 @@ async function buildMcpServerFor(ctx) {
         if (name === 'mge_mobile_login' && Object.keys(args).length) {
             return refuse('Use somente as credenciais já configuradas no portal; não informe usuário ou senha nos argumentos.');
         }
+        const mudou = await cadastroMudou(name, ctx.identity, agentAccess);
+        if (mudou) return refuse(mudou);
         const refused = await ctx.guardTables(name, args, upstream);
         if (refused) return refuse(refused);
         const denied = await ctx.guardPerm(name, args, upstream);

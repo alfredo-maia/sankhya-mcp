@@ -3,7 +3,7 @@
 import { ALLOW_WRITE, log } from '../core/config.js';
 import { databaseType } from '../core/database.js';
 import { callJson, errorResult, jsonResult } from '../core/http.js';
-import { ambiente, consultar, inteiro, mensagemDoErp, texto } from '../core/nota-consulta.js';
+import { ambiente, consultar, contar, inteiro, mensagemDoErp, texto } from '../core/nota-consulta.js';
 
 const SERVICO = 'ImportacaoXMLNotasSP.registrarManifestacao';
 const EVENTOS = { CIENCIA: 210210, CONFIRMACAO: 210200, DESCONHECIMENTO: 210220, NAO_REALIZADA: 210240 };
@@ -48,19 +48,26 @@ function pedido(args) {
     return { evento, codigo: EVENTOS[evento], justificativa, chave, notas };
 }
 
+const REPETIDA = 'Há mais de uma nota com essa chave de acesso; corrija no Sankhya antes de manifestar';
+
 async function lerNotas({ chave, notas }) {
     const filtro = chave ? `C.CHAVENFE = '${chave}'` : `C.NUNOTA IN (${notas.join(', ')})`;
     const linhas = await consultar('SELECT C.NUNOTA, C.CODEMP, C.CODTIPOPER, C.TIPMOV, C.NUMNOTA, C.CHAVENFE, C.STATUSNOTA, E.NFE, S.CGC '
         + `FROM TGFCAB C LEFT JOIN TGFEMP E ON E.CODEMP = C.CODEMP LEFT JOIN TSIEMP S ON S.CODEMP = C.CODEMP WHERE ${filtro}`);
     if (chave) {
         if (!linhas.length) throw new Error('Nenhuma nota com essa chave na Central de Notas.');
-        if (linhas.length > 1) throw new Error(`Há mais de uma nota com essa chave (NUNOTA ${linhas.map((l) => l.NUNOTA).join(', ')}). Informe nunota.`);
+        if (linhas.length > 1) throw new Error(`${REPETIDA} (NUNOTA ${linhas.map((l) => l.NUNOTA).join(', ')}).`);
         return linhas;
     }
     const porNumero = new Map(linhas.map((l) => [Number(l.NUNOTA), l]));
     const faltam = notas.filter((n) => !porNumero.has(n));
     if (faltam.length) throw new Error(`Nota não encontrada: NUNOTA ${faltam.join(', ')}.`);
-    return notas.map((n) => porNumero.get(n));
+    const chaves = [...new Set(linhas.map((l) => String(l.CHAVENFE ?? '').trim()).filter((c) => /^\d{44}$/.test(c)))];
+    const donas = chaves.length ? await consultar(`SELECT C.NUNOTA, C.CHAVENFE FROM TGFCAB C WHERE C.CHAVENFE IN (${chaves.map((c) => `'${c}'`).join(', ')})`) : [];
+    return notas.map((n) => {
+        const l = porNumero.get(n);
+        return { ...l, repetidaEm: donas.filter((d) => Number(d.NUNOTA) !== n && d.CHAVENFE === l.CHAVENFE).map((d) => d.NUNOTA) };
+    });
 }
 
 const campoXml = (xml, nome) => new RegExp(`<(?:\\w+:)?${nome}>([^<]*)<`).exec(xml ?? '')?.[1] ?? null;
@@ -73,7 +80,7 @@ async function lerEventos(chave) {
             + `FROM TGFMDELOG L WHERE L.CHAVEACESSO = '${chave}' AND L.TPEVENTO IN (${Object.values(EVENTOS).join(', ')}) ORDER BY L.DHALTER, L.SEQUENCIA`),
         consultar(`SELECT M.CODEMP, M.DHRESP, M.SEQUENCIA, M.STATUSRESP, M.MOTIVORESP FROM TGFMDEMSGS M WHERE M.CHAVEACESSO = '${chave}' ORDER BY M.DHRESP, M.SEQUENCIA`),
         // mesma condição com que o Sankhya manda a ciência antes da confirmação
-        consultar(`SELECT COUNT(*) N FROM TGFIXN I WHERE I.CHAVEACESSO = '${chave}' AND COALESCE(I.SITUACAOMDE, '0') <> '4' AND I.XML IS NULL`),
+        contar(`SELECT COUNT(*) N FROM TGFIXN I WHERE I.CHAVEACESSO = '${chave}' AND COALESCE(I.SITUACAOMDE, '0') <> '4' AND I.XML IS NULL`),
     ]);
     return {
         eventos: log.map(({ XMLEV, TPEVENTO, ...l }) => {
@@ -81,7 +88,7 @@ async function lerEventos(chave) {
             return { evento: NOMES[Number(TPEVENTO)], TPEVENTO: Number(TPEVENTO), ...l, cStat, xMotivo: campoXml(XMLEV, 'xMotivo'), protocolo: l.NUMPROTOC ?? campoXml(XMLEV, 'nProt') };
         }),
         mensagens,
-        cienciaAntes: Number(portal[0]?.N) > 0,
+        cienciaAntes: portal > 0,
     };
 }
 
@@ -91,6 +98,7 @@ const jaTem = (eventos, codigo) => eventos.some((e) => e.TPEVENTO === codigo && 
 /** Por que esta nota não pode receber o evento; null = pode. */
 function recusa(nota, chave, eventos, p) {
     if (!/^\d{44}$/.test(chave)) return 'A nota não tem chave de acesso de 44 dígitos.';
+    if (nota.repetidaEm?.length) return `${REPETIDA} (também na NUNOTA ${nota.repetidaEm.join(', ')}).`;
     if (chave.slice(20, 22) !== '55') return 'A chave não é de NF-e (modelo 55).';
     if (chave.slice(6, 20) === String(nota.CGC ?? '').replace(/\D/g, '').padStart(14, '0')) return 'A nota foi emitida pela própria empresa; só o destinatário manifesta.';
     if (jaTem(eventos, p.codigo)) return `O evento ${p.evento} já está registrado para esta chave.`;

@@ -13,9 +13,9 @@ O Portal do Desenvolvedor não documenta estes serviços. Os nomes e os corpos v
 O Sankhya não devolve o `cStat`: resposta vazia é o "Ação registrada!" da tela. O resultado sai de `TGFMDELOG` (evento e XML da SEFAZ) e de `TGFMDEMSGS` (rejeições). Ele também grava com `STATUS = 'M'` as rejeições 573, 650 e 651, então só o `cStat` decide.
 
 ### AC-01: sem confirmar, só lê
-Sem `confirm=true`, nada é enviado. A prévia do MD-e traz a nota, os eventos já gravados, se o pedido já existe e o aviso quando o Sankhya for tentar a ciência antes da confirmação. A da exclusão traz vínculos, títulos, livro fiscal e itens que mexem no estoque. As duas mostram cliente, ambiente, URL e `TGFEMP.NFE`, e o nome ou tipo trocado no portal vale na chamada seguinte.
+Sem `confirm=true`, nada é enviado. A prévia do MD-e traz a nota, os eventos já gravados, se o pedido já existe e o aviso quando o Sankhya for tentar a ciência antes da confirmação. A da exclusão traz vínculos, títulos, livro fiscal e itens que mexem no estoque. As duas mostram cliente, ambiente, URL e `TGFEMP.NFE`, e a URL é a do cadastro. As duas conferem o cadastro do cliente no portal a cada chamada: se nome, tipo, URL ou usuário mudou depois da seleção, a chamada seguinte é recusada, sem envio, até o cliente ser selecionado de novo; aí valem os dados novos.
 
-**Prova:** `node tests/nota-acoes.test.js previa`
+**Prova:** `node tests/nota-acoes.test.js previa cadastro`
 
 ### AC-02: evento registrado
 Os quatro eventos vão com o código e o corpo da tela. O retorno traz `cStat`, `xMotivo`, protocolo e a linha nova de `TGFMDELOG`, sem o documento e o e-mail que vêm no XML. Só 135 e 136 valem como registrado.
@@ -23,7 +23,7 @@ Os quatro eventos vão com o código e o corpo da tela. O retorno traz `cStat`, 
 **Prova:** `node tests/nota-acoes.test.js registra`
 
 ### AC-03: evento recusado antes do envio
-Não envia: evento já registrado para a chave, nota inexistente, chave inválida ou repetida em mais de uma nota, nota emitida pela própria empresa, modelo diferente de 55, empresa sem ambiente de NF-e, desconhecimento ou não realizada sem `permitir_evento_irreversivel`, e não realizada sem justificativa de 15 a 255 caracteres.
+Não envia: evento já registrado para a chave, nota inexistente, chave inválida, chave repetida em mais de uma nota (pedida pela chave ou pela NUNOTA), nota emitida pela própria empresa, modelo diferente de 55, empresa sem ambiente de NF-e, desconhecimento ou não realizada sem `permitir_evento_irreversivel`, e não realizada sem justificativa de 15 a 255 caracteres.
 
 **Prova:** `node tests/nota-acoes.test.js recusa`
 
@@ -38,7 +38,7 @@ Uma nota por vez, na ordem pedida, parando na primeira que não for registrada. 
 **Prova:** `node tests/nota-acoes.test.js lote`
 
 ### AC-06: nota excluída
-Só conta como excluída a nota que saiu de `TGFCAB`. A confirmada (`STATUSNOTA = 'L'`) e o cupom também precisam ganhar registro novo em `TGFCAB_EXC`. A pendente não ganha: o gatilho `TRG_DLT_TGFCAB` do Sankhya só copia as outras, o que foi visto na homologação. Nesse caso o retorno avisa e traz os dados da nota antes da exclusão.
+Só conta como excluída a nota que saiu de `TGFCAB`; contagem que não veio não prova nada. A confirmada (`STATUSNOTA = 'L'`) e o cupom também precisam ganhar registro novo em `TGFCAB_EXC`. A pendente não ganha: o gatilho `TRG_DLT_TGFCAB` do Sankhya só copia as outras, o que foi visto na homologação. Nesse caso o retorno avisa e traz os dados da nota antes da exclusão.
 
 **Prova:** `node tests/nota-acoes.test.js exclui`
 
