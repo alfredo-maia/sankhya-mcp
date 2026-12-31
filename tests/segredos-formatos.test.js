@@ -31,9 +31,26 @@ for (const [n, ent, s] of casos) {
 for (const o of doJson('NOMEUSU', 'ANA')) for (const [tool, args] of [[SQL, { sql: 'SELECT CODUSU, NOMEUSU FROM TSIUSU' }], [SQL, { sql: 'SELECT * FROM TGFTOP' }], [SQL, { sql: 'SELECT COUNT(*) FROM TSIUSU' }], [RAW, { payload: { fields: 'CODUSU,NOMEUSU' } }], ['mge_crud_find', { fields: ['CODUSU', 'NOMEUSU'] }]]) assert.equal(await chama(tool, args, JSON.stringify(o)), JSON.stringify(o), JSON.stringify(args));
 { const o = JSON.stringify({ fieldsMetadata: [{ name: 'NOMEUSU' }, { name: 'TEM' }], rows: [['ANA', 'S']] }); assert.equal(await chama(SQL, { sql: "SELECT NOMEUSU, CASE WHEN INTERNO IS NULL THEN 'N' ELSE 'S' END TEM FROM TSIUSU" }, o), o); }
 
+// ── * em tabela com senha, escrito de qualquer jeito, sem cabeçalho ──
+for (const q of ['SELECT TOP 10 * FROM TSIUSU', 'SELECT TOP (10) * FROM TSIUSU', 'SELECT DISTINCT * FROM TSIUSU', 'SELECT ALL * FROM TSIUSU', 'SELECT /*+ X */ * FROM TSIUSU', 'SELECT CODUSU, U.* FROM TSIUSU U', 'SELECT "U".* FROM TSIUSU "U"', 'SELECT TOP 5 PERCENT * FROM TSIUSU', 'SELECT * FROM (SELECT * FROM TSIUSU)', 'WITH A AS (SELECT * FROM TSIUSU) SELECT * FROM A', 'SELECT\n*\nFROM TSIUSU', 'SELECT COUNT(*) OVER () N, U.* FROM TSIUSU U'])
+    for (const [tool, args] of [[SQL, { sql: q }], [RAW, { payload: { sql: q } }]]) for (const o of doJson('INTERNO', V).filter((x) => !JSON.stringify(x).includes('INTERNO'))) { const r = await chama(tool, args, JSON.stringify(o)); assert.ok(!r.includes(VAZOU), `${q} ${JSON.stringify(o)}\n${r}`); }
+
+// ── TSIPAR com só parte do cabeçalho: a regra da linha não perde a posição ──
+for (const chave of ['FTPSENHA', null, '', { $: 'FTPSENHA' }]) for (const cab of [['CHAVE'], ['CHAVE', ''], ['', 'TEXTO'], ['CHAVE', 'TEXTO'], []]) for (const s of [{}, { mascararDados: true }]) for (const [tool, args] of [[SQL, { sql: 'SELECT CHAVE, TEXTO FROM TSIPAR' }], [RAW, { payload: { entityName: 'ParametroSistema', fields: 'CHAVE,TEXTO' } }], ['mge_crud_find', { entityName: 'ParametroSistema', fields: ['CHAVE', 'TEXTO'] }]]) {
+    const r = await chama(tool, args, JSON.stringify({ fieldsMetadata: cab.map((name) => ({ name })), rows: [[chave, V]] }), s); assert.ok(!r.includes(VAZOU), `${tool} ${cab} ${r}`);
+}
+
+// ── par de nome e valor: caixa, ordem e outros campos no meio ──
+for (const [n, args, s] of casos) for (const [a, b] of [['nome', 'valor'], ['NOME', 'VALOR'], ['Name', 'Value'], ['CAMPO', 'CONTEUDO'], ['field', 'value'], ['coluna', 'valor']]) {
+    const pares = [{ [a]: n, [b]: V }, { [b]: V, [a]: n }, { [a]: n, tipo: 'S', [b]: V }, { [b]: V, tipo: 'S', [a]: n }, { [a]: { $: n }, [b]: { $: V } }];
+    const xml = [`<p><${a}>${n}</${a}><${b}>${V}</${b}></p>`, `<p><${a}>${n}</${a}><tipo>S</tipo><${b}>${V}</${b}></p>`, `<p><${b}>${V}</${b}><tipo>S</tipo><${a}>${n}</${a}></p>`, `<p><${a}>${n}</${a}><x><y>1</y></x><q/><${b}><![CDATA[${V}]]></${b}></p>`, `<p><${a}>COD</${a}><${b}>7</${b}><${a}>${n}</${a}><${b}>${V}</${b}></p>`];
+    for (const t of [...pares.map((p) => JSON.stringify(p)), ...pares.slice(0, 4).map((p) => `erro: ${JSON.stringify(p)} fim`), ...pares.slice(0, 4).map((p) => `erro: ${JSON.stringify(JSON.stringify(p))} fim`), ...xml]) { const r = await chama('mge_crud_find', args, t, s); assert.ok(!r.includes(VAZOU), `${t}\n${r}`); if (t.includes('>7<')) assert.match(r, />7</); }
+    for (const t of xml.map((x) => x.replaceAll(n, 'NOMEUSU'))) assert.equal(await chama('mge_crud_find', {}, t), t);
+}
+
 // ── texto feito para travar: custo proporcional ao tamanho ──
 const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
-for (const t of ['<a "'.repeat(150_000), `<a "'`.repeat(150_000), '<a b="'.repeat(100_000), `<a ${'x'.repeat(600_000)}`, `<a ${'"" '.repeat(200_000)}`, '<p name="INTERNO" '.repeat(40_000), `<p ${'name="INTERNO" '.repeat(40_000)}>`, `<INTERNO>${'<x y="1"/>'.repeat(50_000)}</INTERNO>`]) {
+for (const t of ['<a "'.repeat(150_000), `<a "'`.repeat(150_000), '<a b="'.repeat(100_000), `<a ${'x'.repeat(600_000)}`, `<a ${'"" '.repeat(200_000)}`, '<p name="INTERNO" '.repeat(40_000), `<p ${'name="INTERNO" '.repeat(40_000)}>`, '<nome>INTERNO</nome>'.repeat(40_000), `<nome>INTERNO</nome>${'<x/>'.repeat(80_000)}`, '<x/><nome>INTERNO</nome>'.repeat(40_000), '"value":"1",'.repeat(60_000), '"name":"INTERNO",'.repeat(60_000),  `<INTERNO>${'<x y="1"/>'.repeat(50_000)}</INTERNO>`]) {
     const i = cpu(); await chama('mge_crud_find', {}, `${t}INTERNO`); assert.ok(cpu() - i < 1500, `${t.slice(0, 30)}: ${Math.round(cpu() - i)} ms`);
 }
 console.log('segredos-formatos: ok');

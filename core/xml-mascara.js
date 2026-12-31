@@ -2,8 +2,8 @@
 // (CDATA, comentário, <value>). O campo pode estar na tag, em um atributo, na tag ao lado ou só na posição (f0, f1...).
 // Lê o texto uma vez: o custo é proporcional ao tamanho.
 
-export const NOME_DO_PAR = ['name', 'nome', 'fieldName', 'campo', 'chave', 'key', 'parametro'];
-export const VALOR_DO_PAR = ['value', 'valor', 'content', 'conteudo', 'text'];
+export const NOME_DO_PAR = ['name', 'nome', 'fieldName', 'campo', 'chave', 'key', 'parametro', 'field', 'coluna', 'column'];
+export const VALOR_DO_PAR = ['value', 'valor', 'content', 'conteudo', 'text', 'val', 'dado'];
 
 const NOMES = new Set(NOME_DO_PAR.map((n) => n.toLowerCase()));
 const VALORES = new Set(VALOR_DO_PAR);
@@ -65,17 +65,25 @@ function parear(partes) {
     }
 }
 
-/** <nome>SENHA</nome><valor>v</valor>, nas duas ordens. */
+/** <nome>SENHA</nome><tipo>S</tipo><valor>v</valor>: o nome vale para os valores ao lado, até o próximo nome. */
 function irmaos(partes) {
-    const tags = partes.map((p, i) => i).filter((i) => partes[i].tag);
-    const ehValor = (p) => p && VALORES.has(p.tag.toLowerCase());
-    tags.forEach((i, t) => {
-        const p = partes[i]; const fecho = partes[tags[t + 1]];
-        if (p.fecha || !NOMES.has(p.tag.toLowerCase()) || fecho?.abre !== i) return;
-        const nome = partes[i + 1]?.valor?.trim(); if (!nome || nome.length > 128) return;
-        const depois = partes[tags[t + 2]]; const antes = partes[tags[t - 1]];
-        if (ehValor(depois) && !depois.fecha) { depois.irmao = nome; return; }
-        if (ehValor(antes) && antes.fecha && antes.abre !== undefined) partes[antes.abre].irmao ??= nome;
+    const ehValor = (p) => VALORES.has(p.tag.toLowerCase());
+    const ehNome = (p) => NOMES.has(p.tag.toLowerCase());
+    partes.forEach((p, i) => {
+        if (!p.tag || p.fecha || p.vazia || !ehNome(p) || partes[p.fim]?.abre !== i || p.fim > i + 2) return;
+        const nome = partes[i + 1].valor?.trim(); if (!nome || nome.length > 128) return;
+        for (let k = p.fim + 1; k < partes.length; k += 1) {
+            const q = partes[k]; if (!q.tag) continue;
+            if (q.fecha || ehNome(q)) break;
+            if (ehValor(q)) q.irmao = nome;
+            if (partes[q.fim]?.abre === k) k = q.fim;
+        }
+        for (let k = i - 1; k >= 0; k -= 1) {
+            let q = partes[k]; if (!q.tag) continue;
+            if (q.fecha) { if (q.abre === undefined) break; k = q.abre; q = partes[k]; } else if (!q.vazia) break;
+            if (ehNome(q)) break;
+            if (ehValor(q)) q.irmao ??= nome;
+        }
     });
 }
 

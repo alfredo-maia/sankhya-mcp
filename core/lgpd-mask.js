@@ -121,8 +121,11 @@ function linhaPosicional(row, regra) {
     });
 }
 
-const NOMES = NOME_DO_PAR.join('|'); const VALORES = VALOR_DO_PAR.join('|'); const EH_VALOR = new Set([...VALOR_DO_PAR, '$']);
-const PAR_NO_TEXTO = new RegExp(`(\\\\?"(?:${NOMES})\\\\?"\\s*:\\s*\\\\?"([\\w$.]{1,128})\\\\?"\\s*,\\s*\\\\?"(?:${VALORES})\\\\?"\\s*:\\s*)("(?:[^"\\\\]|\\\\.)*"|\\\\"[^"\\\\]*\\\\"|-?\\d[\\d.eE+-]*)`, 'gi');
+const NOMES = NOME_DO_PAR.join('|'); const VALORES = VALOR_DO_PAR.join('|'); const EH_VALOR = new Set([...VALOR_DO_PAR, '$']); const EH_NOME = new Set(NOME_DO_PAR.map((n) => n.toLowerCase()));
+// em texto cortado, até 200 caracteres do mesmo objeto podem separar o nome do valor
+const VALOR_JSON = String.raw`"(?:[^"\\]|\\.)*"|\\"[^"\\]*\\"|-?\d[\d.eE+-]*`;
+const PAR_NO_TEXTO = new RegExp(String.raw`(\\?"(?:${NOMES})\\?"\s*:\s*\\?"([\w$.]{1,128})\\?"\s*,[^{}]{0,200}?\\?"(?:${VALORES})\\?"\s*:\s*)(${VALOR_JSON})`, 'gi');
+const PAR_INVERTIDO = new RegExp(String.raw`(\\?"(?:${VALORES})\\?"\s*:\s*)(${VALOR_JSON})(?=\s*,[^{}]{0,200}?\\?"(?:${NOMES})\\?"\s*:\s*\\?"([\w$.]{1,128})\\?")`, 'gi');
 
 /** Resposta f0, f1... sem os nomes: vale a lista pedida; sem lista reconhecida, nada passa. */
 const nomeNaPosicao = (regra, i) => (regra.listas.length ? regra.listas.map((l) => l[i]).find((n) => n && regra.campo(n)) : null);
@@ -141,12 +144,12 @@ function maskJson(v, regra, nomes = null) {
     const meta = v.metadata?.fields?.field;
     const pos = meta ? [meta].flat().map(nomeDoCampo) : nomes;
     // {name: 'TELEFONE', value: '...'}
-    const par = NOME_DO_PAR.map((k) => v[k]?.$ ?? v[k]).find((n) => typeof n === 'string' && regra.campo(n));
+    const par = Object.keys(v).filter((k) => EH_NOME.has(k.toLowerCase())).map((k) => v[k]?.$ ?? v[k]).find((n) => typeof n === 'string' && regra.campo(n));
     const out = {};
     for (const [k, x] of Object.entries(v)) {
         const f = (pos || regra.listas) && /^f(\d+)$/.exec(k);
         if (f && !pos?.[Number(f[1])] && regra.listas && !regra.listas.length) { out[k] = trocarTudo(x, regra.padrao, null, regra); continue; }
-        const nome = f ? pos?.[Number(f[1])] || (regra.listas ? nomeNaPosicao(regra, Number(f[1])) : k) : par && EH_VALOR.has(k) ? par : k;
+        const nome = f ? pos?.[Number(f[1])] || (regra.listas ? nomeNaPosicao(regra, Number(f[1])) : k) : par && EH_VALOR.has(k.toLowerCase()) ? par : k;
         const marca = regra.campo(nome);
         if (marca) out[k] = trocarTudo(x, marca, nome, regra);
         else if (k === 'rows' && colunas && Array.isArray(x)) {
@@ -183,10 +186,11 @@ function maskXml(xml, regra) {
         return marca ? `${asp}${nome}${asp}${meio}${asp}${marca}${asp}` : m;
     });
     // {"campo":"SENHA","valor":"v"} no meio do texto
-    s = s.replace(PAR_NO_TEXTO, (m, antes, nome, valor) => {
+    const noPar = (m, antes, nome, valor) => {
         const marca = troca(nome, valor.replace(/\\?"/g, '')); const asp = valor.startsWith('\\"') ? '\\"' : '"';
         return marca ? `${antes}${asp}${marca}${asp}` : m;
-    });
+    };
+    s = s.replace(PAR_NO_TEXTO, noPar).replace(PAR_INVERTIDO, (m, antes, valor, nome) => noPar(m, antes, nome, valor));
     return regra.padroes ? maskPatterns(s) : s;
 }
 
@@ -227,7 +231,7 @@ export function maskResult(result, regra = PESSOAL) {
 /** Empresa sem proteção ligada: esconde só senha, token e chave. Sem nenhum, a resposta volta igual. */
 export function maskSegredos(result, listas, parametros) {
     if (!Array.isArray(result?.content)) return result;
-    const regraBase = regraDe({}, null, false, parametros);
+    const regraBase = regraDe({}, listas, false, parametros);
     const regra = { ...regraBase, listas }; const nada = { campo: () => null, padroes: false };
     let mudou = false;
     const content = result.content.map((c) => {

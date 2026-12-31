@@ -275,8 +275,8 @@ function respostaDaFolha(name, args) {
     return (s.length > 100_000 || semTotaisDeFolha(s, (n) => isPersonalField(n, daFolha)) === null) && daFolha;
 }
 
-/** SELECT * em tabela com senha: a senha vem sem ser citada. */
-const sqlTrazTudo = (payload) => textos(payload).some((t) => /\bselect\b/i.test(t) && t.includes('*') && TABELA_COM_SEGREDO.test(t) && /(?:\bselect\s*|[,.]\s*)\*/i.test(limpar(t)));
+/** SELECT * em tabela com senha: a senha vem sem ser citada. Só COUNT(*) não traz coluna. */
+const sqlTrazTudo = (payload) => textos(payload).some((t) => /\bselect\b/i.test(t) && t.includes('*') && TABELA_COM_SEGREDO.test(t) && limpar(t).replace(/\bcount\s{0,9}\(\s{0,9}\*\s{0,9}\)/gi, '').includes('*'));
 
 /**
  * Listas de campos pedidas ao serviço genérico, para a resposta que só traz a posição. Pedido que cita um segredo
