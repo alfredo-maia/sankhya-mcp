@@ -160,15 +160,24 @@ function cabecalhosDasTabelas(partes) {
     });
     const embrulho = (i) => EH_CABECALHO.test(partes[i].tag) || COLUNA.test(partes[i].tag) || /^metadata$/i.test(partes[i].tag);
     // lista em atributo da tabela (<t fields="A,B">) vale só dentro dela
-    const alcance = (i) => {
-        let c = i;
-        while (c !== undefined && embrulho(c)) c = pai[c];
-        return c === undefined ? Infinity : c === i && partes[i].vazia ? i + 1 : partes[c].fim;
+    const comAlcance = (cab) => {
+        let dono = cab.i; while (dono !== undefined && embrulho(dono)) dono = pai[dono];
+        const ate = dono === undefined ? partes.length : partes[dono].vazia ? dono + 1 : partes[dono].fim;
+        let tabela = cab.i + 1; while (tabela < ate && !(partes[tabela].tag && !partes[tabela].fecha && pai[tabela] === dono && !embrulho(tabela))) tabela += 1;
+        return { ...cab, dono, ate, tabela };
     };
-    // cabeçalho vazio também conta: encerra o anterior
-    const vazios = partes.flatMap((p, i) => (p.tag && !p.fecha && EH_CABECALHO.test(p.tag) && !NOMES.has(p.tag.toLowerCase()) && (p.vazia || p.fim === i + 1) ? [{ i, nomes: [] }] : []));
-    return [...vazios, ...gruposDeColunas(partes), ...listasDasPartes(partes).map(({ i, texto }) => ({ i, nomes: separarNomes(texto) }))]
-        .sort((a, b) => a.i - b.i).map((c) => ({ ...c, ate: alcance(c.i) }));
+    // embrulho sem colunas também conta: encerra o cabeçalho anterior
+    const vazios = partes.flatMap((p, i) => (p.tag && !p.fecha && embrulho(i) && !COLUNA.test(p.tag) ? [{ i, nomes: [] }] : []));
+    const cabecalhos = [...vazios, ...gruposDeColunas(partes), ...listasDasPartes(partes).map(({ i, texto }) => ({ i, nomes: separarNomes(texto) }))]
+        .sort((a, b) => a.i - b.i).map(comAlcance);
+    /** A linha é da tabela deste cabeçalho: filha direta do dono, ou dentro da primeira tabela depois dele. */
+    const alcanca = (c, i, noAtributo) => {
+        const linha = noAtributo ? i : pai[i]; let b = linha;
+        if (linha === c.dono) return true;
+        while (b !== undefined && pai[b] !== c.dono) b = pai[b];
+        return b !== undefined && (b === linha || b === c.tabela);
+    };
+    return { cabecalhos, alcanca };
 }
 
 /**
@@ -199,9 +208,9 @@ export function mascararXml(s, regra, troca, nomeNaPosicao) {
     const vistos = new Map();
     const protegido = (n) => { if (!n) return false; if (!vistos.has(n)) vistos.set(n, !!regra.campo(n)); return vistos.get(n); };
     const naDuvida = posicoesNaDuvida(partes, blocos, regra, protegido);
-    const cabecalhos = regra.nadaPassa ? cabecalhosDasTabelas(partes) : []; let atual = -1; const emVigor = [];
+    const { cabecalhos, alcanca } = regra.nadaPassa ? cabecalhosDasTabelas(partes) : { cabecalhos: [] }; let atual = -1; const emVigor = [];
     // null: não é posição, ou é de campo comum | {nome} | {tudo: true}: posição desconhecida, nada passa
-    const daPosicao = (tag) => {
+    const daPosicao = (tag, i, noAtributo = false) => {
         const n = /^f(\d{1,6})$/i.exec(tag); if (!n) return null;
         const nome = (blocos[bloco] ?? blocos[0])?.nomes[Number(n[1])];
         if (protegido(nome)) return { nome };
@@ -209,7 +218,7 @@ export function mascararXml(s, regra, troca, nomeNaPosicao) {
         const outro = naDuvida.get(Number(n[1])) ?? regra.daResposta?.map((l) => l[Number(n[1])]).find(protegido);
         if (outro) return { nome: outro };
         // pedido com segredo: só passa o que o cabeçalho da própria tabela nomeia
-        if (regra.nadaPassa) return emVigor.at(-1)?.nomes[Number(n[1])] ? null : { tudo: true };
+        if (regra.nadaPassa) { const c = emVigor.at(-1); return c?.nomes[Number(n[1])] && alcanca(c, i, noAtributo) ? null : { tudo: true }; }
         if (nome) return null;
         if (!regra.listas) return null;
         if (!regra.listas.length) return { tudo: true };
@@ -232,11 +241,11 @@ export function mascararXml(s, regra, troca, nomeNaPosicao) {
         while (cabecalhos[atual + 1]?.i <= i) { atual += 1; if (cabecalhos[atual].ate > i) emVigor.push(cabecalhos[atual]); }
         const citados = p.attrs ? nomesNosAtributos(p.attrs) : [];
         const nome = [p.tag, ...(p.irmaos ?? []), ...citados].find(protegido);
-        const dono = nome ? { nome } : daPosicao(p.tag);
+        const dono = nome ? { nome } : daPosicao(p.tag, i);
         const attrs = p.attrs.replace(ATRIBUTO, (m, antes, attr, valor) => {
             const a = attr.toLowerCase();
             // dentro de um campo protegido, o valor pode estar em qualquer atributo da tag filha
-            const quem = (VALORES.has(a) ? dono : daPosicao(attr)) ?? (NOMES.has(a) || ESTRUTURA.test(a) ? null : donos.at(-1));
+            const quem = (VALORES.has(a) ? dono : daPosicao(attr, i, true)) ?? (NOMES.has(a) || ESTRUTURA.test(a) ? null : donos.at(-1));
             const marca = quem && marcaDe(quem, semAspas(valor));
             return marca ? `${antes}"${marca}"` : m;
         });

@@ -137,6 +137,15 @@ for (const e of [(a, b) => `<e f0="${a}" f1="${b}"/>`, (a, b) => `<e><f0>${a}</f
     for (const [sql, l, v] of [['SELECT CODUSU, INTERNO FROM TSIUSU', 'INTERNO,CODUSU', '7'], ['SELECT CHAVE, TEXTO FROM TSIPAR', 'TEXTO,CHAVE', 'FTPSENHA']]) for (const x of [`<r><t fields="${l}"/><t>${e(v, V)}</t></r>`, `<r><t fields="${l}"></t><t>${e(v, V)}</t></r>`, `<t columns="${l}"/>${e(v, V)}`, `<r><fields>${l}</fields><rows/><fields/>${e(v, V)}</r>`, `<r><fields>${l}</fields><fields></fields>${e(v, V)}</r>`]) assert.ok(!(await chama(SQL, { sql }, x)).includes(VAZOU), x);
     const r = await chama(SQL, { sql: 'SELECT CODUSU, INTERNO FROM TSIUSU' }, `<r><t fields="CODUSU,INTERNO">${e('7', V)}</t></r>`); assert.ok(!r.includes(VAZOU) && r.includes('7'), r);
 }
+// um cabeçalho libera só a primeira tabela depois dele, e qualquer embrulho vazio o encerra
+for (const e of [(a, b) => `<e f0="${a}" f1="${b}"/>`, (a, b) => `<e><f0>${a}</f0><f1>${b}</f1></e>`]) for (const [sql, l, v] of [['SELECT CODUSU, INTERNO FROM TSIUSU', ['INTERNO', 'CODUSU'], '7'], ['SELECT CHAVE, TEXTO FROM TSIPAR', ['TEXTO', 'CHAVE'], 'FTPSENHA']]) {
+    for (const h of [`<fields>${l}</fields>`, `<metadata><fields>${l.map((n) => `<field name="${n}"/>`).join('')}</fields></metadata>`]) for (const x of [
+        ...['<metadata/>', '<metadata></metadata>', '<metadata><fields/></metadata>', '<headers/>', '<columns> </columns>'].flatMap((m) => [`<r>${h}<rows/>${m}${e(v, V)}</r>`, `<r>${h}${m}<rows>${e(v, V)}</rows></r>`]),
+        `<r>${h}<rows/><rows>${e(v, V)}</rows></r>`, `<r>${h}<a/><b>${e(v, V)}</b></r>`, `${h}<rows></rows><rows>${e(v, V)}</rows>`,
+    ]) assert.ok(!(await chama(SQL, { sql }, x)).includes(VAZOU), x);
+    const x = `<responseBody><entities total="2"><metadata><fields><field name="CODUSU"/><field name="INTERNO"/></fields></metadata>${e('7', V)}${e('8', V)}</entities></responseBody>`;
+    const r = await chama(SQL, { sql: 'SELECT CODUSU, INTERNO FROM TSIUSU' }, x); assert.ok(!r.includes(VAZOU) && r.includes('7') && r.includes('8'), r);
+}
 // a palavra INTERNO como valor de uma coluna comum não esconde a coluna
 for (const o of [{ columns: ['STATUS', 'TIPO'], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }, { fieldsMetadata: [{ name: 'STATUS' }, { name: 'TIPO' }], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }]) for (const [tool, args] of [['mge_crud_find', {}], [SQL, { sql: 'SELECT STATUS, TIPO FROM AD_LISTA' }]]) assert.equal(await chama(tool, args, JSON.stringify(o)), JSON.stringify(o));
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }
