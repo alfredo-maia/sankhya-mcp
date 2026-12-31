@@ -66,6 +66,12 @@ for (const args of [{ fields: 'CHAVE,TEXTO' }, { x: 'CHAVE,TEXTO' }]) for (const
 assert.ok(!(await chama(RAW, { payload: { fields: 'CODUSU,INTERNO' } }, JSON.stringify({ result: [7, { type: 'S', conteudoBruto: V }] }))).includes(VAZOU));
 // duas pessoas com dois campos: são linhas com nome, não células
 { const o = [{ CODUSU: 1, INTERNO: V }, { CODUSU: 2, INTERNO: V }]; assert.deepEqual(JSON.parse(await chama(RAW, { payload: { fields: 'CODUSU,INTERNO' } }, JSON.stringify({ r: o }))).r, o.map((x) => ({ ...x, INTERNO: '[protegido]' }))); }
+assert.ok(!(await chama(RAW, { payload: { x: 'CODUSU,INTERNO' } }, JSON.stringify({ result: [7, { type: 'S', conteudoBruto: V }] }))).includes(VAZOU));
+// várias linhas f0, f1 com o cabeçalho em ordem diferente da pedida: vale o cabeçalho
+for (const [n, ent, s] of casos) for (const total of [1, 2, 3, 4]) for (const chave of ['fields', 'x']) {
+    const o = { metadata: { fields: { field: [{ name: n }, { name: 'COD' }] } }, entity: Array.from({ length: total }, (_, i) => ({ f0: { $: V }, f1: { $: `7${i}` } })) };
+    const r = JSON.parse(await chama(RAW, { payload: { ...ent, [chave]: `COD,${n}` } }, JSON.stringify(o), s)); assert.deepEqual(r.entity.map((x) => [JSON.stringify(x.f0).includes(VAZOU), x.f1.$]), o.entity.map((x) => [false, x.f1.$]));
+}
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }
 
 // ── texto feito para travar: custo proporcional ao tamanho ──

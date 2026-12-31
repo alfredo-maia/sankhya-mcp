@@ -130,13 +130,30 @@ const PAR_INVERTIDO = new RegExp(String.raw`(\\?"(?:${VALORES})\\?"\s*:\s*)(${VA
 /** Resposta f0, f1... sem os nomes: vale a lista pedida; sem lista reconhecida, nada passa. */
 const nomeNaPosicao = (regra, i) => (regra.listas.length ? regra.listas.map((l) => l[i]).find((n) => n && regra.campo(n)) : null);
 
-/** Valor simples ou embrulhado, com o que vier junto: 7, {$: 7}, {type: 'S', value: 7}. Com nome de campo, é outra coisa. */
+/** Objeto que diz de que campo é o valor: {CODUSU: 7}, {f0: 7} ou {nome, valor}. */
+const ehLinha = (x, listas) => !!x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).some((k) => /^f\d+$/i.test(k) || EH_NOME.has(k.toLowerCase())
+    || isSecretField(k) || listas.some((l) => l.some((n) => n.split('.').pop().toUpperCase() === k.toUpperCase())));
+
+// só em minúsculas: TIPO é nome de coluna, `type` descreve o valor
+const DESCREVE = /^(?:type|tipo|scale|precision|format|nullable)$/;
+
+/** Valor sem nome, simples ou embrulhado: 7, {$: 7}, {type: 'S', value: 7}, [7]. */
 function ehCelula(x, listas) {
     if (x === null || typeof x !== 'object') return true;
     if (Array.isArray(x)) return x.every((y) => ehCelula(y, listas));
     const chaves = Object.keys(x);
-    if (chaves.some((k) => EH_NOME.has(k.toLowerCase()) || listas.some((l) => l.some((n) => n.split('.').pop().toUpperCase() === k.toUpperCase())))) return false;
-    return listas.length > 0 || !chaves.length || chaves.some((k) => EH_VALOR.has(k.toLowerCase()));
+    return !ehLinha(x, listas) && (!chaves.length || chaves.some((k) => EH_VALOR.has(k.toLowerCase()) || DESCREVE.test(k)));
+}
+
+/**
+ * Linha solta, sem nomes: ["7", "v"]. Lista comum (avisos, códigos) só some se o pedido cita um segredo.
+ * Basta uma célula para os objetos ao lado também serem células, com qualquer embrulho.
+ */
+function ehLinhaSolta(v, listas) {
+    if (!listas || !v.length || v.every(Array.isArray)) return false;
+    const cabe = listas.some((l) => l.length === v.length);
+    if (!listas.segredo && !cabe) return false;
+    return v.some((x) => ehCelula(x, listas)) || (cabe && !v.some((x) => ehLinha(x, listas)));
 }
 const nomeDoCampo = (f) => { const n = f?.name ?? f?.fieldName ?? f?.nome ?? f; const t = n?.$ ?? n; return typeof t === 'string' ? t.trim() : ''; };
 
@@ -144,8 +161,10 @@ const nomeDoCampo = (f) => { const n = f?.name ?? f?.fieldName ?? f?.nome ?? f; 
 function maskJson(v, regra, nomes = null) {
     if (typeof v === 'string') return maskTexto(v, regra);
     if (typeof v === 'number') return regra.padroes && Number.isInteger(v) && maskPatterns(v) === MASK ? MASK : v;
-    // linha solta, sem nome: ["7", "v"]. Lista comum (avisos, códigos) só some se o pedido cita um segredo
-    if (Array.isArray(v) && (regra.listas?.segredo || regra.listas?.some((l) => l.length === v.length)) && v.length && v.every((x) => ehCelula(x, regra.listas)) && !v.every(Array.isArray)) return linhaPosicional(v, regra);
+    if (Array.isArray(v) && ehLinhaSolta(v, regra.listas)) {
+        const pos = linhaPosicional(v, regra);
+        return v.map((x, i) => (ehLinha(x, regra.listas) ? maskJson(x, regra, nomes) : pos[i]));
+    }
     if (Array.isArray(v)) return v.map((x) => (regra.listas && Array.isArray(x) ? linhaPosicional(x, regra) : maskJson(x, regra, nomes)));
     if (!v || typeof v !== 'object') return v;
     if (regra.daLinha && v.CHAVE !== undefined && v.TEXTO !== undefined) regra = regra.daLinha(v.CHAVE);
