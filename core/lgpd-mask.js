@@ -130,8 +130,14 @@ const PAR_INVERTIDO = new RegExp(String.raw`(\\?"(?:${VALORES})\\?"\s*:\s*)(${VA
 /** Resposta f0, f1... sem os nomes: vale a lista pedida; sem lista reconhecida, nada passa. */
 const nomeNaPosicao = (regra, i) => (regra.listas.length ? regra.listas.map((l) => l[i]).find((n) => n && regra.campo(n)) : null);
 
-/** Valor simples ou embrulhado: 7, {$: 7}, {value: 7}. */
-const ehCelula = (x) => x === null || typeof x !== 'object' || (!Array.isArray(x) && Object.keys(x).every((k) => EH_VALOR.has(k.toLowerCase())));
+/** Valor simples ou embrulhado, com o que vier junto: 7, {$: 7}, {type: 'S', value: 7}. Com nome de campo, é outra coisa. */
+function ehCelula(x, listas) {
+    if (x === null || typeof x !== 'object') return true;
+    if (Array.isArray(x)) return x.every((y) => ehCelula(y, listas));
+    const chaves = Object.keys(x);
+    if (chaves.some((k) => EH_NOME.has(k.toLowerCase()) || listas.some((l) => l.some((n) => n.split('.').pop().toUpperCase() === k.toUpperCase())))) return false;
+    return listas.length > 0 || !chaves.length || chaves.some((k) => EH_VALOR.has(k.toLowerCase()));
+}
 const nomeDoCampo = (f) => { const n = f?.name ?? f?.fieldName ?? f?.nome ?? f; const t = n?.$ ?? n; return typeof t === 'string' ? t.trim() : ''; };
 
 // `nomes`: campos do JSON posicional do Sankhya (metadata.fields.field → f0, f1...)
@@ -139,7 +145,7 @@ function maskJson(v, regra, nomes = null) {
     if (typeof v === 'string') return maskTexto(v, regra);
     if (typeof v === 'number') return regra.padroes && Number.isInteger(v) && maskPatterns(v) === MASK ? MASK : v;
     // linha solta, sem nome: ["7", "v"]. Lista comum (avisos, códigos) só some se o pedido cita um segredo
-    if (Array.isArray(v) && (regra.listas?.segredo || regra.listas?.some((l) => l.length === v.length)) && v.length && v.every((x) => ehCelula(x) || (Array.isArray(x) && x.every(ehCelula))) && !v.every(Array.isArray)) return linhaPosicional(v, regra);
+    if (Array.isArray(v) && (regra.listas?.segredo || regra.listas?.some((l) => l.length === v.length)) && v.length && v.every((x) => ehCelula(x, regra.listas)) && !v.every(Array.isArray)) return linhaPosicional(v, regra);
     if (Array.isArray(v)) return v.map((x) => (regra.listas && Array.isArray(x) ? linhaPosicional(x, regra) : maskJson(x, regra, nomes)));
     if (!v || typeof v !== 'object') return v;
     if (regra.daLinha && v.CHAVE !== undefined && v.TEXTO !== undefined) regra = regra.daLinha(v.CHAVE);

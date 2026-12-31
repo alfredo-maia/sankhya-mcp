@@ -62,6 +62,10 @@ for (const [n, args, s] of casos) for (const total of [2, 3, 4]) for (let onde =
 for (const args of [{ fields: 'COD,INTERNO' }, { x: 'COD,INTERNO' }]) for (const o of [{ result: ['7', V] }, { fields: ['COD', 'INTERNO'], values: ['7', V] }, ['7', V], { r: [{ v: ['7', V] }] }]) assert.ok(!(await chama(RAW, { payload: args }, JSON.stringify(o))).includes(VAZOU), JSON.stringify(o));
 for (const s of [{}, { mascararDados: true }]) { const o = { avisos: ['um', 'dois', 'tres'], ids: [1, 2] }; assert.deepEqual(JSON.parse(await chama(RAW, { payload: { x: 1 } }, JSON.stringify(o), s)), o); }
 assert.ok(!(await chama(RAW, { payload: { fields: 'COD,TELEFONE' } }, JSON.stringify({ result: ['7', V] }), { mascararDados: true })).includes(VAZOU));
+for (const args of [{ fields: 'CHAVE,TEXTO' }, { x: 'CHAVE,TEXTO' }]) for (const chave of ['FTPSENHA', null, { $: 'FTPSENHA' }]) for (const cel of [{ type: 'S', value: V }, { value: V, type: 'S', scale: 0 }, { $: V }]) assert.ok(!(await chama(RAW, { payload: { entityName: 'ParametroSistema', ...args } }, JSON.stringify({ result: [chave, cel] }))).includes(VAZOU), JSON.stringify(cel));
+assert.ok(!(await chama(RAW, { payload: { fields: 'CODUSU,INTERNO' } }, JSON.stringify({ result: [7, { type: 'S', conteudoBruto: V }] }))).includes(VAZOU));
+// duas pessoas com dois campos: são linhas com nome, não células
+{ const o = [{ CODUSU: 1, INTERNO: V }, { CODUSU: 2, INTERNO: V }]; assert.deepEqual(JSON.parse(await chama(RAW, { payload: { fields: 'CODUSU,INTERNO' } }, JSON.stringify({ r: o }))).r, o.map((x) => ({ ...x, INTERNO: '[protegido]' }))); }
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }
 
 // ── texto feito para travar: custo proporcional ao tamanho ──

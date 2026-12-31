@@ -6,7 +6,7 @@ const V = 'valor-ficticio-9'; const w = new WeakSet();
 let seed = Number(process.argv[2] ?? 204); const segundos = Number(process.argv[3] ?? 0); const R = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }; const um = (a) => a[Math.floor(R() * a.length)]; const talvez = (p) => R() < p;
 const c = async (name, args, t, s) => (await comProtecao({ currentFeatures: () => ({ security: s }), maskOn: () => false }, { params: { name, arguments: args } }, async () => ({ content: [{ type: 'text', text: t }] }), (x) => ({ content: [{ type: 'text', text: x }] }), w)).content[0].text;
 const casos = [['INTERNO', {}, {}], ['SENHA', {}, { mascararDados: true }], ['TEXTO', { entityName: 'ParametroSistema' }, {}], ['TELEFONE', {}, { mascararDados: true }]];
-const cel = (v) => um([() => v, () => ({ $: v }), () => ({ value: v }), () => [v], () => `a ${v}`, () => ({ VALOR: v })])();
+const cel = (v) => um([() => v, () => ({ $: v }), () => ({ value: v }), () => [v], () => `a ${v}`, () => ({ VALOR: v }), () => ({ type: 'S', value: v }), () => ({ $: v, scale: 2, type: 'I' }), () => ({ tipo: 'S', valor: { $: v } }), () => [{ type: 'S', value: v }]])();
 const txt = (v) => um([() => v, () => `<![CDATA[${v}]]>`, () => ` ${v} `, () => `<!--x-->${v}`, () => `<value>${v}</value>`, () => `<![CDATA[a>]]>${v}`])();
 const ruidoX = () => um(['', '', '<q/>', '<z a="b>c"/>', '<!-- n -->', '<w>1</w>', '\n', '<k><l>2</l></k>']);
 const N = () => um(['nome', 'name', 'NOME', 'campo', 'fieldName']), VL = () => um(['valor', 'value', 'VALUE', 'conteudo']);
