@@ -130,6 +130,8 @@ const PAR_INVERTIDO = new RegExp(String.raw`(\\?"(?:${VALORES})\\?"\s*:\s*)(${VA
 /** Resposta f0, f1... sem os nomes: vale a lista pedida; sem lista reconhecida, nada passa. */
 const nomeNaPosicao = (regra, i) => (regra.listas.length ? regra.listas.map((l) => l[i]).find((n) => n && regra.campo(n)) : null);
 
+/** Valor simples ou embrulhado: 7, {$: 7}, {value: 7}. */
+const ehCelula = (x) => x === null || typeof x !== 'object' || (!Array.isArray(x) && Object.keys(x).every((k) => EH_VALOR.has(k.toLowerCase())));
 const nomeDoCampo = (f) => { const n = f?.name ?? f?.fieldName ?? f?.nome ?? f; const t = n?.$ ?? n; return typeof t === 'string' ? t.trim() : ''; };
 
 // `nomes`: campos do JSON posicional do Sankhya (metadata.fields.field → f0, f1...)
@@ -137,7 +139,7 @@ function maskJson(v, regra, nomes = null) {
     if (typeof v === 'string') return maskTexto(v, regra);
     if (typeof v === 'number') return regra.padroes && Number.isInteger(v) && maskPatterns(v) === MASK ? MASK : v;
     // linha solta, sem nome: ["7", "v"]. Lista comum (avisos, códigos) só some se o pedido cita um segredo
-    if (Array.isArray(v) && (regra.listas?.segredo || regra.listas?.some((l) => l.length === v.length)) && v.length && v.every((x) => x === null || typeof x !== 'object')) return linhaPosicional(v, regra);
+    if (Array.isArray(v) && (regra.listas?.segredo || regra.listas?.some((l) => l.length === v.length)) && v.length && v.every((x) => ehCelula(x) || (Array.isArray(x) && x.every(ehCelula))) && !v.every(Array.isArray)) return linhaPosicional(v, regra);
     if (Array.isArray(v)) return v.map((x) => (regra.listas && Array.isArray(x) ? linhaPosicional(x, regra) : maskJson(x, regra, nomes)));
     if (!v || typeof v !== 'object') return v;
     if (regra.daLinha && v.CHAVE !== undefined && v.TEXTO !== undefined) regra = regra.daLinha(v.CHAVE);
@@ -170,8 +172,30 @@ function maskJson(v, regra, nomes = null) {
 
 const semCdata = (body) => { const t = body.trim(); return t.startsWith('<![CDATA[') && t.endsWith(']]>') ? t.slice(9, -3).trim() : t; };
 
+/** JSON inteiro no meio de um texto (mensagem de erro, log): lê como JSON. O cortado fica para as expressões. */
+function mascararJsonNoTexto(s, regra) {
+    const out = []; let ate = 0; let tentativas = 0;
+    for (let i = s.search(/[{[]/); i >= 0 && i < s.length && tentativas < 50; i += 1) {
+        if (s[i] !== '{' && s[i] !== '[') continue;
+        let nivel = 0; let texto = false; let f = i;
+        for (; f < s.length; f += 1) {
+            const c = s[f];
+            if (texto) { if (c === '\\') f += 1; else if (c === '"') texto = false; } else if (c === '"') texto = true;
+            else if (c === '{' || c === '[') nivel += 1;
+            else if ((c === '}' || c === ']') && --nivel === 0) break;
+        }
+        tentativas += f < s.length ? 1 : 10; // sem fechamento, leu até o fim: poucas chances
+        try {
+            const v = JSON.parse(s.slice(i, f + 1)); const m = JSON.stringify(maskJson(v, regra));
+            if (m !== JSON.stringify(v)) { out.push(s.slice(ate, i), m); ate = f + 1; }
+            i = f;
+        } catch { /* não é JSON: tenta no próximo colchete */ }
+    }
+    return ate ? out.join('') + s.slice(ate) : s;
+}
+
 function maskXml(xml, regra) {
-    let s = xml;
+    let s = mascararJsonNoTexto(xml, regra);
     const troca = (nome, body) => {
         const marca = regra.campo(nome); const valor = marca && semCdata(body);
         return valor ? trocar(valor, marca, nome) === valor ? null : marca : null;

@@ -66,7 +66,7 @@ assert.ok(!(await chama(RAW, { payload: { fields: 'COD,TELEFONE' } }, JSON.strin
 
 // ── texto feito para travar: custo proporcional ao tamanho ──
 const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
-for (const t of ['<a "'.repeat(150_000), `<a "'`.repeat(150_000), '<a b="'.repeat(100_000), `<a ${'x'.repeat(600_000)}`, `<a ${'"" '.repeat(200_000)}`, '<p name="INTERNO" '.repeat(40_000), `<p ${'name="INTERNO" '.repeat(40_000)}>`, '<nome>INTERNO</nome>'.repeat(40_000), `<nome>INTERNO</nome>${'<x/>'.repeat(80_000)}`, '<x/><nome>INTERNO</nome>'.repeat(40_000), '"value":"1",'.repeat(60_000), '"name":"INTERNO",'.repeat(60_000),  `<INTERNO>${'<x y="1"/>'.repeat(50_000)}</INTERNO>`]) {
+for (const t of ['{'.repeat(300_000), '[{"a":'.repeat(80_000), '{"a":1} '.repeat(50_000), '<a "'.repeat(150_000), `<a "'`.repeat(150_000), '<a b="'.repeat(100_000), `<a ${'x'.repeat(600_000)}`, `<a ${'"" '.repeat(200_000)}`, '<p name="INTERNO" '.repeat(40_000), `<p ${'name="INTERNO" '.repeat(40_000)}>`, '<nome>INTERNO</nome>'.repeat(40_000), `<nome>INTERNO</nome>${'<x/>'.repeat(80_000)}`, '<x/><nome>INTERNO</nome>'.repeat(40_000), '"value":"1",'.repeat(60_000), '"name":"INTERNO",'.repeat(60_000),  `<INTERNO>${'<x y="1"/>'.repeat(50_000)}</INTERNO>`]) {
     const i = cpu(); await chama('mge_crud_find', {}, `${t}INTERNO`); assert.ok(cpu() - i < 1500, `${t.slice(0, 30)}: ${Math.round(cpu() - i)} ms`);
 }
 console.log('segredos-formatos: ok');

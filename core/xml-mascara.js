@@ -83,7 +83,7 @@ function irmaos(partes) {
         const par = partes[p.fim]?.abre === i; const g = grupos.at(-1);
         if (VALORES.has(p.tag.toLowerCase())) g.itens.push({ p });
         else if (NOMES.has(p.tag.toLowerCase()) && par && p.fim === i + 2) {
-            const nome = partes[i + 1].valor.trim();
+            const nome = partes[i + 1].valor?.trim();
             if (nome && nome.length <= 128) { g.nomes.push(nome); g.itens.push({ nome }); }
         }
         if (par) grupos.push({ dono: i, nomes: [], itens: [] });

@@ -288,9 +288,9 @@ function listasPedidas(payload, prot, parametros) {
     (function andar(v) {
         if (!v || typeof v !== 'object') return;
         for (const [k, x] of Object.entries(v)) {
-            const lista = /^(?:fields?|fieldset|list)$/i.test(k) && (typeof x === 'string' ? x : x?.$ ?? x?.name);
+            const lista = /^(?:fields?|fieldset|list|campos?|colunas?|columns?)$/i.test(k) && (typeof x === 'string' ? x : x?.$ ?? x?.name);
             if (typeof lista === 'string') out.push(lista.split(/[\s,;]+/).filter(Boolean));
-            if (/^fields?$/i.test(k) && Array.isArray(x)) out.push(x.map((f) => String(f?.name ?? f?.fieldName ?? f?.$ ?? f ?? '')));
+            if (/^(?:fields?|campos?|colunas?|columns?)$/i.test(k) && Array.isArray(x)) out.push(x.map((f) => String(f?.name ?? f?.fieldName ?? f?.$ ?? f ?? '')));
             andar(x);
         }
     }(payload));

@@ -2,7 +2,7 @@
 
 ### AC-01: Senha, token e chave não chegam à IA, salvo na empresa que desligou
 Sem nenhuma opção gravada, os campos do dicionário saem `[protegido]` em JSON, XML, par de nome e valor e resposta por posição. Se o pedido cita um segredo fora de uma lista reconhecida, nenhum valor sem nome passa. O gateway real confirma em sete cadastros do ERP, com e sem as opções.
-**Prova:** `node tests/segredos.test.js && node tests/segredos-formatos.test.js && node tests/lgpd-protecao-gateway.test.js`
+**Prova:** `node tests/segredos.test.js && node tests/segredos-formatos.test.js && node tests/segredos-aleatorio.test.js && node tests/lgpd-protecao-gateway.test.js`
 
 ### AC-02: Trocar o nome do campo é recusado
 Apelido, expressão, subconsulta, união com `*` de tabela com senha, SQL em texto montado em partes e relatório agrupado pelo campo são recusados antes de chegar ao ERP, com o nome em qualquer caixa.
