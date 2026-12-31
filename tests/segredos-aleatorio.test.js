@@ -29,6 +29,9 @@ while (n < 8000 || Date.now() < fim) { n++;
   if (!nu && !js && talvez(.3)) t = t.replace(/<field name="([^"]*)"\/>/g, um(['<field><name>$1</name></field>', '<field>$1</field>', '<field><name><![CDATA[$1]]></name><type>S</type></field>']));
   if (!nu && js && talvez(.2)) t = t.replaceAll('"COD0"', '"Código"');
   if (!nu && !js && talvez(.2)) t = t.replaceAll('<field name="', um(['<field\n        name = "', '<field type="S"  name="', '<metadado:field name="']));
+  // par XML com outra informação junto do nome, e a resposta inteira dentro de CDATA
+  if (!nu && !js && talvez(.4) && !/<f\d|\sf\d+=/i.test(t)) t = t.replace(new RegExp(`(<(\\w+)>(?:${k}|COD\\d)</\\2>)`, 'g'), um(['$1<key>false</key>', '<chave>S</chave>$1', '$1<field>1</field>']));
+  if (!nu && !js && talvez(.15) && !t.includes('CDATA')) t = `<m><![CDATA[${t}]]></m>`;
   // coluna do cabeçalho com outros atributos antes ou depois do nome
   if (!nu && talvez(.2)) t = js ? t.replace(/\{"name":("[^"]*"|null)\}/g, um(['{"key":false,"name":$1}', '{"name":$1,"key":"N"}', '{"name":"Rotulo","campo":$1}'])) : t.replace(/<field name="([^"]*)"/g, um(['<field key="false" name="$1"', '<field name="$1" chave="S"', '<field name="Rotulo" campo="$1"']));
   // cada tabela com o cabeçalho antes ou depois das suas linhas

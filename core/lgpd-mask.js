@@ -261,7 +261,8 @@ const semCdata = (body) => { const t = body.trim(); return t.startsWith('<![CDAT
 
 const maskDocumento = (v, regra) => maskJson(v, comCabecalhos(v, regra));
 
-function maskXml(xml, regra) {
+function maskXml(xml, regra, fundo = 0) {
+    const daqui = regra;
     let s = mascararJsonNoTexto(xml, (v) => maskDocumento(v, regra));
     const partes = s.includes('<') ? separar(s) : []; // lido uma vez só
     if (/f\d/i.test(s)) regra = comCabecalhos(null, regra, listasNoXml(partes));
@@ -269,7 +270,7 @@ function maskXml(xml, regra) {
         const marca = regra.campo(nome); const valor = marca && semCdata(body);
         return valor ? trocar(valor, marca, nome) === valor ? null : marca : null;
     };
-    s = mascararXml(s, partes, regra, troca, nomeNaPosicao);
+    s = mascararXml(s, partes, regra, troca, nomeNaPosicao, (x) => (fundo ? x : maskXml(x, daqui, 1)));
     // atributo com o nome do campo
     s = s.replace(/(?<![\w$])([A-Za-z_][\w$]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g, (m, attr, dupla, simples) => {
         const marca = troca(attr, dupla ?? simples);

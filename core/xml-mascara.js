@@ -90,13 +90,22 @@ function parear(partes) {
  * <nome>SENHA</nome><tipo>S</tipo><valor>v</valor>: entre tags irmãs, o valor é do nome anterior. Se o grupo começa
  * pelo valor, a ordem é a inversa: ele é do nome seguinte e, na dúvida, também do anterior.
  */
-function irmaos(partes) {
+function irmaos(partes, protegido) {
     const grupos = [{ nomes: [], itens: [] }];
     const fechar = ({ nomes, itens }) => {
         if (!nomes.length) return;
-        const inverso = !itens[0].nome; let anterior = null; let seguinte = null;
-        for (const x of itens) if (x.nome) anterior = x.nome; else x.p.irmaos = anterior ? [anterior] : [];
-        if (inverso) for (const x of itens.reverse()) if (x.nome) seguinte = x.nome; else if (seguinte) x.p.irmaos.push(seguinte);
+        // nomes seguidos são do mesmo par (<name>SENHA</name><key>false</key>): basta um ser protegido; senão, o mais próximo
+        const ligar = (lista) => {
+            let nome = null; let depoisDeValor = true;
+            for (const x of lista) {
+                if (x.p) { depoisDeValor = true; if (nome) x.p.irmaos.push(nome); continue; }
+                if (depoisDeValor || !protegido(nome)) nome = x.nome;
+                depoisDeValor = false;
+            }
+        };
+        const inverso = !itens[0].nome;
+        for (const x of itens) if (x.p) x.p.irmaos = [];
+        ligar(itens); if (inverso) ligar(itens.reverse());
     };
     partes.forEach((p, i) => {
         if (!p.tag) return;
@@ -221,12 +230,14 @@ function posicoesNaDuvida(partes, blocos, regra, protegido, depois) {
  * @param partes de separar(s)
  * @param regra {campo, listas, padrao} de core/lgpd-mask.js
  * @param troca (nome, valor) => marca | null
+ * @param documento (texto) => o mesmo, sem os valores protegidos
  */
-export function mascararXml(s, partes, regra, troca, nomeNaPosicao) {
+export function mascararXml(s, partes, regra, troca, nomeNaPosicao, documento) {
     if (!partes.length) return s;
-    parear(partes); irmaos(partes);
+    parear(partes);
     const vistos = new Map();
     const protegido = (n) => { if (!n) return false; if (!vistos.has(n)) vistos.set(n, !!regra.campo(n)); return vistos.get(n); };
+    irmaos(partes, protegido);
     const blocos = blocosDeNomes(partes, protegido); let bloco = -1;
     const { cabecalhos, alcanca, depois } = /f\d/i.test(s) ? cabecalhosDasTabelas(partes, protegido) : { cabecalhos: [] }; let atual = -1; const emVigor = [];
     const naDuvida = posicoesNaDuvida(partes, blocos, regra, protegido, depois);
@@ -256,7 +267,10 @@ export function mascararXml(s, partes, regra, troca, nomeNaPosicao) {
         if (!p.tag) {
             // o dono de fora e o mais próximo bastam
             const marca = donos.length ? marcaDe(donos.at(-1), p.valor) ?? marcaDe(donos[0], p.valor) : null;
-            if (marca) por(p, marca);
+            if (marca) { por(p, marca); return; }
+            if (p.valor.length >= p.ate - p.de || !p.valor.includes('<') || !s.slice(p.de, p.ate).includes('<![CDATA[')) return;
+            const m = documento(p.valor); // outro documento dentro do CDATA
+            if (m !== p.valor) por(p, `<![CDATA[${m.replaceAll(']]>', ']]]]><![CDATA[>')}]]>`);
             return;
         }
         if (p.fecha) return;
