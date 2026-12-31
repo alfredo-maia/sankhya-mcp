@@ -8,6 +8,7 @@ export const separarNomes = (x) => (/[,;]/.test(x) ? x.split(/[,;]/).map((n) => 
 
 export const VALOR_DO_PAR = ['value', 'valor', 'content', 'conteudo', 'text', 'val', 'dado'];
 
+export const EH_CABECALHO = /^(?:fields?|fieldset|campos?|colunas?|columns?|headers?|cabecalho|names?|nomes?|fieldsMetadata)$/i;
 const NOMES = new Set(NOME_DO_PAR.map((n) => n.toLowerCase()));
 const VALORES = new Set(VALOR_DO_PAR);
 // nome de tag ou atributo: aceita acento, ponto e hífen (<Usuario.SENHA>)
@@ -53,14 +54,15 @@ function separar(s) {
 }
 
 /** Listas de colunas no XML: <fieldset list="CODUSU, SENHA"/> ou <fields>CODUSU, SENHA</fields>, com qualquer espaço ou quebra. */
-export function listasNoXml(s, ehCabecalho) {
-    const partes = separar(s); const out = [];
+export const listasNoXml = (s) => listasDasPartes(separar(s)).map((l) => l.texto);
+function listasDasPartes(partes) {
+    const out = [];
     // <field>X</field> e <name>X</name> são uma coluna; só é lista se trouxer várias
-    const por = (nome, v) => { if (v && v.length < 20_000 && (/[,;]/.test(v) || !NOMES.has(nome.toLowerCase()))) out.push(v.trim()); };
+    const por = (i, nome, v) => { if (v && v.length < 20_000 && (/[,;]/.test(v) || !NOMES.has(nome.toLowerCase()))) out.push({ i, texto: v.trim() }); };
     partes.forEach((p, i) => {
         if (!p.tag || p.fecha) return;
-        if (ehCabecalho.test(p.tag)) por(p.tag, partes[i + 1]?.valor);
-        for (const m of p.attrs.matchAll(ATRIBUTO)) if (/^list$/i.test(m[2]) || (ehCabecalho.test(m[2]) && !NOMES.has(m[2].toLowerCase()))) por(m[2], semAspas(m[3]));
+        if (EH_CABECALHO.test(p.tag)) por(i, p.tag, partes[i + 1]?.valor);
+        for (const m of p.attrs.matchAll(ATRIBUTO)) if (/^list$/i.test(m[2]) || (EH_CABECALHO.test(m[2]) && !NOMES.has(m[2].toLowerCase()))) por(i, m[2], semAspas(m[3]));
     });
     return out;
 }
@@ -136,18 +138,41 @@ function blocosDeNomes(partes) {
     return blocos.filter((b) => b.nomes.some(Boolean));
 }
 
+/** Colunas seguidas, sem outra tag no meio. */
+function gruposDeColunas(partes) {
+    const grupos = []; let fim = -1; let ultimo = false;
+    partes.forEach((p, i) => {
+        if (!p.tag || i < fim) return;
+        if (p.fecha || !COLUNA.test(p.tag)) { ultimo = false; return; }
+        if (!ultimo) grupos.push({ i, nomes: [] });
+        ultimo = true; grupos.at(-1).nomes.push(nomeDaColuna(partes, i)); fim = p.vazia ? i : (p.fim ?? i) + 1;
+    });
+    return grupos;
+}
+
+/** Cabeçalhos com o alcance de cada um: o elemento da tabela, e não a tabela ao lado. `<metadata>` e `<fields>` só embrulham. */
+function cabecalhosDasTabelas(partes) {
+    const pai = []; const abertas = [];
+    partes.forEach((p, i) => {
+        while (abertas.length && partes[abertas.at(-1)].fim <= i) abertas.pop();
+        pai[i] = abertas.at(-1);
+        if (p.tag && !p.fecha && !p.vazia && partes[p.fim]?.abre === i) abertas.push(i);
+    });
+    const alcance = (i) => {
+        let c = EH_CABECALHO.test(partes[i].tag) || COLUNA.test(partes[i].tag) || !/\sf\d/i.test(partes[i].attrs) ? pai[i] : i;
+        while (c !== undefined && (EH_CABECALHO.test(partes[c].tag) || /^metadata$/i.test(partes[c].tag))) c = pai[c];
+        return c === undefined ? Infinity : partes[c].fim;
+    };
+    return [...gruposDeColunas(partes), ...listasDasPartes(partes).map(({ i, texto }) => ({ i, nomes: separarNomes(texto) }))]
+        .sort((a, b) => a.i - b.i).map((c) => ({ ...c, ate: alcance(c.i) }));
+}
+
 /**
  * Posições protegidas em qualquer leitura possível do cabeçalho: a tabela vazia não tem linhas que a separem da seguinte
  * (<field/><field/><rows/><field/>), e sem cabeçalho algum os nomes podem vir na primeira linha (<f0>COD</f0><f1>SENHA</f1>).
  */
 function posicoesNaDuvida(partes, blocos, regra, protegido) {
-    const finos = []; let fim = -1; let ultimo = false;
-    partes.forEach((p, i) => {
-        if (!p.tag || i < fim) return;
-        if (p.fecha || !COLUNA.test(p.tag)) { ultimo = false; return; }
-        if (!ultimo) finos.push([]);
-        ultimo = true; finos.at(-1).push(nomeDaColuna(partes, i)); fim = p.vazia ? i : (p.fim ?? i) + 1;
-    });
+    const finos = gruposDeColunas(partes).map((g) => g.nomes);
     const out = new Map(); const por = (n, i) => { if (protegido(n) && !out.has(i)) out.set(i, n); };
     if (finos.filter((l) => l.some(Boolean)).length > blocos.length) for (const l of finos) l.forEach(por);
     if (!blocos.length && !regra.daResposta?.length) partes.forEach((p, i) => {
@@ -170,6 +195,7 @@ export function mascararXml(s, regra, troca, nomeNaPosicao) {
     const vistos = new Map();
     const protegido = (n) => { if (!n) return false; if (!vistos.has(n)) vistos.set(n, !!regra.campo(n)); return vistos.get(n); };
     const naDuvida = posicoesNaDuvida(partes, blocos, regra, protegido);
+    const cabecalhos = regra.nadaPassa ? cabecalhosDasTabelas(partes) : []; let atual = -1; const emVigor = [];
     // null: não é posição, ou é de campo comum | {nome} | {tudo: true}: posição desconhecida, nada passa
     const daPosicao = (tag) => {
         const n = /^f(\d{1,6})$/i.exec(tag); if (!n) return null;
@@ -178,6 +204,8 @@ export function mascararXml(s, regra, troca, nomeNaPosicao) {
         // várias tabelas na mesma resposta: na dúvida de qual cabeçalho vale, basta um deles proteger a posição
         const outro = naDuvida.get(Number(n[1])) ?? regra.daResposta?.map((l) => l[Number(n[1])]).find(protegido);
         if (outro) return { nome: outro };
+        // pedido com segredo: só passa o que o cabeçalho da própria tabela nomeia
+        if (regra.nadaPassa) return emVigor.at(-1)?.nomes[Number(n[1])] ? null : { tudo: true };
         if (nome) return null;
         if (!regra.listas) return null;
         if (!regra.listas.length) return { tudo: true };
@@ -196,6 +224,8 @@ export function mascararXml(s, regra, troca, nomeNaPosicao) {
         }
         if (p.fecha) return;
         while (blocos[bloco + 1]?.i <= i) bloco += 1;
+        while (emVigor.length && emVigor.at(-1).ate <= i) emVigor.pop();
+        while (cabecalhos[atual + 1]?.i <= i) { atual += 1; if (cabecalhos[atual].ate > i) emVigor.push(cabecalhos[atual]); }
         const citados = p.attrs ? nomesNosAtributos(p.attrs) : [];
         const nome = [p.tag, ...(p.irmaos ?? []), ...citados].find(protegido);
         const dono = nome ? { nome } : daPosicao(p.tag);

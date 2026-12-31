@@ -12,7 +12,7 @@
 
 import { ehCidDaFolha, ehValorDeFolha } from './folha.js';
 import { ehTextoDeParametro, isSecretField, naoEhSegredo, parametroSecreto, temPista } from './segredos.js';
-import { NOME_DO_PAR, VALOR_DO_PAR, listasNoXml, mascararXml, separarNomes } from './xml-mascara.js';
+import { EH_CABECALHO, NOME_DO_PAR, VALOR_DO_PAR, listasNoXml, mascararXml, separarNomes } from './xml-mascara.js';
 
 export const MASK = '[protegido]';
 export const BLOQUEADO = '[bloqueado]';
@@ -132,7 +132,6 @@ const PAR_INVERTIDO = new RegExp(String.raw`(\\?"(?:${VALORES})\\?"\s*:\s*)(${VA
 /** Resposta f0, f1... sem os nomes: vale a lista pedida; sem lista reconhecida, nada passa. */
 const nomeNaPosicao = (regra, i) => (regra.listas.length ? [...regra.listas, ...(regra.palpites ?? [])].map((l) => l[i]).find((n) => n && regra.campo(n)) : null);
 
-const EH_CABECALHO = /^(?:fields?|fieldset|campos?|colunas?|columns?|headers?|cabecalho|names?|nomes?|fieldsMetadata)$/i;
 const IDENTIFICADOR = /^[A-Za-z_][\w$.]{0,127}$/;
 
 /**
@@ -285,7 +284,7 @@ function mascararJsonNoTexto(s, regra) {
 
 function maskXml(xml, regra) {
     let s = mascararJsonNoTexto(xml, regra);
-    if (/f\d/i.test(s)) regra = comCabecalhos(null, regra, listasNoXml(s, EH_CABECALHO));
+    if (/f\d/i.test(s)) regra = comCabecalhos(null, regra, listasNoXml(s));
     const troca = (nome, body) => {
         const marca = regra.campo(nome); const valor = marca && semCdata(body);
         return valor ? trocar(valor, marca, nome) === valor ? null : marca : null;

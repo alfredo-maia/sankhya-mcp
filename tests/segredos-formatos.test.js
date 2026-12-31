@@ -123,6 +123,15 @@ for (const [sql, o] of [
     ...['FTPSENHA', null].flatMap((ch) => [{ columns: ['TEXTO', 'CHAVE'], rows: [] }, { fieldsMetadata: [{ name: 'TEXTO' }, { name: 'CHAVE' }], rows: [] }].map((vazia) => ['SELECT CHAVE, TEXTO FROM TSIPAR', [vazia, { rows: [[ch, V]] }]])),
 ]) assert.ok(!(await chama(SQL, { sql }, JSON.stringify(o))).includes(VAZOU), JSON.stringify(o));
 for (const o of [{ fieldsMetadata: [{ name: 'CODUSU' }, { name: 'SENHA' }], rows: [['7', V]] }, { columns: ['CODUSU', 'SENHA'], rows: [['7', V]] }]) { const r = await chama(SQL, { sql: 'SELECT CODUSU, SENHA FROM AD_CONF' }, JSON.stringify(o)); assert.ok(!r.includes(VAZOU) && r.includes('"7"'), r); }
+// o mesmo em XML
+for (const e of [(a, b) => `<e f0="${a}" f1="${b}"/>`, (a, b) => `<e><f0>${a}</f0><f1>${b}</f1></e>`]) {
+    const campos = (...l) => l.map((n) => (n ? `<field name="${n}"/>` : '<field/>')).join('');
+    for (const [sql, x] of [
+        ...['<fields>SENHA,</fields>', '<fields>SENHA</fields>', '<fieldset list="SENHA,"/>', campos('SENHA', ''), campos('SENHA')].map((h) => ['SELECT SENHA, TOKEN FROM AD_CONF', `<r>${h}${e(V, V)}</r>`]),
+        ...['<fields>TEXTO,CHAVE</fields>', campos('TEXTO', 'CHAVE'), `<metadata><fields>${campos('TEXTO', 'CHAVE')}</fields></metadata>`].flatMap((h) => [`<r>${h}</r><r>${e('FTPSENHA', V)}</r>`, `<z><t>${h}</t><u>${e('FTPSENHA', V)}</u></z>`].map((y) => ['SELECT CHAVE, TEXTO FROM TSIPAR', y])),
+    ]) assert.ok(!(await chama(SQL, { sql }, x)).includes(VAZOU), x);
+    for (const h of ['<fields>CODUSU,SENHA</fields>', '<fieldset list="CODUSU,SENHA"/>', campos('CODUSU', 'SENHA'), `<metadata><fields>${campos('CODUSU', 'SENHA')}</fields></metadata>`]) for (const x of [`<r>${h}${e('7', V)}</r>`, `<r>${h}<entities>${e('7', V)}</entities></r>`, `<a>${h}${e('7', V)}</a><a>${h}${e('7', V)}</a>`]) { const r = await chama(SQL, { sql: 'SELECT CODUSU, SENHA FROM AD_CONF' }, x); assert.ok(!r.includes(VAZOU) && r.includes('7'), x + r); }
+}
 // a palavra INTERNO como valor de uma coluna comum não esconde a coluna
 for (const o of [{ columns: ['STATUS', 'TIPO'], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }, { fieldsMetadata: [{ name: 'STATUS' }, { name: 'TIPO' }], rows: [['ATIVO', 'INTERNO'], ['ATIVO', 'EXTERNO']] }]) for (const [tool, args] of [['mge_crud_find', {}], [SQL, { sql: 'SELECT STATUS, TIPO FROM AD_LISTA' }]]) assert.equal(await chama(tool, args, JSON.stringify(o)), JSON.stringify(o));
 { const o = JSON.stringify({ result: ['7', 'ANA'] }); assert.equal(await chama(RAW, { payload: { fields: 'COD,NOMEUSU' } }, o), o); }
