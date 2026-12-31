@@ -295,7 +295,7 @@ const setHash = (h: string) => {
   if (window.location.hash !== h) window.location.hash = h;
 };
 
-export function Integracoes() {
+export function Integracoes({ master = false }: { master?: boolean }) {
   const [clients, setClients] = useState<ClientPublic[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
@@ -812,7 +812,7 @@ export function Integracoes() {
                 </>
               )}
               {tab === 'dados-pessoais' && (
-                <DadosPessoais key={editing.id} clientId={editing.id} form={form} features={editing.features} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />
+                <DadosPessoais key={editing.id} clientId={editing.id} form={form} features={editing.features} mudaSegredos={master} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />
               )}
               {tab === 'seguranca' && <SegurancaEmpresa form={form} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />}
             </div>

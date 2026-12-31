@@ -5,7 +5,7 @@ import { dadosLigados, segurancaDoCadastro, segurancaParaSalvar } from '../porta
 
 // salvar sem mexer mantém as outras opções; ligar e desligar mudam só a medição
 const cadastro = { security: { sessionHours: 12, oauthOnly: true, erpPermissions: false, centralCertificacao: 'observar' } };
-const semProtecao = { mascararDados: false, bloquearSensiveis: false };
+const semProtecao = { mascararDados: false, bloquearSensiveis: false, protegerSegredos: true };
 const form = segurancaDoCadastro(cadastro);
 assert.equal(form.secDados, false);
 assert.deepEqual(segurancaParaSalvar(form), { ...cadastro.security, dadosPessoais: 'desligada', ...semProtecao });
@@ -41,5 +41,10 @@ for (const [campo, opcao] of [['secMascarar', 'mascararDados'], ['secBloquear', 
     assert.equal(segurancaDoCadastro({ security: salvo })[campo], true);
     assert.equal(segurancaParaSalvar({ ...segurancaDoCadastro({ security: salvo }), [campo]: false })[opcao], false);
 }
+// senhas: nasce ligada, desligar vai explícito e volta do cadastro
+assert.equal(form.secSegredos, true);
+const semSenhas = segurancaParaSalvar({ ...form, secSegredos: false });
+assert.deepEqual(semSenhas, { ...segurancaParaSalvar(form), protegerSegredos: false });
+assert.equal(segurancaDoCadastro({ security: semSenhas }).secSegredos, false);
 for (const mudou of [true, false]) assert.match(avisoProtecao(mudou), /reconecta/);
 console.log('portal-dados-pessoais: ok');

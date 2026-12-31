@@ -27,6 +27,7 @@ import {
   MemoryFeature,
   SECRET_FIELDS,
   GATEWAY_BASE_URL,
+  segredosProtegidos,
   toClientPublic,
   ClientBranding,
   slugify, opcoesDeDados,
@@ -53,6 +54,8 @@ export interface LimitesDaEdicao {
   confereDestino?: boolean;
   /** Mexer na senha ou no servidor só com `versao`. Vale para toda edição que vem de fora do portal. */
   exigeVersao?: boolean;
+  /** Não deixa ligar nem desligar a proteção de senhas e chaves. */
+  mantemSegredos?: boolean;
 }
 
 const SEM_VERSAO = 'Nada foi salvo. Atualize a página, abra o cliente de novo e refaça a mudança.';
@@ -115,17 +118,29 @@ export class ClientsService {
     });
   }
 
-  /** A marca de especial só muda com registro: ele é gravado antes, e a falha da mudança também fica. */
-  private async comRegistroDaMarca<T>(actorUserId: string | null, clientId: string, antes: boolean, depois: boolean, gravar: () => Promise<T>): Promise<T> {
-    if (antes === depois) return gravar();
-    const evento = { actorUserId, tokenId: null, clientId, action: 'cliente.especial', detail: depois ? 'marcado' : 'desmarcado' };
-    await this.audit?.exigir({ ...evento, result: 'ok' });
+  /**
+   * A marca de especial e a proteção das senhas só mudam com registro: ele é gravado antes, e a falha da
+   * mudança também fica. `antes` nulo = cliente novo, comum e protegido.
+   */
+  private async comRegistro<T>(actorUserId: string | null, antes: ClientRecord | null, depois: ClientRecord, gravar: () => Promise<T>): Promise<T> {
+    const eventos = [
+      { action: 'cliente.especial', de: !!antes?.especial, para: !!depois.especial, sim: 'marcado', nao: 'desmarcado' },
+      { action: 'cliente.senhas-protegidas', de: segredosProtegidos(antes?.features), para: segredosProtegidos(depois.features), sim: 'ligada', nao: 'desligada' },
+    ].filter((e) => e.de !== e.para)
+      .map((e) => ({ actorUserId, tokenId: null, clientId: depois.id, action: e.action, detail: e.para ? e.sim : e.nao }));
+    for (const e of eventos) await this.audit?.exigir({ ...e, result: 'ok' });
     try {
       return await gravar();
-    } catch (e) {
-      await this.audit?.log({ ...evento, result: 'error', detail: `${evento.detail}: não gravado` });
-      throw e;
+    } catch (erro) {
+      for (const e of eventos) await this.audit?.log({ ...e, result: 'error', detail: `${e.detail}: não gravado` });
+      throw erro;
     }
+  }
+
+  /** Só o Master liga ou desliga a proteção das senhas. A recusa não diz quem pode. */
+  private conferirSegredos(antes: FeaturesConfig | null | undefined, depois: FeaturesConfig | null | undefined): void {
+    if (segredosProtegidos(antes) !== segredosProtegidos(depois))
+      throw new ForbiddenException('Nada foi salvo. Você não pode mudar a proteção de senhas e chaves. Atualize a página e refaça as outras mudanças.');
   }
 
   /** Normaliza o DTO do ativador para o metadado persistido (com defaults). */
@@ -352,9 +367,10 @@ export class ClientsService {
       updatedAt: now,
     };
     const fields = this.pickSecrets(dto.apiType, dto as any, true);
+    if (limites.mantemSegredos) this.conferirSegredos(null, record.features);
     if (limites.confereDestino) await this.conferirDestinoDe(record, true);
 
-    await this.comRegistroDaMarca(actorId, record.id, false, !!record.especial, () => this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
+    await this.comRegistro(actorId, null, record, () => this.store.mutate<ClientRecord, true>(CLIENTS, (rows) => {
       record.slug = this.uniqueSlug(rows, `${record.name} ${record.environment}`, record.id);
       record.whatsappNumber = this.checkWhatsapp(rows, record.id, dto.whatsappNumber);
       return { rows: [...rows, record], result: true };
@@ -513,13 +529,14 @@ export class ClientsService {
       // os nós eram do servidor anterior; o registro do ativador descobre os novos
       if (updated.activator && dto.activator?.expectedNodes === undefined) updated.activator = { ...updated.activator, expectedNodes: [] };
     }
+    if (limites.mantemSegredos) this.conferirSegredos(existing.features, updated.features);
     if (limites.confereDestino && outroDestino) await this.conferirDestinoDe(updated, dto.activator?.expectedNodes !== undefined);
     // número inválido recusa antes de gravar qualquer coisa
     if (dto.whatsappNumber !== undefined) this.checkWhatsapp([], id, dto.whatsappNumber);
     // Destino novo: a credencial antiga sai antes, e a nova só entra depois do endereço. Numa queda no
     // meio, o cliente fica sem credencial, nunca com a de um servidor e o endereço do outro.
     let anteriores: Record<string, string> = {};
-    await this.comRegistroDaMarca(actorId, id, !!existing.especial, !!updated.especial, async () => {
+    await this.comRegistro(actorId, existing, updated, async () => {
       if (novasCredenciais || (Object.keys(rotated).length > 0 && this.mudaDestino(existing, dto))) {
         await this.store.mutate<ClientSecretRecord, true>(SECRETS, (rows) => {
           anteriores = rows.find((r) => r.clientId === id)?.fields ?? {};

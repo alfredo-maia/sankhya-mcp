@@ -593,7 +593,7 @@ export function App() {
           {current === 'tokens' && <Tokens />}
           {current === 'consultas' && <Consultas />}
           {current === 'clients' && admin && <Clients eu={user} />}
-          {current === 'integracoes' && admin && <Integracoes />}
+          {current === 'integracoes' && admin && <Integracoes master={user.role === 'admin'} />}
           {current === 'users' && admin && <Users eu={user} />}
           {current === 'vpn' && admin && <VpnNetworks admin={user.role === 'admin'} />}
           {current === 'activator' && admin && <Activator />}

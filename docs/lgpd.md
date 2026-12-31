@@ -34,13 +34,33 @@ Este texto orienta o desenvolvimento e não substitui parecer jurídico. A lógi
 
 Os agentes recebem a orientação de consultar só o necessário (`mge_guia tema="dados-pessoais"`), mas orientação não é trava.
 
+## Senhas, tokens e chaves
+
+O Sankhya guarda senhas em campos comuns de tabela. O MCP as esconde **por padrão em todas as empresas**, mesmo com a máscara desligada, com os limites abaixo.
+
+- **Opção "Proteger senhas e chaves":** na aba **Dados pessoais** da empresa. Vem ligada, inclusive em empresa nova. Só o Master liga e desliga, e cada mudança fica na auditoria (`cliente.senhas-protegidas`).
+- **Desligada:** senhas, tokens e chaves daquela empresa podem aparecer na conversa, ir ao fornecedor da IA e ficar no histórico. As outras empresas e o WhatsApp continuam protegidos. Desligue só pelo tempo necessário.
+- **A mudança vale na próxima conexão** ou seleção da empresa. Depois de religar, peça às pessoas para reconectarem.
+
+- **O que é escondido:** campos de senha, token, chave de API, segredo e certificado, como `SENHASMTP`, `TOKENNFSE`, `CLIENTSECRET` e `SENCLIPIX`. `INTERNO` também: é a senha do usuário (`TSIUSU`) e a do certificado digital (`TSICDI`).
+- **O que continua aparecendo:** datas e quantidades sobre a senha (`DTULTIMASENHA`), indicador `S`/`N`, `CLIENTID`, chave de acesso da nota e `ID_INTERNO`.
+- **SQL que troca o nome é recusado**, como `INTERNO AS X`. União com `*` de uma tabela que guarda senha também: liste as colunas. `LENGTH` e `NVL2` sobre a senha são recusados. Para saber se há senha, use `CASE WHEN SENHASMTP IS NULL THEN 'N' ELSE 'S' END TEM_SENHA`.
+- **SQL que executa outro SQL em um texto**, como `DBMS_XMLGEN`, é recusado se citar uma tabela com senhas ou se o texto for montado em partes ou vier de uma coluna. SQL com mais de 100 mil caracteres é recusado se citar o campo de senha, ou se usar `*` com união ou `WITH` em tabela que guarda senha.
+- **Relatório** agrupado ou somado por um desses campos é recusado.
+- **Parâmetros do sistema (`TSIPAR`):** o nome está em `CHAVE` e o valor, em `TEXTO`. `TEXTO` aparece quando a `CHAVE` vem junto, ou quando o filtro cita os parâmetros pelo nome (`CHAVE = 'X'` ou `CHAVE IN ('X', 'Y')`). `LIKE`, `OR`, `NOT`, junção e subconsulta não contam como esse filtro. Parâmetro de senha é sempre escondido. Se a consulta junta outra tabela com `*`, sai escondido. Em resposta XML, só o filtro conta, e um parâmetro de senha no pedido esconde os demais.
+
+A regra fica em `core/segredos.js`. Coluna própria chamada `INTERNO` com outro significado também sai escondida, exceto quando o valor é `S` ou `N`. `CERTIFICADO` só é escondido com 200 caracteres ou mais. No XML de um gadget, trecho como `token = "x"` também é trocado: não regrave esse texto.
+
+**O que isto não cobre:** senha em campo com nome fora do padrão (como `HASH` do acesso remoto ou senha de portaria em `NUMPORT`), em texto livre, em log do servidor, em código-fonte de módulo ou em ação agendada; código executado no banco por `mge_dmexe`; nome do campo só em `id` ou `codigo`; XML escapado ou mensagem de erro cortada; SQL escrito de propósito para esconder o nome do campo; união com `*` de visão ou tabela própria fora da lista; e dedução por filtro no `WHERE`. Se uma senha já foi enviada antes, esta trava não a recolhe: troque-a.
+
 ## Como proteger
 
-No portal, como administrador: **Integrações / Recursos**, a empresa, aba **Dados pessoais**. As duas opções são independentes. **Quem já está conectado continua como antes até reconectar** ou selecionar a empresa de novo.
+No portal, como administrador: **Integrações / Recursos**, a empresa, aba **Dados pessoais**. As opções são independentes. **Quem já está conectado continua como antes até reconectar** ou selecionar a empresa de novo.
 
 | Opção | O que faz |
 |---|---|
 | Mascarar dados pessoais | CPF, CNPJ, RG, telefone, e-mail, endereço, nascimento, documentos, salário e valores da folha por funcionário chegam como `[protegido]` |
+| Proteger senhas e chaves | Vem ligada. Senhas, tokens e chaves guardados no ERP chegam como `[protegido]`. Só o Master muda |
 | Bloquear dados sensíveis | Saúde, vida sexual, identidade de gênero, sindicato, raça, religião, biometria e política chegam como `[bloqueado]`, e o pedido que cita um desses campos é recusado |
 
 A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.js`.
@@ -65,7 +85,7 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
 - **Conte o `CODFUNC` da mesma tabela do valor.** Em `SUM(L.VLREVENTO)`, use `COUNT(DISTINCT L.CODFUNC)`, com o mesmo apelido nos dois. Contar o cadastro aceitaria um setor em que só uma pessoa recebeu.
 - Contagem não é valor: `COUNT(*) TOTAL` aparece.
 - O total precisa ser um `SELECT` só, com `SUM` simples. Subconsulta, `CASE`, `MAX`, `OR` no `HAVING` ou filtro por um funcionário fazem o pedido voltar à regra normal: recusado ou escondido.
-- `mge_crud_resumir` e `mge_relatorio_gerar` não conferem o tamanho do grupo, então a soma da folha sai escondida na resposta à IA. A contagem aparece. O PDF do relatório sai completo pelo link.
+- `mge_crud_resumir` e `mge_relatorio_gerar` não conferem o tamanho do grupo, então a soma da folha sai escondida na resposta à IA. A contagem aparece. O arquivo do relatório (PDF, imagem ou planilha) sai completo pelo link.
 
 ### Consultas recusadas por cautela
 
@@ -77,7 +97,6 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
 
 - **Nome e razão social.** Continuam aparecendo.
 - **Diferença entre totais.** Quem compara o total do setor em dois meses, ou com e sem um filtro, pode deduzir o valor de uma pessoa.
-- **Senhas guardadas em campos do ERP,** como `SENHASMTP`. Não consulte esses campos.
 - **Conta bancária e órgão emissor.** Ainda não são escondidos.
 - **PDF, imagem, planilha e XML de nota** gerados pelo MCP: o arquivo sai completo pelo link.
 - **Campo com nome fora do padrão**, como um `AD_CONTATO2` com telefone sem formatação, ou uma *view* que já renomeou o campo. Telefone, e-mail e CPF/CNPJ válidos ainda são reconhecidos pelo formato; os demais, não.
@@ -126,4 +145,4 @@ A medição conta **depois** da proteção: o que virou `[protegido]` ou `[bloqu
 
 Permissão por pessoa para ver dado pessoal na conversa: [decisão e plano](acesso-dados-pessoais.md).
 
-Opção para nome e razão social, senhas em campos do ERP e conferência dos campos próprios (`AD_`) de cada cliente. Histórico: issues [#187](https://github.com/alfredo-maia/sankhya-mcp/issues/187), [#191](https://github.com/alfredo-maia/sankhya-mcp/issues/191), [#194](https://github.com/alfredo-maia/sankhya-mcp/issues/194), [#196](https://github.com/alfredo-maia/sankhya-mcp/issues/196) e [#202](https://github.com/alfredo-maia/sankhya-mcp/issues/202).
+Opção para nome e razão social e conferência dos campos próprios (`AD_`) de cada cliente. Histórico: issues [#187](https://github.com/alfredo-maia/sankhya-mcp/issues/187), [#191](https://github.com/alfredo-maia/sankhya-mcp/issues/191), [#194](https://github.com/alfredo-maia/sankhya-mcp/issues/194), [#196](https://github.com/alfredo-maia/sankhya-mcp/issues/196), [#202](https://github.com/alfredo-maia/sankhya-mcp/issues/202) e [#204](https://github.com/alfredo-maia/sankhya-mcp/issues/204).

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { MASK, medirTexto, medidaPara } from '../core/lgpd-mask.js';
 import { guiaIndex, GUIAS, SERVER_INSTRUCTIONS } from '../core/guias.js';
+const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; }; // ms de processador: máquina ocupada não conta
 
 const json = (cols, rows) => JSON.stringify({ fieldsMetadata: cols.map((name) => ({ name })), rows });
 // posicional: conta por campo; vazio, nulo e mascarado ficam fora
@@ -44,24 +45,24 @@ assert.deepEqual(medidaPara(on, rel, { agruparPor: ['CODPARC', 'Parceiro.NOMEPAR
 assert.deepEqual(medidaPara(on, rel, { agruparPor: ['CODPROD', 'Produto.DESCRPROD'] }).dadosPessoais.comuns, {}, 'ranking de produto não é dado pessoal');
 // texto longo sem quebra (binário em hexadecimal, tags sem fim): custo proporcional ao tamanho
 for (const [nome, longo] of Object.entries({ hex: 'A1'.repeat(500_000), arrobas: 'a@'.repeat(300_000), pontos: 'a.'.repeat(300_000), tags: '<a '.repeat(200_000), cdata: '<a><![CDATA['.repeat(60_000), campos: '<field '.repeat(100_000), espacos: `a${' '.repeat(500_000)}` })) {
-    for (const t of [longo, JSON.stringify({ x: longo })]) { const i = Date.now(); medirTexto(t); assert.ok(Date.now() - i < 1000, `${nome}: ${Date.now() - i} ms`); }
+    for (const t of [longo, JSON.stringify({ x: longo })]) { const i = cpu(); medirTexto(t); assert.ok(cpu() - i < 1000, `${nome}: ${Math.round(cpu() - i)} ms`); }
 }
 // resultado enorme: conta o começo, avisa e não trava
-const t = Date.now();
+const t = cpu();
 const g = medirTexto('<e>' + '<EMAIL>a@b.com</EMAIL>'.repeat(150_000) + '</e>');
-assert.ok(g.parcial === true && g.comuns.EMAIL > 80_000 && Date.now() - t < 3000, `${Date.now() - t} ms`);
+assert.ok(g.parcial === true && g.comuns.EMAIL > 80_000 && cpu() - t < 3000, `${Math.round(cpu() - t)} ms`);
 // JSON grande (SELECT amplo): os campos continuam contados pelo nome, sem corte
 const tabela = (n, extra) => JSON.stringify({ responseBody: { fieldsMetadata: [{ name: 'NOMEFUNC' }, { name: 'CODCID10' }, { name: 'OBS' }], rows: Array.from({ length: n }, () => ['ANA', 'F32', extra]) } });
 const amplo = tabela(5000, 'x'.repeat(560)); assert.ok(amplo.length > 2_500_000);
 assert.deepEqual(medirTexto(amplo), { comuns: { NOME: 5000 }, sensiveis: { SAUDE: 5000 } });
 // acima do teto do JSON não dá para contar pelo campo: sempre avisa
-const i2 = Date.now(); assert.equal(medirTexto(tabela(5000, 'x'.repeat(1800))).parcial, true); assert.ok(Date.now() - i2 < 1000);
+const i2 = cpu(); assert.equal(medirTexto(tabela(5000, 'x'.repeat(1800))).parcial, true); assert.ok(cpu() - i2 < 1000);
 // relatório com divisão por cor: a lista `divisao` segue o empilharPor, não o ranking
 const dois = { content: [{ type: 'text', text: JSON.stringify({ ranking: [{ nome: 'A', valor: 1 }, { nome: 'B', valor: 2 }, { nome: 'C', valor: 3 }], divisao: [{ nome: 'D', valor: 1 }, { nome: 'E', valor: 2 }] }) }] };
 assert.deepEqual(medidaPara(on, dois, { agruparPor: ['Produto.DESCRPROD'], empilharPor: 'Parceiro.NOMEPARC' }).dadosPessoais.comuns, { NOME: 2 });
 assert.deepEqual(medidaPara(on, dois, { agruparPor: ['Parceiro.NOMEPARC'], empilharPor: 'Produto.DESCRPROD' }).dadosPessoais.comuns, { NOME: 3 });
 // nome de tag absurdo não custa caro
-const i3 = Date.now(); const tag = 'CPF_'.repeat(50_000); medirTexto(`<${tag}>1</${tag}>`); assert.ok(Date.now() - i3 < 1000, `tag: ${Date.now() - i3} ms`);
+const i3 = cpu(); const tag = 'CPF_'.repeat(50_000); medirTexto(`<${tag}>1</${tag}>`); assert.ok(cpu() - i3 < 1000, `tag: ${Math.round(cpu() - i3)} ms`);
 // os agentes recebem a regra
 assert.match(GUIAS['dados-pessoais'] ?? '', /art\. 5º, II/); assert.match(JSON.stringify(guiaIndex()), /dados-pessoais/);
 assert.match(SERVER_INSTRUCTIONS, /tema="dados-pessoais"/);

@@ -127,6 +127,7 @@ export class SecurityFeatureDto {
   @IsOptional() @IsIn(['desligada', 'observar']) dadosPessoais?: 'desligada' | 'observar';
   @IsOptional() @IsBoolean() mascararDados?: boolean;
   @IsOptional() @IsBoolean() bloquearSensiveis?: boolean;
+  @IsOptional() @IsBoolean() protegerSegredos?: boolean;
 }
 
 export class FeaturesDto {

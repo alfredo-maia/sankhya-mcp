@@ -9,6 +9,7 @@
 // Tudo isso vale mesmo que a IA seja enganada por injeção de prompt, ou que alguém use o
 // token do WhatsApp direto no MCP.
 import { isPersonalField } from './lgpd-mask.js';
+import { isSecretField } from './segredos.js';
 
 // Ferramentas cujo texto vai ao portal, não ao ERP: relatórios salvos e a busca nas conversas anteriores.
 const PORTAL_TOOLS = new Set(['sankhya_receitas_listar', 'sankhya_receita_ler', 'sankhya_receita_salvar', 'sankhya_receita_apagar',
@@ -35,6 +36,9 @@ function texts(v, out = []) {
     return out;
 }
 
+const SENHA = 'RECUSADO: pelo WhatsApp não é possível filtrar por senha, token ou chave.';
+const chaves = (v) => (v && typeof v === 'object' ? [...(Array.isArray(v) ? [] : Object.keys(v)), ...Object.values(v).flatMap(chaves)] : []);
+
 /** Normaliza a lista do portal; null = sem lista (regras normais). */
 export function compileAllowed(list) {
     return Array.isArray(list) ? new Set(list.map(String)) : null;
@@ -52,10 +56,13 @@ export function checkChannel(name, args, allowed) {
     // Cada passo de receita, quando executado, passa de novo por esta trava com a ferramenta de verdade.
     if (PORTAL_TOOLS.has(name)) return null;
     const filterArgs = Object.entries(args || {}).filter(([k]) => !SELECTION_ARGS.has(k) && !(name === 'mge_relatorio_gerar' && TEXTOS_DO_RELATORIO.has(k))).map(([, v]) => v);
+    if (chaves(filterArgs).some(isSecretField)) return SENHA;
     for (const t of texts(filterArgs)) {
         if (SQL_ESCAPE.test(t)) {
             return 'RECUSADO: pelo WhatsApp o filtro não pode ter subconsulta, comando SQL ou comentário. Use só condições simples sobre os campos da entidade.';
         }
+        // '%CONSUMO INTERNO%' é valor procurado; INTERNO = ? é filtro pela senha
+        if (/[=<>]|LIKE\b|\b(?:IN|IS|BETWEEN|INSTR|SUBSTR)\b/i.test(t) && (t.replace(/'[^']*'/g, ' ').match(WORD) ?? []).some(isSecretField)) return SENHA;
         for (const w of t.match(WORD) ?? []) {
             if (isPersonalField(w.split('.').pop())) {
                 return `RECUSADO: pelo WhatsApp não é possível filtrar por dado pessoal (${w.split('.').pop().toUpperCase()}).`;

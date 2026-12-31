@@ -196,19 +196,25 @@ export interface SecurityFeature {
   mascararDados?: true;
   /** Não entrega dado sensível (saúde, sindicato, raça, religião, biometria, política). Ausente = desligado. */
   bloquearSensiveis?: true;
+  /** `false` = senhas, tokens e chaves guardados no ERP podem chegar à IA. Só o Master muda. Ausente = protegidos. */
+  protegerSegredos?: false;
 }
 
 /** Opções de proteção de dados a gravar: campo ausente no pedido mantém o que estava. */
 export function opcoesDeDados(
-  novo: { dadosPessoais?: string; mascararDados?: boolean; bloquearSensiveis?: boolean },
+  novo: { dadosPessoais?: string; mascararDados?: boolean; bloquearSensiveis?: boolean; protegerSegredos?: boolean },
   antes: SecurityFeature | null | undefined,
-): Pick<SecurityFeature, 'dadosPessoais' | 'mascararDados' | 'bloquearSensiveis'> {
+): Pick<SecurityFeature, 'dadosPessoais' | 'mascararDados' | 'bloquearSensiveis' | 'protegerSegredos'> {
   return {
     ...((novo.dadosPessoais ?? antes?.dadosPessoais) === 'observar' ? { dadosPessoais: 'observar' as const } : {}),
     ...((novo.mascararDados ?? antes?.mascararDados) === true ? { mascararDados: true as const } : {}),
     ...((novo.bloquearSensiveis ?? antes?.bloquearSensiveis) === true ? { bloquearSensiveis: true as const } : {}),
+    ...((novo.protegerSegredos ?? antes?.protegerSegredos) === false ? { protegerSegredos: false as const } : {}),
   };
 }
+
+/** Senhas, tokens e chaves do ERP escondidos da IA? Só `false` gravado desliga. */
+export const segredosProtegidos = (f: FeaturesConfig | null | undefined): boolean => f?.security?.protegerSegredos !== false;
 
 export const DEFAULT_SESSION_HOURS = 12;
 export const MAX_SESSION_HOURS = 24;

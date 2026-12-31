@@ -65,7 +65,7 @@ export class ClientsController {
     this.exigirAdminNaMarca(ator, dto);
     if (ator.role !== 'gerente') return this.clients.create(dto, ator.sub);
     if (dto.vpnNetworkId?.trim()) await this.alcance.exigirVpn(ator, dto.vpnNetworkId.trim());
-    const novo = await this.clients.create(dto, ator.sub, { confereDestino: true });
+    const novo = await this.clients.create(dto, ator.sub, { confereDestino: true, mantemSegredos: true });
     await this.grants.upsert(ator.sub, novo.id, 'write', ator.sub);
     return this.ver(ator, novo);
   }
@@ -88,7 +88,7 @@ export class ClientsController {
     if (dto.vpnNetworkId?.trim()) await this.alcance.exigirVpn(ator, dto.vpnNetworkId.trim());
     // o ator vai para a auditoria do glossário (sem o conteúdo)
     const meus = await this.alcance.clientes(ator);
-    const limites = { exigeVersao: true, ...(meus ? { exigeCredencial: true, confereDestino: true } : {}) };
+    const limites = { exigeVersao: true, ...(meus ? { exigeCredencial: true, confereDestino: true, mantemSegredos: true } : {}) };
     return this.ver(ator, await this.clients.update(id, dto, ator.sub, limites));
   }
 

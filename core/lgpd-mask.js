@@ -11,6 +11,10 @@
 // O valor vira MASK; campo vazio continua vazio.
 
 import { ehCidDaFolha, ehValorDeFolha } from './folha.js';
+import { ehTextoDeParametro, isSecretField, naoEhSegredo, parametroSecreto, temPista } from './segredos.js';
+import { EH_NOME, cabecalhosDoObjeto, leitorDeNome, nomeDoCampo } from './cabecalhos.js';
+import { mascararJsonNoTexto } from './json-no-texto.js';
+import { EH_CABECALHO, NOME_DO_PAR, VALOR_DO_PAR, listasNoXml, mascararXml, separar, separarNomes } from './xml-mascara.js';
 
 export const MASK = '[protegido]';
 export const BLOQUEADO = '[bloqueado]';
@@ -84,58 +88,170 @@ export function maskPatterns(text) {
 }
 
 // Regra: `campo(nome)` diz o texto que entra no lugar do valor (ou null); `padroes` liga a 2ª camada.
-const PESSOAL = { campo: (n) => (isPersonalField(n) ? MASK : null), padroes: true };
+const PESSOAL = { campo: (n) => (isSecretField(n) || isPersonalField(n) ? MASK : null), padroes: true };
 
 /**
  * Regra para as opções da empresa. Campo sensível tem prioridade sobre o pessoal.
  * `daFolha`: a consulta é à folha, e nomes comuns como VALOR contam (core/folha.js).
+ * Senha, token e chave (core/segredos.js) valem, salvo `segredos: false`; `parametros`: a consulta é à TSIPAR.
  * `listas` (serviço genérico): campos pedidos, para a resposta que traz só a posição ([["1","1132654321"]]).
  */
-export function regraDe({ mascarar, bloquear }, listas = null, daFolha = false) {
-    return { campo: (n) => (bloquear && isSensitiveField(n, daFolha) ? BLOQUEADO : mascarar && isPersonalField(n, daFolha) ? MASK : null), padroes: !!mascarar, listas, padrao: mascarar ? MASK : BLOQUEADO };
+export function regraDe({ mascarar, bloquear, segredos = true }, listas = null, daFolha = false, parametros = null) {
+    const segredo = (n) => (segredos && isSecretField(n)) || (parametros?.seguro === false && ehTextoDeParametro(n));
+    const campo = (n) => (segredo(n) ? MASK : bloquear && isSensitiveField(n, daFolha) ? BLOQUEADO : mascarar && isPersonalField(n, daFolha) ? MASK : null);
+    // linha da TSIPAR com a CHAVE junto: ela diz se o TEXTO é senha
+    const daLinha = parametros?.linha ? (chave) => regraDe({ mascarar, bloquear, segredos }, listas, daFolha, { seguro: !parametroSecreto(chave) }) : null;
+    return { campo, segredo, nadaPassa: listas?.length === 0, padroes: !!mascarar, listas, padrao: mascarar || !bloquear ? MASK : BLOQUEADO, daLinha };
 }
 
-const trocar = (v, marca, nome) => (v === null || v === undefined || v === '' || (marca === MASK && ehImposto(nome, v)) ? v : marca);
+const trocar = (v, marca, nome) => (v === null || v === undefined || v === '' || (marca === MASK && (ehImposto(nome, v) || (isSecretField(nome) && naoEhSegredo(nome, v)))) ? v : marca);
 
-function trocarTudo(v, marca, nome) {
-    if (Array.isArray(v)) return v.map((x) => trocarTudo(x, marca, nome));
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, trocarTudo(x, marca, nome)]));
-    return trocar(v, marca, nome);
+function trocarTudo(v, marca, nome, regra) {
+    if (Array.isArray(v)) return v.map((x) => trocarTudo(x, marca, nome, regra));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, trocarTudo(x, marca, nome, regra)]));
+    // CERTIFICADO: '529.982.247-25' não é certificado, mas ainda pode ser CPF
+    return v !== null && v !== undefined && isSecretField(nome) && naoEhSegredo(nome, v) ? maskJson(v, regra) : trocar(v, marca, nome);
 }
 
 /** Linha sem nome de coluna: usa a lista pedida do mesmo tamanho; sem lista, nada passa. */
 function linhaPosicional(row, regra) {
     const listas = regra.listas.filter((l) => l.length === row.length);
-    if (!listas.length) return trocarTudo(row, regra.padrao);
+    if (!listas.length) return trocarTudo(row, regra.padrao, null, regra);
+    listas.push(...(regra.palpites ?? []).filter((l) => l.length === row.length));
     return row.map((c, i) => {
-        const nome = listas.map((l) => l[i]).find((n) => regra.campo(n));
-        return nome ? trocarTudo(c, regra.campo(nome), nome) : maskJson(c, regra);
+        const nomes = listas.map((l) => l[i]); const nome = nomes.find((n) => regra.campo(n));
+        if (!nome && regra.nadaPassa && !nomes.some(Boolean)) return trocarTudo(c, regra.padrao, null, regra);
+        return nome ? trocarTudo(c, regra.campo(nome), nome, regra) : maskJson(c, regra);
     });
 }
 
-const NOME_DO_PAR = ['name', 'nome', 'fieldName', 'campo'];
-const VALOR_DO_PAR = new Set(['value', 'valor', '$', 'content']);
+const NOMES = NOME_DO_PAR.join('|'); const VALORES = VALOR_DO_PAR.join('|'); const EH_VALOR = new Set([...VALOR_DO_PAR, '$']);
+// em texto cortado, até 200 caracteres do mesmo objeto podem separar o nome do valor
+const VALOR_JSON = String.raw`"(?:[^"\\]|\\.)*"|\\"[^"\\]*\\"|-?\d[\d.eE+-]*`;
+const PAR_NO_TEXTO = new RegExp(String.raw`(\\?"(?:${NOMES})\\?"\s*:\s*\\?"([\w$.]{1,128})\\?"\s*,[^{}]{0,200}?\\?"(?:${VALORES})\\?"\s*:\s*)(${VALOR_JSON})`, 'gi');
+const PAR_INVERTIDO = new RegExp(String.raw`(\\?"(?:${VALORES})\\?"\s*:\s*)(${VALOR_JSON})(?=\s*,[^{}]{0,200}?\\?"(?:${NOMES})\\?"\s*:\s*\\?"([\w$.]{1,128})\\?")`, 'gi');
+
+/** Resposta f0, f1... sem os nomes: vale a lista pedida; sem lista reconhecida, nada passa. */
+const nomeNaPosicao = (regra, i) => (regra.listas.length ? [...regra.listas, ...(regra.palpites ?? [])].map((l) => l[i]).find((n) => n && regra.campo(n)) : null);
+
+const IDENTIFICADOR = /^[A-Za-z_][\w$.]{0,127}$/;
+
+/**
+ * Cabeçalhos que vêm na própria resposta ({columns: ['CODUSU', 'SENHA'], rows: [[7, 'v']]}), em qualquer ordem e lugar.
+ * Somam-se às listas pedidas: a posição protegida em qualquer uma delas é escondida. A primeira linha só de nomes também
+ * é cabeçalho, salvo se o objeto dela já declara um do mesmo tamanho: aí é dado (uma coluna TIPO pode valer 'INTERNO').
+ */
+function comCabecalhos(v, regra, listasEmTexto = []) {
+    const nomeDe = leitorDeNome(regra.campo);
+    // pedido com segredo e sem lista reconhecida: em JSON, só o cabeçalho da própria tabela libera (cabecalhoLocal)
+    const soEsconde = regra.nadaPassa && v !== null;
+    const achados = new Map(); const palpites = new Map(); const nomesDe = (x) => (typeof x === 'string' ? (x.length < 20_000 ? separarNomes(x) : []) : Array.isArray(x) && x.length <= 500 ? x.map(nomeDe) : []);
+    const soNomes = (nomes) => nomes.length > 0 && nomes.length <= 500 && nomes.every((n) => IDENTIFICADOR.test(n));
+    const guardar = (nomes, onde = soEsconde ? palpites : achados) => { if (nomes.length <= 500 && nomes.some((n) => regra.campo(n))) onde.set(nomes.join(','), nomes); };
+    // cabeçalho declarado pode ter coluna sem nome ({columns: [null, 'SENHA']}): a posição das outras continua valendo
+    const declarar = (nomes) => { if (nomes.some((n) => IDENTIFICADOR.test(n))) guardar(nomes); };
+    // `tamanhos`: dos cabeçalhos declarados nos objetos que contêm x
+    (function andar(x, chave, tamanhos) {
+        if (typeof x === 'string') { if (EH_CABECALHO.test(chave)) declarar(nomesDe(x)); return; }
+        if (!x || typeof x !== 'object') return;
+        if (Array.isArray(x)) {
+            if (x.length <= 500) {
+                const nomes = x.map(nomeDe);
+                if (EH_CABECALHO.test(chave)) declarar(nomes);
+                else if (x[0] && typeof x[0] === 'object' && !Array.isArray(x[0]) && soNomes(nomes)) guardar(nomes);
+            }
+            // os nomes podem vir depois de um título e ter coluna em branco
+            for (const y of x.slice(0, 3)) {
+                const linha = Array.isArray(y) ? y : y && typeof y === 'object' ? Object.keys(y).filter((k) => /^f\d{1,3}$/i.test(k)).reduce((l, k) => { l[Number(k.slice(1))] = y[k]; return l; }, []) : [];
+                if (!linha.length || linha.length > 500 || tamanhos.includes(linha.length)) continue;
+                const nomes = Array.from(linha, nomeDe);
+                // basta citar um campo protegido: os outros nomes podem ter acento, espaço ou faltar
+                guardar(nomes);
+            }
+            for (const y of x) if (y && typeof y === 'object') andar(y, chave, tamanhos);
+            return;
+        }
+        const daqui = [...Object.entries(x).filter(([k]) => EH_CABECALHO.test(k)).map(([, y]) => y), x.metadata?.fields?.field].filter((y) => y !== undefined).map((y) => nomesDe(y).length);
+        const herdados = Object.keys(x).some((k) => /^f\d+$/i.test(k)) ? [] : tamanhos; // dentro de uma linha é outra tabela
+        for (const [k, y] of Object.entries(x)) andar(y, k, [...herdados, ...daqui]);
+    }(v, '', []));
+    for (const x of listasEmTexto) guardar(separarNomes(x));
+    if (!achados.size && !palpites.size) return regra;
+    const listas = Object.assign([...(regra.listas ?? []), ...achados.values()], { segredo: regra.listas?.segredo });
+    const extra = { listas, palpites: [...(regra.palpites ?? []), ...palpites.values()], daResposta: [...(regra.daResposta ?? []), ...achados.values()] };
+    return comExtra(regra, extra);
+}
+const comExtra = (regra, extra) => ({ ...regra, ...extra, daLinha: regra.daLinha && ((chave) => ({ ...regra.daLinha(chave), ...extra })) });
+
+/** Cabeçalho declarado no próprio objeto: vale para o que está dentro dele, e não para a tabela ao lado. */
+function cabecalhoLocal(v, regra) {
+    const listas = cabecalhosDoObjeto(v, leitorDeNome(regra.campo));
+    return listas.length ? comExtra(regra, { listas: Object.assign(listas, { segredo: true }) }) : regra;
+}
+
+/** Nome dado pelo cabeçalho; se não é protegido, basta outro cabeçalho da resposta proteger a posição. */
+const daPosicao = (regra, nome, i) => (nome && !regra.campo(nome) && [...(regra.daResposta ?? []), ...(regra.palpites ?? [])].map((l) => l[i]).find((n) => n && regra.campo(n))) || nome;
+
+/** Objeto que diz de que campo é o valor: {CODUSU: 7}, {f0: 7} ou {nome, valor}. */
+const ehLinha = (x, listas) => !!x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).some((k) => /^f\d+$/i.test(k) || EH_NOME.has(k.toLowerCase())
+    || isSecretField(k) || listas.some((l) => l.some((n) => n.split('.').pop().toUpperCase() === k.toUpperCase())));
+
+// só em minúsculas: TIPO é nome de coluna, `type` descreve o valor
+const DESCREVE = /^(?:type|tipo|scale|precision|format|nullable)$/;
+
+/** Valor sem nome, simples ou embrulhado: 7, {$: 7}, {type: 'S', value: 7}, [7]. */
+function ehCelula(x, listas) {
+    if (x === null || typeof x !== 'object') return true;
+    if (Array.isArray(x)) return x.every((y) => ehCelula(y, listas));
+    const chaves = Object.keys(x);
+    return !ehLinha(x, listas) && (!chaves.length || chaves.some((k) => EH_VALOR.has(k.toLowerCase()) || DESCREVE.test(k)));
+}
+
+/**
+ * Linha solta, sem nomes: ["7", "v"]. Lista comum (avisos, códigos) só some se o pedido cita um segredo.
+ * Basta uma célula para os objetos ao lado também serem células, com qualquer embrulho.
+ */
+function ehLinhaSolta(v, listas) {
+    if (!listas || !v.length || v.every(Array.isArray)) return false;
+    const cabe = listas.some((l) => l.length === v.length);
+    if (!listas.segredo && !cabe) return false;
+    return v.some((x) => ehCelula(x, listas)) || (cabe && !v.some((x) => ehLinha(x, listas)));
+}
 
 // `nomes`: campos do JSON posicional do Sankhya (metadata.fields.field → f0, f1...)
 function maskJson(v, regra, nomes = null) {
     if (typeof v === 'string') return maskTexto(v, regra);
     if (typeof v === 'number') return regra.padroes && Number.isInteger(v) && maskPatterns(v) === MASK ? MASK : v;
+    if (Array.isArray(v) && ehLinhaSolta(v, regra.listas)) {
+        const pos = linhaPosicional(v, regra);
+        return v.map((x, i) => (ehLinha(x, regra.listas) ? maskJson(x, regra, nomes) : pos[i]));
+    }
     if (Array.isArray(v)) return v.map((x) => (regra.listas && Array.isArray(x) ? linhaPosicional(x, regra) : maskJson(x, regra, nomes)));
     if (!v || typeof v !== 'object') return v;
+    if (regra.nadaPassa) regra = cabecalhoLocal(v, regra);
+    if (regra.daLinha && v.CHAVE !== undefined && v.TEXTO !== undefined) regra = regra.daLinha(v.CHAVE);
     // DbExplorer: fieldsMetadata + rows (posicional)
-    const colunas = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => f?.name) : null;
+    const colunas = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map(leitorDeNome(regra.campo)) : null;
     const meta = v.metadata?.fields?.field;
-    const pos = meta ? [meta].flat().map((f) => f?.name) : nomes;
+    const pos = meta ? [meta].flat().map(leitorDeNome(regra.campo)) : cabecalhosDoObjeto(v, leitorDeNome(regra.campo)).length ? null : nomes; // detalhe com cabeçalho próprio não usa o de fora
     // {name: 'TELEFONE', value: '...'}
-    const par = NOME_DO_PAR.map((k) => v[k]).find((n) => typeof n === 'string' && regra.campo(n));
+    const par = Object.keys(v).filter((k) => EH_NOME.has(k.toLowerCase())).map((k) => leitorDeNome(regra.campo)(v[k])).find((n) => n && regra.campo(n));
     const out = {};
     for (const [k, x] of Object.entries(v)) {
-        const f = pos && /^f(\d+)$/.exec(k);
-        const nome = f ? pos[Number(f[1])] : par && VALOR_DO_PAR.has(k) ? par : k;
+        const f = (pos || regra.listas) && /^f(\d+)$/i.exec(k);
+        if (f && !pos?.[Number(f[1])] && regra.listas && (regra.nadaPassa ? !regra.listas.some((l) => l[Number(f[1])]) : !regra.listas.length)) { out[k] = trocarTudo(x, regra.padrao, null, regra); continue; }
+        const nome = f ? daPosicao(regra, pos?.[Number(f[1])], Number(f[1])) || (regra.listas ? nomeNaPosicao(regra, Number(f[1])) : k) : par && EH_VALOR.has(k.toLowerCase()) ? par : k;
         const marca = regra.campo(nome);
-        if (marca) out[k] = trocarTudo(x, marca, nome);
+        if (marca) out[k] = trocarTudo(x, marca, nome, regra);
         else if (k === 'rows' && colunas && Array.isArray(x)) {
-            out[k] = x.map((row) => (Array.isArray(row) ? row.map((c, i) => (regra.campo(colunas[i]) ? trocarTudo(c, regra.campo(colunas[i]), colunas[i]) : maskJson(c, regra))) : maskJson(row, regra)));
+            const iChave = regra.daLinha ? colunas.findIndex((c) => /^CHAVE$/i.test(c)) : -1;
+            out[k] = x.map((row) => {
+                if (!Array.isArray(row)) return maskJson(row, regra);
+                const r = iChave < 0 ? regra : regra.daLinha(row[iChave]);
+                // coluna sem nome no cabeçalho: vale a posição pedida
+                const semNome = r.listas && row.some((c, i) => !colunas[i]) ? linhaPosicional(row, r) : null;
+                return row.map((c, i) => (semNome && !colunas[i] ? semNome[i] : r.campo(colunas[i]) ? trocarTudo(c, r.campo(colunas[i]), colunas[i], r) : maskJson(c, r)));
+            });
         } else out[k] = maskJson(x, regra, pos);
     }
     return out;
@@ -143,26 +259,18 @@ function maskJson(v, regra, nomes = null) {
 
 const semCdata = (body) => { const t = body.trim(); return t.startsWith('<![CDATA[') && t.endsWith(']]>') ? t.slice(9, -3).trim() : t; };
 
-function maskXml(xml, regra) {
-    let s = xml;
+const maskDocumento = (v, regra) => maskJson(v, comCabecalhos(v, regra));
+
+function maskXml(xml, regra, fundo = 0) {
+    const daqui = regra;
+    let s = mascararJsonNoTexto(xml, (v) => maskDocumento(v, regra));
+    const partes = s.includes('<') ? separar(s) : []; // lido uma vez só
+    if (/f\d/i.test(s)) regra = comCabecalhos(null, regra, listasNoXml(partes));
     const troca = (nome, body) => {
         const marca = regra.campo(nome); const valor = marca && semCdata(body);
         return valor ? trocar(valor, marca, nome) === valor ? null : marca : null;
     };
-    // metadata posicional: <field name="X"/> na ordem → <f0>, <f1>...
-    const names = [...s.matchAll(/<field\b[^<>]*?\bname\s*=\s*"([^"]*)"/gi)].map((m) => m[1]);
-    names.forEach((n, i) => {
-        if (!regra.campo(n)) return;
-        s = s.replace(new RegExp(`<f${i}(\\s[^<>]*)?>((?:(?!<f${i}[\\s>])[\\s\\S])*?)</f${i}>`, 'g'), (m, attrs = '', body) => {
-            const marca = troca(n, body);
-            return marca ? `<f${i}${attrs}>${marca}</f${i}>` : m;
-        });
-    });
-    // elemento com o nome do campo (inclusive de ligação: Parceiro_CGC_CPF)
-    s = s.replace(/<([A-Za-z_][\w$]*)(\s[^<>]*)?>((?:(?!<[A-Za-z_/])[\s\S])*?|<!\[CDATA\[(?:(?!<!\[CDATA\[)[\s\S])*?\]\]>)<\/\1>/g, (m, tag, attrs = '', body) => {
-        const marca = troca(tag, body);
-        return marca ? `<${tag}${attrs}>${marca}</${tag}>` : m;
-    });
+    s = mascararXml(s, partes, regra, troca, nomeNaPosicao, (x) => (fundo ? x : maskXml(x, daqui, 1)));
     // atributo com o nome do campo
     s = s.replace(/(?<![\w$])([A-Za-z_][\w$]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g, (m, attr, dupla, simples) => {
         const marca = troca(attr, dupla ?? simples);
@@ -173,6 +281,12 @@ function maskXml(xml, regra) {
         const marca = troca(nome, valor.replace(/\\?"/g, ''));
         return marca ? `${asp}${nome}${asp}${meio}${asp}${marca}${asp}` : m;
     });
+    // {"campo":"SENHA","valor":"v"} no meio do texto
+    const noPar = (m, antes, nome, valor) => {
+        const marca = troca(nome, valor.replace(/\\?"/g, '')); const asp = valor.startsWith('\\"') ? '\\"' : '"';
+        return marca ? `${antes}${asp}${marca}${asp}` : m;
+    };
+    s = s.replace(PAR_NO_TEXTO, noPar).replace(PAR_INVERTIDO, (m, antes, valor, nome) => noPar(m, antes, nome, valor));
     return regra.padroes ? maskPatterns(s) : s;
 }
 
@@ -180,7 +294,7 @@ function maskXml(xml, regra) {
 function maskTexto(t, regra) {
     if (/^\s*[{[]/.test(t)) {
         try {
-            const v = JSON.parse(t); const m = JSON.stringify(maskJson(v, regra));
+            const v = JSON.parse(t); const m = JSON.stringify(maskDocumento(v, regra));
             return m === JSON.stringify(v) ? t : m;
         } catch { /* texto comum */ }
     }
@@ -192,7 +306,7 @@ export function maskText(text, regra = PESSOAL) {
     const t = String(text ?? '');
     if (/^\s*[{["]/.test(t)) {
         try {
-            return JSON.stringify(maskJson(JSON.parse(t), regra), null, 2);
+            return JSON.stringify(maskDocumento(JSON.parse(t), regra), null, 2);
         } catch { /* não é JSON: segue como texto */ }
     }
     return maskXml(t, regra);
@@ -208,6 +322,24 @@ export function maskResult(result, regra = PESSOAL) {
             .filter((c) => c?.type === 'text')
             .map((c) => ({ ...c, text: maskText(c.text, regra) })),
     };
+}
+
+/** Empresa sem proteção ligada: esconde só senha, token e chave. Sem nenhum, a resposta volta igual. */
+export function maskSegredos(result, listas, parametros) {
+    if (!Array.isArray(result?.content)) return result;
+    const regraBase = regraDe({}, listas, false, parametros);
+    const regra = { ...regraBase, listas }; const nada = { campo: () => null, padroes: false };
+    let mudou = false;
+    const content = result.content.map((c) => {
+        if (c?.type !== 'text' || !(listas || parametros || temPista(c.text))) return c;
+        const text = maskText(c.text, regra);
+        if (text === maskText(c.text, nada)) return c;
+        mudou = true; return { ...c, text };
+    });
+    const copia = result.structuredContent && JSON.stringify(result.structuredContent);
+    if (!mudou && !(copia && temPista(copia) && maskText(copia, regra) !== maskText(copia, nada))) return result;
+    const { structuredContent, ...rest } = result; // cópia estruturada sairia com a senha
+    return { ...rest, content };
 }
 
 // ── Medição (features.security.dadosPessoais = 'observar') ──
@@ -298,11 +430,11 @@ export function medirTexto(text, relatorio = {}) {
         if (Array.isArray(v)) { v.forEach((x) => json(x, nomes)); return; }
         if (!v || typeof v !== 'object') return;
         const meta = v.metadata?.fields?.field;
-        const pos = meta ? [meta].flat().map((f) => f?.name) : nomes;
+        const pos = meta ? [meta].flat().map(nomeDoCampo) : nomes;
         const cats = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => categoria(f?.name)) : null;
         for (const [k, x] of Object.entries(v)) {
             if (k === 'metadata' && meta) continue;
-            const f = pos && /^f(\d+)$/.exec(k);
+            const f = pos && /^f(\d+)$/i.exec(k);
             const cat = k === 'parceiro' ? ['comuns', 'NOME'] : k === 'nome' && doNome ? doNome : categoria(f ? pos[Number(f[1])] : k);
             if (cat) campo(cat, x);
             else if (k === 'rows' && cats && Array.isArray(x)) {

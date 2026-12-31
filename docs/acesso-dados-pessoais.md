@@ -19,7 +19,7 @@ Quem tem permissão recebe o dado **na própria mensagem**, sem link nem arquivo
 | Telefone, e-mail, endereço e CPF | Quem tem **"Pode ver dados pessoais"** naquele cliente |
 | Salário e valores da folha por funcionário | Quem tem a permissão de folha, separada da anterior |
 | Saúde, sindicato, raça, religião e demais sensíveis | Ninguém (a confirmar com o responsável) |
-| Senha, token e chave | Ninguém, em nenhum canal |
+| Senha, token e chave | Ninguém, por padrão. O Master pode desligar a proteção em um cliente; no WhatsApp, nunca aparecem |
 
 Quem não tem a permissão recebe a resposta normal, com `[protegido]` só nesses campos e o aviso de quem pode liberar.
 
@@ -68,6 +68,7 @@ Cada etapa que muda o sistema tem SPEC, QA e autorização de publicação próp
 ### Etapa 1: senhas protegidas (issue #204, PR #205)
 
 - [ ] Atualizar o PR com o `main` e incluir a prova campo a campo como teste permanente.
+- [ ] Criar a opção "Proteger senhas e chaves" por cliente, ligada por padrão e só do Master, com registro.
 - [ ] QA até aprovar, publicar e repetir a prova em produção, sem exibir valores.
 
 ### Etapa 2: trocar senhas que podem ter sido expostas
