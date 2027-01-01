@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
-import { api, ApiError, type ClientPublic, type UserPublic } from '../api';
+import { ApiError, type ClientPublic, type UserPublic } from '../api';
+import { permissaoDados, type Opcoes } from '../permissao-dados';
 import { precisaDeConcessao } from '../perfil';
 import { Alert, Button, Drawer, EnvBadge, ui } from '../ui';
 
@@ -12,7 +13,6 @@ const s = stylex.create({
   opcao: { display: 'flex', alignItems: 'flex-start', gap: space.sm, fontSize: 13, lineHeight: 1.45 },
 });
 
-type Opcoes = { dadosPessoais: boolean; folha: boolean };
 const NADA: Opcoes = { dadosPessoais: false, folha: false };
 const OPCOES = [
   ['dadosPessoais', 'Pode ver dados pessoais', 'telefone, e-mail, endereço e CPF'],
@@ -40,7 +40,7 @@ export function DadosDaPessoa({ pessoa, clientes, acessa, onClose, onSaved }: {
     setErro(null);
     if (!id) return;
     let vale = true; // trocou de pessoa antes da resposta: descarta
-    api.permissoesDados(id).then(
+    permissaoDados.ler(id).then(
       (l) => vale && setGravadas(Object.fromEntries(l.map((p) => [p.clientId, { dadosPessoais: p.dadosPessoais, folha: p.folha }]))),
       (e) => vale && setErro(e instanceof ApiError ? e.message : 'Não foi possível carregar as permissões. Feche e abra de novo.'),
     );
@@ -59,7 +59,7 @@ export function DadosDaPessoa({ pessoa, clientes, acessa, onClose, onSaved }: {
     try {
       for (const c of mudou) {
         const p = agora(c.id);
-        await api.salvarPermissaoDados(pessoa.id, c.id, p);
+        await permissaoDados.salvar(pessoa.id, c.id, p);
         setGravadas((g) => ({ ...g, [c.id]: p })); // se parar no meio, o que já foi salvo não fica pendente
       }
       onSaved(`Dados na conversa de ${pessoa.username} salvos. Vale na próxima pergunta à IA.`);

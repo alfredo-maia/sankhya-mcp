@@ -14,6 +14,8 @@ export const INTERNAL_KEY = 'chave-interna-de-teste-123456';
  *   users?:  token -> userId (dono das receitas; padrão: o próprio token)
  *   admins?: tokens de admin do portal (podem salvar receita da empresa)
  *   allowedTools?: token -> lista de ferramentas do canal (token do WhatsApp)
+ *   permissaoDados?: clientId -> { dadosPessoais, folha } (o que a pessoa recebe na conversa)
+ *   foraDoAr?: true = a reconferência da sessão responde 503
  *   conversas?: userId -> clientId -> [{ data, pergunta, resposta }] (histórico do WhatsApp)
  */
 export async function startFakePortal(state) {
@@ -36,7 +38,8 @@ export async function startFakePortal(state) {
             if (!grants) return send(401, { message: 'token de agente inválido ou expirado' });
             if (req.url === '/internal/check') {
                 // a decisão é de agora; a resposta pode demorar no caminho
-                const r = { ok: true, stepUp: state.stepUp?.[dto.agentToken] ?? null };
+                if (state.foraDoAr) return send(503, { message: 'fora do ar' });
+                const r = { ok: true, stepUp: state.stepUp?.[dto.agentToken] ?? null, permissaoDados: state.permissaoDados?.[dto.clientId] ?? null };
                 return state.checkDelayMs ? void setTimeout(() => send(200, r), state.checkDelayMs) : send(200, r);
             }
             if (req.url === '/internal/tool-call') return send(200, { ok: true });
@@ -61,6 +64,7 @@ export async function startFakePortal(state) {
                     activator: c.activator ?? null,
                     ...(c.glossario ? { glossario: c.glossario } : {}),
                     ...(c.features ? { features: c.features } : {}),
+                    ...(state.permissaoDados ? { permissaoDados: state.permissaoDados[dto.clientId] ?? null } : {}),
                     ...(c.erpPermissions ? { erpPermissions: true } : {}),
                     ...(Number.isInteger(c.erpCodUsu) ? { erpCodUsu: c.erpCodUsu } : {}),
                     ...(state.allowedTools?.[dto.agentToken] ? { allowedTools: state.allowedTools[dto.agentToken], maskPersonalData: true } : {}),

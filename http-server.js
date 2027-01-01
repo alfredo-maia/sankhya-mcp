@@ -308,6 +308,7 @@ async function sessionFor(req, res) {
             rejectUnauthorized(res, "A credencial ou o acesso desta sessão foi revogado ou mudou. Conecte de novo.");
             return null;
         }
+        if (r.verdict === 'unknown') entry.ctx?.atualizarPermissao?.(live.clientId, null); // portal fora do ar: esconde até ele responder
         if (r.verdict === 'ok') {
             entry.checkedAt = pedidoEm;
             if (entry.ctx) { entry.ctx.stepUp = r.stepUp; entry.ctx.atualizarPermissao?.(live.clientId, r.permissaoDados); }
@@ -325,7 +326,6 @@ function refuse(text, resumo = text) {
     return r;
 }
 
-/** Resposta filtrada pela Central de Certificações leva o aviso, depois dos dados. */
 /** Relatório: marca da empresa e aviso de filtro entram aqui, depois das travas; o que vier de fora em _marca é descartado. */
 function comMarca(name, args, acesso, central) {
     if (name !== 'mge_relatorio_gerar') return args;

@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { api } from '../api';
+import { permissaoDados } from '../permissao-dados';
 import { Users } from '../pages/Users';
 import { acesso, cliente, pessoa, portal } from './apoio';
 
@@ -18,8 +18,8 @@ const marca = (nome: string) => screen.findByRole('checkbox', { name: nome }) as
 describe('dados na conversa', () => {
   it('mostra só os clientes da pessoa, com o que está gravado, e salva só o que mudou', async () => {
     portal({ clientes: [cliente('a'), cliente('b'), cliente('c')], usuarios: [chefe, pessoa('rui', 'leitor')], acessos: [acesso('rui', 'a'), acesso('rui', 'b')] });
-    vi.spyOn(api, 'permissoesDados').mockResolvedValue([{ userId: 'rui', clientId: 'b', dadosPessoais: true, folha: false }]);
-    const salvar = vi.spyOn(api, 'salvarPermissaoDados').mockImplementation(async (userId, clientId, p) => ({ userId, clientId, ...p }));
+    vi.spyOn(permissaoDados, 'ler').mockResolvedValue([{ userId: 'rui', clientId: 'b', dadosPessoais: true, folha: false }]);
+    const salvar = vi.spyOn(permissaoDados, 'salvar').mockImplementation(async (userId, clientId, p) => ({ userId, clientId, ...p }));
     render(<Users eu={chefe} />);
     const u = await abrir('rui');
     expect([(await marca('Pode ver dados pessoais em Empresa a')).checked, (await marca('Pode ver dados pessoais em Empresa b')).checked]).toEqual([false, true]);
@@ -35,8 +35,8 @@ describe('dados na conversa', () => {
 
   it('ao Administrador não é oferecido o Cliente Especial; falha ao salvar mantém o pendente', async () => {
     portal({ clientes: [cliente('a'), cliente('b', { especial: true })], usuarios: [chefe, pessoa('ana', 'gerente')] });
-    vi.spyOn(api, 'permissoesDados').mockResolvedValue([]);
-    vi.spyOn(api, 'salvarPermissaoDados').mockRejectedValue(new Error('rede'));
+    vi.spyOn(permissaoDados, 'ler').mockResolvedValue([]);
+    vi.spyOn(permissaoDados, 'salvar').mockRejectedValue(new Error('rede'));
     render(<Users eu={chefe} />);
     const u = await abrir('ana');
     const a = await marca('Pode ver dados pessoais em Empresa a');
@@ -49,7 +49,7 @@ describe('dados na conversa', () => {
 
   it('sem conseguir ler o que está gravado, não deixa salvar', async () => {
     portal({ clientes: [cliente('a')], usuarios: [chefe, pessoa('rui', 'leitor')], acessos: [acesso('rui', 'a')] });
-    vi.spyOn(api, 'permissoesDados').mockRejectedValue(new Error('rede'));
+    vi.spyOn(permissaoDados, 'ler').mockRejectedValue(new Error('rede'));
     render(<Users eu={chefe} />);
     await abrir('rui');
     await screen.findByText(/Não foi possível carregar as permissões/);

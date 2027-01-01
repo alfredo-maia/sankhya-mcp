@@ -55,6 +55,10 @@ const casos = {
     async cnpj() {
         for (const v of [CNPJ, '11222333000181', 11222333000181]) assert.equal(JSON.parse((await pede(contexto(NINGUEM), {}, { CGC_CPF: v }, 'mge_crud_find')).t).CGC_CPF, v);
         for (const v of [CPF, '52998224725', 52998224725, '11.222.333/0001-82', `${CNPJ} ${CPF}`]) assert.equal(JSON.parse((await pede(contexto(NINGUEM), {}, { CGC_CPF: v }, 'mge_crud_find')).t).CGC_CPF, MASK, String(v));
+        // texto livre: pontuação da frase não deixa o CPF passar, e CNPJ que não confere continua escondido
+        for (const canal of [false, true]) for (const [de, para] of [[`cnpj ${CNPJ}, cpf 52998224725.`, `cnpj ${CNPJ}, cpf ${MASK}.`], ['cpf 52998224725, cnpj 11222333000181.', `cpf ${MASK}, cnpj 11222333000181.`], ['(52998224725)', `(${MASK})`], ['cnpj 11.222.333/0001-82', `cnpj ${MASK}`], ['vlr 12345678901.50 e 1,52998224725', 'vlr 12345678901.50 e 1,52998224725']]) {
+            assert.equal(JSON.parse((await pede(contexto(NINGUEM, LIGADA, canal), {}, { OBSERVACAO: de }, 'mge_crud_find')).t).OBSERVACAO, para);
+        }
         const x = JSON.parse((await pede(contexto(NINGUEM), {}, { fieldsMetadata: [{ name: 'CGC_CPF' }], rows: [[CNPJ], [CPF]] })).t);
         assert.deepEqual(x.rows, [[CNPJ], [MASK]]);
     },
@@ -84,6 +88,13 @@ const casos = {
         assert.deepEqual(await mede(VENDEDOR, { NOMEPARC: 'ANA', VLRNOTA: 10 }), {}, 'sem dado pessoal não registra');
         assert.deepEqual(await mede(NINGUEM, linha), {}, 'sem permissão não há o que registrar');
         assert.equal((await mede(NINGUEM, linha, { ...LIGADA, dadosPessoais: 'observar' })).dadosPessoais.liberado, undefined);
+        assert.deepEqual(await mede(VENDEDOR, { CGC_CPF: CNPJ }), {}, 'CNPJ sai para todos: não é liberação');
+        // com apelido o valor também é entregue, e também fica registrado
+        const comSql = async (pode, sql, resposta) => medirDepois({ security: LIGADA }, (await pede(contexto(pode), { sql }, resposta)).r, { sql });
+        for (const [pode, sql, resposta] of [[VENDEDOR, 'SELECT TELEFONE CONTATO FROM TGFPAR', [{ CONTATO: '62991230496' }]], [RH, 'SELECT VLREVENTO VALOR FROM TFPFOL', [{ VALOR: 10 }]], [DIRETOR, 'SELECT SALBASE X FROM TFPFUN', [{ X: 10 }]]]) {
+            assert.deepEqual(await comSql(pode, sql, resposta), { dadosPessoais: { comuns: { OUTROS: 1 }, sensiveis: {}, liberado: true } }, sql);
+        }
+        assert.deepEqual(await comSql(DIRETOR, 'SELECT VLRNOTA X FROM TGFCAB', [{ X: 10 }]), {});
         assert.doesNotMatch(JSON.stringify(await mede(DIRETOR, linha)), /ana|62991|529/i, 'só números');
     },
     async canal() {

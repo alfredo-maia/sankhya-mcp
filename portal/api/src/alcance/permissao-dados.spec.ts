@@ -61,6 +61,18 @@ describe('permissão de dados na conversa', () => {
     expect((await ver(p.admin, maria)).filter((x: any) => x.clientId === outro)).toEqual([]);
   });
 
+  it('se a retirada parar no meio, a permissão antiga não vale na concessão nova', async () => {
+    const g = await p.conceder(p.admin, maria, outro, 'read');
+    expect((await ligar(p.admin, maria, outro)).status).toBe(200);
+    const t = await tokenDe(await p.entrarComo(maria));
+    expect(await noMcp(t, outro)).toEqual([TUDO, TUDO]);
+    // só a concessão sai do banco: a limpeza da permissão não chegou a rodar
+    await p.store.mutate<any, true>('grants', (rows) => ({ rows: rows.filter((r) => r.id !== g), result: true }));
+    expect(((await p.store.readAll<any>('permissoes_dados')).filter((x) => x.clientId === outro)).length).toBe(1);
+    await p.conceder(p.admin, maria, outro, 'read');
+    expect([await ver(p.admin, maria).then((l: any[]) => l.filter((x) => x.clientId === outro)), await noMcp(t, outro)]).toEqual([[], [NADA, NADA]]);
+  });
+
   it('cada mudança fica na auditoria', async () => {
     await ligar(p.admin, maria, comum, { dadosPessoais: true, folha: false });
     const r = await p.admin.pedir('GET', '/audit/events');

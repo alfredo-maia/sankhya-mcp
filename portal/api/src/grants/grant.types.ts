@@ -30,6 +30,8 @@ export interface PermissaoDados {
 export interface PermissaoDadosRecord extends PermissaoDados {
   userId: string;
   clientId: string;
+  /** Concessão em que a permissão foi dada; null = entra sem concessão (Master, Administrador). Outra concessão não a herda. */
+  concessaoId: string | null;
   /** Quem ligou ou desligou por último. */
   porUserId: string;
   updatedAt: string;

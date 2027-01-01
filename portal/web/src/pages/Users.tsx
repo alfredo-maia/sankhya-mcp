@@ -3,15 +3,7 @@ import { UserProfileDrawer } from './UserProfileDrawer';
 import { DadosDaPessoa } from './DadosDaPessoa';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
-import {
-  api,
-  ApiError,
-  CARGO_LABEL,
-  type ClientPublic,
-  type GrantRecord,
-  type Role,
-  type UserPublic,
-} from '../api';
+import { api, ApiError, CARGO_LABEL, type ClientPublic, type GrantRecord, type Role, type UserPublic } from '../api';
 import {
   Button,
   Input,
@@ -798,14 +790,8 @@ export function Users({ eu }: { eu: UserPublic }) {
         </label>
       </Drawer>
 
-      <DadosDaPessoa
-        pessoa={dadosDe}
-        clientes={clients}
-        acessa={(c) => (grantsByUser[dadosDe?.id ?? ''] ?? []).some((g) => g.clientId === c)}
-        onClose={() => setDadosDe(null)}
-        onSaved={(texto) => { setDadosDe(null); setNotice(texto); }}
-      />
-
+      <DadosDaPessoa pessoa={dadosDe} clientes={clients} onClose={() => setDadosDe(null)} onSaved={(texto) => { setDadosDe(null); setNotice(texto); }}
+        acessa={(c) => (grantsByUser[dadosDe?.id ?? ''] ?? []).some((g) => g.clientId === c)} />
       <UserProfileDrawer
         user={profileUser}
         users={users.some((u) => u.id === meId) ? users : [...users, eu]}

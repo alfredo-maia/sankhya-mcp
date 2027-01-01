@@ -374,14 +374,19 @@ export async function comProtecao(ctx, request, chamar, recusar, recusas) {
     if (recusas.has(result)) return result;
     // o pedido foi conferido pela regra da empresa anterior: um apelido aceito lá esconderia o campo daqui
     const mais = Object.keys(prot).some((k) => prot[k] && prot[k] !== antes[k]);
-    const entregar = (r) => (antes.protege && antes.mascarar !== true && prot.mascarar !== true ? marcarLiberada(comAviso(r, prot)) : comAviso(r, prot));
     if (mais && recusaDaProtecao(name, args ?? {}, prot)) return recusar(TROCOU);
     if ((!canal && SEM_CADASTRO.test(name))) return result;
-    if (!(prot.mascarar || prot.bloquear || prot.segredos)) return entregar(result);
     const abertos = argumentos(name, args ?? {});
     const parametros = prot.segredos ? leParametros(name, textos(abertos), limpar, abertos) : null;
     // nas outras ferramentas, só o pedido que cita um segredo exige o nome de cada valor
     const listas = name === 'mge_generic_raw_service' ? listasPedidas(abertos.payload, prot, parametros) : listasPedidas(abertos, { segredos: prot.segredos }, parametros);
+    // o que esta resposta mostra e não mostraria sem a permissão: apelido aceito ou campo sem máscara
+    const liberou = () => {
+        const cheia = { ...prot, mascarar: true }; const com = (q) => JSON.stringify(maskResult(result, regraDe(q, listas, respostaDaFolha(name, abertos), parametros)).content);
+        return !!recusaDaProtecao(name, args ?? {}, cheia) || com(cheia) !== com(prot);
+    };
+    const entregar = (r) => (antes.protege && antes.mascarar !== true && prot.mascarar !== true ? marcarLiberada(comAviso(r, prot), liberou) : comAviso(r, prot));
+    if (!(prot.mascarar || prot.bloquear || prot.segredos)) return entregar(result);
     if (!(prot.mascarar || prot.bloquear)) return entregar(maskSegredos(result, listas, parametros));
     return entregar(maskResult(result, regraDe(prot, listas, respostaDaFolha(name, abertos), parametros)));
 }

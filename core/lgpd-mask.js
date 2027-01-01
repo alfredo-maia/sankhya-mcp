@@ -78,7 +78,8 @@ const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2
 const CPF_FMT = /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g;
 const CNPJ_FMT = /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g;
 const PHONE_FMT = /(?:\+?55\s?)?\(?\b[1-9][1-9]\)?\s?9?\d{4}-\d{4}\b/g;
-const RAW_DOC = /(?<![\d.,/-])\d{11}(?:\d{3})?(?![\d.,/-])/g;
+// ponto ou vírgula depois do número é pontuação da frase, salvo se vier outro dígito (1.234,56)
+const RAW_DOC = /(?<![\d/-]|\d[.,])\d{11}(?:\d{3})?(?![\d/-]|[.,]\d)/g;
 
 /** CNPJ é dado de empresa e aparece para todos; CGC_CPF guarda os dois documentos, e o CPF continua escondido. */
 const ehCnpj = (nome, v) => /(?:CGC|CNPJ|CPF)/i.test(String(nome ?? '').split('.').pop()) && /^\s*[\d./-]{12,18}\s*$/.test(String(v)) && digits(String(v)).length >= 12 && validCnpj(digits(String(v)).padStart(14, '0'));
@@ -87,6 +88,7 @@ const ehCnpj = (nome, v) => /(?:CGC|CNPJ|CPF)/i.test(String(nome ?? '').split('.
 export function maskPatterns(text) {
     return String(text)
         .replace(EMAIL, MASK)
+        .replace(CNPJ_FMT, (m) => (validCnpj(digits(m)) ? m : MASK))
         .replace(CPF_FMT, MASK)
         .replace(PHONE_FMT, MASK)
         .replace(RAW_DOC, (m) => (validCpf(m) ? MASK : m));
@@ -462,14 +464,17 @@ export function medirTexto(text, relatorio = {}) {
 }
 
 // Respostas em que a permissão da pessoa liberou o valor: sempre registradas, mesmo sem a medição ligada.
-const LIBERADAS = new WeakSet();
-export const marcarLiberada = (result) => { if (result && typeof result === 'object') LIBERADAS.add(result); return result; };
+// O teste compara com o que sairia sem a permissão, e roda só depois de a resposta sair.
+const LIBERADAS = new WeakMap();
+export const marcarLiberada = (result, liberou) => { if (result && typeof result === 'object') LIBERADAS.set(result, liberou); return result; };
 
 /** Trecho da auditoria com a medição, ou {} (desligada, sem resultado ou falha): nunca atrapalha a chamada. */
 export function medidaPara(features, result, args) {
-    const liberada = LIBERADAS.has(result); const observa = features?.security?.dadosPessoais === 'observar';
-    if (!(observa || liberada) || !Array.isArray(result?.content)) return {};
+    const observa = features?.security?.dadosPessoais === 'observar';
+    if (!(observa || LIBERADAS.has(result)) || !Array.isArray(result?.content)) return {};
     try {
+        const liberada = LIBERADAS.get(result)?.() === true;
+        if (!observa && !liberada) return {};
         const relatorio = { ranking: categoria([args?.agruparPor ?? []].flat().at(-1)), divisao: categoria(args?.empilharPor) };
         const total = { comuns: {}, sensiveis: {} };
         for (const c of result.content) {
@@ -478,9 +483,11 @@ export function medidaPara(features, result, args) {
             for (const g of ['comuns', 'sensiveis']) for (const [k, n] of Object.entries(m[g])) total[g][k] = (total[g][k] ?? 0) + n;
             if (m.parcial) total.parcial = true;
         }
-        // o nome aparece para todos: sozinho, não conta como dado liberado
-        if (liberada && Object.keys(total.comuns).some((c) => c !== 'NOME')) total.liberado = true;
-        return observa || total.liberado ? { dadosPessoais: total } : {};
+        if (liberada) {
+            total.liberado = true; // com apelido (TELEFONE CONTATO), o nome não diz a categoria
+            if (!Object.keys(total.comuns).some((c) => c !== 'NOME')) total.comuns.OUTROS = 1;
+        }
+        return { dadosPessoais: total };
     } catch { return {}; }
 }
 

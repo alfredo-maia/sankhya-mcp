@@ -79,7 +79,7 @@ export class GrantsService {
       result: rows.find((r) => r.id === id),
     }));
     if (!removed) throw new NotFoundException('concessão não encontrada');
-    // conceder de novo no futuro não pode devolver a permissão antiga
+    // limpeza: mesmo se parar aqui, a permissão antiga não vale em outra concessão (concessaoId)
     await this.apagarPermissoes((p) => p.userId === removed.userId && p.clientId === removed.clientId);
   }
 
@@ -88,16 +88,25 @@ export class GrantsService {
    * acessam sem ter uma gravada. Não dá acesso ao cliente nem a tela negada no Sankhya.
    */
   async permissaoDados(userId: string, clientId: string): Promise<PermissaoDados> {
-    const p = (await this.store.readAll<PermissaoDadosRecord>(PERMISSOES)).find((r) => r.userId === userId && r.clientId === clientId);
+    const p = (await this.permissoesDaPessoa(userId)).find((r) => r.clientId === clientId);
     return { dadosPessoais: p?.dadosPessoais === true, folha: p?.folha === true };
   }
 
+  /** Só as que valem: a dada em uma concessão já retirada não volta com a concessão nova. */
   async permissoesDaPessoa(userId: string): Promise<PermissaoDadosRecord[]> {
-    return (await this.store.readAll<PermissaoDadosRecord>(PERMISSOES)).filter((r) => r.userId === userId);
+    const permissoes = (await this.store.readAll<PermissaoDadosRecord>(PERMISSOES)).filter((r) => r.userId === userId);
+    if (permissoes.length === 0) return [];
+    const concessao = await this.concessoesDe(userId);
+    return permissoes.filter((p) => p.concessaoId === (concessao.get(p.clientId) ?? null));
+  }
+
+  private async concessoesDe(userId: string): Promise<Map<string, string>> {
+    return new Map((await this.gravadas()).filter((g) => g.userId === userId).map((g) => [g.clientId, g.id]));
   }
 
   async gravarPermissaoDados(userId: string, clientId: string, nova: PermissaoDados, porUserId: string): Promise<PermissaoDadosRecord> {
-    const rec: PermissaoDadosRecord = { userId, clientId, dadosPessoais: nova.dadosPessoais, folha: nova.folha, porUserId, updatedAt: new Date().toISOString() };
+    const concessaoId = (await this.concessoesDe(userId)).get(clientId) ?? null;
+    const rec: PermissaoDadosRecord = { userId, clientId, concessaoId, dadosPessoais: nova.dadosPessoais, folha: nova.folha, porUserId, updatedAt: new Date().toISOString() };
     return this.store.mutate<PermissaoDadosRecord, PermissaoDadosRecord>(PERMISSOES, (rows) => ({
       rows: [...rows.filter((r) => r.userId !== userId || r.clientId !== clientId), rec],
       result: rec,

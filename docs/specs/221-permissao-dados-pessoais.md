@@ -31,25 +31,25 @@ Sem a permissão, com resposta incompleta do portal ou com valor que não seja `
 
 ### AC-03: CNPJ para todos
 
-CNPJ com dígito verificador válido aparece, em texto, número ou coluna. CPF, CNPJ inválido e texto com CPF junto, não.
+CNPJ com dígito verificador válido aparece, em texto, número ou coluna. CPF, CNPJ inválido e texto com CPF junto, não, inclusive em texto livre com pontuação em volta. Número de 14 dígitos sem formatação que não é CNPJ não é tratado como documento.
 
 **Prova:** `node tests/permissao-dados.test.js cnpj`
 
 ### AC-04: a mudança vale na sessão aberta
 
-Permissão retirada no portal vale na sessão já aberta, na reconferência seguinte. Se ela ou a empresa muda durante a chamada, vale a regra que esconde mais.
+Permissão retirada no portal vale na sessão já aberta, na reconferência seguinte. Com o portal fora do ar, a sessão segue, mas o dado sai escondido até ele responder. Se ela ou a empresa muda durante a chamada, vale a regra que esconde mais.
 
 Com portal e MCP reais, ligar libera e desligar esconde na mesma sessão, no agente e no WhatsApp.
 
-**Prova:** `node tests/permissao-dados.test.js sessao`
+**Prova:** `node tests/permissao-dados.test.js sessao && node tests/permissao-gateway.test.js`
 
 A parte de ponta a ponta roda no teste de isolamento do CI (`node tests/e2e/tenant-isolation.e2e.js`).
 
 ### AC-05: consulta com dado liberado fica registrada
 
-A auditoria da chamada guarda quem, quando, cliente e a quantidade por categoria, com a marca de liberado, sem nome de campo nem valor.
+A auditoria da chamada guarda quem, quando, cliente e a quantidade por categoria, com a marca de liberado, sem nome de campo nem valor. Dado pedido com apelido também é registrado, na categoria `OUTROS`.
 
-**Prova:** `node tests/permissao-dados.test.js registro`
+**Prova:** `node tests/permissao-dados.test.js registro && node tests/permissao-gateway.test.js`
 
 ### AC-06: a IA é instruída a atender
 
@@ -59,7 +59,7 @@ As instruções do MCP e o guia dizem para consultar e entregar quando a pessoa 
 
 ### AC-07: só quem administra liga, no próprio alcance
 
-Operador e Leitor não ligam. O Administrador não alcança Cliente Especial nem Master, que respondem como inexistentes. Quem não tem acesso ao cliente não recebe a permissão, e retirar o acesso a apaga. Cada mudança fica na auditoria.
+Operador e Leitor não ligam. O Administrador não alcança Cliente Especial nem Master, que respondem como inexistentes. Quem não tem acesso ao cliente não recebe a permissão, e a permissão pertence àquela concessão: retirado o acesso, conceder de novo não a devolve, mesmo que a limpeza tenha parado no meio. Cada mudança fica na auditoria.
 
 **Prova:** `npm --prefix portal/api test -- permissao-dados`
 
