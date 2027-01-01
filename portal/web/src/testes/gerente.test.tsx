@@ -99,9 +99,9 @@ describe('usuários', () => {
   it('administra todas as pessoas, e a tela não oferece nem cita o Master', async () => {
     portal({ usuarios: [ana, pessoa('rui', 'leitor'), pessoa('beto', 'gerente')] });
     render(<Users eu={ana} />);
-    const tudo = ['Perfil e WhatsApp', 'Trocar perfil', 'Trocar senha', 'Redefinir 2FA', 'Desativar', 'Excluir usuário'];
+    const tudo = ['Perfil e WhatsApp', 'Dados na conversa', 'Trocar perfil', 'Trocar senha', 'Redefinir 2FA', 'Desativar', 'Excluir usuário'];
     expect([await menu('rui'), await menu('beto')]).toEqual([tudo, tudo]);
-    expect(await menu('ana')).toEqual(['Perfil e WhatsApp', 'Trocar senha', 'Redefinir 2FA']);
+    expect(await menu('ana')).toEqual(['Perfil e WhatsApp', 'Dados na conversa', 'Trocar senha', 'Redefinir 2FA']);
     await userEvent.click(screen.getByText('Novo usuário', { selector: 'button, button *' }));
     const papeis = within(screen.getByRole('radiogroup', { name: 'Papel' })).getAllByRole('radio');
     expect(papeis.map((r) => r.textContent)).toEqual(['Leitor', 'Operador', 'Administrador']);
