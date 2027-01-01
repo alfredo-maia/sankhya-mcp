@@ -1,0 +1,70 @@
+import { randomUUID } from 'crypto';
+import { Pessoa, Portal } from './gerente-apoio';
+
+/** AC-07 da #221: quem liga "Pode ver dados pessoais" e "Pode ver valores da folha", para quem e em qual cliente. */
+describe('permissão de dados na conversa', () => {
+  let p: Portal; let ana: Pessoa; let maria: string; let comum: string; let outro: string; let especial: string;
+  const TUDO = { dadosPessoais: true, folha: true }; const NADA = { dadosPessoais: false, folha: false };
+  beforeAll(async () => {
+    p = await Portal.subir();
+    ana = await p.pessoa('gerente');
+    maria = await p.usuario(ana);
+    [comum, outro, especial] = [await p.cliente(p.admin), await p.cliente(p.admin), await p.cliente(p.admin, { especial: true })];
+    await p.conceder(p.admin, maria, comum, 'read');
+  }, 60000);
+  afterAll(() => p.descer());
+  const ligar = (de: Pessoa, user: string, cliente: string, corpo: unknown = TUDO) => de.pedir('PUT', `/grants/user/${user}/dados/${cliente}`, corpo);
+  const ver = async (de: Pessoa, user: string) => (await de.pedir('GET', `/grants/user/${user}/dados`)).body;
+  const tokenDe = async (q: Pessoa) => (await q.pedir('POST', '/me/tokens', { name: 't' })).body.plaintext;
+  const noMcp = async (token: string, cliente: string) => {
+    const [abre, reconfere] = [await p.interno('/internal/resolve', { agentToken: token, clientId: cliente }), await p.interno('/internal/check', { agentToken: token, clientId: cliente })];
+    return [abre.body.permissaoDados, reconfere.body.permissaoDados];
+  };
+
+  it('começa desligada para todos, inclusive Master e Administrador; ligada, chega ao MCP e vale na sessão aberta', async () => {
+    const pessoas = [p.admin, ana, await p.entrarComo(maria)];
+    for (const q of pessoas) {
+      const t = await tokenDe(q);
+      expect(await noMcp(t, comum)).toEqual([NADA, NADA]);
+      expect((await ligar(p.admin, q.id, comum, { dadosPessoais: true, folha: false })).status).toBe(200);
+      expect(await noMcp(t, comum)).toEqual([{ dadosPessoais: true, folha: false }, { dadosPessoais: true, folha: false }]);
+      expect((await ligar(p.admin, q.id, comum, NADA)).status).toBe(200);
+      expect(await noMcp(t, comum)).toEqual([NADA, NADA]);
+    }
+  });
+
+  it('o Administrador liga no próprio alcance; especial, Master e quem não existe respondem igual', async () => {
+    expect((await ligar(ana, maria, comum)).status).toBe(200);
+    expect((await ligar(ana, maria, especial)).texto).toBe((await ligar(ana, maria, randomUUID())).texto);
+    expect((await ligar(ana, p.admin.id, comum)).texto).toBe((await ligar(ana, randomUUID(), comum)).texto);
+    expect((await ana.pedir('GET', `/grants/user/${p.admin.id}/dados`)).status).toBe(404);
+    await ligar(p.admin, maria, comum);
+    const visto = await ver(ana, maria);
+    expect([visto.length, visto[0].porUserId]).toEqual([1, '']); // não revela o Master
+    expect((await ligar(p.admin, p.admin.id, especial)).status).toBe(200);
+  });
+
+  it('operador e leitor não ligam, nem para si; corpo incompleto é recusado', async () => {
+    for (const q of [await p.entrarComo(maria), await p.pessoa('operador')]) {
+      expect((await ligar(q, q.id, comum)).status).toBe(403);
+      expect((await q.pedir('GET', `/grants/user/${q.id}/dados`)).status).toBe(403);
+    }
+    for (const corpo of [{}, { dadosPessoais: true }, { dadosPessoais: 'true', folha: true }, { ...TUDO, access: 'write' }]) expect((await ligar(p.admin, maria, comum, corpo)).status).toBe(400);
+  });
+
+  it('exige acesso ao cliente, e retirar o acesso apaga a permissão', async () => {
+    expect((await ligar(p.admin, maria, outro)).status).toBe(400);
+    const g = await p.conceder(p.admin, maria, outro, 'read');
+    expect((await ligar(p.admin, maria, outro)).status).toBe(200);
+    expect((await p.admin.pedir('DELETE', `/grants/${g}`)).status).toBe(204);
+    await p.conceder(p.admin, maria, outro, 'read');
+    expect((await ver(p.admin, maria)).filter((x: any) => x.clientId === outro)).toEqual([]);
+  });
+
+  it('cada mudança fica na auditoria', async () => {
+    await ligar(p.admin, maria, comum, { dadosPessoais: true, folha: false });
+    const r = await p.admin.pedir('GET', '/audit/events');
+    expect(r.texto).toMatch(/permissao-dados/);
+    expect(r.texto).toMatch(/dados pessoais=sim folha=não/);
+  });
+});

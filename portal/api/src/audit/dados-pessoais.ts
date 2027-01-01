@@ -9,6 +9,8 @@ export interface DadosMedidos {
   sensiveis: Record<string, number>;
   /** true = o resultado era grande demais e só o começo foi contado. */
   parcial?: true;
+  /** true = a pessoa tem a permissão e recebeu os valores completos. */
+  liberado?: true;
 }
 
 /** Aceita só categorias conhecidas e inteiros positivos: nenhum valor do ERP entra na auditoria. */
@@ -19,7 +21,7 @@ export function medidaLimpa(v: unknown): DadosMedidos | undefined {
     const src = (o[g] && typeof o[g] === 'object' ? o[g] : {}) as Record<string, unknown>;
     return Object.fromEntries(CATEGORIAS[g].flatMap((c) => (Number.isSafeInteger(src[c]) && (src[c] as number) > 0 ? [[c, src[c] as number]] : [])));
   };
-  return { comuns: numeros('comuns'), sensiveis: numeros('sensiveis'), ...(o.parcial === true ? { parcial: true as const } : {}) };
+  return { comuns: numeros('comuns'), sensiveis: numeros('sensiveis'), ...(o.parcial === true ? { parcial: true as const } : {}), ...(o.liberado === true ? { liberado: true as const } : {}) };
 }
 
 export interface ResumoDados {

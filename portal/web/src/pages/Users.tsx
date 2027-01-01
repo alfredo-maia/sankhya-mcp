@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { UserProfileDrawer } from './UserProfileDrawer';
+import { DadosDaPessoa } from './DadosDaPessoa';
 import * as stylex from '@stylexjs/stylex';
 import { colors, space } from '../tokens.stylex';
 import {
@@ -273,6 +274,7 @@ export function Users({ eu }: { eu: UserPublic }) {
   const [toggleUser, setToggleUser] = useState<UserPublic | null>(null);
   const [mfaUser, setMfaUser] = useState<UserPublic | null>(null);
   const [profileUser, setProfileUser] = useState<UserPublic | null>(null);
+  const [dadosDe, setDadosDe] = useState<UserPublic | null>(null);
   const [newPhone, setNewPhone] = useState('');
   const [newWa, setNewWa] = useState(false);
   const [confirmAdmin, setConfirmAdmin] = useState(false);
@@ -693,6 +695,7 @@ export function Users({ eu }: { eu: UserPublic }) {
                           ariaLabel={`Mais ações para ${u.username}`}
                           actions={[
                             { label: 'Perfil e WhatsApp', onSelect: () => setProfileUser(u) },
+                            { label: 'Dados na conversa', onSelect: () => setDadosDe(u) },
                             ...(u.id !== meId
                               ? [{ label: 'Trocar perfil', onSelect: () => openRole(u) }]
                               : []),
@@ -794,6 +797,14 @@ export function Users({ eu }: { eu: UserPublic }) {
           <span>Permite WhatsApp (só leitura). Cargo e superior ficam em “Perfil e WhatsApp”, depois dos acessos.</span>
         </label>
       </Drawer>
+
+      <DadosDaPessoa
+        pessoa={dadosDe}
+        clientes={clients}
+        acessa={(c) => (grantsByUser[dadosDe?.id ?? ''] ?? []).some((g) => g.clientId === c)}
+        onClose={() => setDadosDe(null)}
+        onSaved={(texto) => { setDadosDe(null); setNotice(texto); }}
+      />
 
       <UserProfileDrawer
         user={profileUser}

@@ -256,6 +256,8 @@ export function createClientRouter({ identity, who, ensureChild, identify = asyn
             const on = a?.erpPermissions === true || whatsapp;
             return on ? { codUsu: Number.isInteger(a?.erpCodUsu) ? a.erpCodUsu : null, canal: whatsapp ? 'whatsapp' : 'mcp' } : null;
         },
+        activePermissaoDados() { return active?.agentAccess?.permissaoDados ?? null; },
+        setActivePermissaoDados(p) { if (active?.agentAccess) active.agentAccess.permissaoDados = p; },
         activeMaskPersonalData() {
             return who.maskPersonalData === true || Array.isArray(who.allowedTools) || active?.agentAccess?.maskPersonalData === true;
         },

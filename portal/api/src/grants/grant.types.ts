@@ -20,3 +20,17 @@ export interface GrantRecord {
   createdAt: string;
   updatedAt: string;
 }
+
+/** O que a pessoa recebe na conversa neste cliente (docs/specs/221-permissao-dados-pessoais.md). Sem registro = nada. */
+export interface PermissaoDados {
+  dadosPessoais: boolean;
+  folha: boolean;
+}
+
+export interface PermissaoDadosRecord extends PermissaoDados {
+  userId: string;
+  clientId: string;
+  /** Quem ligou ou desligou por último. */
+  porUserId: string;
+  updatedAt: string;
+}

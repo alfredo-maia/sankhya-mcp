@@ -12,6 +12,7 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { credentialTag } from './upstream-fingerprint.js';
 import { normalizeGlossario } from './glossario.js';
+import { lerPermissao } from './permissao-dados.js';
 
 export function portalConfigured() {
     return Boolean(process.env.PORTAL_URL && process.env.PORTAL_INTERNAL_KEY);
@@ -198,6 +199,8 @@ function buildAgentAccess(r, seed, clientId) {
         allowedTools: Array.isArray(r.allowedTools) ? r.allowedTools : null,
         // Canal WhatsApp: mascarar dados pessoais no resultado (core/lgpd-mask.js).
         maskPersonalData: r.maskPersonalData === true,
+        // O que esta pessoa recebe na conversa neste cliente (core/permissao-dados.js).
+        permissaoDados: lerPermissao(r.permissaoDados),
         // Canal WhatsApp: aplicar as permissões de tela do Sankhya deste CODUSU (core/perm-guard.js).
         erpPermissions: r.erpPermissions === true,
         erpCodUsu: Number.isInteger(r.erpCodUsu) ? r.erpCodUsu : null,
@@ -273,7 +276,7 @@ export async function checkIdentity({ agentToken, oauthToken, clientIp, userAgen
     if (res.ok) {
         let data = null;
         try { data = JSON.parse(text); } catch { data = null; }
-        return { verdict: 'ok', stepUp: data?.stepUp ?? null };
+        return { verdict: 'ok', stepUp: data?.stepUp ?? null, permissaoDados: lerPermissao(data?.permissaoDados) };
     }
     if (res.status === 401 || res.status === 403) return { verdict: 'revoked', stepUp: null };
     return { verdict: 'unknown', stepUp: null };

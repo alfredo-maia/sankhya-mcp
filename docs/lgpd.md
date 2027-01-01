@@ -59,11 +59,18 @@ No portal, como administrador: **Integrações / Recursos**, a empresa, aba **Da
 
 | Opção | O que faz |
 |---|---|
-| Mascarar dados pessoais | CPF, CNPJ, RG, telefone, e-mail, endereço, nascimento, documentos, salário e valores da folha por funcionário chegam como `[protegido]` |
+| Mascarar dados pessoais | CPF, RG, telefone, e-mail, endereço, nascimento, documentos, salário e valores da folha por funcionário chegam como `[protegido]` a quem não tem a permissão abaixo. CNPJ aparece para todos |
 | Proteger senhas e chaves | Vem ligada. Senhas, tokens e chaves guardados no ERP chegam como `[protegido]`. Só o Master muda |
 | Bloquear dados sensíveis | Saúde, vida sexual, identidade de gênero, sindicato, raça, religião, biometria e política chegam como `[bloqueado]`, e o pedido que cita um desses campos é recusado |
 
 A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.js`.
+
+**Permissão por pessoa.** Em Usuários, menu da pessoa, **Dados na conversa**, o Administrador do portal liga por cliente:
+
+- **Pode ver dados pessoais:** telefone, e-mail, endereço, CPF e demais documentos.
+- **Pode ver valores da folha:** salário e valores por funcionário.
+
+Quem tem a permissão pede e recebe na própria conversa, também no WhatsApp. As duas começam desligadas, valem na sessão já aberta e não liberam tela negada no Sankhya, dado sensível bloqueado nem senha. Cada consulta que entrega dado liberado fica na auditoria, só com a quantidade por tipo. Detalhes: [SPEC 221](specs/221-permissao-dados-pessoais.md).
 
 - **SQL que troca o nome é recusado**, inclusive em união, subconsulta, `PIVOT` e lista de colunas (`T(A, B)`). `SELECT TELEFONE AS X` voltaria sem ser reconhecido. O agente usa o nome original ou `COUNT`. Filtrar por dado pessoal no `WHERE` é permitido.
 - **A máscara nunca é gravada.** Gravação com `[protegido]` ou `[bloqueado]` nos argumentos é recusada, mesmo com a proteção já desligada.
@@ -99,7 +106,7 @@ A regra fica em `core/protecao-dados.js`; a troca do texto, em `core/lgpd-mask.j
 - **Diferença entre totais.** Quem compara o total do setor em dois meses, ou com e sem um filtro, pode deduzir o valor de uma pessoa.
 - **Conta bancária e órgão emissor.** Ainda não são escondidos.
 - **PDF, imagem, planilha e XML de nota** gerados pelo MCP: o arquivo sai completo pelo link.
-- **Campo com nome fora do padrão**, como um `AD_CONTATO2` com telefone sem formatação, ou uma *view* que já renomeou o campo. Telefone, e-mail e CPF/CNPJ válidos ainda são reconhecidos pelo formato; os demais, não.
+- **Campo com nome fora do padrão**, como um `AD_CONTATO2` com telefone sem formatação, ou uma *view* que já renomeou o campo. Telefone, e-mail e CPF válidos ainda são reconhecidos pelo formato; os demais, não.
 - **Doença ou sindicato escrito em texto livre.**
 - **Função própria do banco** que devolva o dado, ou que receba um SQL em texto.
 - **Só com o bloqueio ligado,** SQL que renomeia as colunas de um `SELECT *`, como `T(A, B)`, devolve o dado sensível com outro nome. Com a máscara também ligada, é recusado.

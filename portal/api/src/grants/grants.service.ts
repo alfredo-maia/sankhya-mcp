@@ -3,9 +3,10 @@ import { randomUUID } from 'crypto';
 import type { ClientRecord } from '../clients/client.types';
 import { StoreService } from '../store/store.service';
 import type { UserRecord } from '../users/user.types';
-import { Access, GrantRecord } from './grant.types';
+import { Access, GrantRecord, PermissaoDados, PermissaoDadosRecord } from './grant.types';
 
 const GRANTS = 'grants';
+const PERMISSOES = 'permissoes_dados';
 
 /**
  * As consultas daqui dão o acesso que vale agora (docs/specs/215-perfil-master.md): Cliente
@@ -73,14 +74,38 @@ export class GrantsService {
   }
 
   async remove(id: string): Promise<void> {
-    const removed = await this.store.mutate<GrantRecord, boolean>(
-      GRANTS,
-      (rows) => {
-        const next = rows.filter((r) => r.id !== id);
-        return { rows: next, result: next.length !== rows.length };
-      },
-    );
+    const removed = await this.store.mutate<GrantRecord, GrantRecord | undefined>(GRANTS, (rows) => ({
+      rows: rows.filter((r) => r.id !== id),
+      result: rows.find((r) => r.id === id),
+    }));
     if (!removed) throw new NotFoundException('concessão não encontrada');
+    // conceder de novo no futuro não pode devolver a permissão antiga
+    await this.apagarPermissoes((p) => p.userId === removed.userId && p.clientId === removed.clientId);
+  }
+
+  /**
+   * Permissão de dados da pessoa no cliente. Fica fora da concessão porque Master e Administrador
+   * acessam sem ter uma gravada. Não dá acesso ao cliente nem a tela negada no Sankhya.
+   */
+  async permissaoDados(userId: string, clientId: string): Promise<PermissaoDados> {
+    const p = (await this.store.readAll<PermissaoDadosRecord>(PERMISSOES)).find((r) => r.userId === userId && r.clientId === clientId);
+    return { dadosPessoais: p?.dadosPessoais === true, folha: p?.folha === true };
+  }
+
+  async permissoesDaPessoa(userId: string): Promise<PermissaoDadosRecord[]> {
+    return (await this.store.readAll<PermissaoDadosRecord>(PERMISSOES)).filter((r) => r.userId === userId);
+  }
+
+  async gravarPermissaoDados(userId: string, clientId: string, nova: PermissaoDados, porUserId: string): Promise<PermissaoDadosRecord> {
+    const rec: PermissaoDadosRecord = { userId, clientId, dadosPessoais: nova.dadosPessoais, folha: nova.folha, porUserId, updatedAt: new Date().toISOString() };
+    return this.store.mutate<PermissaoDadosRecord, PermissaoDadosRecord>(PERMISSOES, (rows) => ({
+      rows: [...rows.filter((r) => r.userId !== userId || r.clientId !== clientId), rec],
+      result: rec,
+    }));
+  }
+
+  private async apagarPermissoes(quais: (p: PermissaoDadosRecord) => boolean): Promise<void> {
+    await this.store.mutate<PermissaoDadosRecord, true>(PERMISSOES, (rows) => ({ rows: rows.filter((r) => !quais(r)), result: true }));
   }
 
   async listAll(): Promise<GrantRecord[]> {
@@ -103,6 +128,7 @@ export class GrantsService {
       rows: rows.filter((r) => r.clientId !== clientId),
       result: true,
     }));
+    await this.apagarPermissoes((p) => p.clientId === clientId);
   }
 
   /** Remove todas as concessões de um usuário (ao excluí-lo). */
@@ -111,5 +137,6 @@ export class GrantsService {
       rows: rows.filter((r) => r.userId !== userId),
       result: true,
     }));
+    await this.apagarPermissoes((p) => p.userId === userId);
   }
 }

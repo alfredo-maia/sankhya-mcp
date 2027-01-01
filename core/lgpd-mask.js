@@ -23,12 +23,15 @@ const PERSONAL = /(?:^|_)(?:CGC_?CPF|CPF\w*|NOVOCPF|CNPJ\w*|IDENTINSCESTAD|IDENT
 // Salário com os nomes da folha (SALBASE, VLRSALARIO, SALLIQ). SALDO e SALDOANT não são salário; SALANT só é na folha (core/folha.js).
 const SALARIO = /(?:^|_)(?:(?:VLR|VL|VR|MAIOR|MENOR|COMP)?SAL(?:ARIO|BASE(?!ICMS|IPI|PIS|COFINS|ST$)|BRUTO|LIQ|NOVO|HORA|PROFESSOR|AJUSTADO|CALCULADO)\w*|SAL|VLRSALDOSALARIO|PENSAOSAL\w*|PENSALIM|RENDAMENSAL)$/i;
 
-/** Vale o nome final: Parceiro.TELEFONE e DTNASC:ano (resumo do crud) são TELEFONE e DTNASC. */
-export function isPersonalField(name, daFolha = false) {
+/**
+ * Vale o nome final: Parceiro.TELEFONE e DTNASC:ano (resumo do crud) são TELEFONE e DTNASC.
+ * `quais`: o que ainda é escondido desta pessoa: true (tudo), 'cadastro' (contato e documento) ou 'folha' (salário).
+ */
+export function isPersonalField(name, daFolha = false, quais = true) {
     const n = String(name ?? '');
     if (n.length > 256) return false; // maior que qualquer nome do Oracle; a expressão seria lenta
     const campo = n.trim().replace(/:(?:dia|mes|ano)$/i, '').split('.').pop();
-    return (PERSONAL.test(campo) || SALARIO.test(campo) || ehValorDeFolha(campo, daFolha)) && !IMPOSTO.test(campo);
+    return ((quais !== 'folha' && PERSONAL.test(campo)) || (quais !== 'cadastro' && (SALARIO.test(campo) || ehValorDeFolha(campo, daFolha)))) && !IMPOSTO.test(campo);
 }
 
 // VLR_PIS e PISCOFINS são imposto, não o número do trabalhador
@@ -77,14 +80,16 @@ const CNPJ_FMT = /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g;
 const PHONE_FMT = /(?:\+?55\s?)?\(?\b[1-9][1-9]\)?\s?9?\d{4}-\d{4}\b/g;
 const RAW_DOC = /(?<![\d.,/-])\d{11}(?:\d{3})?(?![\d.,/-])/g;
 
+/** CNPJ é dado de empresa e aparece para todos; CGC_CPF guarda os dois documentos, e o CPF continua escondido. */
+const ehCnpj = (nome, v) => /(?:CGC|CNPJ|CPF)/i.test(String(nome ?? '').split('.').pop()) && /^\s*[\d./-]{12,18}\s*$/.test(String(v)) && digits(String(v)).length >= 12 && validCnpj(digits(String(v)).padStart(14, '0'));
+
 /** Padrões pessoais num texto livre. */
 export function maskPatterns(text) {
     return String(text)
         .replace(EMAIL, MASK)
-        .replace(CNPJ_FMT, MASK)
         .replace(CPF_FMT, MASK)
         .replace(PHONE_FMT, MASK)
-        .replace(RAW_DOC, (m) => (validCpf(m) || validCnpj(m) ? MASK : m));
+        .replace(RAW_DOC, (m) => (validCpf(m) ? MASK : m));
 }
 
 // Regra: `campo(nome)` diz o texto que entra no lugar do valor (ou null); `padroes` liga a 2ª camada.
@@ -98,13 +103,13 @@ const PESSOAL = { campo: (n) => (isSecretField(n) || isPersonalField(n) ? MASK :
  */
 export function regraDe({ mascarar, bloquear, segredos = true }, listas = null, daFolha = false, parametros = null) {
     const segredo = (n) => (segredos && isSecretField(n)) || (parametros?.seguro === false && ehTextoDeParametro(n));
-    const campo = (n) => (segredo(n) ? MASK : bloquear && isSensitiveField(n, daFolha) ? BLOQUEADO : mascarar && isPersonalField(n, daFolha) ? MASK : null);
+    const campo = (n) => (segredo(n) ? MASK : bloquear && isSensitiveField(n, daFolha) ? BLOQUEADO : mascarar && isPersonalField(n, daFolha, mascarar) ? MASK : null);
     // linha da TSIPAR com a CHAVE junto: ela diz se o TEXTO é senha
     const daLinha = parametros?.linha ? (chave) => regraDe({ mascarar, bloquear, segredos }, listas, daFolha, { seguro: !parametroSecreto(chave) }) : null;
-    return { campo, segredo, nadaPassa: listas?.length === 0, padroes: !!mascarar, listas, padrao: mascarar || !bloquear ? MASK : BLOQUEADO, daLinha };
+    return { campo, segredo, nadaPassa: listas?.length === 0, padroes: !!mascarar && mascarar !== 'folha', listas, padrao: mascarar || !bloquear ? MASK : BLOQUEADO, daLinha };
 }
 
-const trocar = (v, marca, nome) => (v === null || v === undefined || v === '' || (marca === MASK && (ehImposto(nome, v) || (isSecretField(nome) && naoEhSegredo(nome, v)))) ? v : marca);
+const trocar = (v, marca, nome) => (v === null || v === undefined || v === '' || (marca === MASK && (ehImposto(nome, v) || (!isSecretField(nome) && ehCnpj(nome, v)) || (isSecretField(nome) && naoEhSegredo(nome, v)))) ? v : marca);
 
 function trocarTudo(v, marca, nome, regra) {
     if (Array.isArray(v)) return v.map((x) => trocarTudo(x, marca, nome, regra));
@@ -456,9 +461,14 @@ export function medirTexto(text, relatorio = {}) {
     return m;
 }
 
+// Respostas em que a permissão da pessoa liberou o valor: sempre registradas, mesmo sem a medição ligada.
+const LIBERADAS = new WeakSet();
+export const marcarLiberada = (result) => { if (result && typeof result === 'object') LIBERADAS.add(result); return result; };
+
 /** Trecho da auditoria com a medição, ou {} (desligada, sem resultado ou falha): nunca atrapalha a chamada. */
 export function medidaPara(features, result, args) {
-    if (features?.security?.dadosPessoais !== 'observar' || !Array.isArray(result?.content)) return {};
+    const liberada = LIBERADAS.has(result); const observa = features?.security?.dadosPessoais === 'observar';
+    if (!(observa || liberada) || !Array.isArray(result?.content)) return {};
     try {
         const relatorio = { ranking: categoria([args?.agruparPor ?? []].flat().at(-1)), divisao: categoria(args?.empilharPor) };
         const total = { comuns: {}, sensiveis: {} };
@@ -468,13 +478,15 @@ export function medidaPara(features, result, args) {
             for (const g of ['comuns', 'sensiveis']) for (const [k, n] of Object.entries(m[g])) total[g][k] = (total[g][k] ?? 0) + n;
             if (m.parcial) total.parcial = true;
         }
-        return { dadosPessoais: total };
+        // o nome aparece para todos: sozinho, não conta como dado liberado
+        if (liberada && Object.keys(total.comuns).some((c) => c !== 'NOME')) total.liberado = true;
+        return observa || total.liberado ? { dadosPessoais: total } : {};
     } catch { return {}; }
 }
 
 /** O mesmo, depois de liberar a resposta da ferramenta para quem pediu. */
 export async function medirDepois(features, result, args) {
-    if (features?.security?.dadosPessoais !== 'observar' || !result) return {};
+    if (!result || (features?.security?.dadosPessoais !== 'observar' && !LIBERADAS.has(result))) return {};
     await new Promise((r) => setImmediate(r));
     return medidaPara(features, result, args);
 }

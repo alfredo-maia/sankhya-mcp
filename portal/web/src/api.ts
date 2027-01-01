@@ -494,6 +494,14 @@ export interface ApiLogFilter {
   q?: string;
 }
 
+/** O que a pessoa recebe na conversa com a IA em um cliente; sem registro, nada. */
+export interface PermissaoDados {
+  userId: string;
+  clientId: string;
+  dadosPessoais: boolean;
+  folha: boolean;
+}
+
 export interface GrantRecord {
   id: string;
   userId: string;
@@ -738,6 +746,9 @@ export const api = {
     req<GrantRecord[]>('GET', `/grants/client/${clientId}`),
   listGrantsByUser: (userId: string) =>
     req<GrantRecord[]>('GET', `/grants/user/${userId}`),
+  permissoesDados: (userId: string) => req<PermissaoDados[]>('GET', `/grants/user/${userId}/dados`),
+  salvarPermissaoDados: (userId: string, clientId: string, p: { dadosPessoais: boolean; folha: boolean }) =>
+    req<PermissaoDados>('PUT', `/grants/user/${userId}/dados/${clientId}`, p),
   deleteGrant: (id: string) => req<void>('DELETE', `/grants/${id}`),
 
   // oauth (consentimento do conector)

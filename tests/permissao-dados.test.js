@@ -1,0 +1,100 @@
+// Permissão da pessoa para ver dado pessoal e folha na conversa (docs/specs/221-permissao-dados-pessoais.md).
+import assert from 'node:assert/strict';
+import { checkChannel } from '../core/channel-guard.js';
+import { GUIAS, SERVER_INSTRUCTIONS } from '../core/guias.js';
+import { MASK, medirDepois } from '../core/lgpd-mask.js';
+import { escondeDaPessoa, lerPermissao, ligarPermissao, somaDoQueEsconde } from '../core/permissao-dados.js';
+import { comProtecao } from '../core/protecao-dados.js';
+
+const LIGADA = { mascararDados: true };
+const DIRETOR = { dadosPessoais: true, folha: true }; const VENDEDOR = { dadosPessoais: true, folha: false };
+const RH = { dadosPessoais: false, folha: true }; const NINGUEM = { dadosPessoais: false, folha: false };
+const CPF = '529.982.247-25'; const CNPJ = '11.222.333/0001-81';
+const linha = { NOMEPARC: 'ANA', TELEFONE: '62991230496', EMAIL: 'ana@x.com', CGC_CPF: CPF, VLRSALARIO: 5000, SENHA: 'abc123' };
+const contexto = (pode, security = LIGADA, canal = false) => ({ currentFeatures: () => ({ security }), maskOn: () => canal, pessoaPode: () => pode });
+const pede = async (ctx, args, resposta, name = 'mge_dbexplorer_query') => {
+    let foi = 0;
+    const r = await comProtecao(ctx, { params: { name, arguments: args } }, async () => { foi++; return { content: [{ type: 'text', text: JSON.stringify(resposta) }] }; }, (t) => ({ isError: true, content: [{ type: 'text', text: t }] }), new WeakMap());
+    return { r, foi, t: r.content[0].text, aviso: r.content[1]?.text ?? '' };
+};
+const cru = (pode, canal) => pede(contexto(pode, LIGADA, canal), { entityName: 'Parceiro' }, linha, 'mge_crud_find');
+
+const casos = {
+    async libera() {
+        for (const canal of [false, true]) { // MCP e WhatsApp
+            const v = JSON.parse((await cru(VENDEDOR, canal)).t);
+            assert.deepEqual([v.TELEFONE, v.EMAIL, v.CGC_CPF, v.VLRSALARIO, v.SENHA], [linha.TELEFONE, linha.EMAIL, CPF, MASK, MASK]);
+            const rh = JSON.parse((await cru(RH, canal)).t);
+            assert.deepEqual([rh.TELEFONE, rh.EMAIL, rh.CGC_CPF, rh.VLRSALARIO, rh.SENHA], [MASK, MASK, MASK, 5000, MASK]);
+            const d = JSON.parse((await cru(DIRETOR, canal)).t);
+            assert.deepEqual([d.TELEFONE, d.CGC_CPF, d.VLRSALARIO, d.SENHA], [linha.TELEFONE, CPF, 5000, MASK]);
+        }
+        const sql = 'SELECT F.NOMEFUNC, E.VLREVENTO VALOR FROM TFPFOL E JOIN TFPFUN F ON F.CODFUNC = E.CODFUNC';
+        assert.equal((await pede(contexto(DIRETOR), { sql }, [{ NOMEFUNC: 'ANA', VALOR: 10 }])).foi, 1);
+        assert.equal((await pede(contexto(RH), { sql }, [{ NOMEFUNC: 'ANA', VALOR: 10 }])).foi, 1);
+        assert.equal((await pede(contexto(VENDEDOR), { sql: 'SELECT TELEFONE FONE2 , TELEFONE CONTATO FROM TGFPAR' }, [{ CONTATO: '1' }])).foi, 1);
+    },
+    async esconde() {
+        for (const pode of [NINGUEM, undefined, null, {}, { dadosPessoais: 'true', folha: 1 }]) {
+            const x = await cru(pode); const v = JSON.parse(x.t);
+            assert.deepEqual([v.NOMEPARC, v.TELEFONE, v.EMAIL, v.CGC_CPF, v.VLRSALARIO, v.SENHA], ['ANA', MASK, MASK, MASK, MASK, MASK]);
+            assert.match(x.aviso, /permissão neste cliente.*administrador do portal/); assert.doesNotMatch(x.aviso, /master/i);
+        }
+        assert.equal(JSON.parse((await pede({ currentFeatures: () => ({ security: LIGADA }), maskOn: () => false }, {}, linha, 'mge_crud_find')).t).TELEFONE, MASK, 'sessão sem a informação');
+        // uma permissão não abre a outra por apelido
+        for (const [pode, sql, re] of [
+            [VENDEDOR, 'SELECT E.VLREVENTO X, F.NOMEFUNC FROM TFPFOL E JOIN TFPFUN F ON F.CODFUNC = E.CODFUNC', /folha/],
+            [VENDEDOR, 'SELECT SALBASE X FROM TFPFUN', /RECUSADO/],
+            [RH, 'SELECT TELEFONE X FROM TGFPAR', /RECUSADO/], [RH, 'SELECT (SELECT EMAIL FROM TGFPAR WHERE CODPARC = 1) X FROM DUAL', /RECUSADO/],
+        ]) { const x = await pede(contexto(pode), { sql }, []); assert.equal(x.foi, 0, sql); assert.match(x.t, re); }
+        // apelido que ainda parece valor da folha passa, mas sai escondido
+        assert.equal(JSON.parse((await pede(contexto(VENDEDOR), { sql: 'SELECT CODFUNC, VLREVENTO VALOR2 FROM TFPFOL' }, [{ CODFUNC: 1, VALOR2: 5000 }])).t)[0].VALOR2, MASK);
+        // dado sensível bloqueado pela empresa e senha com outro nome continuam recusados
+        for (const sql of ['SELECT CODSIND FROM TFPFUN', 'SELECT INTERNO X FROM TSIUSU']) assert.equal((await pede(contexto(DIRETOR, { ...LIGADA, bloquearSensiveis: true }), { sql }, [])).foi, 0, sql);
+    },
+    async cnpj() {
+        for (const v of [CNPJ, '11222333000181', 11222333000181]) assert.equal(JSON.parse((await pede(contexto(NINGUEM), {}, { CGC_CPF: v }, 'mge_crud_find')).t).CGC_CPF, v);
+        for (const v of [CPF, '52998224725', 52998224725, '11.222.333/0001-82', `${CNPJ} ${CPF}`]) assert.equal(JSON.parse((await pede(contexto(NINGUEM), {}, { CGC_CPF: v }, 'mge_crud_find')).t).CGC_CPF, MASK, String(v));
+        const x = JSON.parse((await pede(contexto(NINGUEM), {}, { fieldsMetadata: [{ name: 'CGC_CPF' }], rows: [[CNPJ], [CPF]] })).t);
+        assert.deepEqual(x.rows, [[CNPJ], [MASK]]);
+    },
+    async sessao() {
+        for (const mode of ['multi', 'single']) {
+            const acesso = { permissaoDados: lerPermissao(DIRETOR) }; let atual = 'c1';
+            const ctx = { mode, currentClientId: () => atual, agentAccess: acesso, router: { activePermissaoDados: () => acesso.permissaoDados, setActivePermissaoDados: (p) => { acesso.permissaoDados = p; } } };
+            ligarPermissao(ctx);
+            assert.equal(escondeDaPessoa(ctx.pessoaPode()), false);
+            ctx.atualizarPermissao('c2', NINGUEM); assert.equal(escondeDaPessoa(ctx.pessoaPode()), false, 'resposta de outro cliente');
+            ctx.atualizarPermissao('c1', null); assert.equal(escondeDaPessoa(ctx.pessoaPode()), true, 'retirada vale na sessão aberta');
+            ctx.atualizarPermissao('c1', VENDEDOR); assert.equal(escondeDaPessoa(ctx.pessoaPode()), 'folha');
+            atual = null; ctx.atualizarPermissao(null, DIRETOR); assert.equal(escondeDaPessoa(ctx.pessoaPode()), 'folha');
+        }
+        // troca no meio da chamada: vale o que esconde mais
+        for (const ordem of [[DIRETOR, NINGUEM], [NINGUEM, DIRETOR], [VENDEDOR, RH]]) {
+            let i = 0; const ctx = { ...contexto(null), pessoaPode: () => ordem[Math.min(i++, 1)] };
+            const v = JSON.parse((await pede(ctx, { entityName: 'Parceiro' }, linha, 'mge_crud_find')).t); assert.deepEqual([v.TELEFONE, v.VLRSALARIO], [MASK, MASK]);
+        }
+        let i = 0; const x = await pede({ ...contexto(null), pessoaPode: () => [DIRETOR, NINGUEM][Math.min(i++, 1)] }, { sql: 'SELECT TELEFONE X FROM TGFPAR' }, [{ X: '62991230496' }]);
+        assert.ok(x.r.isError); assert.doesNotMatch(x.t, /62991230496/);
+        assert.deepEqual([somaDoQueEsconde('folha', 'cadastro'), somaDoQueEsconde(false, 'folha'), somaDoQueEsconde(false, false), somaDoQueEsconde(true, 'folha')], [true, 'folha', false, true]);
+    },
+    async registro() {
+        const mede = async (pode, resposta, security = LIGADA) => medirDepois({ security }, (await pede(contexto(pode, security), {}, resposta, 'mge_crud_find')).r, {});
+        assert.deepEqual(await mede(VENDEDOR, linha), { dadosPessoais: { comuns: { NOME: 1, TELEFONE: 1, EMAIL: 1, CPF_CNPJ: 1 }, sensiveis: {}, liberado: true } });
+        assert.deepEqual(await mede(VENDEDOR, { NOMEPARC: 'ANA', VLRNOTA: 10 }), {}, 'sem dado pessoal não registra');
+        assert.deepEqual(await mede(NINGUEM, linha), {}, 'sem permissão não há o que registrar');
+        assert.equal((await mede(NINGUEM, linha, { ...LIGADA, dadosPessoais: 'observar' })).dadosPessoais.liberado, undefined);
+        assert.doesNotMatch(JSON.stringify(await mede(DIRETOR, linha)), /ana|62991|529/i, 'só números');
+    },
+    async canal() {
+        const ok = new Set(['mge_crud_find']); const args = { criteriaExpression: "this.TELEFONE LIKE '%0496'" };
+        assert.match(checkChannel('mge_crud_find', args, ok), /Pode ver dados pessoais/); assert.match(checkChannel('mge_crud_find', args, ok, escondeDaPessoa(RH)), /RECUSADO/);
+        for (const p of [VENDEDOR, DIRETOR]) assert.equal(checkChannel('mge_crud_find', args, ok, escondeDaPessoa(p)), null);
+        for (const c of ["this.SENHA = 'x'", '1 = (SELECT 1 FROM DUAL)']) assert.match(checkChannel('mge_crud_find', { criteriaExpression: c }, ok, false), /RECUSADO/);
+    },
+    async instrucao() {
+        for (const t of [SERVER_INSTRUCTIONS, JSON.stringify(GUIAS['dados-pessoais'])]) assert.match(t, /pediu[^.]*consulte e entregue[^]*não recuse/i);
+    },
+};
+const pedidos = process.argv.slice(2);
+for (const nome of pedidos.length ? pedidos : Object.keys(casos)) { await casos[nome](); console.log(`ok ${nome}`); }

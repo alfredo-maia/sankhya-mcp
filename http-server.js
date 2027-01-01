@@ -84,7 +84,7 @@ function certSourceFor(clientId, callQuery, banco = null) {
 // O que a Central fez em cada chamada (vai para a auditoria), pelo objeto da requisição.
 const CENTRAL_DA_CHAMADA = new WeakMap();
 import { medirDepois } from './core/lgpd-mask.js';
-import { comProtecao } from './core/protecao-dados.js';
+import { comProtecao } from './core/protecao-dados.js'; import { escondeDaPessoa, ligarPermissao } from './core/permissao-dados.js';
 import { baseDoGateway, criarArquivos } from './core/arquivos.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
@@ -310,7 +310,7 @@ async function sessionFor(req, res) {
         }
         if (r.verdict === 'ok') {
             entry.checkedAt = pedidoEm;
-            if (entry.ctx) entry.ctx.stepUp = r.stepUp;
+            if (entry.ctx) { entry.ctx.stepUp = r.stepUp; entry.ctx.atualizarPermissao?.(live.clientId, r.permissaoDados); }
         }
     }
     entry.lastActivityAt = Date.now();
@@ -453,7 +453,7 @@ async function buildMcpServerFor(ctx) {
     // Canal WhatsApp: lista de ferramentas e máscara LGPD da credencial (null/false = normal).
     ctx.currentAllowed = () => compileAllowed(
         ctx.mode === 'multi' ? (ctx.router.allowedTools?.() ?? null) : (ctx.agentAccess?.allowedTools ?? null));
-    ctx.maskOn = () => (ctx.mode === 'multi'
+    ligarPermissao(ctx); ctx.maskOn = () => (ctx.mode === 'multi'
         ? ctx.router.activeMaskPersonalData?.() === true
         : ctx.agentAccess?.maskPersonalData === true || Array.isArray(ctx.agentAccess?.allowedTools));
     // Recusa a chamada se citar tabela protegida (texto ou entidade do crud).
@@ -691,7 +691,7 @@ async function buildMcpServerFor(ctx) {
         if (name === 'mge_relatorio_gerar' && ctx.currentAllowed() && ctx.currentFeatures()?.whatsapp?.graficos !== true) {
             return refuse('RECUSADO: gráficos e PDF pelo WhatsApp não estão ligados para esta empresa. O administrador liga em Integrações, na aba do WhatsApp. Responda em texto, com mge_crud_resumir.');
         }
-        const channelRefusal = checkChannel(name, args, ctx.currentAllowed());
+        const channelRefusal = checkChannel(name, args, ctx.currentAllowed(), escondeDaPessoa(ctx.pessoaPode()));
         if (channelRefusal) return refuse(channelRefusal);
 
         // Base de conhecimento (sankhya-ajuda): intercepta ANTES do roteamento e

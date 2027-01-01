@@ -47,7 +47,7 @@ export function compileAllowed(list) {
 /**
  * @returns null (pode seguir) | texto da recusa
  */
-export function checkChannel(name, args, allowed) {
+export function checkChannel(name, args, allowed, esconde = true) {
     if (!allowed) return null;
     if (!allowed.has(name)) {
         return `RECUSADO: a ferramenta ${name} não está disponível pelo WhatsApp. Por este canal só é possível consultar cadastros e movimentos pelos serviços do Sankhya.`;
@@ -64,8 +64,8 @@ export function checkChannel(name, args, allowed) {
         // '%CONSUMO INTERNO%' é valor procurado; INTERNO = ? é filtro pela senha
         if (/[=<>]|LIKE\b|\b(?:IN|IS|BETWEEN|INSTR|SUBSTR)\b/i.test(t) && (t.replace(/'[^']*'/g, ' ').match(WORD) ?? []).some(isSecretField)) return SENHA;
         for (const w of t.match(WORD) ?? []) {
-            if (isPersonalField(w.split('.').pop())) {
-                return `RECUSADO: pelo WhatsApp não é possível filtrar por dado pessoal (${w.split('.').pop().toUpperCase()}).`;
+            if (esconde && isPersonalField(w.split('.').pop(), false, esconde)) {
+                return `RECUSADO: pelo WhatsApp não é possível filtrar por dado pessoal (${w.split('.').pop().toUpperCase()}) sem a permissão "Pode ver dados pessoais" neste cliente.`;
             }
         }
     }

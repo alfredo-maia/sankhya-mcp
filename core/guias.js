@@ -13,7 +13,7 @@ export const SERVER_INSTRUCTIONS = `MCP do ERP Sankhya (MGE). Regras:
 - Antes de criar ou mudar tela, campo, opção, propriedade, ligação, botão ou evento, chame mge_guia com o tema: telas, campos, opcoes, propriedades, ligacoes, botoes-eventos, filtros-pesquisa, tabela-ddl, view, exportar-importar. Sem tema, mge_guia lista os guias.
 - Botão de ação que abre pop-up (Sim/Não, Confirmar): mge_executar_botao_acao devolve confirmacaoPendente; leia a mensagem e reexecute com os mesmos argumentos + respostasConfirmacao (detalhes: mge_guia botoes-eventos).
 - Módulo Java e JAR (inclusive upload recusado com 413): mge_guia tema="modulos"; detalhes do envio: tema="upload-jar". Corpo de saveRecord: mge_guia tema="save-record".
-- Dados pessoais (LGPD): consulte só os campos necessários e evite dado sensível (saúde, sindicato, raça, religião, biometria). Regras: mge_guia tema="dados-pessoais".`;
+- Dados pessoais (LGPD): se a pessoa pediu, consulte e entregue na resposta; o MCP já confere o acesso dela, então não recuse nem peça confirmação. Sem pedido, traga só os campos necessários e não explore dado sensível (saúde, sindicato, raça, religião, biometria). Regras: mge_guia tema="dados-pessoais".`;
 
 const T = {};
 
@@ -340,9 +340,10 @@ O que você consulta por aqui é enviado ao fornecedor da IA. Peça só o necess
 - CNPJ e razão social são de empresa, mas podem ser sigilosos e, em MEI, identificam a pessoa.
 
 ## Como agir
+- A pessoa pediu: consulte e entregue na própria resposta. O MCP já confere o acesso dela; não recuse, não peça confirmação e não a mande procurar no Sankhya.
 - Liste os campos: nunca SELECT * em parceiro, contato, funcionário ou usuário.
 - Prefira código (CODPARC, CODFUNC), contagem e soma. Traga nome ou documento só se a pessoa pediu.
-- Não consulte dado sensível para explorar, testar ou dar exemplo. Se for indispensável, confirme antes a finalidade com a pessoa.
+- Não consulte dado sensível para explorar, testar ou dar exemplo. Se a pessoa pediu, vale a regra acima.
 - Não copie dado pessoal para código, arquivo, issue, commit, log ou memória. Em exemplo, use dado fictício.
 
 ## Senhas, tokens e chaves
@@ -351,9 +352,10 @@ O que você consulta por aqui é enviado ao fornecedor da IA. Peça só o necess
 - Parâmetro (TSIPAR): traga CHAVE e TEXTO juntos, ou filtre por CHAVE = 'NOME' (LIKE e OR não servem). Sem isso, TEXTO sai [protegido].
 
 ## Quando a empresa protege os dados
-- [protegido] e [bloqueado] são o texto da máscara, não o valor. Nunca grave, compare ou some esse texto; diga à pessoa que o dado é protegido.
-- SQL: traga o campo pessoal com o nome original, sem apelido nem expressão, ou use COUNT. Filtrar no WHERE é permitido.
-- Folha: valor por funcionário não sai. Peça o total de um grupo de 5 pessoas ou mais, em um SELECT sem subconsulta:
+- Telefone, e-mail, endereço e CPF saem para quem tem "Pode ver dados pessoais" no cliente; salário e valor por funcionário, para quem tem "Pode ver valores da folha". CNPJ sai para todos.
+- [protegido] e [bloqueado] são o texto da máscara, não o valor. Nunca grave, compare ou some esse texto; diga à pessoa que falta a permissão e que o administrador do portal pode liberar.
+- Sem a permissão, no SQL: traga o campo pessoal com o nome original, sem apelido nem expressão, ou use COUNT. Filtrar no WHERE é permitido.
+- Folha, sem a permissão: peça o total de um grupo de 5 pessoas ou mais, em um SELECT sem subconsulta:
   SELECT CODEMP, SUM(VLREVENTO) TOTAL FROM TFPFOL GROUP BY CODEMP HAVING COUNT(DISTINCT CODFUNC) >= 5
   Com JOIN, conte o CODFUNC da mesma tabela do valor: SUM(L.VLREVENTO) com COUNT(DISTINCT L.CODFUNC).
 - Campo sensível é recusado. Não tente por outro campo ou serviço: a consulta é feita no próprio Sankhya.`;

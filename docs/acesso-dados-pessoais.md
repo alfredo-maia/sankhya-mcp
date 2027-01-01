@@ -2,7 +2,7 @@
 
 [Início](../README.md) · [Dados pessoais e LGPD](lgpd.md) · [Proteção de dados: passo a passo](protecao-dados-passo-a-passo.md)
 
-**Situação em 30/12/2026: planejado, ainda não implementado.** O que vale hoje está em [Dados pessoais e LGPD](lgpd.md).
+**Situação em 31/12/2026:** etapas 1 e 3 implementadas; as demais estão no plano abaixo. O que vale hoje está em [Dados pessoais e LGPD](lgpd.md).
 
 ## O problema
 
@@ -33,6 +33,7 @@ Uma não substitui a outra: a permissão de dado pessoal não libera tela nem li
 
 ### Regras
 
+- Se a pessoa tem o acesso e pede, a IA consulta e entrega, sem recusar nem pedir confirmação.
 - A permissão é por pessoa e por cliente e **começa desligada**. Master e Administrador ligam no portal.
 - Vale também no WhatsApp, que hoje esconde sempre.
 - Cada consulta que entrega dado pessoal fica registrada: quem, quando e de qual cliente, sem o conteúdo.
@@ -78,12 +79,12 @@ Cada etapa que muda o sistema tem SPEC, QA e autorização de publicação próp
 
 ### Etapa 3: permissão por pessoa
 
-- [ ] Criar "Pode ver dados pessoais" e a permissão de folha, por pessoa e por cliente.
-- [ ] Aplicar a permissão na conversa e no WhatsApp, e mostrar o CNPJ a todos.
-- [ ] Registrar as consultas que entregam dado pessoal.
+- [x] Criar "Pode ver dados pessoais" e a permissão de folha, por pessoa e por cliente.
+- [x] Aplicar a permissão na conversa e no WhatsApp, e mostrar o CNPJ a todos.
+- [x] Registrar as consultas que entregam dado pessoal.
 - [ ] Ligar a conferência de tela por pessoa no cliente em que está desligada.
 - [ ] Provar com perfis fictícios: diretor vê telefone e folha; vendedor vê telefone e não vê folha; sem permissão, `[protegido]`; sem a tela no Sankhya, recusado.
-- [ ] Atualizar [Dados pessoais e LGPD](lgpd.md) com o que passou a valer.
+- [x] Atualizar [Dados pessoais e LGPD](lgpd.md) com o que passou a valer.
 
 ### Etapa 4: cliente desativado perde a conexão na hora
 
