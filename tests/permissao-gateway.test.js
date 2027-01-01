@@ -70,6 +70,12 @@ try {
     await ate(() => registros().length >= 2, 6000, 'não registrou');
     assert.deepEqual(registros().map((r) => [r.clientId, r.dadosPessoais?.liberado === true]).sort(), [['a', true], ['b', false]]);
     assert.doesNotMatch(JSON.stringify(registros().map((r) => r.dadosPessoais)), /6299|ANA/);
+    // sem o registro, o dado liberado não sai; o que não depende da permissão segue
+    for (const falha of ['erro', 'rede']) {
+        estado.registroFalha = falha; const r = await ler(unico); assert.match(r, /auditoria falhou/, falha); assert.ok(!r.includes(FONE), falha);
+        assert.match(await ler(varios), /ANA FICTICIA/, `${falha}: sem a permissão, a auditoria não derruba a chamada`);
+    }
+    estado.registroFalha = null; assert.ok((await ler(unico)).includes(FONE), 'auditoria voltou');
     console.log('permissao-gateway: ok');
 } catch (e) { console.error(stderr.slice(-3000)); throw e; } finally {
     for (const c of abertos) await c.close().catch(() => {});

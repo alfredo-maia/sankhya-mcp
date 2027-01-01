@@ -16,6 +16,7 @@ export const INTERNAL_KEY = 'chave-interna-de-teste-123456';
  *   allowedTools?: token -> lista de ferramentas do canal (token do WhatsApp)
  *   permissaoDados?: clientId -> { dadosPessoais, folha } (o que a pessoa recebe na conversa)
  *   foraDoAr?: true = a reconferência da sessão responde 503
+ *   registroFalha?: 'erro' (a auditoria responde 500) | 'rede' (a conexão cai)
  *   conversas?: userId -> clientId -> [{ data, pergunta, resposta }] (histórico do WhatsApp)
  */
 export async function startFakePortal(state) {
@@ -42,6 +43,7 @@ export async function startFakePortal(state) {
                 const r = { ok: true, stepUp: state.stepUp?.[dto.agentToken] ?? null, permissaoDados: state.permissaoDados?.[dto.clientId] ?? null };
                 return state.checkDelayMs ? void setTimeout(() => send(200, r), state.checkDelayMs) : send(200, r);
             }
+            if (req.url === '/internal/tool-call' && state.registroFalha) return state.registroFalha === 'rede' ? req.socket.destroy() : send(500, { message: 'banco fora' });
             if (req.url === '/internal/tool-call') return send(200, { ok: true });
             if (req.url === '/internal/my-clients') {
                 return send(200, {

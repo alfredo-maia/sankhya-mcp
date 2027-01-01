@@ -83,7 +83,7 @@ function certSourceFor(clientId, callQuery, banco = null) {
 }
 // O que a Central fez em cada chamada (vai para a auditoria), pelo objeto da requisição.
 const CENTRAL_DA_CHAMADA = new WeakMap();
-import { medirDepois } from './core/lgpd-registro.js';
+import { medirDepois, soComRegistro } from './core/lgpd-registro.js';
 import { comProtecao } from './core/protecao-dados.js'; import { escondeDaPessoa, ligarPermissao } from './core/permissao-dados.js';
 import { baseDoGateway, criarArquivos } from './core/arquivos.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
@@ -359,7 +359,7 @@ async function auditedCall(ctx, request, handle) {
         : rawArgs;
     const send = async (outcome, detail, result) => {
         const { kind, token } = ctx.identity || {};
-        if (!token) return;
+        if (!token) return false;
         const ms = Date.now() - t0;
         const clientId = ctx.currentClientId?.() || undefined;
         // Central de Certificações em observação: a resposta já saiu; aqui só completa a auditoria.
@@ -367,9 +367,9 @@ async function auditedCall(ctx, request, handle) {
         const integracao = await Promise.resolve(ctx.integracao?.()).catch(() => null);
         const certificacao = await observada; const medida = await medirDepois(empresa0 === ctx.currentClientId?.() && recursos, result, args);
         // Dados pessoais (docs/lgpd.md): conta depois de a resposta sair; se a empresa mudou no meio, não conta.
-        callPortalInternal('/internal/tool-call', {
+        return callPortalInternal('/internal/tool-call', {
             ...(kind === 'oauth' ? { oauthToken: token } : { agentToken: token }),
-            clientId,
+            clientId: medida.dadosPessoais?.liberado ? empresa0 : clientId,
             // modo API Gateway: usuário do Sankhya que executou a chamada
             ...(integracao ? { integracaoCodUsu: integracao.codUsu } : {}),
             ...(certificacao ? { certificacao } : {}), ...medida,
@@ -380,13 +380,13 @@ async function auditedCall(ctx, request, handle) {
             rows: result ? (countRows(result) ?? undefined) : undefined,
             ms,
             sessionId: ctx.uploadOwner,
-        }).then((r) => r.text()).catch(() => { /* auditoria nunca derruba a chamada */ });
+        }).then(async (r) => { await r.text(); return r.ok === true; }).catch(() => false); // só a resposta com dado liberado depende do registro
     };
     try {
         const result = await handle(request);
         if (REFUSALS.has(result)) send('recusa', REFUSALS.get(result), null);
         else if (result?.isError) send('erro', result.content?.map((c) => c.text || '').join(' ').slice(0, 400), null);
-        else send('ok', null, result);
+        else return await soComRegistro(result, send('ok', null, result));
         return result;
     } catch (e) {
         send('erro', e?.message || String(e), null);

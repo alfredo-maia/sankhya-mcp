@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { checkChannel } from '../core/channel-guard.js';
 import { GUIAS, SERVER_INSTRUCTIONS } from '../core/guias.js';
 import { MASK } from '../core/lgpd-mask.js';
-import { medirDepois } from '../core/lgpd-registro.js';
+import { medirDepois, soComRegistro } from '../core/lgpd-registro.js';
 import { escondeDaPessoa, lerPermissao, ligarPermissao, somaDoQueEsconde } from '../core/permissao-dados.js';
 import { comProtecao } from '../core/protecao-dados.js';
 
@@ -59,7 +59,7 @@ const casos = {
         // texto livre: pontuação da frase não deixa o CPF passar, e CNPJ que não confere continua escondido
         for (const canal of [false, true]) for (const [de, para] of [[`cnpj ${CNPJ}, cpf 52998224725.`, `cnpj ${CNPJ}, cpf ${MASK}.`], ['cpf 52998224725, cnpj 11222333000181.', `cpf ${MASK}, cnpj 11222333000181.`], ['(52998224725)', `(${MASK})`], ['cnpj 11.222.333/0001-82', `cnpj ${MASK}`], ['vlr 12345678901.50 e 0.52998224725', 'vlr 12345678901.50 e 0.52998224725'],
             ...['-', '/', ',', ';', ':', '|', '#', '_', '=', '"', '1,', 'x'].flatMap((s) => [[`a${s}52998224725`, `a${s}${MASK}`], [`52998224725${[...s].reverse().join('')}`, `${MASK}${[...s].reverse().join('')}`]]),
-            ...['529982247-25', '529.982.247/25', '529 982 247 25', '529.982.24725', '529982247 25'].map((c) => [`doc ${c}.`, `doc ${MASK}.`])]) {
+            ...['529982247-25', '529.982.247/25', '529 982 247 25', '529.982.24725', '529982247 25', '529-982-247-25', '529/982/247/25', '529_982_247_25', '529, 982, 247, 25', '529 . 982 . 247 - 25'].map((c) => [`doc ${c}.`, `doc ${MASK}.`])]) {
             assert.equal(JSON.parse((await pede(contexto(NINGUEM, LIGADA, canal), {}, { OBSERVACAO: de }, 'mge_crud_find')).t).OBSERVACAO, para);
         }
         const x = JSON.parse((await pede(contexto(NINGUEM), {}, { fieldsMetadata: [{ name: 'CGC_CPF' }], rows: [[CNPJ], [CPF]] })).t);
@@ -115,7 +115,12 @@ const casos = {
         assert.deepEqual(await comuns(VENDEDOR, 'SELECT TELEFONE A, FAX B, CODPARC C FROM TGFPAR', cinco({ A: '1', B: '2', C: 3 })), { OUTROS: 10 });
         assert.deepEqual(await comuns(VENDEDOR, 'SELECT TELEFONE NOME FROM TGFPAR', cinco({ NOME: '62991230496' })), { OUTROS: 5 }, 'apelido de outra categoria');
         assert.deepEqual(await comuns(RH, 'SELECT CODFUNC, VLREVENTO VALOR FROM TFPFOL', cinco({ CODFUNC: 1, VALOR: 10 })), { OUTROS: 5 });
+        for (const vazia of [[], { fieldsMetadata: [{ name: 'CONTATO' }], rows: [] }, [{ CONTATO: null }]]) assert.deepEqual(await comSql(VENDEDOR, 'SELECT TELEFONE CONTATO FROM TGFPAR', vazia), {}, 'sem linha, nada foi entregue');
         assert.deepEqual(await comSql(DIRETOR, 'SELECT VLRNOTA X FROM TGFCAB', [{ X: 10 }]), {});
+        // dado liberado só sai com o registro feito; o resto não espera por ele
+        const nunca = new Promise(() => {}); const livre = (await pede(contexto(VENDEDOR), {}, { NOMEPARC: 'ANA' }, 'mge_crud_find')).r; assert.equal(await soComRegistro(livre, nunca), livre);
+        const solta = (await pede(contexto(VENDEDOR), {}, linha, 'mge_crud_find')).r; assert.equal(await soComRegistro(solta, Promise.resolve(true)), solta);
+        for (const falha of [Promise.resolve(false), Promise.resolve(undefined), Promise.reject(new Error('rede'))]) { const x = await soComRegistro(solta, falha); assert.ok(x.isError); assert.doesNotMatch(JSON.stringify(x), /62991|a@b|529/); }
         assert.doesNotMatch(JSON.stringify(await mede(DIRETOR, linha)), /ana|62991|529/i, 'só números');
     },
     async canal() {

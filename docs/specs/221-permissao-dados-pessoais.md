@@ -31,7 +31,7 @@ Sem a permissão, com resposta incompleta do portal ou com valor que não seja `
 
 ### AC-03: CNPJ para todos
 
-CNPJ com dígito verificador válido aparece, em texto, número ou coluna. CPF, CNPJ inválido e texto com CPF junto, não, inclusive em texto livre, com qualquer pontuação em volta ou no meio. Só o número com ponto decimal fica de fora. Número de 14 dígitos sem formatação que não é CNPJ não é tratado como documento.
+CNPJ com dígito verificador válido aparece, em texto, número ou coluna. CPF, CNPJ inválido e texto com CPF junto, não, inclusive em texto livre, com qualquer pontuação em volta ou no meio (até três sinais entre os grupos). Só o número com ponto decimal fica de fora. Número de 14 dígitos sem formatação que não é CNPJ não é tratado como documento.
 
 **Prova:** `node tests/permissao-dados.test.js cnpj`
 
@@ -47,7 +47,7 @@ A parte de ponta a ponta roda no teste de isolamento do CI (`node tests/e2e/tena
 
 ### AC-05: consulta com dado liberado fica registrada
 
-A auditoria da chamada guarda quem, quando, cliente e a quantidade por categoria, com a marca de liberado, sem nome de campo nem valor. Dado pedido com apelido conta valor por valor, na categoria `OUTROS`; quando não dá para saber qual coluna é, contam todas as de nome desconhecido.
+A auditoria da chamada guarda quem, quando, cliente e a quantidade por categoria, com a marca de liberado, sem nome de campo nem valor. Dado pedido com apelido conta valor por valor, na categoria `OUTROS`; quando não dá para saber qual coluna é, contam todas as de nome desconhecido. A resposta com dado liberado só sai depois de registrada: se o registro falha, a pessoa recebe o aviso para tentar de novo, sem o dado. Consulta sem nenhum valor entregue não conta como liberada.
 
 **Prova:** `node tests/permissao-dados.test.js registro && node tests/permissao-gateway.test.js`
 

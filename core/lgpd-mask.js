@@ -80,7 +80,7 @@ const CNPJ_FMT = /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g;
 const PHONE_FMT = /(?:\+?55\s?)?\(?\b[1-9][1-9]\)?\s?9?\d{4}-\d{4}\b/g;
 // Qualquer pontuação em volta ou no meio; o dígito verificador separa CPF de outro número. Só o ponto decimal
 // (0.52998224725) tira o número da conta.
-const CPF_SOLTO = /(?<!\d|\d\.)\d{3}[. ]?\d{3}[. ]?\d{3}[-./ ]?\d{2}(?!\d|\.\d)/g;
+const CPF_SOLTO = /(?<!\d|\d\.)\d{3}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{2}(?!\d|\.\d)/g;
 const CNPJ_SOLTO = /(?<!\d|\d\.)\d{14}(?!\d|\.\d)/g;
 
 /** CNPJ é dado de empresa e aparece para todos; CGC_CPF guarda os dois documentos, e o CPF continua escondido. */
