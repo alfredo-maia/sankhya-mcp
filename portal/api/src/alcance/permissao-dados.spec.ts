@@ -79,4 +79,18 @@ describe('permissão de dados na conversa', () => {
     expect(r.texto).toMatch(/permissao-dados/);
     expect(r.texto).toMatch(/dados pessoais=sim folha=não/);
   });
+
+  it('sem conseguir registrar na auditoria, a permissão não muda', async () => {
+    const valores = async () => (await ver(p.admin, maria)).filter((x: any) => x.clientId === comum).map((x: any) => [x.dadosPessoais, x.folha]);
+    await ligar(p.admin, maria, comum, { dadosPessoais: false, folha: false });
+    const original = p.store.append.bind(p.store);
+    const falha = jest.spyOn(p.store, 'append').mockImplementation(async (c: string, d: any) => {
+      if (c === 'audit' || d?.action === 'permissao-dados') throw new Error('banco fora');
+      return original(c, d);
+    });
+    try {
+      expect((await ligar(p.admin, maria, comum, { dadosPessoais: true, folha: true })).status).toBe(500);
+    } finally { falha.mockRestore(); }
+    expect(await valores()).toEqual([[false, false]]);
+  });
 });

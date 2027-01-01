@@ -83,7 +83,7 @@ function certSourceFor(clientId, callQuery, banco = null) {
 }
 // O que a Central fez em cada chamada (vai para a auditoria), pelo objeto da requisição.
 const CENTRAL_DA_CHAMADA = new WeakMap();
-import { medirDepois } from './core/lgpd-mask.js';
+import { medirDepois } from './core/lgpd-registro.js';
 import { comProtecao } from './core/protecao-dados.js'; import { escondeDaPessoa, ligarPermissao } from './core/permissao-dados.js';
 import { baseDoGateway, criarArquivos } from './core/arquivos.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
@@ -301,17 +301,17 @@ async function sessionFor(req, res) {
         // Reconfere também a empresa ativa: concessão removida, cliente inativo ou escrita
         // rebaixada para leitura derrubam a sessão aberta.
         const live = entry.ctx ? { clientId: entry.ctx.currentClientId?.(), access: entry.ctx.currentAccess?.() } : {};
-        const r = await checkIdentity({ ...credOf(req.identity), ...fromOf(req), ...live });
+        const permissao = entry.ctx?.conferirPermissao?.(); const r = await checkIdentity({ ...credOf(req.identity), ...fromOf(req), ...live });
         if (r.verdict === 'revoked') {
             sessions.delete(sessionId);
             entry.transport.close().catch(() => {});
             rejectUnauthorized(res, "A credencial ou o acesso desta sessão foi revogado ou mudou. Conecte de novo.");
             return null;
         }
-        if (r.verdict === 'unknown') entry.ctx?.atualizarPermissao?.(live.clientId, null); // portal fora do ar: esconde até ele responder
+        if (r.verdict === 'unknown') permissao?.(null); // portal fora do ar: esconde até ele responder
         if (r.verdict === 'ok') {
             entry.checkedAt = pedidoEm;
-            if (entry.ctx) { entry.ctx.stepUp = r.stepUp; entry.ctx.atualizarPermissao?.(live.clientId, r.permissaoDados); }
+            if (entry.ctx) { entry.ctx.stepUp = r.stepUp; permissao?.(r.permissaoDados); }
         }
     }
     entry.lastActivityAt = Date.now();

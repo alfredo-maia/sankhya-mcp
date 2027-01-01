@@ -78,8 +78,10 @@ const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2
 const CPF_FMT = /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g;
 const CNPJ_FMT = /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g;
 const PHONE_FMT = /(?:\+?55\s?)?\(?\b[1-9][1-9]\)?\s?9?\d{4}-\d{4}\b/g;
-// ponto ou vírgula depois do número é pontuação da frase, salvo se vier outro dígito (1.234,56)
-const RAW_DOC = /(?<![\d/-]|\d[.,])\d{11}(?:\d{3})?(?![\d/-]|[.,]\d)/g;
+// Qualquer pontuação em volta ou no meio; o dígito verificador separa CPF de outro número. Só o ponto decimal
+// (0.52998224725) tira o número da conta.
+const CPF_SOLTO = /(?<!\d|\d\.)\d{3}[. ]?\d{3}[. ]?\d{3}[-./ ]?\d{2}(?!\d|\.\d)/g;
+const CNPJ_SOLTO = /(?<!\d|\d\.)\d{14}(?!\d|\.\d)/g;
 
 /** CNPJ é dado de empresa e aparece para todos; CGC_CPF guarda os dois documentos, e o CPF continua escondido. */
 const ehCnpj = (nome, v) => /(?:CGC|CNPJ|CPF)/i.test(String(nome ?? '').split('.').pop()) && /^\s*[\d./-]{12,18}\s*$/.test(String(v)) && digits(String(v)).length >= 12 && validCnpj(digits(String(v)).padStart(14, '0'));
@@ -91,7 +93,7 @@ export function maskPatterns(text) {
         .replace(CNPJ_FMT, (m) => (validCnpj(digits(m)) ? m : MASK))
         .replace(CPF_FMT, MASK)
         .replace(PHONE_FMT, MASK)
-        .replace(RAW_DOC, (m) => (validCpf(m) ? MASK : m));
+        .replace(CPF_SOLTO, (m) => (validCpf(digits(m)) ? MASK : m));
 }
 
 // Regra: `campo(nome)` diz o texto que entra no lugar do valor (ou null); `padroes` liga a 2ª camada.
@@ -384,7 +386,7 @@ export function isSensitiveField(name, daFolha = false) {
     return categoria(n)?.[0] === 'sensiveis' || ehCidDaFolha(n.slice(-128).split('.').pop(), daFolha);
 }
 
-function categoria(nome) {
+export function categoria(nome) {
     const n = String(nome ?? '').trim().split('.').pop(); // Parceiro.NOMEPARC → NOMEPARC
     if (n.length > 128) return null; // maior que qualquer nome do Oracle
     for (const [cat, re] of SENSIVEIS) if (re.test(n)) return ['sensiveis', cat];
@@ -398,6 +400,9 @@ function categoria(nome) {
  */
 export function medirTexto(text, relatorio = {}) {
     let doNome = relatorio.ranking;
+    // `outros(coluna)`: dado pessoal entregue com apelido, que o nome não revela
+    const simples = (v) => v === null || typeof v !== 'object' || Object.keys(v).join() === '$';
+    const qual = (nome, v = null) => (relatorio.outros && nome && simples(v) && relatorio.outros(String(nome)) ? ['comuns', 'OUTROS'] : categoria(nome));
     const m = { comuns: {}, sensiveis: {} };
     const soma = (grupo, cat, n = 1) => { if (n) m[grupo][cat] = (m[grupo][cat] ?? 0) + n; };
     const vazio = (v) => v === null || v === undefined || String(v).trim() === '' || String(v).includes(MASK) || String(v).includes(BLOQUEADO);
@@ -408,7 +413,7 @@ export function medirTexto(text, relatorio = {}) {
         tira('EMAIL', M_EMAIL);
         tira('CPF_CNPJ', CNPJ_FMT); tira('CPF_CNPJ', CPF_FMT);
         tira('TELEFONE', PHONE_FMT);
-        tira('CPF_CNPJ', RAW_DOC, (x) => validCpf(x) || validCnpj(x));
+        tira('CPF_CNPJ', CPF_SOLTO, (x) => validCpf(digits(x))); tira('CPF_CNPJ', CNPJ_SOLTO, validCnpj);
     }
     function campo(cat, v) {
         if (Array.isArray(v)) v.forEach((x) => campo(cat, x));
@@ -419,12 +424,12 @@ export function medirTexto(text, relatorio = {}) {
         const nomes = [...t.matchAll(M_CAMPOS)].map((x) => x[1]);
         const resto = t.replace(M_ELEMENTO, (_, tag, corpo) => {
             const pos = /^f(\d+)$/.exec(tag);
-            const cat = categoria(pos && nomes.length ? nomes[Number(pos[1])] : tag);
+            const cat = qual(pos && nomes.length ? nomes[Number(pos[1])] : tag);
             const v = corpo.replace(/^<!\[CDATA\[|\]\]>$/g, '');
             if (cat) campo(cat, v); else solto(v);
             return ' ';
         }).replace(M_ATRIBUTO, (_, nome, v) => {
-            const cat = categoria(nome);
+            const cat = qual(nome);
             if (cat) campo(cat, v); else solto(v);
             return ' ';
         });
@@ -438,11 +443,11 @@ export function medirTexto(text, relatorio = {}) {
         if (!v || typeof v !== 'object') return;
         const meta = v.metadata?.fields?.field;
         const pos = meta ? [meta].flat().map(nomeDoCampo) : nomes;
-        const cats = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => categoria(f?.name)) : null;
+        const cats = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => qual(f?.name)) : null;
         for (const [k, x] of Object.entries(v)) {
             if (k === 'metadata' && meta) continue;
             const f = pos && /^f(\d+)$/i.exec(k);
-            const cat = k === 'parceiro' ? ['comuns', 'NOME'] : k === 'nome' && doNome ? doNome : categoria(f ? pos[Number(f[1])] : k);
+            const cat = k === 'parceiro' ? ['comuns', 'NOME'] : k === 'nome' && doNome ? doNome : qual(f ? pos[Number(f[1])] : k, x);
             if (cat) campo(cat, x);
             else if (k === 'rows' && cats && Array.isArray(x)) {
                 for (const linha of x) {
@@ -461,39 +466,4 @@ export function medirTexto(text, relatorio = {}) {
     if (t.length > MAX_MEDIDO) { t = t.slice(0, MAX_MEDIDO); m.parcial = true; }
     xml(t);
     return m;
-}
-
-// Respostas em que a permissão da pessoa liberou o valor: sempre registradas, mesmo sem a medição ligada.
-// O teste compara com o que sairia sem a permissão, e roda só depois de a resposta sair.
-const LIBERADAS = new WeakMap();
-export const marcarLiberada = (result, liberou) => { if (result && typeof result === 'object') LIBERADAS.set(result, liberou); return result; };
-
-/** Trecho da auditoria com a medição, ou {} (desligada, sem resultado ou falha): nunca atrapalha a chamada. */
-export function medidaPara(features, result, args) {
-    const observa = features?.security?.dadosPessoais === 'observar';
-    if (!(observa || LIBERADAS.has(result)) || !Array.isArray(result?.content)) return {};
-    try {
-        const liberada = LIBERADAS.get(result)?.() === true;
-        if (!observa && !liberada) return {};
-        const relatorio = { ranking: categoria([args?.agruparPor ?? []].flat().at(-1)), divisao: categoria(args?.empilharPor) };
-        const total = { comuns: {}, sensiveis: {} };
-        for (const c of result.content) {
-            if (c?.type !== 'text') continue;
-            const m = medirTexto(c.text, relatorio);
-            for (const g of ['comuns', 'sensiveis']) for (const [k, n] of Object.entries(m[g])) total[g][k] = (total[g][k] ?? 0) + n;
-            if (m.parcial) total.parcial = true;
-        }
-        if (liberada) {
-            total.liberado = true; // com apelido (TELEFONE CONTATO), o nome não diz a categoria
-            if (!Object.keys(total.comuns).some((c) => c !== 'NOME')) total.comuns.OUTROS = 1;
-        }
-        return { dadosPessoais: total };
-    } catch { return {}; }
-}
-
-/** O mesmo, depois de liberar a resposta da ferramenta para quem pediu. */
-export async function medirDepois(features, result, args) {
-    if (!result || (features?.security?.dadosPessoais !== 'observar' && !LIBERADAS.has(result))) return {};
-    await new Promise((r) => setImmediate(r));
-    return medidaPara(features, result, args);
 }

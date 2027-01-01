@@ -31,13 +31,13 @@ Sem a permissão, com resposta incompleta do portal ou com valor que não seja `
 
 ### AC-03: CNPJ para todos
 
-CNPJ com dígito verificador válido aparece, em texto, número ou coluna. CPF, CNPJ inválido e texto com CPF junto, não, inclusive em texto livre com pontuação em volta. Número de 14 dígitos sem formatação que não é CNPJ não é tratado como documento.
+CNPJ com dígito verificador válido aparece, em texto, número ou coluna. CPF, CNPJ inválido e texto com CPF junto, não, inclusive em texto livre, com qualquer pontuação em volta ou no meio. Só o número com ponto decimal fica de fora. Número de 14 dígitos sem formatação que não é CNPJ não é tratado como documento.
 
 **Prova:** `node tests/permissao-dados.test.js cnpj`
 
 ### AC-04: a mudança vale na sessão aberta
 
-Permissão retirada no portal vale na sessão já aberta, na reconferência seguinte. Com o portal fora do ar, a sessão segue, mas o dado sai escondido até ele responder. Se ela ou a empresa muda durante a chamada, vale a regra que esconde mais.
+Permissão retirada no portal vale na sessão já aberta, na reconferência seguinte. Com o portal fora do ar, a sessão segue, mas o dado sai escondido até ele responder. Com chamadas ao mesmo tempo, a resposta atrasada do portal pode tirar a permissão, mas não devolver. Se ela ou a empresa muda durante a chamada, vale a regra que esconde mais.
 
 Com portal e MCP reais, ligar libera e desligar esconde na mesma sessão, no agente e no WhatsApp.
 
@@ -47,7 +47,7 @@ A parte de ponta a ponta roda no teste de isolamento do CI (`node tests/e2e/tena
 
 ### AC-05: consulta com dado liberado fica registrada
 
-A auditoria da chamada guarda quem, quando, cliente e a quantidade por categoria, com a marca de liberado, sem nome de campo nem valor. Dado pedido com apelido também é registrado, na categoria `OUTROS`.
+A auditoria da chamada guarda quem, quando, cliente e a quantidade por categoria, com a marca de liberado, sem nome de campo nem valor. Dado pedido com apelido conta valor por valor, na categoria `OUTROS`; quando não dá para saber qual coluna é, contam todas as de nome desconhecido.
 
 **Prova:** `node tests/permissao-dados.test.js registro && node tests/permissao-gateway.test.js`
 
@@ -59,7 +59,7 @@ As instruções do MCP e o guia dizem para consultar e entregar quando a pessoa 
 
 ### AC-07: só quem administra liga, no próprio alcance
 
-Operador e Leitor não ligam. O Administrador não alcança Cliente Especial nem Master, que respondem como inexistentes. Quem não tem acesso ao cliente não recebe a permissão, e a permissão pertence àquela concessão: retirado o acesso, conceder de novo não a devolve, mesmo que a limpeza tenha parado no meio. Cada mudança fica na auditoria.
+Operador e Leitor não ligam. O Administrador não alcança Cliente Especial nem Master, que respondem como inexistentes. Quem não tem acesso ao cliente não recebe a permissão, e a permissão pertence àquela concessão: retirado o acesso, conceder de novo não a devolve, mesmo que a limpeza tenha parado no meio. Cada mudança é registrada na auditoria antes de valer: sem o registro, a permissão não muda.
 
 **Prova:** `npm --prefix portal/api test -- permissao-dados`
 

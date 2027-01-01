@@ -8,7 +8,8 @@
 // antes de sair: o valor voltaria sem ser reconhecido.
 
 import { separarNomes } from './xml-mascara.js';
-import { BLOQUEADO, MASK, isPersonalField, isSensitiveField, marcarLiberada, maskResult, maskSegredos, regraDe } from './lgpd-mask.js';
+import { BLOQUEADO, MASK, isPersonalField, isSensitiveField, maskResult, maskSegredos, regraDe } from './lgpd-mask.js';
+import { marcarLiberada } from './lgpd-registro.js';
 import { MINIMO_PESSOAS, citaFolha, semTotaisDeFolha } from './folha.js';
 import { TABELA_COM_SEGREDO, apelidoEsconde, ehTextoDeParametro, isSecretField, leParametros } from './segredos.js';
 import { escondeDaPessoa, somaDoQueEsconde } from './permissao-dados.js';
@@ -268,6 +269,23 @@ function sqls(name, args) {
     return textos(args.payload).filter((t) => /\bselect\b/i.test(t));
 }
 
+/**
+ * Quais colunas da resposta são dado pessoal com apelido (TELEFONE CONTATO). Troca os nomes por um que a análise
+ * reconhece e devolve um de cada vez: se o SQL volta a esconder o dado, é ele. Na dúvida, conta todas.
+ */
+function apelidosPessoais(name, args, colunas) {
+    const daFolha = citaFolha(textos(args, true)); const consultas = sqls(name, args);
+    const candidatas = colunas.filter((c) => !isPersonalField(c, daFolha));
+    const escapa = (trocadas) => {
+        const nomes = trocadas.map((c) => c.replace(/[^\w ]/g, '\\$&')).sort((a, b) => b.length - a.length).join('|');
+        const re = nomes ? new RegExp(`(?<![\\w$#])(?:${nomes})(?![\\w$#])`, 'gi') : null;
+        return consultas.some((t) => sqlRenomeiaPessoal(re ? t.replace(re, 'TELEFONE') : t, daFolha));
+    };
+    const achadas = candidatas.length > 80 || escapa(candidatas) ? [] : candidatas.filter((c) => escapa(candidatas.filter((x) => x !== c)));
+    const s = new Set(achadas.length ? achadas : candidatas);
+    return (c) => s.has(c);
+}
+
 /** A resposta traz valores da folha por funcionário? Total por grupo, já conferido, não. */
 function respostaDaFolha(name, args) {
     const daFolha = citaFolha(textos(args, true));
@@ -382,8 +400,9 @@ export async function comProtecao(ctx, request, chamar, recusar, recusas) {
     const listas = name === 'mge_generic_raw_service' ? listasPedidas(abertos.payload, prot, parametros) : listasPedidas(abertos, { segredos: prot.segredos }, parametros);
     // o que esta resposta mostra e não mostraria sem a permissão: apelido aceito ou campo sem máscara
     const liberou = () => {
-        const cheia = { ...prot, mascarar: true }; const com = (q) => JSON.stringify(maskResult(result, regraDe(q, listas, respostaDaFolha(name, abertos), parametros)).content);
-        return !!recusaDaProtecao(name, args ?? {}, cheia) || com(cheia) !== com(prot);
+        const cheia = { ...prot, mascarar: true }; const marcas = (q) => JSON.stringify(maskResult(result, regraDe(q, listas, respostaDaFolha(name, abertos), parametros)).content).split(MASK).length;
+        const escondidos = marcas(cheia) - marcas(prot); const comApelido = !!recusaDaProtecao(name, args ?? {}, cheia);
+        return escondidos > 0 || comApelido ? { escondidos, apelidos: comApelido ? (colunas) => apelidosPessoais(name, abertos, colunas) : null } : null;
     };
     const entregar = (r) => (antes.protege && antes.mascarar !== true && prot.mascarar !== true ? marcarLiberada(comAviso(r, prot), liberou) : comAviso(r, prot));
     if (!(prot.mascarar || prot.bloquear || prot.segredos)) return entregar(result);

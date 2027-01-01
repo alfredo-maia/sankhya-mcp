@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { checkChannel } from '../core/channel-guard.js';
 import { GUIAS, SERVER_INSTRUCTIONS } from '../core/guias.js';
-import { MASK, medirDepois } from '../core/lgpd-mask.js';
+import { MASK } from '../core/lgpd-mask.js';
+import { medirDepois } from '../core/lgpd-registro.js';
 import { escondeDaPessoa, lerPermissao, ligarPermissao, somaDoQueEsconde } from '../core/permissao-dados.js';
 import { comProtecao } from '../core/protecao-dados.js';
 
@@ -56,7 +57,9 @@ const casos = {
         for (const v of [CNPJ, '11222333000181', 11222333000181]) assert.equal(JSON.parse((await pede(contexto(NINGUEM), {}, { CGC_CPF: v }, 'mge_crud_find')).t).CGC_CPF, v);
         for (const v of [CPF, '52998224725', 52998224725, '11.222.333/0001-82', `${CNPJ} ${CPF}`]) assert.equal(JSON.parse((await pede(contexto(NINGUEM), {}, { CGC_CPF: v }, 'mge_crud_find')).t).CGC_CPF, MASK, String(v));
         // texto livre: pontuação da frase não deixa o CPF passar, e CNPJ que não confere continua escondido
-        for (const canal of [false, true]) for (const [de, para] of [[`cnpj ${CNPJ}, cpf 52998224725.`, `cnpj ${CNPJ}, cpf ${MASK}.`], ['cpf 52998224725, cnpj 11222333000181.', `cpf ${MASK}, cnpj 11222333000181.`], ['(52998224725)', `(${MASK})`], ['cnpj 11.222.333/0001-82', `cnpj ${MASK}`], ['vlr 12345678901.50 e 1,52998224725', 'vlr 12345678901.50 e 1,52998224725']]) {
+        for (const canal of [false, true]) for (const [de, para] of [[`cnpj ${CNPJ}, cpf 52998224725.`, `cnpj ${CNPJ}, cpf ${MASK}.`], ['cpf 52998224725, cnpj 11222333000181.', `cpf ${MASK}, cnpj 11222333000181.`], ['(52998224725)', `(${MASK})`], ['cnpj 11.222.333/0001-82', `cnpj ${MASK}`], ['vlr 12345678901.50 e 0.52998224725', 'vlr 12345678901.50 e 0.52998224725'],
+            ...['-', '/', ',', ';', ':', '|', '#', '_', '=', '"', '1,', 'x'].flatMap((s) => [[`a${s}52998224725`, `a${s}${MASK}`], [`52998224725${[...s].reverse().join('')}`, `${MASK}${[...s].reverse().join('')}`]]),
+            ...['529982247-25', '529.982.247/25', '529 982 247 25', '529.982.24725', '529982247 25'].map((c) => [`doc ${c}.`, `doc ${MASK}.`])]) {
             assert.equal(JSON.parse((await pede(contexto(NINGUEM, LIGADA, canal), {}, { OBSERVACAO: de }, 'mge_crud_find')).t).OBSERVACAO, para);
         }
         const x = JSON.parse((await pede(contexto(NINGUEM), {}, { fieldsMetadata: [{ name: 'CGC_CPF' }], rows: [[CNPJ], [CPF]] })).t);
@@ -68,10 +71,19 @@ const casos = {
             const ctx = { mode, currentClientId: () => atual, agentAccess: acesso, router: { activePermissaoDados: () => acesso.permissaoDados, setActivePermissaoDados: (p) => { acesso.permissaoDados = p; } } };
             ligarPermissao(ctx);
             assert.equal(escondeDaPessoa(ctx.pessoaPode()), false);
-            ctx.atualizarPermissao('c2', NINGUEM); assert.equal(escondeDaPessoa(ctx.pessoaPode()), false, 'resposta de outro cliente');
-            ctx.atualizarPermissao('c1', null); assert.equal(escondeDaPessoa(ctx.pessoaPode()), true, 'retirada vale na sessão aberta');
-            ctx.atualizarPermissao('c1', VENDEDOR); assert.equal(escondeDaPessoa(ctx.pessoaPode()), 'folha');
-            atual = null; ctx.atualizarPermissao(null, DIRETOR); assert.equal(escondeDaPessoa(ctx.pessoaPode()), 'folha');
+            const esconde = () => escondeDaPessoa(ctx.pessoaPode());
+            atual = 'c2'; const doOutro = ctx.conferirPermissao(); atual = 'c1';
+            doOutro(NINGUEM); assert.equal(esconde(), false, 'resposta de outro cliente');
+            ctx.conferirPermissao()(null); assert.equal(esconde(), true, 'retirada vale na sessão aberta');
+            ctx.conferirPermissao()(VENDEDOR); assert.equal(esconde(), 'folha');
+            // duas reconferências ao mesmo tempo, respostas fora de ordem: a atrasada tira, mas não devolve
+            let [velha, nova] = [ctx.conferirPermissao(), ctx.conferirPermissao()];
+            nova(NINGUEM); velha(DIRETOR); assert.equal(esconde(), true, 'a atrasada não devolve');
+            ctx.conferirPermissao()(DIRETOR); assert.equal(esconde(), false, 'a seguinte volta a valer');
+            [velha, nova] = [ctx.conferirPermissao(), ctx.conferirPermissao()];
+            nova(DIRETOR); velha(NINGUEM); assert.equal(esconde(), true, 'a atrasada tira');
+            ctx.conferirPermissao()(VENDEDOR);
+            atual = null; ctx.conferirPermissao()(DIRETOR); assert.equal(esconde(), 'folha');
         }
         // troca no meio da chamada: vale o que esconde mais
         for (const ordem of [[DIRETOR, NINGUEM], [NINGUEM, DIRETOR], [VENDEDOR, RH]]) {
@@ -94,6 +106,15 @@ const casos = {
         for (const [pode, sql, resposta] of [[VENDEDOR, 'SELECT TELEFONE CONTATO FROM TGFPAR', [{ CONTATO: '62991230496' }]], [RH, 'SELECT VLREVENTO VALOR FROM TFPFOL', [{ VALOR: 10 }]], [DIRETOR, 'SELECT SALBASE X FROM TFPFUN', [{ X: 10 }]]]) {
             assert.deepEqual(await comSql(pode, sql, resposta), { dadosPessoais: { comuns: { OUTROS: 1 }, sensiveis: {}, liberado: true } }, sql);
         }
+        // conta cada valor entregue, também junto de campo com nome conhecido e em qualquer formato da resposta
+        const cinco = (o) => Array.from({ length: 5 }, () => o); const comuns = async (...a) => (await comSql(...a)).dadosPessoais.comuns;
+        const dois = 'SELECT CODPARC, NOMEPARC, TELEFONE CONTATO, EMAIL FROM TGFPAR'; const um = { CODPARC: 7, NOMEPARC: 'ANA', CONTATO: '62991230496', EMAIL: 'a@b.com' };
+        assert.deepEqual(await comuns(VENDEDOR, 'SELECT TELEFONE CONTATO FROM TGFPAR', cinco({ CONTATO: '62991230496' })), { OUTROS: 5 });
+        assert.deepEqual(await comuns(VENDEDOR, dois, cinco(um)), { NOME: 5, OUTROS: 5, EMAIL: 5 });
+        assert.deepEqual(await comuns(VENDEDOR, dois, { fieldsMetadata: Object.keys(um).map((name) => ({ name })), rows: cinco(Object.values(um)) }), { NOME: 5, OUTROS: 5, EMAIL: 5 });
+        assert.deepEqual(await comuns(VENDEDOR, 'SELECT TELEFONE A, FAX B, CODPARC C FROM TGFPAR', cinco({ A: '1', B: '2', C: 3 })), { OUTROS: 10 });
+        assert.deepEqual(await comuns(VENDEDOR, 'SELECT TELEFONE NOME FROM TGFPAR', cinco({ NOME: '62991230496' })), { OUTROS: 5 }, 'apelido de outra categoria');
+        assert.deepEqual(await comuns(RH, 'SELECT CODFUNC, VLREVENTO VALOR FROM TFPFOL', cinco({ CODFUNC: 1, VALOR: 10 })), { OUTROS: 5 });
         assert.deepEqual(await comSql(DIRETOR, 'SELECT VLRNOTA X FROM TGFCAB', [{ X: 10 }]), {});
         assert.doesNotMatch(JSON.stringify(await mede(DIRETOR, linha)), /ana|62991|529/i, 'só números');
     },

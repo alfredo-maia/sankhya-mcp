@@ -52,6 +52,12 @@ try {
         assert.match(await ler(c, 'SELECT NOMEPARC, TELEFONE CONTATO FROM TGFPAR'), /RECUSADO/, `${nome}: apelido com o portal fora do ar`);
         estado.foraDoAr = false; await ve(false, 'portal voltou, retirada');
         estado.permissaoDados = { a: LIGADA }; await ve(true, 'ligada de novo');
+        // duas chamadas juntas: a primeira perguntou antes da retirada, e a resposta dela chega por último
+        const perguntas = () => portal.calls.filter((x) => x.path === '/internal/check').length; const n = perguntas();
+        estado.checkDelayMs = 700; const atrasada = ler(c); await ate(() => perguntas() > n, 5000, 'não perguntou');
+        estado.checkDelayMs = 0; estado.permissaoDados = {}; await ve(false, 'retirada, resposta nova');
+        assert.ok(!(await atrasada).includes(FONE), `${nome}: a resposta atrasada não devolve a permissão`);
+        estado.permissaoDados = { a: LIGADA }; await ve(true, 'ligada depois da atrasada');
         estado.foraDoAr = true; await ve(false, 'só o portal caiu'); estado.foraDoAr = false; await ve(true, 'portal voltou, ainda ligada');
     }
     // a permissão é de um cliente: no outro, não vale

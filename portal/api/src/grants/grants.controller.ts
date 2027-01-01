@@ -83,12 +83,18 @@ export class GrantsController {
     if (!user) throw new NotFoundException('usuário não encontrado');
     if (!(await this.clients.findRecord(clientId))) throw new NotFoundException('cliente não encontrado');
     if (user.role !== 'admin' && !(await this.grants.accessOf(userId, clientId))) throw new BadRequestException('Esta pessoa ainda não tem acesso a este cliente.');
-    const salvo = await this.grants.gravarPermissaoDados(userId, clientId, dto, ator.sub);
-    await this.audit.log({
-      actorUserId: ator.sub, tokenId: null, clientId, action: 'permissao-dados', result: 'ok',
+    const evento = {
+      actorUserId: ator.sub, tokenId: null, clientId, action: 'permissao-dados',
       detail: `pessoa=${user.username} dados pessoais=${dto.dadosPessoais ? 'sim' : 'não'} folha=${dto.folha ? 'sim' : 'não'}`,
-    });
-    return salvo;
+    };
+    // o registro vem antes: sem ele, nada muda
+    await this.audit.exigir({ ...evento, result: 'ok' });
+    try {
+      return await this.grants.gravarPermissaoDados(userId, clientId, dto, ator.sub);
+    } catch (erro) {
+      await this.audit.log({ ...evento, result: 'error', detail: `${evento.detail}: não gravado` });
+      throw erro;
+    }
   }
 
   @Get('client/:clientId')

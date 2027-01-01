@@ -1,6 +1,7 @@
 // Medição de dados pessoais (#187): conta por categoria e nunca devolve valor. Dados fictícios.
 import assert from 'node:assert/strict';
-import { MASK, medirTexto, medidaPara } from '../core/lgpd-mask.js';
+import { MASK, medirTexto } from '../core/lgpd-mask.js';
+import { medidaPara } from '../core/lgpd-registro.js';
 import { guiaIndex, GUIAS, SERVER_INSTRUCTIONS } from '../core/guias.js';
 const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; }; // ms de processador: máquina ocupada não conta
 
