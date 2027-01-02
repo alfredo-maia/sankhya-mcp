@@ -137,7 +137,14 @@ const casos = {
             assert.equal((await medirDepois({ security: LIGADA }, x, {})).dadosPessoais?.liberado, true, f); assert.match((await soComRegistro(x, Promise.resolve(false))).content[0].text, /auditoria falhou/);
             const y = await erro(NINGUEM, `ORA-20101: telefone ${f} recusado`); assert.ok(!y.content[0].text.includes('0496'), f);
         }
-        for (const m of ['ORA-20101: nota 33692091 recusada', 'período 2025-2026 fechado', 'em 27/12/2026 10:30:45', 'parceiros 4521, 3344', 'valor 12.345.678,90']) assert.equal((await erro(NINGUEM, m)).content[0].text, m);
+        // todas as combinações de sinal entre os grupos, de um a três, em cada formato de telefone
+        const sinais = ['-', ' ', '.', '/', '_', ':', '|', '–', '\u00a0', ' - ', ' . ', ' / ', '--', ' -', '- ', '  ', ') ', ')-'];
+        const formatos = sinais.flatMap((s) => [`3212${s}0496`, `99123${s}0496`, `9${s}9123${s}0496`, `62${s}3212${s}0496`, `62${s}99123${s}0496`, `062${s}3212${s}0496`, `0${s}62${s}99123${s}0496`, `015${s}62${s}3212${s}0496`, `55${s}62${s}99123${s}0496`, `+55${s}62${s}3212${s}0496`]);
+        for (const f of formatos) for (const texto of [`telefone ${f} recusado`, `ORA-20101: ${f}`, `tel${f}.`, `[${f}]`]) {
+            assert.doesNotMatch((await erro(NINGUEM, texto)).content[0].text, /0496/, texto); const x = await erro(VENDEDOR, texto); assert.ok(x.content[0].text.includes(f));
+            assert.equal((await medirDepois({ security: LIGADA }, x, {})).dadosPessoais?.liberado, true, texto); assert.doesNotMatch(detalheDoErro(x), /0496/, texto);
+        }
+        for (const m of ['notas 4521; 3344', 'anos 2025 - 2026', 'ORA-20101: nota 33692091 recusada', 'período 2025-2026 fechado', 'em 27/12/2026 10:30:45', 'parceiros 4521, 3344', 'valor 12.345.678,90']) assert.equal((await erro(NINGUEM, m)).content[0].text, m);
         for (const v of [CNPJ, '11222333000181', 11222333000181]) assert.deepEqual(await comSql(VENDEDOR, 'SELECT CGC_CPF DOC FROM TGFPAR', [{ DOC: v }]), {}, 'CNPJ com apelido');
         assert.deepEqual(await comSql(VENDEDOR, 'SELECT CGC_CPF DOC FROM TGFPAR', [{ DOC: CNPJ }, { DOC: CPF }]), { dadosPessoais: { comuns: { OUTROS: 1 }, sensiveis: {}, liberado: true } });
         const apelido = { sql: 'SELECT TELEFONE X FROM TGFPAR' }; const comX = await erro(VENDEDOR, 'ORA-01722: 62991230496', apelido); assert.doesNotMatch(detalheDoErro(comX), /62991/);

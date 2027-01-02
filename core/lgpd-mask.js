@@ -103,8 +103,8 @@ export function maskPatterns(text) {
 
 // Só na mensagem de erro: ali não há nome de coluna, e o número pode ser telefone, com ou sem DDD, zero e operadora.
 const FONE_SOLTO = /(?<!\d|ORA-)(?:\+?55S)?\(?(?:0(?:xx|\d{0,2})S)?(?:[1-9][1-9]S)?(?:9S\d{4}|[2-9]\d{3})S\d{4}(?!\d)/.source.replaceAll('S', '[^\\dA-Za-z]{0,3}');
-// oito dígitos: só com um sinal no meio (3212-3456), e não o período de anos (2025-2026); juntos, são número de nota ou código
-const ehFoneSolto = (m) => digits(m).length !== 8 || (/\d{4}[-. ]\d{4}$/.test(m) && !/(?:19|20)\d{2}.(?:19|20)\d{2}$/.test(m));
+// oito dígitos: com sinal no meio (3212 - 3456), e não lista (4521, 3344) nem período de anos (2025-2026); juntos, são nota ou código
+const ehFoneSolto = (m) => digits(m).length !== 8 || (/\d{4}[^\d,;]+\d{4}$/.test(m) && !/(?:19|20)\d{2}\D+(?:19|20)\d{2}$/.test(m));
 export const maskErro = (r) => ({ ...r, content: r.content?.map((c) => (typeof c?.text === 'string' ? { ...c, text: c.text.replace(new RegExp(FONE_SOLTO, 'gi'), (m) => (ehFoneSolto(m) ? MASK : m)) } : c)) });
 
 // Regra: `campo(nome)` diz o texto que entra no lugar do valor (ou null); `padroes` liga a 2ª camada.

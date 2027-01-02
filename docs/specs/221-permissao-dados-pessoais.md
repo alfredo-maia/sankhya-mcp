@@ -31,7 +31,7 @@ Sem a permissão, com resposta incompleta do portal ou com valor que não seja `
 
 ### AC-03: CNPJ para todos
 
-CNPJ com dígito verificador válido aparece, em texto, número ou coluna. CPF, CNPJ inválido e texto com CPF junto, não, inclusive em texto livre, com qualquer pontuação em volta ou no meio (até três sinais entre os grupos). Só a fração que começa por `0.` fica de fora. Número de 14 dígitos sem formatação que não é CNPJ não é tratado como documento, nem data com hora nem valor com centavos. Na mensagem de erro, telefone em qualquer formato, com ou sem DDD, também é escondido de quem não tem a permissão; oito dígitos juntos são tratados como número de nota ou código.
+CNPJ com dígito verificador válido aparece, em texto, número ou coluna. CPF, CNPJ inválido e texto com CPF junto, não, inclusive em texto livre, com qualquer pontuação em volta ou no meio (até três sinais entre os grupos). Só a fração que começa por `0.` fica de fora. Número de 14 dígitos sem formatação que não é CNPJ não é tratado como documento, nem data com hora nem valor com centavos. Na mensagem de erro, telefone com ou sem DDD, com até três sinais entre os grupos, também é escondido de quem não tem a permissão. Oito dígitos juntos são tratados como número de nota ou código; separados por vírgula ou ponto e vírgula, como lista; e dois anos, como período.
 
 **Prova:** `node tests/permissao-dados.test.js cnpj`
 
