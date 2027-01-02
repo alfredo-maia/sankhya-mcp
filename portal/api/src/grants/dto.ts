@@ -1,4 +1,4 @@
-import { IsIn, IsString, IsUUID } from 'class-validator';
+import { IsBoolean, IsIn, IsString, IsUUID } from 'class-validator';
 import { Access, ACCESSES } from './grant.types';
 
 export class CreateGrantDto {
@@ -12,4 +12,12 @@ export class CreateGrantDto {
 
   @IsIn(ACCESSES)
   access!: Access;
+}
+
+export class PermissaoDadosDto {
+  @IsBoolean()
+  dadosPessoais!: boolean;
+
+  @IsBoolean()
+  folha!: boolean;
 }

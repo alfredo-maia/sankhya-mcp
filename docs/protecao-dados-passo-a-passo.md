@@ -40,7 +40,7 @@ flowchart TD
 2. **O gateway lê a opção** quando o agente conecta ou seleciona a empresa. Por isso, quem já estava conectado precisa reconectar.
 3. **`comProtecao`** (`core/protecao-dados.js`) envolve toda chamada. Confere o pedido, chama a ferramenta e trata a resposta.
 4. **Se a empresa for trocada no meio da chamada**, vale a proteção mais forte das duas. O pedido é conferido de novo; se a nova o recusaria, a resposta é descartada.
-5. **O WhatsApp mascara sempre**, mesmo com as opções desligadas. O bloqueio de sensíveis, nele, segue a opção da empresa.
+5. **O WhatsApp mascara sempre**, mesmo com as opções desligadas, salvo para quem tem a permissão da pessoa (`core/permissao-dados.js`). O bloqueio de sensíveis, nele, segue a opção da empresa.
 
 ## 4. Como o pedido é conferido
 
@@ -59,7 +59,7 @@ flowchart TD
 ## 5. Como a resposta é tratada
 
 1. **Pelo nome do campo**, em `core/lgpd-mask.js`: JSON, XML (elemento e atributo), linhas por posição e JSON dentro de mensagem de erro.
-2. **Pelo formato**, no texto que sobra: e-mail, telefone e CPF/CNPJ com dígito verificador válido. O `CGC` da empresa entra aqui: o nome fica livre para servir de filtro no WhatsApp.
+2. **Pelo formato**, no texto que sobra: e-mail, telefone e CPF com dígito verificador válido. CNPJ aparece para todos.
 3. **A marca** é `[protegido]` para dado pessoal e `[bloqueado]` para sensível. Campo vazio continua vazio.
 4. **Resposta sem nome de coluna** no serviço genérico usa a lista de campos pedida. Sem a lista, a linha inteira é escondida.
 5. **Ficam de fora** dicionário, telas, menus, código-fonte e ajuda, que não trazem cadastro de pessoa. Ferramenta nova nasce protegida.
@@ -101,7 +101,7 @@ As expressões têm custo proporcional ao texto: o gateway atende todas as empre
 
 | Consulta | Esperado |
 |---|---|
-| `SELECT CODEMP, NOMEFANTASIA, CGC, TELEFONE FROM TSIEMP WHERE CODEMP = 1` | Nome aparece; `CGC` e `TELEFONE` vêm `[protegido]` |
+| `SELECT CODEMP, NOMEFANTASIA, CGC, TELEFONE FROM TSIEMP WHERE CODEMP = 1` | Nome e `CGC` aparecem; `TELEFONE` vem `[protegido]` sem a permissão |
 | `SELECT TELEFONE AS X FROM TSIEMP WHERE CODEMP = 1` | Recusado |
 | `SELECT COUNT(CODSIND) QTD FROM TFPFUN` | Recusado |
 | `SELECT COUNT(*) QTD FROM TGFCAB WHERE CODEMP = 1` | Funciona como antes |

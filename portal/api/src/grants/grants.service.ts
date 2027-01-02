@@ -3,9 +3,10 @@ import { randomUUID } from 'crypto';
 import type { ClientRecord } from '../clients/client.types';
 import { StoreService } from '../store/store.service';
 import type { UserRecord } from '../users/user.types';
-import { Access, GrantRecord } from './grant.types';
+import { Access, GrantRecord, PermissaoDados, PermissaoDadosRecord } from './grant.types';
 
 const GRANTS = 'grants';
+const PERMISSOES = 'permissoes_dados';
 
 /**
  * As consultas daqui dão o acesso que vale agora (docs/specs/215-perfil-master.md): Cliente
@@ -73,14 +74,47 @@ export class GrantsService {
   }
 
   async remove(id: string): Promise<void> {
-    const removed = await this.store.mutate<GrantRecord, boolean>(
-      GRANTS,
-      (rows) => {
-        const next = rows.filter((r) => r.id !== id);
-        return { rows: next, result: next.length !== rows.length };
-      },
-    );
+    const removed = await this.store.mutate<GrantRecord, GrantRecord | undefined>(GRANTS, (rows) => ({
+      rows: rows.filter((r) => r.id !== id),
+      result: rows.find((r) => r.id === id),
+    }));
     if (!removed) throw new NotFoundException('concessão não encontrada');
+    // limpeza: mesmo se parar aqui, a permissão antiga não vale em outra concessão (concessaoId)
+    await this.apagarPermissoes((p) => p.userId === removed.userId && p.clientId === removed.clientId);
+  }
+
+  /**
+   * Permissão de dados da pessoa no cliente. Fica fora da concessão porque Master e Administrador
+   * acessam sem ter uma gravada. Não dá acesso ao cliente nem a tela negada no Sankhya.
+   */
+  async permissaoDados(userId: string, clientId: string): Promise<PermissaoDados> {
+    const p = (await this.permissoesDaPessoa(userId)).find((r) => r.clientId === clientId);
+    return { dadosPessoais: p?.dadosPessoais === true, folha: p?.folha === true };
+  }
+
+  /** Só as que valem: a dada em uma concessão já retirada não volta com a concessão nova. */
+  async permissoesDaPessoa(userId: string): Promise<PermissaoDadosRecord[]> {
+    const permissoes = (await this.store.readAll<PermissaoDadosRecord>(PERMISSOES)).filter((r) => r.userId === userId);
+    if (permissoes.length === 0) return [];
+    const concessao = await this.concessoesDe(userId);
+    return permissoes.filter((p) => p.concessaoId === (concessao.get(p.clientId) ?? null));
+  }
+
+  private async concessoesDe(userId: string): Promise<Map<string, string>> {
+    return new Map((await this.gravadas()).filter((g) => g.userId === userId).map((g) => [g.clientId, g.id]));
+  }
+
+  async gravarPermissaoDados(userId: string, clientId: string, nova: PermissaoDados, porUserId: string): Promise<PermissaoDadosRecord> {
+    const concessaoId = (await this.concessoesDe(userId)).get(clientId) ?? null;
+    const rec: PermissaoDadosRecord = { userId, clientId, concessaoId, dadosPessoais: nova.dadosPessoais, folha: nova.folha, porUserId, updatedAt: new Date().toISOString() };
+    return this.store.mutate<PermissaoDadosRecord, PermissaoDadosRecord>(PERMISSOES, (rows) => ({
+      rows: [...rows.filter((r) => r.userId !== userId || r.clientId !== clientId), rec],
+      result: rec,
+    }));
+  }
+
+  private async apagarPermissoes(quais: (p: PermissaoDadosRecord) => boolean): Promise<void> {
+    await this.store.mutate<PermissaoDadosRecord, true>(PERMISSOES, (rows) => ({ rows: rows.filter((r) => !quais(r)), result: true }));
   }
 
   async listAll(): Promise<GrantRecord[]> {
@@ -103,6 +137,7 @@ export class GrantsService {
       rows: rows.filter((r) => r.clientId !== clientId),
       result: true,
     }));
+    await this.apagarPermissoes((p) => p.clientId === clientId);
   }
 
   /** Remove todas as concessões de um usuário (ao excluí-lo). */
@@ -111,5 +146,6 @@ export class GrantsService {
       rows: rows.filter((r) => r.userId !== userId),
       result: true,
     }));
+    await this.apagarPermissoes((p) => p.userId === userId);
   }
 }

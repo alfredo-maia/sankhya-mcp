@@ -13,7 +13,7 @@ import { ClientsService } from '../clients/clients.service';
 import { VpnService } from '../vpn/vpn.service';
 import { AuditService } from '../audit/audit.service';
 import { OauthService } from '../oauth/oauth.service';
-import { Access, capAccess } from '../grants/grant.types';
+import { Access, capAccess, PermissaoDados } from '../grants/grant.types';
 import {
   ActivatorConfig,
   ApiType,
@@ -37,6 +37,8 @@ import { GlossarioItem } from '../clients/glossario';
 export interface CheckResult {
   ok: true;
   stepUp: { confirmUrl: string; network: string; expiresAt: string } | null;
+  /** Permissão que vale agora na empresa ativa; null = sessão sem empresa. */
+  permissaoDados: PermissaoDados | null;
 }
 
 /** Item da lista de clientes que uma identidade pode acessar (slim, p/ o MCP). */
@@ -100,6 +102,8 @@ export interface ResolveResult {
   allowedTools: string[] | null;
   /** Mascarar CPF/CNPJ, e-mail, telefone, endereço etc. no resultado (canal WhatsApp). */
   maskPersonalData: boolean;
+  /** O que esta pessoa recebe na conversa neste cliente, em qualquer canal. */
+  permissaoDados: PermissaoDados;
   /** CODUSU do Sankhya que o usuário provou ser dele (login); null = sem vínculo. */
   erpCodUsu: number | null;
   /** true = o gateway aplica as permissões de tela do Sankhya desse CODUSU (canal WhatsApp). */
@@ -604,6 +608,7 @@ export class InternalService {
       blockedTables: blockedTablesFor(purpose, client.features ?? null),
       allowedTools: allowedToolsFor(purpose),
       maskPersonalData: maskPersonalDataFor(purpose),
+      permissaoDados: await this.grants.permissaoDados(user.id, client.id),
       erpCodUsu: (await this.erpLinks?.codUsuFor(user.id, client.id)) ?? null,
       erpPermissions: erpPermissionsFor(purpose, client.features ?? null),
       glossario: client.glossario ?? [],
@@ -626,6 +631,7 @@ export class InternalService {
     session: { clientId?: string | null; access?: Access | null } = {},
   ): Promise<CheckResult> {
     const clientId = session.clientId || null;
+    const permissaoDe = (userId: string) => (clientId ? this.grants.permissaoDados(userId, clientId) : null);
     if (agentToken) {
       const t = await this.tokens.verifyAndTouch(agentToken);
       if (t) {
@@ -646,6 +652,7 @@ export class InternalService {
           stepUp: verdict.status === 'step_up'
             ? { confirmUrl: verdict.confirmUrl, network: verdict.network, expiresAt: verdict.expiresAt }
             : null,
+          permissaoDados: await permissaoDe(t.userId),
         };
       }
     } else if (oauthToken) {
@@ -658,7 +665,7 @@ export class InternalService {
           const r = await this.authorize(id.userId, clientId, id.tokenId, 'oauth', id.maxAccess, null, id.sessionStartedAt, 'check');
           this.assertNotDowngraded(session.access ?? null, r.access);
         }
-        return { ok: true, stepUp: null };
+        return { ok: true, stepUp: null, permissaoDados: await permissaoDe(id.userId) };
       }
     }
     throw new UnauthorizedException('credencial revogada ou expirada; conecte de novo');

@@ -23,12 +23,15 @@ const PERSONAL = /(?:^|_)(?:CGC_?CPF|CPF\w*|NOVOCPF|CNPJ\w*|IDENTINSCESTAD|IDENT
 // Salário com os nomes da folha (SALBASE, VLRSALARIO, SALLIQ). SALDO e SALDOANT não são salário; SALANT só é na folha (core/folha.js).
 const SALARIO = /(?:^|_)(?:(?:VLR|VL|VR|MAIOR|MENOR|COMP)?SAL(?:ARIO|BASE(?!ICMS|IPI|PIS|COFINS|ST$)|BRUTO|LIQ|NOVO|HORA|PROFESSOR|AJUSTADO|CALCULADO)\w*|SAL|VLRSALDOSALARIO|PENSAOSAL\w*|PENSALIM|RENDAMENSAL)$/i;
 
-/** Vale o nome final: Parceiro.TELEFONE e DTNASC:ano (resumo do crud) são TELEFONE e DTNASC. */
-export function isPersonalField(name, daFolha = false) {
+/**
+ * Vale o nome final: Parceiro.TELEFONE e DTNASC:ano (resumo do crud) são TELEFONE e DTNASC.
+ * `quais`: o que ainda é escondido desta pessoa: true (tudo), 'cadastro' (contato e documento) ou 'folha' (salário).
+ */
+export function isPersonalField(name, daFolha = false, quais = true) {
     const n = String(name ?? '');
     if (n.length > 256) return false; // maior que qualquer nome do Oracle; a expressão seria lenta
     const campo = n.trim().replace(/:(?:dia|mes|ano)$/i, '').split('.').pop();
-    return (PERSONAL.test(campo) || SALARIO.test(campo) || ehValorDeFolha(campo, daFolha)) && !IMPOSTO.test(campo);
+    return ((quais !== 'folha' && PERSONAL.test(campo)) || (quais !== 'cadastro' && (SALARIO.test(campo) || ehValorDeFolha(campo, daFolha)))) && !IMPOSTO.test(campo);
 }
 
 // VLR_PIS e PISCOFINS são imposto, não o número do trabalhador
@@ -72,20 +75,37 @@ function validCnpj(d) {
 
 // o olhar para trás evita recomeçar em cada letra de um trecho longo (custo quadrático)
 const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const CPF_FMT = /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g;
-const CNPJ_FMT = /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g;
-const PHONE_FMT = /(?:\+?55\s?)?\(?\b[1-9][1-9]\)?\s?9?\d{4}-\d{4}\b/g;
-const RAW_DOC = /(?<![\d.,/-])\d{11}(?:\d{3})?(?![\d.,/-])/g;
+// `\b` não serve de limite: o sublinhado conta como letra, e _11.222.333/0001-82 passaria.
+const CPF_FMT = /(?<!\d)\d{3}\.\d{3}\.\d{3}-\d{2}(?!\d)/g;
+const CNPJ_FMT = /(?<!\d)\d{2}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{4}[^\dA-Za-z]{0,3}\d{2}(?!\d)/g;
+// 14 dígitos com algum sinal no meio, salvo data com hora (20270102 123045) e valor com centavos (123456789012.34)
+const ehCnpjEscrito = (m) => !/^(?:\d{14}|\d{12}[.,]\d{2}|(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:[0-2]\d|3[01])[^\d/]{1,3}(?:[01]\d|2[0-3])[0-5]\d[0-5]\d)$/.test(m);
+const PHONE_FMT = /(?:(?<!\d)\+?55\s?\(?|\(|(?<![\dA-Za-z]))[1-9][1-9]\)?\s?9?\d{4}-\d{4}(?!\d)/g;
+// Qualquer pontuação em volta ou no meio; o dígito verificador separa CPF de outro número. Só a fração
+// (0.52998224725) fica de fora: em "1.529-982-247-25" o ponto é do marcador, e não decimal.
+const CPF_SOLTO = /(?<!\d)\d{3}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{2}(?!\d)/g;
+const ehCpfSolto = (m, i, texto) => validCpf(digits(m)) && !(m.length === 11 && /(?:^|\D)0\.$/.test(texto.slice(Math.max(0, i - 3), i)));
+const CNPJ_SOLTO = /(?<!\d|\d\.)\d{14}(?!\d|\.\d)/g;
+
+const CNPJ_INTEIRO = new RegExp(`^\\s*${CNPJ_FMT.source}\\s*$`);
+/** CNPJ é dado de empresa e aparece para todos; CGC_CPF guarda os dois documentos, e o CPF continua escondido. */
+const ehCnpj = (nome, v) => /(?:CGC|CNPJ|CPF)/i.test(String(nome ?? '').split('.').pop()) && (/^\s*[\d./-]{12,18}\s*$/.test(String(v)) || CNPJ_INTEIRO.test(String(v))) && digits(String(v)).length >= 12 && validCnpj(digits(String(v)).padStart(14, '0'));
 
 /** Padrões pessoais num texto livre. */
 export function maskPatterns(text) {
     return String(text)
         .replace(EMAIL, MASK)
-        .replace(CNPJ_FMT, MASK)
+        .replace(CNPJ_FMT, (m) => (!ehCnpjEscrito(m) || validCnpj(digits(m)) ? m : MASK))
         .replace(CPF_FMT, MASK)
         .replace(PHONE_FMT, MASK)
-        .replace(RAW_DOC, (m) => (validCpf(m) || validCnpj(m) ? MASK : m));
+        .replace(CPF_SOLTO, (m, i, texto) => (ehCpfSolto(m, i, texto) ? MASK : m));
 }
+
+// Só na mensagem de erro: ali não há nome de coluna, e o número pode ser telefone, com ou sem DDD, zero e operadora.
+const FONE_SOLTO = /(?<!\d|ORA-)(?:\+?55S)?\(?(?:0(?:xx|\d{0,2})S)?(?:[1-9][1-9]S)?(?:9S\d{4}|[2-9]\d{3})S\d{4}(?!\d)/.source.replaceAll('S', '[^\\dA-Za-z]{0,3}');
+// oito dígitos: com sinal no meio (3212 - 3456), e não lista (4521, 3344) nem período de anos (2025-2026); juntos, são nota ou código
+const ehFoneSolto = (m) => digits(m).length !== 8 || (/\d{4}[^\d,;]+\d{4}$/.test(m) && !/(?:19|20)\d{2}\D+(?:19|20)\d{2}$/.test(m));
+export const maskErro = (r) => ({ ...r, content: r.content?.map((c) => (typeof c?.text === 'string' ? { ...c, text: c.text.replace(new RegExp(FONE_SOLTO, 'gi'), (m) => (ehFoneSolto(m) ? MASK : m)) } : c)) });
 
 // Regra: `campo(nome)` diz o texto que entra no lugar do valor (ou null); `padroes` liga a 2ª camada.
 const PESSOAL = { campo: (n) => (isSecretField(n) || isPersonalField(n) ? MASK : null), padroes: true };
@@ -98,13 +118,13 @@ const PESSOAL = { campo: (n) => (isSecretField(n) || isPersonalField(n) ? MASK :
  */
 export function regraDe({ mascarar, bloquear, segredos = true }, listas = null, daFolha = false, parametros = null) {
     const segredo = (n) => (segredos && isSecretField(n)) || (parametros?.seguro === false && ehTextoDeParametro(n));
-    const campo = (n) => (segredo(n) ? MASK : bloquear && isSensitiveField(n, daFolha) ? BLOQUEADO : mascarar && isPersonalField(n, daFolha) ? MASK : null);
+    const campo = (n) => (segredo(n) ? MASK : bloquear && isSensitiveField(n, daFolha) ? BLOQUEADO : mascarar && isPersonalField(n, daFolha, mascarar) ? MASK : null);
     // linha da TSIPAR com a CHAVE junto: ela diz se o TEXTO é senha
     const daLinha = parametros?.linha ? (chave) => regraDe({ mascarar, bloquear, segredos }, listas, daFolha, { seguro: !parametroSecreto(chave) }) : null;
-    return { campo, segredo, nadaPassa: listas?.length === 0, padroes: !!mascarar, listas, padrao: mascarar || !bloquear ? MASK : BLOQUEADO, daLinha };
+    return { campo, segredo, nadaPassa: listas?.length === 0, padroes: !!mascarar && mascarar !== 'folha', listas, padrao: mascarar || !bloquear ? MASK : BLOQUEADO, daLinha };
 }
 
-const trocar = (v, marca, nome) => (v === null || v === undefined || v === '' || (marca === MASK && (ehImposto(nome, v) || (isSecretField(nome) && naoEhSegredo(nome, v)))) ? v : marca);
+const trocar = (v, marca, nome) => (v === null || v === undefined || v === '' || (marca === MASK && (ehImposto(nome, v) || (!isSecretField(nome) && ehCnpj(nome, v)) || (isSecretField(nome) && naoEhSegredo(nome, v)))) ? v : marca);
 
 function trocarTudo(v, marca, nome, regra) {
     if (Array.isArray(v)) return v.map((x) => trocarTudo(x, marca, nome, regra));
@@ -377,7 +397,7 @@ export function isSensitiveField(name, daFolha = false) {
     return categoria(n)?.[0] === 'sensiveis' || ehCidDaFolha(n.slice(-128).split('.').pop(), daFolha);
 }
 
-function categoria(nome) {
+export function categoria(nome) {
     const n = String(nome ?? '').trim().split('.').pop(); // Parceiro.NOMEPARC → NOMEPARC
     if (n.length > 128) return null; // maior que qualquer nome do Oracle
     for (const [cat, re] of SENSIVEIS) if (re.test(n)) return ['sensiveis', cat];
@@ -391,33 +411,36 @@ function categoria(nome) {
  */
 export function medirTexto(text, relatorio = {}) {
     let doNome = relatorio.ranking;
+    // `outros(coluna)`: dado pessoal entregue com apelido, que o nome não revela
+    const simples = (v) => v === null || typeof v !== 'object' || Object.keys(v).join() === '$';
+    const qual = (nome, v = null) => (relatorio.outros && nome && simples(v) && relatorio.outros(String(nome)) ? ['comuns', 'OUTROS'] : categoria(nome));
     const m = { comuns: {}, sensiveis: {} };
     const soma = (grupo, cat, n = 1) => { if (n) m[grupo][cat] = (m[grupo][cat] ?? 0) + n; };
     const vazio = (v) => v === null || v === undefined || String(v).trim() === '' || String(v).includes(MASK) || String(v).includes(BLOQUEADO);
 
     function solto(t) {
         let s = String(t);
-        const tira = (cat, re, vale = () => true) => { s = s.replace(re, (x) => { if (!vale(x)) return x; soma('comuns', cat); return ' '; }); };
+        const tira = (cat, re, vale = () => true) => { s = s.replace(re, (x, i, texto) => { if (!vale(x, i, texto)) return x; soma('comuns', cat); return ' '; }); };
         tira('EMAIL', M_EMAIL);
-        tira('CPF_CNPJ', CNPJ_FMT); tira('CPF_CNPJ', CPF_FMT);
+        tira('CPF_CNPJ', CNPJ_FMT, ehCnpjEscrito); tira('CPF_CNPJ', CPF_FMT);
         tira('TELEFONE', PHONE_FMT);
-        tira('CPF_CNPJ', RAW_DOC, (x) => validCpf(x) || validCnpj(x));
+        tira('CPF_CNPJ', CPF_SOLTO, ehCpfSolto); tira('CPF_CNPJ', CNPJ_SOLTO, validCnpj);
     }
     function campo(cat, v) {
         if (Array.isArray(v)) v.forEach((x) => campo(cat, x));
         else if (v && typeof v === 'object') Object.values(v).forEach((x) => campo(cat, x));
-        else if (!vazio(v)) soma(...cat);
+        else if (!vazio(v) && !(cat[1] === 'OUTROS' && digits(String(v)).length === 14 && ehCnpj('CNPJ', v))) soma(...cat); // CNPJ com apelido sai para todos
     }
     function xml(t) {
         const nomes = [...t.matchAll(M_CAMPOS)].map((x) => x[1]);
         const resto = t.replace(M_ELEMENTO, (_, tag, corpo) => {
             const pos = /^f(\d+)$/.exec(tag);
-            const cat = categoria(pos && nomes.length ? nomes[Number(pos[1])] : tag);
+            const cat = qual(pos && nomes.length ? nomes[Number(pos[1])] : tag);
             const v = corpo.replace(/^<!\[CDATA\[|\]\]>$/g, '');
             if (cat) campo(cat, v); else solto(v);
             return ' ';
         }).replace(M_ATRIBUTO, (_, nome, v) => {
-            const cat = categoria(nome);
+            const cat = qual(nome);
             if (cat) campo(cat, v); else solto(v);
             return ' ';
         });
@@ -431,11 +454,11 @@ export function medirTexto(text, relatorio = {}) {
         if (!v || typeof v !== 'object') return;
         const meta = v.metadata?.fields?.field;
         const pos = meta ? [meta].flat().map(nomeDoCampo) : nomes;
-        const cats = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => categoria(f?.name)) : null;
+        const cats = Array.isArray(v.fieldsMetadata) ? v.fieldsMetadata.map((f) => qual(f?.name)) : null;
         for (const [k, x] of Object.entries(v)) {
             if (k === 'metadata' && meta) continue;
             const f = pos && /^f(\d+)$/i.exec(k);
-            const cat = k === 'parceiro' ? ['comuns', 'NOME'] : k === 'nome' && doNome ? doNome : categoria(f ? pos[Number(f[1])] : k);
+            const cat = k === 'parceiro' ? ['comuns', 'NOME'] : k === 'nome' && doNome ? doNome : qual(f ? pos[Number(f[1])] : k, x);
             if (cat) campo(cat, x);
             else if (k === 'rows' && cats && Array.isArray(x)) {
                 for (const linha of x) {
@@ -454,27 +477,4 @@ export function medirTexto(text, relatorio = {}) {
     if (t.length > MAX_MEDIDO) { t = t.slice(0, MAX_MEDIDO); m.parcial = true; }
     xml(t);
     return m;
-}
-
-/** Trecho da auditoria com a medição, ou {} (desligada, sem resultado ou falha): nunca atrapalha a chamada. */
-export function medidaPara(features, result, args) {
-    if (features?.security?.dadosPessoais !== 'observar' || !Array.isArray(result?.content)) return {};
-    try {
-        const relatorio = { ranking: categoria([args?.agruparPor ?? []].flat().at(-1)), divisao: categoria(args?.empilharPor) };
-        const total = { comuns: {}, sensiveis: {} };
-        for (const c of result.content) {
-            if (c?.type !== 'text') continue;
-            const m = medirTexto(c.text, relatorio);
-            for (const g of ['comuns', 'sensiveis']) for (const [k, n] of Object.entries(m[g])) total[g][k] = (total[g][k] ?? 0) + n;
-            if (m.parcial) total.parcial = true;
-        }
-        return { dadosPessoais: total };
-    } catch { return {}; }
-}
-
-/** O mesmo, depois de liberar a resposta da ferramenta para quem pediu. */
-export async function medirDepois(features, result, args) {
-    if (features?.security?.dadosPessoais !== 'observar' || !result) return {};
-    await new Promise((r) => setImmediate(r));
-    return medidaPara(features, result, args);
 }

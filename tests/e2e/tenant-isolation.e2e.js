@@ -401,13 +401,14 @@ try {
             assert.equal(r.isError, true); assert.match(text(r), /dado pessoal/);
         }
     });
-    check('WhatsApp: CPF, CNPJ, e-mail, telefone e endereço saem mascarados; o resto não', async () => {
+    check('WhatsApp: CPF, e-mail, telefone e endereço saem mascarados; CNPJ e o resto não', async () => {
         const raw = await wa.callTool({ name: "mge_crud_find", arguments: { entityName: "Parceiro", fields: ["NOMEPARC", "CGC_CPF", "EMAIL", "TELEFONE"] } }); const r = text(raw);
         assert.match(r, /CLIENTE ZAPI/); assert.match(r, /GOIANIA/); // controle positivo
-        for (const leak of ['52998224725', '529.982.247-25', 'joao.silva@exemplo.com.br', '99123-0496', '62991230496', '11.222.333/0001-81']) assert.ok(!r.includes(leak), `vazou ${leak}`);
+        for (const leak of ['52998224725', '529.982.247-25', 'joao.silva@exemplo.com.br', '99123-0496', '62991230496']) assert.ok(!r.includes(leak), `vazou ${leak}`);
+        assert.match(r, /11\.222\.333\/0001-81/, 'CNPJ aparece para todos');
         const lr = text(await wa.callTool({ name: 'mge_crud_load_records', arguments: { rootEntity: 'Parceiro', criteriaExpression: 'this.CODPARC = ?', parameters: [{ type: 'I', value: 77 }] } }));
         assert.match(lr, /LOJA ZAPI/); assert.match(lr, /<f0>77<\/f0>/);
-        assert.ok(!lr.includes('11222333000181') && !lr.includes('RUA DAS FLORES'), 'loadRecords posicional vazou');
+        assert.ok(lr.includes('11222333000181') && !lr.includes('RUA DAS FLORES'), 'loadRecords posicional: CNPJ sai, endereço não');
     });
     check('WhatsApp: entidade de tabela protegida (Usuario → TSIUSU) e nome de entidade com aspas são recusados', async () => {
         const u = await wa.callTool({ name: 'mge_crud_find', arguments: { entityName: 'Usuario', fields: ['NOMEUSU'] } });
@@ -524,6 +525,25 @@ try {
         assert.doesNotMatch(await pedir(TS, cSocial.id, ['CODSIND']), /RECUSADO: CODSIND/);
         await salvar({ mascararDados: false, bloquearSensiveis: false });
         assert.match(await pedir(TZ, cZapi.id, ['NOMEPARC']), /52998224725/);
+    });
+
+    check('permissão da pessoa: ligada, recebe o dado no agente e no WhatsApp; desligada, some na sessão aberta', async () => {
+        const pessoa = (await api('GET', '/users', undefined, adm)).find((u) => u.username === 'op-zapi').id;
+        const ligar = (dadosPessoais, jwt = adm) => api('PUT', `/grants/user/${pessoa}/dados/${cZapi.id}`, { dadosPessoais, folha: false }, jwt);
+        const seguranca = { oauthOnly: false, erpPermissions: true, centralCertificacao: 'desligada', sessionHours: 6, dadosPessoais: 'desligada' };
+        const mascara = (mascararDados) => api('PATCH', `/clients/${cZapi.id}`, { features: { security: { ...seguranca, mascararDados } } }, adm);
+        const ler = async (c, extra = {}) => text(await c.callTool({ name: 'mge_crud_find', arguments: { entityName: 'Parceiro', fields: ['NOMEPARC', 'TELEFONE'], ...extra } }));
+        const reconferir = () => new Promise((r) => setTimeout(r, 3_200)); // a sessão aberta reconfere a cada 3 s
+        await mascara(true);
+        const agente = await connect(TZ, cZapi.id);
+        for (const c of [agente, wa]) assert.doesNotMatch(await ler(c), /99123-0496/, 'antes de ligar');
+        await assert.rejects(ligar(true, jZapi), /403/, 'a própria pessoa não liga');
+        await ligar(true); await reconferir();
+        for (const c of [agente, wa]) { const r = await ler(c); assert.match(r, /99123-0496/); assert.match(r, /52998224725/); }
+        assert.match(await ler(wa, { filtroPersonalizado: "TELEFONE LIKE '%0496'" }), /CLIENTE ZAPI/, 'e pode filtrar');
+        await ligar(false); await reconferir();
+        for (const c of [agente, wa]) { const r = await ler(c); assert.doesNotMatch(r, /99123-0496|52998224725/); assert.match(r, /administrador do portal/); }
+        await mascara(false);
     });
 
     let failed = 0;

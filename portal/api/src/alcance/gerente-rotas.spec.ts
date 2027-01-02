@@ -30,6 +30,8 @@ const POR_CODIGO = linhas(`
   DELETE /clients/:clientId/caderno/:id
   GET /grants/client/:clientId
   GET /grants/user/:userId
+  GET /grants/user/:userId/dados
+  PUT /grants/user/:userId/dados/:clientId
   DELETE /grants/:id
   PATCH /users/:id/active
   PATCH /users/:id/password

@@ -83,8 +83,8 @@ function certSourceFor(clientId, callQuery, banco = null) {
 }
 // O que a Central fez em cada chamada (vai para a auditoria), pelo objeto da requisição.
 const CENTRAL_DA_CHAMADA = new WeakMap();
-import { medirDepois } from './core/lgpd-mask.js';
-import { comProtecao } from './core/protecao-dados.js';
+import { detalheDoErro, medirDepois, soComRegistro } from './core/lgpd-registro.js';
+import { comProtecao } from './core/protecao-dados.js'; import { escondeDaPessoa, ligarPermissao } from './core/permissao-dados.js';
 import { baseDoGateway, criarArquivos } from './core/arquivos.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
 import { memoryToolDefs, isMemoryTool, handleMemoryCall } from './core/memory-tools.js';
@@ -301,16 +301,17 @@ async function sessionFor(req, res) {
         // Reconfere também a empresa ativa: concessão removida, cliente inativo ou escrita
         // rebaixada para leitura derrubam a sessão aberta.
         const live = entry.ctx ? { clientId: entry.ctx.currentClientId?.(), access: entry.ctx.currentAccess?.() } : {};
-        const r = await checkIdentity({ ...credOf(req.identity), ...fromOf(req), ...live });
+        const permissao = entry.ctx?.conferirPermissao?.(); const r = await checkIdentity({ ...credOf(req.identity), ...fromOf(req), ...live });
         if (r.verdict === 'revoked') {
             sessions.delete(sessionId);
             entry.transport.close().catch(() => {});
             rejectUnauthorized(res, "A credencial ou o acesso desta sessão foi revogado ou mudou. Conecte de novo.");
             return null;
         }
+        if (r.verdict === 'unknown') permissao?.(null); // portal fora do ar: esconde até ele responder
         if (r.verdict === 'ok') {
             entry.checkedAt = pedidoEm;
-            if (entry.ctx) entry.ctx.stepUp = r.stepUp;
+            if (entry.ctx) { entry.ctx.stepUp = r.stepUp; permissao?.(r.permissaoDados); }
         }
     }
     entry.lastActivityAt = Date.now();
@@ -325,7 +326,6 @@ function refuse(text, resumo = text) {
     return r;
 }
 
-/** Resposta filtrada pela Central de Certificações leva o aviso, depois dos dados. */
 /** Relatório: marca da empresa e aviso de filtro entram aqui, depois das travas; o que vier de fora em _marca é descartado. */
 function comMarca(name, args, acesso, central) {
     if (name !== 'mge_relatorio_gerar') return args;
@@ -359,7 +359,7 @@ async function auditedCall(ctx, request, handle) {
         : rawArgs;
     const send = async (outcome, detail, result) => {
         const { kind, token } = ctx.identity || {};
-        if (!token) return;
+        if (!token) return false;
         const ms = Date.now() - t0;
         const clientId = ctx.currentClientId?.() || undefined;
         // Central de Certificações em observação: a resposta já saiu; aqui só completa a auditoria.
@@ -367,9 +367,9 @@ async function auditedCall(ctx, request, handle) {
         const integracao = await Promise.resolve(ctx.integracao?.()).catch(() => null);
         const certificacao = await observada; const medida = await medirDepois(empresa0 === ctx.currentClientId?.() && recursos, result, args);
         // Dados pessoais (docs/lgpd.md): conta depois de a resposta sair; se a empresa mudou no meio, não conta.
-        callPortalInternal('/internal/tool-call', {
+        return callPortalInternal('/internal/tool-call', {
             ...(kind === 'oauth' ? { oauthToken: token } : { agentToken: token }),
-            clientId,
+            clientId: medida.dadosPessoais?.liberado ? empresa0 : clientId,
             // modo API Gateway: usuário do Sankhya que executou a chamada
             ...(integracao ? { integracaoCodUsu: integracao.codUsu } : {}),
             ...(certificacao ? { certificacao } : {}), ...medida,
@@ -380,13 +380,13 @@ async function auditedCall(ctx, request, handle) {
             rows: result ? (countRows(result) ?? undefined) : undefined,
             ms,
             sessionId: ctx.uploadOwner,
-        }).then((r) => r.text()).catch(() => { /* auditoria nunca derruba a chamada */ });
+        }).then(async (r) => { await r.text(); return r.ok === true; }).catch(() => false); // só a resposta com dado liberado depende do registro
     };
     try {
         const result = await handle(request);
         if (REFUSALS.has(result)) send('recusa', REFUSALS.get(result), null);
-        else if (result?.isError) send('erro', result.content?.map((c) => c.text || '').join(' ').slice(0, 400), null);
-        else send('ok', null, result);
+        else if (result?.isError) return await soComRegistro(result, send('erro', detalheDoErro(result), result));
+        else return await soComRegistro(result, send('ok', null, result));
         return result;
     } catch (e) {
         send('erro', e?.message || String(e), null);
@@ -453,7 +453,7 @@ async function buildMcpServerFor(ctx) {
     // Canal WhatsApp: lista de ferramentas e máscara LGPD da credencial (null/false = normal).
     ctx.currentAllowed = () => compileAllowed(
         ctx.mode === 'multi' ? (ctx.router.allowedTools?.() ?? null) : (ctx.agentAccess?.allowedTools ?? null));
-    ctx.maskOn = () => (ctx.mode === 'multi'
+    ligarPermissao(ctx); ctx.maskOn = () => (ctx.mode === 'multi'
         ? ctx.router.activeMaskPersonalData?.() === true
         : ctx.agentAccess?.maskPersonalData === true || Array.isArray(ctx.agentAccess?.allowedTools));
     // Recusa a chamada se citar tabela protegida (texto ou entidade do crud).
@@ -691,7 +691,7 @@ async function buildMcpServerFor(ctx) {
         if (name === 'mge_relatorio_gerar' && ctx.currentAllowed() && ctx.currentFeatures()?.whatsapp?.graficos !== true) {
             return refuse('RECUSADO: gráficos e PDF pelo WhatsApp não estão ligados para esta empresa. O administrador liga em Integrações, na aba do WhatsApp. Responda em texto, com mge_crud_resumir.');
         }
-        const channelRefusal = checkChannel(name, args, ctx.currentAllowed());
+        const channelRefusal = checkChannel(name, args, ctx.currentAllowed(), escondeDaPessoa(ctx.pessoaPode()));
         if (channelRefusal) return refuse(channelRefusal);
 
         // Base de conhecimento (sankhya-ajuda): intercepta ANTES do roteamento e

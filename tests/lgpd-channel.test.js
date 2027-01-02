@@ -18,9 +18,9 @@ for (const f of ['CODPARC', 'NOMEPARC', 'VLRNOTA', 'CODCID', 'Cidade_NOMECID', '
 // padrões no texto livre
 assert.equal(maskPatterns('mande para ana@empresa.com.br'), `mande para ${MASK}`);
 assert.equal(maskPatterns('CPF 529.982.247-25 ok'), `CPF ${MASK} ok`);
-assert.equal(maskPatterns('CNPJ 11.222.333/0001-81'), `CNPJ ${MASK}`);
+assert.equal(maskPatterns('CNPJ 11.222.333/0001-81'), 'CNPJ 11.222.333/0001-81', 'CNPJ é de empresa: aparece (SPEC 221)');
 assert.equal(maskPatterns('fone (62) 99123-0496'), `fone ${MASK}`);
-assert.equal(maskPatterns('cpf 52998224725 cnpj 11222333000181'), `cpf ${MASK} cnpj ${MASK}`);
+assert.equal(maskPatterns('cpf 52998224725 cnpj 11222333000181'), `cpf ${MASK} cnpj 11222333000181`);
 // número de 11/14 dígitos que NÃO é CPF/CNPJ válido continua (ex.: código, chave)
 assert.equal(maskPatterns('pedido 12345678901 nota 12345678901234'), 'pedido 12345678901 nota 12345678901234');
 assert.equal(maskPatterns('valor 1.234,56 em 05/12/2026 NUNOTA 998877'), 'valor 1.234,56 em 05/12/2026 NUNOTA 998877');

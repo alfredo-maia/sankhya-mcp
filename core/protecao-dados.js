@@ -2,14 +2,17 @@
 // qualquer agente. O WhatsApp mascara sempre; nos demais, vale features.security.mascararDados e
 // features.security.bloquearSensiveis. Senha, token e chave (core/segredos.js) são escondidos, salvo quando a
 // empresa desliga com features.security.protegerSegredos = false; no WhatsApp, sempre.
+// Quem tem a permissão da pessoa (core/permissao-dados.js) recebe o dado pessoal, também no WhatsApp.
 //
 // A resposta é tratada pelo NOME do campo. Por isso o SQL que troca o nome (TELEFONE AS X) é recusado
 // antes de sair: o valor voltaria sem ser reconhecido.
 
 import { separarNomes } from './xml-mascara.js';
-import { BLOQUEADO, MASK, isPersonalField, isSensitiveField, maskResult, maskSegredos, regraDe } from './lgpd-mask.js';
+import { BLOQUEADO, MASK, isPersonalField, isSensitiveField, maskResult, maskSegredos, regraDe, maskErro } from './lgpd-mask.js';
+import { marcarLiberada } from './lgpd-registro.js';
 import { MINIMO_PESSOAS, citaFolha, semTotaisDeFolha } from './folha.js';
 import { TABELA_COM_SEGREDO, apelidoEsconde, ehTextoDeParametro, isSecretField, leParametros } from './segredos.js';
+import { escondeDaPessoa, somaDoQueEsconde } from './permissao-dados.js';
 import { READ_TOOLS } from './tool-policy.js';
 
 // Dicionário, telas, código-fonte e ajuda: não devolvem cadastro de pessoa, e trocar trecho de código o
@@ -25,7 +28,7 @@ export function protecaoDe(ctx) {
     const s = ctx.currentFeatures?.()?.security;
     const canal = ctx.maskOn?.() === true;
     // só o `false` do portal desliga; sem empresa, sem a opção ou com outro valor, protege
-    return { canal, mascarar: canal || s?.mascararDados === true, bloquear: s?.bloquearSensiveis === true, segredos: canal || s?.protegerSegredos !== false };
+    return { canal, mascarar: (canal || s?.mascararDados === true) && escondeDaPessoa(ctx.pessoaPode?.()), pode: escondeDaPessoa(ctx.pessoaPode?.()) !== true, bloquear: s?.bloquearSensiveis === true, segredos: canal || s?.protegerSegredos !== false };
 }
 
 const desescapar = (t) => t.replace(/&(?:lt|gt|quot|apos|#\d{1,7}|#x[\da-f]{1,6});/gi, (m) => {
@@ -150,7 +153,7 @@ function nomeDeSaida(item) {
 
 // O que a análise do SQL procura. `nome`: um campo do tipo; `saida`: apelido que ainda seria escondido;
 // `tabela`: só o SELECT * de uma dessas tabelas pode trazer o campo (sem ela, qualquer *).
-const PESSOAL = { eh: (n) => isPersonalField(n), saida: (n) => isPersonalField(n), nome: 'CGC_CPF' };
+const pessoal = (quais) => { const eh = (n) => isPersonalField(n, false, quais); return { eh, saida: eh, nome: quais === 'folha' ? 'SALARIO' : 'CGC_CPF' }; };
 const tem = (s, alvo) => (s.match(PALAVRA) ?? []).some((w) => alvo.eh(w));
 // apelido com lista de colunas: (SELECT ...) T(A, B). Palavras que podem vir antes de parêntese não são apelido.
 const COM_COLUNAS = /(?:\)|[\w$#]\s)\s{0,50}(?:AS\s{1,50})?(?!(?:ON|USING|AND|OR|NOT|IN|JOIN|APPLY|WHERE|AS|WITH|FROM|BY|LIKE|BETWEEN)\b)[A-Za-z_][\w$#]{0,127}\s{0,50}\(\s*[\w$#]+(?:\s*,\s*[\w$#]+)*\s*\)/i;
@@ -223,16 +226,16 @@ const DICA = /\(\s*(?:NOLOCK|READUNCOMMITTED|READPAST|UPDLOCK|ROWLOCK|HOLDLOCK|T
 const REMODELA = /\b(?:UNPIVOT|PIVOT|MODEL|MATCH_RECOGNIZE|VALUES|TABLE|JSON_TABLE|STRING_SPLIT|OPENJSON)\b/i;
 
 /** O SQL devolve dado pessoal com um nome que a máscara não reconheceria? */
-export function sqlRenomeiaPessoal(texto, daFolha = false) {
+export function sqlRenomeiaPessoal(texto, daFolha = false, quais = true) {
     let s = limpar(String(texto ?? '')).replace(DICA, ' ');
-    const totais = s.length > 100_000 ? null : semTotaisDeFolha(s, (n) => isPersonalField(n, daFolha));
+    const totais = s.length > 100_000 ? null : semTotaisDeFolha(s, (n) => isPersonalField(n, daFolha, quais));
     // VLRMOV na folha é salário: recebe um nome que a análise reconhece como pessoal
     if (totais !== null) s = totais;
-    else if (daFolha) s = s.replace(PALAVRA, (w) => (isPersonalField(w, daFolha) && !isPersonalField(w) ? `${w}_SAL` : w));
+    else if (daFolha) s = s.replace(PALAVRA, (w) => (isPersonalField(w, daFolha, quais) && !isPersonalField(w, false, quais) ? `${w}_SAL` : w));
     const i = s.search(/\b(?:WITH|SELECT)\b/i);
     if (i < 0) return false;
-    if (s.length > 100_000 || REMODELA.test(s)) return tem(s, PESSOAL); // grande demais para analisar
-    return analisar(s.slice(i).replace(/;\s*$/, ''), PESSOAL).escapa;
+    if (s.length > 100_000 || REMODELA.test(s)) return tem(s, pessoal(quais)); // grande demais para analisar
+    return analisar(s.slice(i).replace(/;\s*$/, ''), pessoal(quais)).escapa;
 }
 
 /** O SQL devolve senha, token ou chave com outro nome? `parametros`: o TEXTO da TSIPAR também conta. */
@@ -264,6 +267,23 @@ function sqls(name, args) {
     if (name === 'mge_dbexplorer_query') return [String(args?.sql ?? '')];
     if (name !== 'mge_generic_raw_service') return [];
     return textos(args.payload).filter((t) => /\bselect\b/i.test(t));
+}
+
+/**
+ * Quais colunas da resposta são dado pessoal com apelido (TELEFONE CONTATO). Troca os nomes por um que a análise
+ * reconhece e devolve um de cada vez: se o SQL volta a esconder o dado, é ele. Na dúvida, conta todas.
+ */
+function apelidosPessoais(name, args, colunas) {
+    const daFolha = citaFolha(textos(args, true)); const consultas = sqls(name, args);
+    const candidatas = colunas.filter((c) => !isPersonalField(c, daFolha));
+    const escapa = (trocadas) => {
+        const nomes = trocadas.map((c) => c.replace(/[^\w ]/g, '\\$&')).sort((a, b) => b.length - a.length).join('|');
+        const re = nomes ? new RegExp(`(?<![\\w$#])(?:${nomes})(?![\\w$#])`, 'gi') : null;
+        return consultas.some((t) => sqlRenomeiaPessoal(re ? t.replace(re, 'TELEFONE') : t, daFolha));
+    };
+    const achadas = candidatas.length > 80 || escapa(candidatas) ? [] : candidatas.filter((c) => escapa(candidatas.filter((x) => x !== c)));
+    const s = new Set(achadas.length ? achadas : candidatas);
+    return (c) => s.has(c);
 }
 
 /** A resposta traz valores da folha por funcionário? Total por grupo, já conferido, não. */
@@ -347,14 +367,17 @@ export function recusaDaProtecao(name, brutos, prot) {
             if (campo) return `RECUSADO: ${campo.toUpperCase()} é dado pessoal sensível (LGPD, art. 5º, II), e esta empresa não o envia à IA. Não tente por outro campo ou serviço. Diga à pessoa para consultar no próprio Sankhya.`;
         }
     }
-    if (prot.mascarar && sqls(name, args).some((t) => sqlRenomeiaPessoal(t, daFolha))) {
-        if (daFolha) return `RECUSADO: esta empresa não envia à IA valores da folha por funcionário. Peça só o total por grupo de ${MINIMO_PESSOAS} pessoas ou mais, em um SELECT sem subconsulta. Ex.: SELECT CODEMP, SUM(VLREVENTO) TOTAL FROM TFPFOL GROUP BY CODEMP HAVING COUNT(DISTINCT CODFUNC) >= ${MINIMO_PESSOAS}. Com JOIN, conte o CODFUNC da mesma tabela do valor e com o mesmo apelido: SUM(L.VLREVENTO) com COUNT(DISTINCT L.CODFUNC). Outro dado pessoal da folha precisa vir com o nome original, sem apelido.`;
-        return 'RECUSADO: este SQL devolve dado pessoal com outro nome (apelido, expressão ou união), ou usa * em uma união, e a proteção desta empresa não o reconheceria. Traga o campo com o nome original (ex.: SELECT CODPARC, TELEFONE), que sai mascarado, ou use COUNT. Filtrar por ele no WHERE é permitido.';
+    if (prot.mascarar && sqls(name, args).some((t) => sqlRenomeiaPessoal(t, daFolha, prot.mascarar))) {
+        if (daFolha && prot.mascarar !== 'cadastro') return `RECUSADO: esta pessoa não tem a permissão "Pode ver valores da folha" neste cliente, e por isso os valores da folha por funcionário não saem. Peça só o total por grupo de ${MINIMO_PESSOAS} pessoas ou mais, em um SELECT sem subconsulta. Ex.: SELECT CODEMP, SUM(VLREVENTO) TOTAL FROM TFPFOL GROUP BY CODEMP HAVING COUNT(DISTINCT CODFUNC) >= ${MINIMO_PESSOAS}. Com JOIN, conte o CODFUNC da mesma tabela do valor e com o mesmo apelido: SUM(L.VLREVENTO) com COUNT(DISTINCT L.CODFUNC). Outro dado pessoal da folha precisa vir com o nome original, sem apelido.`;
+        return 'RECUSADO: este SQL devolve dado pessoal com outro nome (apelido, expressão ou união), ou usa * em uma união, e esta pessoa não tem a permissão para vê-lo neste cliente. Traga o campo com o nome original (ex.: SELECT CODPARC, TELEFONE), que sai mascarado, ou use COUNT. Filtrar por ele no WHERE é permitido.';
     }
     return null;
 }
 
 const TROCOU = 'RECUSADO: a empresa foi trocada durante esta chamada, e a proteção de dados da nova não deixa mostrar a resposta. O pedido já foi executado na empresa anterior: se era uma gravação, confira antes de repetir. Se era uma consulta, selecione a empresa e refaça sem apelido nos campos protegidos.';
+
+const AVISO = 'Campos [protegido]: dado pessoal e valor da folha só aparecem para quem tem a permissão neste cliente. O administrador do portal liga em Usuários > Dados na conversa. Senha, token e chave não seguem essa permissão.';
+const comAviso = (r, prot) => (prot.mascarar && r?.content?.some((c) => c?.text?.includes(MASK)) ? { ...r, content: [...r.content, { type: 'text', text: AVISO }] } : r);
 
 /** Envolve a chamada: recusa antes, trata a resposta depois. `recusas` são textos do próprio gateway. */
 export async function comProtecao(ctx, request, chamar, recusar, recusas) {
@@ -365,17 +388,26 @@ export async function comProtecao(ctx, request, chamar, recusar, recusas) {
     const result = await chamar(request);
     const depois = protecaoDe(ctx); // a empresa pode ter sido trocada no meio: vale a proteção mais forte
     const canal = antes.canal || depois.canal;
-    const prot = { mascarar: antes.mascarar || depois.mascarar, bloquear: antes.bloquear || depois.bloquear, segredos: antes.segredos || depois.segredos };
+    const prot = { mascarar: somaDoQueEsconde(antes.mascarar, depois.mascarar), bloquear: antes.bloquear || depois.bloquear, segredos: antes.segredos || depois.segredos };
     if (recusas.has(result)) return result;
     // o pedido foi conferido pela regra da empresa anterior: um apelido aceito lá esconderia o campo daqui
-    const mais = Object.keys(prot).some((k) => prot[k] && !antes[k]);
+    const mais = Object.keys(prot).some((k) => prot[k] && prot[k] !== antes[k]);
     if (mais && recusaDaProtecao(name, args ?? {}, prot)) return recusar(TROCOU);
     if ((!canal && SEM_CADASTRO.test(name))) return result;
-    if (!(prot.mascarar || prot.bloquear || prot.segredos)) return result;
     const abertos = argumentos(name, args ?? {});
     const parametros = prot.segredos ? leParametros(name, textos(abertos), limpar, abertos) : null;
     // nas outras ferramentas, só o pedido que cita um segredo exige o nome de cada valor
     const listas = name === 'mge_generic_raw_service' ? listasPedidas(abertos.payload, prot, parametros) : listasPedidas(abertos, { segredos: prot.segredos }, parametros);
-    if (!(prot.mascarar || prot.bloquear)) return maskSegredos(result, listas, parametros);
-    return maskResult(result, regraDe(prot, listas, respostaDaFolha(name, abertos), parametros));
+    const esconder = (q) => { const r = maskResult(result, regraDe(q, listas, respostaDaFolha(name, abertos), parametros)); return result?.isError && q.mascarar && q.mascarar !== 'folha' ? maskErro(r) : r; };
+    // o que esta resposta mostra e não mostraria sem a permissão: apelido aceito ou campo sem máscara
+    const liberou = () => {
+        const cheia = { ...prot, mascarar: true }; const marcas = (q) => JSON.stringify(esconder(q).content).split(MASK).length;
+        const escondidos = marcas(cheia) - marcas(prot); const comApelido = !!recusaDaProtecao(name, args ?? {}, cheia);
+        return escondidos > 0 || comApelido ? { escondidos, apelidos: comApelido ? (colunas) => apelidosPessoais(name, abertos, colunas) : null } : null;
+    };
+    // vale também na empresa que não mascara: a pessoa tem a permissão e recebeu o dado
+    const entregar = (r) => (antes.pode && antes.mascarar !== true && prot.mascarar !== true ? marcarLiberada(comAviso(r, prot), liberou) : comAviso(r, prot));
+    if (!(prot.mascarar || prot.bloquear || prot.segredos)) return entregar(result);
+    if (!(prot.mascarar || prot.bloquear)) return entregar(maskSegredos(result, listas, parametros));
+    return entregar(esconder(prot));
 }

@@ -8,11 +8,13 @@ import {
   NotFoundException,
   Param,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { GrantsService } from './grants.service';
-import { CreateGrantDto } from './dto';
-import { GrantRecord } from './grant.types';
+import { CreateGrantDto, PermissaoDadosDto } from './dto';
+import { GrantRecord, PermissaoDadosRecord } from './grant.types';
+import { AuditService } from '../audit/audit.service';
 import { UsersService } from '../users/users.service';
 import { ClientsService } from '../clients/clients.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -31,6 +33,7 @@ export class GrantsController {
     private readonly users: UsersService,
     private readonly clients: ClientsService,
     private readonly alcance: AlcanceService,
+    private readonly audit: AuditService,
   ) {}
 
   @Post()
@@ -54,6 +57,44 @@ export class GrantsController {
   async listByUser(@Param('userId') userId: string, @CurrentUser() ator: AuthUser): Promise<GrantRecord[]> {
     await this.alcance.exigirPessoa(ator, userId);
     return this.alcance.filtrarConcessoes(ator, (await this.grants.gravadas()).filter((g) => g.userId === userId));
+  }
+
+  /** O que a pessoa recebe na conversa, por cliente do alcance de quem pergunta. */
+  @Get('user/:userId/dados')
+  async permissoesDados(@Param('userId') userId: string, @CurrentUser() ator: AuthUser): Promise<PermissaoDadosRecord[]> {
+    await this.alcance.exigirPessoa(ator, userId);
+    const meus = await this.alcance.clientes(ator);
+    const pessoas = await this.alcance.pessoas(ator);
+    return (await this.grants.permissoesDaPessoa(userId))
+      .filter((p) => !meus || meus.has(p.clientId))
+      .map((p) => (pessoas && !pessoas.has(p.porUserId) ? { ...p, porUserId: '' } : p));
+  }
+
+  @Put('user/:userId/dados/:clientId')
+  async gravarPermissaoDados(
+    @Param('userId') userId: string,
+    @Param('clientId') clientId: string,
+    @Body() dto: PermissaoDadosDto,
+    @CurrentUser() ator: AuthUser,
+  ): Promise<PermissaoDadosRecord> {
+    await this.alcance.exigirPessoa(ator, userId);
+    await this.alcance.exigirCliente(ator, clientId);
+    const user = await this.users.findById(userId);
+    if (!user) throw new NotFoundException('usuário não encontrado');
+    if (!(await this.clients.findRecord(clientId))) throw new NotFoundException('cliente não encontrado');
+    if (user.role !== 'admin' && !(await this.grants.accessOf(userId, clientId))) throw new BadRequestException('Esta pessoa ainda não tem acesso a este cliente.');
+    const evento = {
+      actorUserId: ator.sub, tokenId: null, clientId, action: 'permissao-dados',
+      detail: `pessoa=${user.username} dados pessoais=${dto.dadosPessoais ? 'sim' : 'não'} folha=${dto.folha ? 'sim' : 'não'}`,
+    };
+    // o registro vem antes: sem ele, nada muda
+    await this.audit.exigir({ ...evento, result: 'ok' });
+    try {
+      return await this.grants.gravarPermissaoDados(userId, clientId, dto, ator.sub);
+    } catch (erro) {
+      await this.audit.log({ ...evento, result: 'error', detail: `${evento.detail}: não gravado` });
+      throw erro;
+    }
   }
 
   @Get('client/:clientId')
