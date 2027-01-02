@@ -75,12 +75,14 @@ function validCnpj(d) {
 
 // o olhar para trás evita recomeçar em cada letra de um trecho longo (custo quadrático)
 const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const CPF_FMT = /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g;
-const CNPJ_FMT = /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g;
-const PHONE_FMT = /(?:\+?55\s?)?\(?\b[1-9][1-9]\)?\s?9?\d{4}-\d{4}\b/g;
-// Qualquer pontuação em volta ou no meio; o dígito verificador separa CPF de outro número. Só o ponto decimal
-// (0.52998224725) tira o número da conta.
-const CPF_SOLTO = /(?<!\d|\d\.)\d{3}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{2}(?!\d|\.\d)/g;
+// `\b` não serve de limite: o sublinhado conta como letra, e _11.222.333/0001-82 passaria.
+const CPF_FMT = /(?<!\d)\d{3}\.\d{3}\.\d{3}-\d{2}(?!\d)/g;
+const CNPJ_FMT = /(?<!\d)\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}(?!\d)/g;
+const PHONE_FMT = /(?:(?<!\d)\+?55\s?\(?|\(|(?<![\dA-Za-z]))[1-9][1-9]\)?\s?9?\d{4}-\d{4}(?!\d)/g;
+// Qualquer pontuação em volta ou no meio; o dígito verificador separa CPF de outro número. Só a fração
+// (0.52998224725) fica de fora: em "1.529-982-247-25" o ponto é do marcador, e não decimal.
+const CPF_SOLTO = /(?<!\d)\d{3}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{2}(?!\d)/g;
+const ehCpfSolto = (m, i, texto) => validCpf(digits(m)) && !(m.length === 11 && /(?:^|\D)0\.$/.test(texto.slice(Math.max(0, i - 3), i)));
 const CNPJ_SOLTO = /(?<!\d|\d\.)\d{14}(?!\d|\.\d)/g;
 
 /** CNPJ é dado de empresa e aparece para todos; CGC_CPF guarda os dois documentos, e o CPF continua escondido. */
@@ -93,7 +95,7 @@ export function maskPatterns(text) {
         .replace(CNPJ_FMT, (m) => (validCnpj(digits(m)) ? m : MASK))
         .replace(CPF_FMT, MASK)
         .replace(PHONE_FMT, MASK)
-        .replace(CPF_SOLTO, (m) => (validCpf(digits(m)) ? MASK : m));
+        .replace(CPF_SOLTO, (m, i, texto) => (ehCpfSolto(m, i, texto) ? MASK : m));
 }
 
 // Regra: `campo(nome)` diz o texto que entra no lugar do valor (ou null); `padroes` liga a 2ª camada.
@@ -409,11 +411,11 @@ export function medirTexto(text, relatorio = {}) {
 
     function solto(t) {
         let s = String(t);
-        const tira = (cat, re, vale = () => true) => { s = s.replace(re, (x) => { if (!vale(x)) return x; soma('comuns', cat); return ' '; }); };
+        const tira = (cat, re, vale = () => true) => { s = s.replace(re, (x, i, texto) => { if (!vale(x, i, texto)) return x; soma('comuns', cat); return ' '; }); };
         tira('EMAIL', M_EMAIL);
         tira('CPF_CNPJ', CNPJ_FMT); tira('CPF_CNPJ', CPF_FMT);
         tira('TELEFONE', PHONE_FMT);
-        tira('CPF_CNPJ', CPF_SOLTO, (x) => validCpf(digits(x))); tira('CPF_CNPJ', CNPJ_SOLTO, validCnpj);
+        tira('CPF_CNPJ', CPF_SOLTO, ehCpfSolto); tira('CPF_CNPJ', CNPJ_SOLTO, validCnpj);
     }
     function campo(cat, v) {
         if (Array.isArray(v)) v.forEach((x) => campo(cat, x));

@@ -11,12 +11,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { startFakePortal } from './fake-portal.js';
 
-const FONE = '62991230496';
+const FONE = '62991230496'; const CPF = '529.982.247-25';
 const erp = http.createServer((req, res) => {
     let corpo = ''; req.on('data', (c) => { corpo += c; });
     req.on('end', () => {
         res.setHeader('content-type', 'application/json');
         if (/MobileLoginSP\.login/.test(req.url)) return res.end(JSON.stringify({ status: '1', responseBody: { jsessionid: { $: 'S1' } } }));
+        if (/= 888/.test(corpo)) return res.writeHead(500).end(JSON.stringify({ status: '0', statusMessage: `ORA-20101: CPF ${CPF} recusado` }));
         return res.end(JSON.stringify({ status: '1', responseBody: { fieldsMetadata: [{ name: 'NOMEPARC' }, { name: / CONTATO /.test(corpo) ? 'CONTATO' : 'TELEFONE' }], rows: [['ANA FICTICIA', FONE]] } }));
     });
 });
@@ -70,9 +71,14 @@ try {
     await ate(() => registros().length >= 2, 6000, 'não registrou');
     assert.deepEqual(registros().map((r) => [r.clientId, r.dadosPessoais?.liberado === true]).sort(), [['a', true], ['b', false]]);
     assert.doesNotMatch(JSON.stringify(registros().map((r) => r.dadosPessoais)), /6299|ANA/);
+    // o erro do ERP também pode trazer o dado: registrado antes de sair, e sem o valor na auditoria
+    const COM_ERRO = 'SELECT NOMEPARC FROM TGFPAR WHERE CODPARC = 888'; assert.ok((await ler(unico, COM_ERRO)).includes(CPF)); assert.ok(!(await ler(varios, COM_ERRO)).includes(CPF));
+    const erros = () => portal.calls.filter((c) => c.path === '/internal/tool-call' && /= 888/.test(c.dto.args?.sql ?? '')).map((c) => c.dto); await ate(() => erros().length >= 2, 6000, 'não registrou o erro');
+    assert.deepEqual(erros().map((r) => [r.clientId, r.outcome, r.dadosPessoais?.liberado === true]).sort(), [['a', 'erro', true], ['b', 'erro', false]]); assert.doesNotMatch(JSON.stringify(erros()), /529\.982/);
     // sem o registro, o dado liberado não sai; o que não depende da permissão segue
     for (const falha of ['erro', 'rede']) {
         estado.registroFalha = falha; const r = await ler(unico); assert.match(r, /auditoria falhou/, falha); assert.ok(!r.includes(FONE), falha);
+        const e = await ler(unico, COM_ERRO); assert.match(e, /auditoria falhou/, `${falha}: erro do ERP com CPF`); assert.ok(!e.includes(CPF), falha);
         assert.match(await ler(varios), /ANA FICTICIA/, `${falha}: sem a permissão, a auditoria não derruba a chamada`);
     }
     estado.registroFalha = null; assert.ok((await ler(unico)).includes(FONE), 'auditoria voltou');

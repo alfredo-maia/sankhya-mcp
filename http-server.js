@@ -83,7 +83,7 @@ function certSourceFor(clientId, callQuery, banco = null) {
 }
 // O que a Central fez em cada chamada (vai para a auditoria), pelo objeto da requisição.
 const CENTRAL_DA_CHAMADA = new WeakMap();
-import { medirDepois, soComRegistro } from './core/lgpd-registro.js';
+import { detalheDoErro, medirDepois, soComRegistro } from './core/lgpd-registro.js';
 import { comProtecao } from './core/protecao-dados.js'; import { escondeDaPessoa, ligarPermissao } from './core/permissao-dados.js';
 import { baseDoGateway, criarArquivos } from './core/arquivos.js';
 import { ajudaEnabled, ajudaToolDefs, isAjudaTool, callAjuda } from './core/ajuda-proxy.js';
@@ -385,7 +385,7 @@ async function auditedCall(ctx, request, handle) {
     try {
         const result = await handle(request);
         if (REFUSALS.has(result)) send('recusa', REFUSALS.get(result), null);
-        else if (result?.isError) send('erro', result.content?.map((c) => c.text || '').join(' ').slice(0, 400), null);
+        else if (result?.isError) return await soComRegistro(result, send('erro', detalheDoErro(result), result));
         else return await soComRegistro(result, send('ok', null, result));
         return result;
     } catch (e) {

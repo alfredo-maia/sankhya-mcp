@@ -29,14 +29,17 @@ function medirLiberada(result, relatorio, { escondidos, apelidos }) {
     const total = medirTudo(result, { ...relatorio, outros });
     // valor que sairia escondido e a contagem por nome não viu (lista sem nome de coluna, VALOR na folha)
     const contados = Object.entries(total.comuns).reduce((s, [k, n]) => s + (k === 'NOME' ? 0 : n), 0);
-    const faltam = Math.max(escondidos - contados, contados || !total.parcial ? 0 : 1);
+    // o CNPJ, que sai para todos, também é contado: sozinho não prova que algo foi liberado
+    const entregou = escondidos > 0 || total.comuns.OUTROS > 0 || total.parcial;
+    // erro em consulta com apelido: o texto do ERP pode citar o valor, e não há coluna que o revele
+    const faltam = Math.max(escondidos - contados, (total.parcial && !contados) || (result.isError && !entregou) ? 1 : 0);
     if (faltam > 0) total.comuns.OUTROS = (total.comuns.OUTROS ?? 0) + faltam;
-    return contados + faltam > 0 ? { ...total, liberado: true } : null; // consulta com apelido e nenhuma linha: nada foi entregue
+    return entregou || faltam > 0 ? { ...total, liberado: true } : null; // consulta com apelido e nenhuma linha: nada foi entregue
 }
 
 /** Trecho da auditoria com a medição, ou {} (desligada, sem resultado ou falha): nunca atrapalha a chamada. */
 export function medidaPara(features, result, args) {
-    const observa = features?.security?.dadosPessoais === 'observar';
+    const observa = features?.security?.dadosPessoais === 'observar' && !result?.isError;
     if (!(observa || LIBERADAS.has(result)) || !Array.isArray(result?.content)) return {};
     const relatorio = { ranking: categoria([args?.agruparPor ?? []].flat().at(-1)), divisao: categoria(args?.empilharPor) };
     try {
@@ -48,10 +51,19 @@ export function medidaPara(features, result, args) {
 
 const SEM_REGISTRO = 'O registro desta consulta na auditoria falhou, e dado pessoal só é mostrado com o registro feito. O pedido já foi executado no Sankhya: se era uma gravação, confira antes de repetir. Se era uma consulta, tente de novo em instantes.';
 
-/** Resposta com dado liberado só sai depois de registrada; as outras não esperam. `registrou`: promessa de true. */
+const temLiberado = (result) => { try { return !!LIBERADAS.get(result)?.(); } catch { return true; } };
+
+/** Texto do erro para a auditoria. Com dado liberado, só os códigos do erro: o texto pode trazer o valor. */
+export function detalheDoErro(result) {
+    const texto = (result.content ?? []).map((c) => c.text || '').join(' ');
+    if (!temLiberado(result)) return texto.slice(0, 400);
+    const codigos = [...new Set(texto.match(/\b(?:ORA-\d{5}|CORE_E\d{1,8})\b/g) ?? [])].slice(0, 5);
+    return `Erro com dado pessoal liberado; o texto não é guardado. ${codigos.join(' ')}`.trim();
+}
+
+/** Resposta com dado liberado, inclusive a de erro, só sai depois de registrada; as outras não esperam. `registrou`: promessa de true. */
 export async function soComRegistro(result, registrou) {
-    let liberada; try { liberada = LIBERADAS.get(result)?.(); } catch { liberada = true; }
-    if (!liberada || await registrou.catch(() => false) === true) return result;
+    if (!temLiberado(result) || await registrou.catch(() => false) === true) return result;
     return { isError: true, content: [{ type: 'text', text: SEM_REGISTRO }] };
 }
 

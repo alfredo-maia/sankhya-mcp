@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { checkChannel } from '../core/channel-guard.js';
 import { GUIAS, SERVER_INSTRUCTIONS } from '../core/guias.js';
 import { MASK } from '../core/lgpd-mask.js';
-import { medirDepois, soComRegistro } from '../core/lgpd-registro.js';
+import { detalheDoErro, medirDepois, soComRegistro } from '../core/lgpd-registro.js';
 import { escondeDaPessoa, lerPermissao, ligarPermissao, somaDoQueEsconde } from '../core/permissao-dados.js';
 import { comProtecao } from '../core/protecao-dados.js';
 
@@ -59,7 +59,10 @@ const casos = {
         // texto livre: pontuação da frase não deixa o CPF passar, e CNPJ que não confere continua escondido
         for (const canal of [false, true]) for (const [de, para] of [[`cnpj ${CNPJ}, cpf 52998224725.`, `cnpj ${CNPJ}, cpf ${MASK}.`], ['cpf 52998224725, cnpj 11222333000181.', `cpf ${MASK}, cnpj 11222333000181.`], ['(52998224725)', `(${MASK})`], ['cnpj 11.222.333/0001-82', `cnpj ${MASK}`], ['vlr 12345678901.50 e 0.52998224725', 'vlr 12345678901.50 e 0.52998224725'],
             ...['-', '/', ',', ';', ':', '|', '#', '_', '=', '"', '1,', 'x'].flatMap((s) => [[`a${s}52998224725`, `a${s}${MASK}`], [`52998224725${[...s].reverse().join('')}`, `${MASK}${[...s].reverse().join('')}`]]),
-            ...['529982247-25', '529.982.247/25', '529 982 247 25', '529.982.24725', '529982247 25', '529-982-247-25', '529/982/247/25', '529_982_247_25', '529, 982, 247, 25', '529 . 982 . 247 - 25'].map((c) => [`doc ${c}.`, `doc ${MASK}.`])]) {
+            ...['529982247-25', '529.982.247/25', '529 982 247 25', '529.982.24725', '529982247 25', '529-982-247-25', '529/982/247/25', '529_982_247_25', '529, 982, 247, 25', '529 . 982 . 247 - 25'].flatMap((c) => [[`doc ${c}.`, `doc ${MASK}.`], [`item 1.${c}`, `item 1.${MASK}`], [`doc_${c}_`, `doc_${MASK}_`], [`doc ${c}.1`, `doc ${MASK}.1`]]),
+            ['item 1.52998224725', `item 1.${MASK}`], ['item 10.52998224725', `item 10.${MASK}`], ['doc_11.222.333/0001-82_', `doc_${MASK}_`], ['doc_11.222.333/0001-81_', 'doc_11.222.333/0001-81_'],
+            ...['_62 99123-0496', '(62) 99123-0496', 'x(62)99123-0496', '5562 99123-0496', '+55 (62) 99123-0496', '62 99123-0496_'].map((f) => [`tel ${f}`, null])]) {
+            if (para === null) { const o = JSON.parse((await pede(contexto(NINGUEM, LIGADA, canal), {}, { OBSERVACAO: de }, 'mge_crud_find')).t).OBSERVACAO; assert.match(o, /protegido/, de); assert.doesNotMatch(o, /0496/, de); continue; }
             assert.equal(JSON.parse((await pede(contexto(NINGUEM, LIGADA, canal), {}, { OBSERVACAO: de }, 'mge_crud_find')).t).OBSERVACAO, para);
         }
         const x = JSON.parse((await pede(contexto(NINGUEM), {}, { fieldsMetadata: [{ name: 'CGC_CPF' }], rows: [[CNPJ], [CPF]] })).t);
@@ -117,6 +120,17 @@ const casos = {
         assert.deepEqual(await comuns(RH, 'SELECT CODFUNC, VLREVENTO VALOR FROM TFPFOL', cinco({ CODFUNC: 1, VALOR: 10 })), { OUTROS: 5 });
         for (const vazia of [[], { fieldsMetadata: [{ name: 'CONTATO' }], rows: [] }, [{ CONTATO: null }]]) assert.deepEqual(await comSql(VENDEDOR, 'SELECT TELEFONE CONTATO FROM TGFPAR', vazia), {}, 'sem linha, nada foi entregue');
         assert.deepEqual(await comSql(DIRETOR, 'SELECT VLRNOTA X FROM TGFCAB', [{ X: 10 }]), {});
+        for (const v of [null, '']) assert.deepEqual(await comSql(VENDEDOR, 'SELECT TELEFONE CONTATO, CGC_CPF FROM TGFPAR', [{ CONTATO: v, CGC_CPF: CNPJ }]), {}, 'só o CNPJ, que sai para todos');
+        // erro do ERP com o valor no texto: é liberação como qualquer outra, e o valor não vai para a auditoria
+        const erro = async (pode, texto, args = {}) => (await comProtecao(contexto(pode), { params: { name: 'mge_dbexplorer_query', arguments: args } }, async () => ({ isError: true, content: [{ type: 'text', text: texto }] }), () => assert.fail('recusou'), new WeakMap()));
+        const comCpf = await erro(VENDEDOR, `ORA-20101: CPF ${CPF} inválido`); assert.match(comCpf.content[0].text, /529/);
+        assert.deepEqual(await medirDepois({ security: LIGADA }, comCpf, {}), { dadosPessoais: { comuns: { CPF_CNPJ: 1 }, sensiveis: {}, liberado: true } });
+        assert.match(detalheDoErro(comCpf), /ORA-20101/); assert.doesNotMatch(detalheDoErro(comCpf), /529/);
+        assert.match((await soComRegistro(comCpf, Promise.resolve(false))).content[0].text, /auditoria falhou/);
+        const sem = await erro(NINGUEM, `ORA-20101: CPF ${CPF} inválido`); assert.doesNotMatch(sem.content[0].text + detalheDoErro(sem), /529/);
+        const comum = await erro(VENDEDOR, 'ORA-00942: tabela não existe'); assert.equal(detalheDoErro(comum), 'ORA-00942: tabela não existe'); assert.equal(await soComRegistro(comum, new Promise(() => {})), comum); assert.deepEqual(await medirDepois({ security: { ...LIGADA, dadosPessoais: 'observar' } }, comum, {}), {});
+        const apelido = { sql: 'SELECT TELEFONE X FROM TGFPAR' }; const comX = await erro(VENDEDOR, 'ORA-01722: 62991230496', apelido); assert.doesNotMatch(detalheDoErro(comX), /62991/);
+        assert.deepEqual(await medirDepois({ security: LIGADA }, comX, apelido), { dadosPessoais: { comuns: { OUTROS: 1 }, sensiveis: {}, liberado: true } });
         // dado liberado só sai com o registro feito; o resto não espera por ele
         const nunca = new Promise(() => {}); const livre = (await pede(contexto(VENDEDOR), {}, { NOMEPARC: 'ANA' }, 'mge_crud_find')).r; assert.equal(await soComRegistro(livre, nunca), livre);
         const solta = (await pede(contexto(VENDEDOR), {}, linha, 'mge_crud_find')).r; assert.equal(await soComRegistro(solta, Promise.resolve(true)), solta);
