@@ -8,7 +8,7 @@
 // antes de sair: o valor voltaria sem ser reconhecido.
 
 import { separarNomes } from './xml-mascara.js';
-import { BLOQUEADO, MASK, isPersonalField, isSensitiveField, maskResult, maskSegredos, regraDe } from './lgpd-mask.js';
+import { BLOQUEADO, MASK, isPersonalField, isSensitiveField, maskResult, maskSegredos, regraDe, maskErro } from './lgpd-mask.js';
 import { marcarLiberada } from './lgpd-registro.js';
 import { MINIMO_PESSOAS, citaFolha, semTotaisDeFolha } from './folha.js';
 import { TABELA_COM_SEGREDO, apelidoEsconde, ehTextoDeParametro, isSecretField, leParametros } from './segredos.js';
@@ -398,14 +398,15 @@ export async function comProtecao(ctx, request, chamar, recusar, recusas) {
     const parametros = prot.segredos ? leParametros(name, textos(abertos), limpar, abertos) : null;
     // nas outras ferramentas, só o pedido que cita um segredo exige o nome de cada valor
     const listas = name === 'mge_generic_raw_service' ? listasPedidas(abertos.payload, prot, parametros) : listasPedidas(abertos, { segredos: prot.segredos }, parametros);
+    const esconder = (q) => { const r = maskResult(result, regraDe(q, listas, respostaDaFolha(name, abertos), parametros)); return result?.isError && q.mascarar && q.mascarar !== 'folha' ? maskErro(r) : r; };
     // o que esta resposta mostra e não mostraria sem a permissão: apelido aceito ou campo sem máscara
     const liberou = () => {
-        const cheia = { ...prot, mascarar: true }; const marcas = (q) => JSON.stringify(maskResult(result, regraDe(q, listas, respostaDaFolha(name, abertos), parametros)).content).split(MASK).length;
+        const cheia = { ...prot, mascarar: true }; const marcas = (q) => JSON.stringify(esconder(q).content).split(MASK).length;
         const escondidos = marcas(cheia) - marcas(prot); const comApelido = !!recusaDaProtecao(name, args ?? {}, cheia);
         return escondidos > 0 || comApelido ? { escondidos, apelidos: comApelido ? (colunas) => apelidosPessoais(name, abertos, colunas) : null } : null;
     };
     const entregar = (r) => (antes.protege && antes.mascarar !== true && prot.mascarar !== true ? marcarLiberada(comAviso(r, prot), liberou) : comAviso(r, prot));
     if (!(prot.mascarar || prot.bloquear || prot.segredos)) return entregar(result);
     if (!(prot.mascarar || prot.bloquear)) return entregar(maskSegredos(result, listas, parametros));
-    return entregar(maskResult(result, regraDe(prot, listas, respostaDaFolha(name, abertos), parametros)));
+    return entregar(esconder(prot));
 }

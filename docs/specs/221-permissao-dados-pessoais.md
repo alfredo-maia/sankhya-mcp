@@ -31,7 +31,7 @@ Sem a permissão, com resposta incompleta do portal ou com valor que não seja `
 
 ### AC-03: CNPJ para todos
 
-CNPJ com dígito verificador válido aparece, em texto, número ou coluna. CPF, CNPJ inválido e texto com CPF junto, não, inclusive em texto livre, com qualquer pontuação em volta ou no meio (até três sinais entre os grupos). Só a fração que começa por `0.` fica de fora. Número de 14 dígitos sem formatação que não é CNPJ não é tratado como documento.
+CNPJ com dígito verificador válido aparece, em texto, número ou coluna. CPF, CNPJ inválido e texto com CPF junto, não, inclusive em texto livre, com qualquer pontuação em volta ou no meio (até três sinais entre os grupos). Só a fração que começa por `0.` fica de fora. Número de 14 dígitos sem formatação que não é CNPJ não é tratado como documento, nem data com hora nem valor com centavos. Na mensagem de erro, telefone sem formatação também é escondido de quem não tem a permissão.
 
 **Prova:** `node tests/permissao-dados.test.js cnpj`
 
@@ -47,7 +47,7 @@ A parte de ponta a ponta roda no teste de isolamento do CI (`node tests/e2e/tena
 
 ### AC-05: consulta com dado liberado fica registrada
 
-A auditoria da chamada guarda quem, quando, cliente e a quantidade por categoria, com a marca de liberado, sem nome de campo nem valor. Dado pedido com apelido conta valor por valor, na categoria `OUTROS`; quando não dá para saber qual coluna é, contam todas as de nome desconhecido. A resposta com dado liberado só sai depois de registrada: se o registro falha, a pessoa recebe o aviso para tentar de novo, sem o dado. Isso vale também para a mensagem de erro do ERP que traz o dado, e a auditoria guarda só o código desse erro, sem o texto. Consulta sem nenhum valor entregue não conta como liberada, nem a que só traz CNPJ. Erro em consulta com apelido conta como um valor, porque não dá para saber se o texto o cita.
+A auditoria da chamada guarda quem, quando, cliente e a quantidade por categoria, com a marca de liberado, sem nome de campo nem valor. Dado pedido com apelido conta valor por valor, na categoria `OUTROS`; quando não dá para saber qual coluna é, contam todas as de nome desconhecido. A resposta com dado liberado só sai depois de registrada: se o registro falha, a pessoa recebe o aviso para tentar de novo, sem o dado. Isso vale também para a mensagem de erro do ERP que traz o dado, e a auditoria guarda só o código desse erro, sem o texto. Todo erro de quem tem a permissão espera o registro, e número longo não vai para a auditoria. Consulta sem nenhum valor entregue não conta como liberada, nem a que só traz CNPJ. Erro em consulta com apelido conta como um valor, porque não dá para saber se o texto o cita.
 
 **Prova:** `node tests/permissao-dados.test.js registro && node tests/permissao-gateway.test.js`
 

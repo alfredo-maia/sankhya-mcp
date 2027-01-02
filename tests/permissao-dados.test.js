@@ -60,6 +60,8 @@ const casos = {
         for (const canal of [false, true]) for (const [de, para] of [[`cnpj ${CNPJ}, cpf 52998224725.`, `cnpj ${CNPJ}, cpf ${MASK}.`], ['cpf 52998224725, cnpj 11222333000181.', `cpf ${MASK}, cnpj 11222333000181.`], ['(52998224725)', `(${MASK})`], ['cnpj 11.222.333/0001-82', `cnpj ${MASK}`], ['vlr 12345678901.50 e 0.52998224725', 'vlr 12345678901.50 e 0.52998224725'],
             ...['-', '/', ',', ';', ':', '|', '#', '_', '=', '"', '1,', 'x'].flatMap((s) => [[`a${s}52998224725`, `a${s}${MASK}`], [`52998224725${[...s].reverse().join('')}`, `${MASK}${[...s].reverse().join('')}`]]),
             ...['529982247-25', '529.982.247/25', '529 982 247 25', '529.982.24725', '529982247 25', '529-982-247-25', '529/982/247/25', '529_982_247_25', '529, 982, 247, 25', '529 . 982 . 247 - 25'].flatMap((c) => [[`doc ${c}.`, `doc ${MASK}.`], [`item 1.${c}`, `item 1.${MASK}`], [`doc_${c}_`, `doc_${MASK}_`], [`doc ${c}.1`, `doc ${MASK}.1`]]),
+            ...['11.222.333/0001 82', '11 222 333 0001 82', '11222333/000182', '112223330001-82', '11222333 000182', '11-222-333-0001-82', '11_222_333_0001_82', '11, 222, 333, 0001, 82'].flatMap((c) => [[`doc ${c}.`, `doc ${MASK}.`], [`doc ${c.replace(/2$/, '1')}.`, `doc ${c.replace(/2$/, '1')}.`]]),
+            ...['em 20270102 123045', 'em 20270102-123045', 'vlr 123456789012.34', 'vlr 12.345.678.901,23', 'em 2027-01-02 12:30:45', 'cod 11222333000182'].map((x) => [x, x]),
             ['item 1.52998224725', `item 1.${MASK}`], ['item 10.52998224725', `item 10.${MASK}`], ['doc_11.222.333/0001-82_', `doc_${MASK}_`], ['doc_11.222.333/0001-81_', 'doc_11.222.333/0001-81_'],
             ...['_62 99123-0496', '(62) 99123-0496', 'x(62)99123-0496', '5562 99123-0496', '+55 (62) 99123-0496', '62 99123-0496_'].map((f) => [`tel ${f}`, null])]) {
             if (para === null) { const o = JSON.parse((await pede(contexto(NINGUEM, LIGADA, canal), {}, { OBSERVACAO: de }, 'mge_crud_find')).t).OBSERVACAO; assert.match(o, /protegido/, de); assert.doesNotMatch(o, /0496/, de); continue; }
@@ -128,7 +130,15 @@ const casos = {
         assert.match(detalheDoErro(comCpf), /ORA-20101/); assert.doesNotMatch(detalheDoErro(comCpf), /529/);
         assert.match((await soComRegistro(comCpf, Promise.resolve(false))).content[0].text, /auditoria falhou/);
         const sem = await erro(NINGUEM, `ORA-20101: CPF ${CPF} inválido`); assert.doesNotMatch(sem.content[0].text + detalheDoErro(sem), /529/);
-        const comum = await erro(VENDEDOR, 'ORA-00942: tabela não existe'); assert.equal(detalheDoErro(comum), 'ORA-00942: tabela não existe'); assert.equal(await soComRegistro(comum, new Promise(() => {})), comum); assert.deepEqual(await medirDepois({ security: { ...LIGADA, dadosPessoais: 'observar' } }, comum, {}), {});
+        const comum = await erro(VENDEDOR, 'ORA-00942: tabela não existe'); assert.equal(detalheDoErro(comum), 'ORA-00942: tabela não existe'); assert.equal(await soComRegistro(comum, Promise.resolve(true)), comum); assert.match((await soComRegistro(comum, Promise.resolve(false))).content[0].text, /auditoria falhou/, 'erro de quem tem a permissão espera o registro');
+        assert.doesNotMatch(detalheDoErro(await erro(VENDEDOR, 'ORA-01722: 991230496')), /99123/); assert.deepEqual(await medirDepois({ security: { ...LIGADA, dadosPessoais: 'observar' } }, comum, {}), {});
+        for (const f of ['62991230496', '6232120496', '5562991230496', '62 99123 0496', '62 9 9123 0496', '(62)991230496', '+55 62 99123.0496']) {
+            const x = await erro(VENDEDOR, `ORA-20101: telefone ${f} recusado`); assert.ok(x.content[0].text.includes(f)); assert.ok(!detalheDoErro(x).includes('0496'), f);
+            assert.equal((await medirDepois({ security: LIGADA }, x, {})).dadosPessoais?.liberado, true, f); assert.match((await soComRegistro(x, Promise.resolve(false))).content[0].text, /auditoria falhou/);
+            const y = await erro(NINGUEM, `ORA-20101: telefone ${f} recusado`); assert.ok(!y.content[0].text.includes('0496'), f);
+        }
+        for (const v of [CNPJ, '11222333000181', 11222333000181]) assert.deepEqual(await comSql(VENDEDOR, 'SELECT CGC_CPF DOC FROM TGFPAR', [{ DOC: v }]), {}, 'CNPJ com apelido');
+        assert.deepEqual(await comSql(VENDEDOR, 'SELECT CGC_CPF DOC FROM TGFPAR', [{ DOC: CNPJ }, { DOC: CPF }]), { dadosPessoais: { comuns: { OUTROS: 1 }, sensiveis: {}, liberado: true } });
         const apelido = { sql: 'SELECT TELEFONE X FROM TGFPAR' }; const comX = await erro(VENDEDOR, 'ORA-01722: 62991230496', apelido); assert.doesNotMatch(detalheDoErro(comX), /62991/);
         assert.deepEqual(await medirDepois({ security: LIGADA }, comX, apelido), { dadosPessoais: { comuns: { OUTROS: 1 }, sensiveis: {}, liberado: true } });
         // dado liberado só sai com o registro feito; o resto não espera por ele

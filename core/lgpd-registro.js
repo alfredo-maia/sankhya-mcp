@@ -56,14 +56,15 @@ const temLiberado = (result) => { try { return !!LIBERADAS.get(result)?.(); } ca
 /** Texto do erro para a auditoria. Com dado liberado, só os códigos do erro: o texto pode trazer o valor. */
 export function detalheDoErro(result) {
     const texto = (result.content ?? []).map((c) => c.text || '').join(' ');
-    if (!temLiberado(result)) return texto.slice(0, 400);
+    // quem tem a permissão recebe o texto sem máscara: número longo também não vai para a auditoria
+    if (!temLiberado(result)) return (LIBERADAS.has(result) ? texto.replace(/\d{6,}/g, '[número]') : texto).slice(0, 400);
     const codigos = [...new Set(texto.match(/\b(?:ORA-\d{5}|CORE_E\d{1,8})\b/g) ?? [])].slice(0, 5);
     return `Erro com dado pessoal liberado; o texto não é guardado. ${codigos.join(' ')}`.trim();
 }
 
-/** Resposta com dado liberado, inclusive a de erro, só sai depois de registrada; as outras não esperam. `registrou`: promessa de true. */
+/** Resposta com dado liberado, e todo erro de quem tem a permissão, só sai depois de registrada; as outras não esperam. `registrou`: promessa de true. */
 export async function soComRegistro(result, registrou) {
-    if (!temLiberado(result) || await registrou.catch(() => false) === true) return result;
+    if (!(result?.isError ? LIBERADAS.has(result) : temLiberado(result)) || await registrou.catch(() => false) === true) return result;
     return { isError: true, content: [{ type: 'text', text: SEM_REGISTRO }] };
 }
 

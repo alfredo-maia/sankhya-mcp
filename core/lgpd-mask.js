@@ -77,7 +77,9 @@ function validCnpj(d) {
 const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 // `\b` não serve de limite: o sublinhado conta como letra, e _11.222.333/0001-82 passaria.
 const CPF_FMT = /(?<!\d)\d{3}\.\d{3}\.\d{3}-\d{2}(?!\d)/g;
-const CNPJ_FMT = /(?<!\d)\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}(?!\d)/g;
+const CNPJ_FMT = /(?<!\d)\d{2}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{4}[^\dA-Za-z]{0,3}\d{2}(?!\d)/g;
+// 14 dígitos com algum sinal no meio, salvo data com hora (20270102 123045) e valor com centavos (123456789012.34)
+const ehCnpjEscrito = (m) => !/^(?:\d{14}|\d{12}[.,]\d{2}|(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:[0-2]\d|3[01])[^\d/]{1,3}(?:[01]\d|2[0-3])[0-5]\d[0-5]\d)$/.test(m);
 const PHONE_FMT = /(?:(?<!\d)\+?55\s?\(?|\(|(?<![\dA-Za-z]))[1-9][1-9]\)?\s?9?\d{4}-\d{4}(?!\d)/g;
 // Qualquer pontuação em volta ou no meio; o dígito verificador separa CPF de outro número. Só a fração
 // (0.52998224725) fica de fora: em "1.529-982-247-25" o ponto é do marcador, e não decimal.
@@ -92,11 +94,15 @@ const ehCnpj = (nome, v) => /(?:CGC|CNPJ|CPF)/i.test(String(nome ?? '').split('.
 export function maskPatterns(text) {
     return String(text)
         .replace(EMAIL, MASK)
-        .replace(CNPJ_FMT, (m) => (validCnpj(digits(m)) ? m : MASK))
+        .replace(CNPJ_FMT, (m) => (!ehCnpjEscrito(m) || validCnpj(digits(m)) ? m : MASK))
         .replace(CPF_FMT, MASK)
         .replace(PHONE_FMT, MASK)
         .replace(CPF_SOLTO, (m, i, texto) => (ehCpfSolto(m, i, texto) ? MASK : m));
 }
+
+// Só na mensagem de erro: ali não há nome de coluna, e número com DDD sem formatação pode ser telefone.
+const FONE_SOLTO = /(?<!\d)(?:\+?55[^\dA-Za-z]{0,2})?\(?[1-9][1-9][^\dA-Za-z]{0,3}(?:9[^\dA-Za-z]?\d{4}|[2-9]\d{3})[^\dA-Za-z]{0,3}\d{4}(?!\d)/g;
+export const maskErro = (r) => ({ ...r, content: r.content?.map((c) => (typeof c?.text === 'string' ? { ...c, text: c.text.replace(FONE_SOLTO, MASK) } : c)) });
 
 // Regra: `campo(nome)` diz o texto que entra no lugar do valor (ou null); `padroes` liga a 2ª camada.
 const PESSOAL = { campo: (n) => (isSecretField(n) || isPersonalField(n) ? MASK : null), padroes: true };
@@ -413,14 +419,14 @@ export function medirTexto(text, relatorio = {}) {
         let s = String(t);
         const tira = (cat, re, vale = () => true) => { s = s.replace(re, (x, i, texto) => { if (!vale(x, i, texto)) return x; soma('comuns', cat); return ' '; }); };
         tira('EMAIL', M_EMAIL);
-        tira('CPF_CNPJ', CNPJ_FMT); tira('CPF_CNPJ', CPF_FMT);
+        tira('CPF_CNPJ', CNPJ_FMT, ehCnpjEscrito); tira('CPF_CNPJ', CPF_FMT);
         tira('TELEFONE', PHONE_FMT);
         tira('CPF_CNPJ', CPF_SOLTO, ehCpfSolto); tira('CPF_CNPJ', CNPJ_SOLTO, validCnpj);
     }
     function campo(cat, v) {
         if (Array.isArray(v)) v.forEach((x) => campo(cat, x));
         else if (v && typeof v === 'object') Object.values(v).forEach((x) => campo(cat, x));
-        else if (!vazio(v)) soma(...cat);
+        else if (!vazio(v) && !(cat[1] === 'OUTROS' && digits(String(v)).length === 14 && ehCnpj('CNPJ', v))) soma(...cat); // CNPJ com apelido sai para todos
     }
     function xml(t) {
         const nomes = [...t.matchAll(M_CAMPOS)].map((x) => x[1]);
