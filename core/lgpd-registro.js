@@ -53,13 +53,12 @@ const SEM_REGISTRO = 'O registro desta consulta na auditoria falhou, e dado pess
 
 const temLiberado = (result) => { try { return !!LIBERADAS.get(result)?.(); } catch { return true; } };
 
-/** Texto do erro para a auditoria. Com dado liberado, só os códigos do erro: o texto pode trazer o valor. */
+/** Texto do erro para a auditoria. Quem tem a permissão recebe o texto sem máscara: dele ficam só os códigos do erro. */
 export function detalheDoErro(result) {
     const texto = (result.content ?? []).map((c) => c.text || '').join(' ');
-    // quem tem a permissão recebe o texto sem máscara: número longo também não vai para a auditoria
-    if (!temLiberado(result)) return (LIBERADAS.has(result) ? texto.replace(/\d{6,}/g, '[número]') : texto).slice(0, 400);
+    if (!LIBERADAS.has(result)) return texto.slice(0, 400);
     const codigos = [...new Set(texto.match(/\b(?:ORA-\d{5}|CORE_E\d{1,8})\b/g) ?? [])].slice(0, 5);
-    return `Erro com dado pessoal liberado; o texto não é guardado. ${codigos.join(' ')}`.trim();
+    return `Erro para pessoa com permissão de ver dados pessoais; o texto não é guardado. ${codigos.join(' ')}`.trim();
 }
 
 /** Resposta com dado liberado, e todo erro de quem tem a permissão, só sai depois de registrada; as outras não esperam. `registrou`: promessa de true. */

@@ -87,8 +87,9 @@ const CPF_SOLTO = /(?<!\d)\d{3}[^\dA-Za-z]{0,3}\d{3}[^\dA-Za-z]{0,3}\d{3}[^\dA-Z
 const ehCpfSolto = (m, i, texto) => validCpf(digits(m)) && !(m.length === 11 && /(?:^|\D)0\.$/.test(texto.slice(Math.max(0, i - 3), i)));
 const CNPJ_SOLTO = /(?<!\d|\d\.)\d{14}(?!\d|\.\d)/g;
 
+const CNPJ_INTEIRO = new RegExp(`^\\s*${CNPJ_FMT.source}\\s*$`);
 /** CNPJ é dado de empresa e aparece para todos; CGC_CPF guarda os dois documentos, e o CPF continua escondido. */
-const ehCnpj = (nome, v) => /(?:CGC|CNPJ|CPF)/i.test(String(nome ?? '').split('.').pop()) && /^\s*[\d./-]{12,18}\s*$/.test(String(v)) && digits(String(v)).length >= 12 && validCnpj(digits(String(v)).padStart(14, '0'));
+const ehCnpj = (nome, v) => /(?:CGC|CNPJ|CPF)/i.test(String(nome ?? '').split('.').pop()) && (/^\s*[\d./-]{12,18}\s*$/.test(String(v)) || CNPJ_INTEIRO.test(String(v))) && digits(String(v)).length >= 12 && validCnpj(digits(String(v)).padStart(14, '0'));
 
 /** Padrões pessoais num texto livre. */
 export function maskPatterns(text) {
@@ -100,9 +101,11 @@ export function maskPatterns(text) {
         .replace(CPF_SOLTO, (m, i, texto) => (ehCpfSolto(m, i, texto) ? MASK : m));
 }
 
-// Só na mensagem de erro: ali não há nome de coluna, e número com DDD sem formatação pode ser telefone.
-const FONE_SOLTO = /(?<!\d)(?:\+?55[^\dA-Za-z]{0,2})?\(?[1-9][1-9][^\dA-Za-z]{0,3}(?:9[^\dA-Za-z]?\d{4}|[2-9]\d{3})[^\dA-Za-z]{0,3}\d{4}(?!\d)/g;
-export const maskErro = (r) => ({ ...r, content: r.content?.map((c) => (typeof c?.text === 'string' ? { ...c, text: c.text.replace(FONE_SOLTO, MASK) } : c)) });
+// Só na mensagem de erro: ali não há nome de coluna, e o número pode ser telefone, com ou sem DDD, zero e operadora.
+const FONE_SOLTO = /(?<!\d|ORA-)(?:\+?55S)?\(?(?:0(?:xx|\d{0,2})S)?(?:[1-9][1-9]S)?(?:9S\d{4}|[2-9]\d{3})S\d{4}(?!\d)/.source.replaceAll('S', '[^\\dA-Za-z]{0,3}');
+// oito dígitos: só com um sinal no meio (3212-3456), e não o período de anos (2025-2026); juntos, são número de nota ou código
+const ehFoneSolto = (m) => digits(m).length !== 8 || (/\d{4}[-. ]\d{4}$/.test(m) && !/(?:19|20)\d{2}.(?:19|20)\d{2}$/.test(m));
+export const maskErro = (r) => ({ ...r, content: r.content?.map((c) => (typeof c?.text === 'string' ? { ...c, text: c.text.replace(new RegExp(FONE_SOLTO, 'gi'), (m) => (ehFoneSolto(m) ? MASK : m)) } : c)) });
 
 // Regra: `campo(nome)` diz o texto que entra no lugar do valor (ou null); `padroes` liga a 2ª camada.
 const PESSOAL = { campo: (n) => (isSecretField(n) || isPersonalField(n) ? MASK : null), padroes: true };
