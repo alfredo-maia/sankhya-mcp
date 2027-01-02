@@ -28,7 +28,7 @@ export function protecaoDe(ctx) {
     const s = ctx.currentFeatures?.()?.security;
     const canal = ctx.maskOn?.() === true;
     // só o `false` do portal desliga; sem empresa, sem a opção ou com outro valor, protege
-    return { canal, mascarar: (canal || s?.mascararDados === true) && escondeDaPessoa(ctx.pessoaPode?.()), protege: canal || s?.mascararDados === true, bloquear: s?.bloquearSensiveis === true, segredos: canal || s?.protegerSegredos !== false };
+    return { canal, mascarar: (canal || s?.mascararDados === true) && escondeDaPessoa(ctx.pessoaPode?.()), pode: escondeDaPessoa(ctx.pessoaPode?.()) !== true, bloquear: s?.bloquearSensiveis === true, segredos: canal || s?.protegerSegredos !== false };
 }
 
 const desescapar = (t) => t.replace(/&(?:lt|gt|quot|apos|#\d{1,7}|#x[\da-f]{1,6});/gi, (m) => {
@@ -405,7 +405,8 @@ export async function comProtecao(ctx, request, chamar, recusar, recusas) {
         const escondidos = marcas(cheia) - marcas(prot); const comApelido = !!recusaDaProtecao(name, args ?? {}, cheia);
         return escondidos > 0 || comApelido ? { escondidos, apelidos: comApelido ? (colunas) => apelidosPessoais(name, abertos, colunas) : null } : null;
     };
-    const entregar = (r) => (antes.protege && antes.mascarar !== true && prot.mascarar !== true ? marcarLiberada(comAviso(r, prot), liberou) : comAviso(r, prot));
+    // vale também na empresa que não mascara: a pessoa tem a permissão e recebeu o dado
+    const entregar = (r) => (antes.pode && antes.mascarar !== true && prot.mascarar !== true ? marcarLiberada(comAviso(r, prot), liberou) : comAviso(r, prot));
     if (!(prot.mascarar || prot.bloquear || prot.segredos)) return entregar(result);
     if (!(prot.mascarar || prot.bloquear)) return entregar(maskSegredos(result, listas, parametros));
     return entregar(esconder(prot));

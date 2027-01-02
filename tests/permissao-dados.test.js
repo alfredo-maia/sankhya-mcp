@@ -147,6 +147,14 @@ const casos = {
         for (const m of ['notas 4521; 3344', 'anos 2025 - 2026', 'ORA-20101: nota 33692091 recusada', 'período 2025-2026 fechado', 'em 27/12/2026 10:30:45', 'parceiros 4521, 3344', 'valor 12.345.678,90']) assert.equal((await erro(NINGUEM, m)).content[0].text, m);
         for (const v of [CNPJ, '11222333000181', 11222333000181]) assert.deepEqual(await comSql(VENDEDOR, 'SELECT CGC_CPF DOC FROM TGFPAR', [{ DOC: v }]), {}, 'CNPJ com apelido');
         assert.deepEqual(await comSql(VENDEDOR, 'SELECT CGC_CPF DOC FROM TGFPAR', [{ DOC: CNPJ }, { DOC: CPF }]), { dadosPessoais: { comuns: { OUTROS: 1 }, sensiveis: {}, liberado: true } });
+        // empresa que não mascara: quem tem a permissão segue a mesma regra de registro; quem não tem, como antes
+        const aberta = { mascararDados: false }; const solto = async (pode, r, security = aberta) => comProtecao(contexto(pode, security), { params: { name: 'mge_crud_find', arguments: {} } }, async () => r, () => assert.fail('recusou'), new WeakMap());
+        for (const pode of [VENDEDOR, RH, DIRETOR]) for (const security of [aberta, {}, { ...aberta, protegerSegredos: false }]) {
+            const x = await solto(pode, { isError: true, content: [{ type: 'text', text: 'ORA-20101: telefone 3212 - 0496' }] }, security); assert.match(x.content[0].text, /0496/); assert.doesNotMatch(detalheDoErro(x), /0496/);
+            assert.match((await soComRegistro(x, Promise.resolve(false))).content[0].text, /auditoria falhou/); assert.equal((await medirDepois({ security }, x, {})).dadosPessoais?.liberado, true);
+            const y = await solto(pode, { content: [{ type: 'text', text: JSON.stringify(linha) }] }, security); assert.match(y.content[0].text, /62991230496/); assert.equal((await medirDepois({ security }, y, {})).dadosPessoais?.liberado, true); assert.ok((await soComRegistro(y, Promise.resolve(false))).isError);
+        }
+        const semPode = await solto(NINGUEM, { content: [{ type: 'text', text: JSON.stringify(linha) }] }); assert.deepEqual(await medirDepois({ security: aberta }, semPode, {}), {}); assert.equal(await soComRegistro(semPode, new Promise(() => {})), semPode);
         const apelido = { sql: 'SELECT TELEFONE X FROM TGFPAR' }; const comX = await erro(VENDEDOR, 'ORA-01722: 62991230496', apelido); assert.doesNotMatch(detalheDoErro(comX), /62991/);
         assert.deepEqual(await medirDepois({ security: LIGADA }, comX, apelido), { dadosPessoais: { comuns: { OUTROS: 1 }, sensiveis: {}, liberado: true } });
         // dado liberado só sai com o registro feito; o resto não espera por ele
